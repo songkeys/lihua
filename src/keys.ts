@@ -10,7 +10,8 @@ import { paletteOpen } from "./windows";
 function approve(done: boolean) {
   const letter = reply();
   if (letter) return send(letter, { done });
-  const draft = mail.conversation()?.drafts.find((d) => d.state === "waiting");
+  const shown = mail.conversation()?.drafts ?? mail.drafts().filter((d) => d.id === mail.selected());
+  const draft = shown.find((d) => d.state === "waiting");
   if (draft) post(draft.id, { done });
 }
 
@@ -28,6 +29,7 @@ function back() {
   else if (asking()) asking.set(null);
   else if (letter) close(letter);
   else if (original()) original.set(null);
+  else if (mail.picks().length) mail.select(null);
   else if (mail.query() !== null) mail.search(null);
   else mail.select(null);
 }
@@ -46,7 +48,14 @@ export function bindKeys() {
       free(() => mail.move(by)),
       { repeat: true },
     );
+  for (const [key, by] of Object.entries(walk))
+    keymap.bind(
+      `shift+${key}`,
+      free(() => mail.stretch(by)),
+      { repeat: true },
+    );
   keymap.bind({
+    "mod+a": free(mail.pickAll),
     e: free(() => (mail.selected() === mail.FOLD ? mail.sweep("machines") : mail.finish())),
     h: free(() => askLater()),
     l: free(() => askLater()),

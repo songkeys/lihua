@@ -1,4 +1,4 @@
-import { Text, View } from "nsh";
+import { type PressEvent, Text, View } from "nsh";
 import { Menu } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import type { Draft, Thread } from "../src/native";
@@ -10,8 +10,12 @@ import {
   counts,
   finish,
   FOLD,
+  isOn,
   machinesOpen,
   page,
+  pickAlso,
+  picks,
+  pickTo,
   select,
   selected,
   sweep,
@@ -21,9 +25,9 @@ import {
 } from "../src/mail";
 import { copyCode } from "../src/files";
 import { askLater } from "../src/later";
-import { openDraft } from "../src/letters";
+import { openDraft, sending, stuck } from "../src/letters";
 import { threadItems } from "../src/menus";
-import { nameOf, senders, when } from "../src/text";
+import { explain, nameOf, senders, when } from "../src/text";
 import { Button, IconButton } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { Mark, Stamp } from "./Stamp";
@@ -46,6 +50,16 @@ function AccountDot(props: { id: string }) {
   );
 }
 
+/** Opens a thread, or picks it along with others the way lists on the desktop do. */
+function press(id: string, { modifiers }: PressEvent) {
+  if (modifiers.shift) pickTo(id);
+  else if (modifiers.platform || modifiers.control) pickAlso(id);
+  else select(id);
+}
+
+/** What a menu over a row is about: all that were picked, if it is one of them. */
+const among = (thread: Thread) => (picks().some((one) => one.id === thread.id) ? picks() : [thread]);
+
 /** What can be done to a row without opening it, over its corner while the pointer is there. */
 function Quick(props: { thread: Thread; later?: boolean }) {
   const thread = () => props.thread;
@@ -53,12 +67,12 @@ function Quick(props: { thread: Thread; later?: boolean }) {
     <View class="absolute top-1.5 right-1.5 hidden flex-row gap-0.5 rounded-[9px] bg-popover-solid p-0.5 shadow-md ring-1 ring-border group-hover:flex">
       <If
         when={thread().place === "inbox" || thread().place === "later"}
-        else={<IconButton small icon="inbox" label={t("act.inbox")} onPress={() => toInbox(thread().id)} />}
+        else={<IconButton small icon="inbox" label={t("act.inbox")} onPress={() => toInbox([thread()])} />}
       >
         <If when={props.later}>
-          <IconButton small icon="clock" label={t("act.later")} shortcut="h" onPress={() => askLater(thread().id)} />
+          <IconButton small icon="clock" label={t("act.later")} shortcut="h" onPress={() => askLater([thread()])} />
         </If>
-        <IconButton small icon="check" label={t("act.done")} shortcut="e" onPress={() => finish(thread().id)} />
+        <IconButton small icon="check" label={t("act.done")} shortcut="e" onPress={() => finish([thread()])} />
       </If>
     </View>
   );
@@ -66,7 +80,7 @@ function Quick(props: { thread: Thread; later?: boolean }) {
 
 export function ThreadRow(props: { thread: Thread; at: string }) {
   const thread = () => props.thread;
-  const on = () => selected() === thread().id;
+  const on = () => isOn(thread().id);
   const other = () => thread().senders.findLast((name) => name) ?? thread().recipients[0] ?? thread().address;
   const done = () => thread().place === "done";
   return (
@@ -74,8 +88,8 @@ export function ThreadRow(props: { thread: Thread; at: string }) {
       role="button"
       accessibilityLabel={`${senders(thread())}, ${thread().subject}`}
       accessibilityState={{ selected: on() }}
-      onPress={() => select(thread().id)}
-      onContextMenu={() => void Menu.popup(threadItems(thread()))}
+      onPress={(e) => press(thread().id, e)}
+      onContextMenu={() => void Menu.popup(threadItems(among(thread())))}
       class={`group flex-row gap-3 px-3 py-2.5 ${surface} ${on() ? "bg-selected hover:bg-selected" : ""}`}
     >
       <If when={thread().unread}>
@@ -131,12 +145,12 @@ export function ThreadRow(props: { thread: Thread; at: string }) {
         </If>
         <If when={page() === "screener"}>
           <View class="mt-2 flex-row gap-1.5">
-            <Button small label={t("screener.welcome")} icon="check" onPress={() => welcome(thread().id)} />
-            <Button small kind="quiet" label={t("screener.block")} onPress={() => block(thread().id)} />
+            <Button small label={t("screener.welcome")} icon="check" onPress={() => welcome([thread()])} />
+            <Button small kind="quiet" label={t("screener.block")} onPress={() => block([thread()])} />
           </View>
         </If>
       </View>
-      <If when={page() !== "screener"}>
+      <If when={page() !== "screener" && !picks().length}>
         <Quick thread={thread()} later />
       </If>
     </View>
@@ -179,14 +193,14 @@ export function FoldRow(props: { threads: Thread[]; onPress?: () => void }) {
 
 export function MachineRow(props: { thread: Thread; at: string }) {
   const thread = () => props.thread;
-  const on = () => selected() === thread().id;
+  const on = () => isOn(thread().id);
   return (
     <View
       role="button"
       accessibilityLabel={`${thread().senders[0]}, ${thread().subject}`}
       accessibilityState={{ selected: on() }}
-      onPress={() => select(thread().id)}
-      onContextMenu={() => void Menu.popup(threadItems(thread()))}
+      onPress={(e) => press(thread().id, e)}
+      onContextMenu={() => void Menu.popup(threadItems(among(thread())))}
       class={`group h-9 flex-row items-center gap-3 px-3 ${surface} ${on() ? "bg-selected hover:bg-selected" : ""}`}
     >
       <If when={thread().unread}>
@@ -207,7 +221,9 @@ export function MachineRow(props: { thread: Thread; at: string }) {
         else={
           <>
             <Text class="text-xs text-faint transition-opacity duration-120 group-hover:opacity-0">{props.at}</Text>
-            <Quick thread={thread()} />
+            <If when={!picks().length}>
+              <Quick thread={thread()} />
+            </If>
           </>
         }
       >
@@ -238,6 +254,13 @@ export function DraftRow(props: { draft: Draft }) {
   const draft = () => props.draft;
   const names = () => draft().to.map(nameOf).join(", ") || t("draft.nobody");
   const on = () => selected() === draft().id;
+  const at = () => (sending(draft()) ? t("said.sending") : when(draft().sendAt ?? draft().updatedAt));
+  const under = () => {
+    const { state, error, body } = draft();
+    if (state === "unsure") return t("draft.unsure");
+    if (error) return state === "failed" ? explain(error) : t("draft.offline");
+    return body.replace(/\s+/g, " ") || t("draft.empty");
+  };
   return (
     <View
       role="button"
@@ -251,12 +274,13 @@ export function DraftRow(props: { draft: Draft }) {
         <View class="h-[18px] flex-row items-center gap-1.5">
           <Text class="truncate flex-1 text-sm font-medium text-foreground">{names()}</Text>
           <AccountDot id={draft().accountId} />
-          <Text class="text-xs text-faint">{when(draft().sendAt ?? draft().updatedAt)}</Text>
+          <If when={draft().state === "queued" && !sending(draft())}>
+            <Icon name="clock" class="size-3 tint-faint" />
+          </If>
+          <Text class="text-xs text-faint">{at()}</Text>
         </View>
         <Text class="truncate text-sm text-foreground/85">{draft().subject || t("draft.untitled")}</Text>
-        <Text class={`truncate text-sm ${draft().error ? "text-destructive" : "text-faint"}`}>
-          {draft().error || draft().body.replace(/\s+/g, " ") || t("draft.empty")}
-        </Text>
+        <Text class={`truncate text-sm ${stuck(draft()) ? "text-destructive" : "text-faint"}`}>{under()}</Text>
       </View>
     </View>
   );

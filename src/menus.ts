@@ -5,47 +5,50 @@ import { t } from "nsh/i18n";
 import { askLater } from "./later";
 import { answer, compose, forward } from "./letters";
 import * as mail from "./mail";
+import { filed } from "./mail";
 import type { Message, Thread } from "./native";
 import { openOriginal, unsubscribe } from "./reader";
 import { openSettings, paletteOpen } from "./windows";
 
 const line = { type: "separator" } as const;
 
-/** Everything that can be done to a thread. */
-export function threadItems(thread: Thread, reading = false): MenuItem[] {
-  const { id } = thread;
-  const filed = thread.place !== "inbox" && thread.place !== "later";
+/** Everything that can be done to threads. */
+export function threadItems(them: Thread[], reading = false): MenuItem[] {
   return [
-    ...(filed
-      ? [{ label: t("act.inbox"), symbol: "tray", onSelect: () => mail.toInbox(id) }]
+    ...(them.every(filed)
+      ? [{ label: t("act.inbox"), symbol: "tray", onSelect: () => mail.toInbox(them) }]
       : [
-          { label: t("act.done"), symbol: "checkmark.circle", shortcut: "e", onSelect: () => mail.finish(id) },
-          { label: t("act.later…"), symbol: "clock", shortcut: "h", onSelect: () => askLater(id) },
+          { label: t("act.done"), symbol: "checkmark.circle", shortcut: "e", onSelect: () => mail.finish(them) },
+          { label: t("act.later…"), symbol: "clock", shortcut: "h", onSelect: () => askLater(them) },
         ]),
     line,
     {
-      label: t(thread.pinned ? "act.unpin" : "act.pin"),
+      label: t(them.every((one) => one.pinned) ? "act.unpin" : "act.pin"),
       symbol: "pin",
       shortcut: "p",
-      onSelect: () => mail.togglePin(id),
+      onSelect: () => mail.togglePin(them),
     },
     {
-      label: t(thread.unread ? "act.read" : "act.unread"),
+      label: t(them.some((one) => one.unread) ? "act.read" : "act.unread"),
       symbol: "envelope.badge",
       shortcut: "u",
-      onSelect: () => mail.toggleRead(id),
+      onSelect: () => mail.toggleRead(them),
     },
-    { label: t(thread.muted ? "act.unmute" : "act.mute"), symbol: "bell.slash", onSelect: () => mail.toggleMute(id) },
+    {
+      label: t(them.every((one) => one.muted) ? "act.unmute" : "act.mute"),
+      symbol: "bell.slash",
+      onSelect: () => mail.toggleMute(them),
+    },
     line,
     ...(reading ? readingItems() : []),
-    { label: t("act.block"), symbol: "hand.raised", onSelect: () => mail.block(id) },
-    { label: t("act.spam"), symbol: "exclamationmark.octagon", onSelect: () => mail.spam(id) },
+    { label: t("act.block"), symbol: "hand.raised", onSelect: () => mail.block(them) },
+    { label: t("act.spam"), symbol: "exclamationmark.octagon", onSelect: () => mail.spam(them) },
     {
       label: t("act.trash"),
       symbol: "trash",
       destructive: true,
       shortcut: "backspace",
-      onSelect: () => mail.trash(id),
+      onSelect: () => mail.trash(them),
     },
   ];
 }
@@ -78,8 +81,8 @@ export function messageItems(message: Message): MenuItem[] {
 /** The menu bar follows the language and what is open. */
 export const menuBar = () =>
   effect(() => {
-    const thread = mail.conversation()?.thread;
-    const none = !thread;
+    const them = mail.inHand();
+    const none = !mail.conversation();
     Menu.setApplicationMenu([
       { label: t("menu.app"), submenu: [{ label: t("settings…"), shortcut: "mod+,", onSelect: () => openSettings() }] },
       {
@@ -112,7 +115,7 @@ export const menuBar = () =>
           { label: t("act.replyAll"), shortcut: "mod+shift+r", disabled: none, onSelect: () => answer(true) },
           { label: t("act.forward"), shortcut: "mod+shift+f", disabled: none, onSelect: () => forward() },
           line,
-          ...(thread ? threadItems(thread, true).map(plain) : [{ label: t("act.done"), disabled: true }]),
+          ...(them.length ? threadItems(them, !none).map(plain) : [{ label: t("act.done"), disabled: true }]),
         ],
       },
       {

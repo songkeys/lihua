@@ -28,22 +28,26 @@ export function commands(): Choice[] {
   const add = (group: string, id: string, label: string, icon: IconName, run: () => void, shortcut?: string) =>
     out.push({ id, label, icon, shortcut, group, keywords: english(id), run });
 
-  const thread = mail.conversation()?.thread;
-  if (thread) {
-    const here = t("palette.thread");
-    const filed = thread.place !== "inbox" && thread.place !== "later";
-    if (filed) add(here, "moveToInbox", t("act.inbox"), "inbox", () => mail.toInbox());
+  const open = mail.conversation();
+  const them = mail.inHand();
+  if (them.length) {
+    const here = open ? t("palette.thread") : t("several", { count: them.length });
+    if (them.every(mail.filed)) add(here, "moveToInbox", t("act.inbox"), "inbox", () => mail.toInbox());
     else {
       add(here, "done", t("act.done"), "check", () => mail.finish(), "e");
       add(here, "later", t("act.later…"), "clock", () => askLater(), "h");
     }
-    add(here, "reply", t("act.reply"), "reply", () => answer(false), "r");
-    add(here, "replyAll", t("act.replyAll"), "reply-all", () => answer(true), "shift+r");
-    add(here, "forward", t("act.forward"), "forward", () => forward(), "f");
-    add(here, "pin", t(thread.pinned ? "act.unpin" : "act.pin"), "pin", () => mail.togglePin(), "p");
-    add(here, "mute", t(thread.muted ? "act.unmute" : "act.mute"), "bell-off", () => mail.toggleMute());
-    add(here, "unread", t(thread.unread ? "act.read" : "act.unread"), "mail", () => mail.toggleRead(), "u");
-    const message = mail.conversation()!.messages.findLast((m) => !m.outgoing);
+    if (open) {
+      add(here, "reply", t("act.reply"), "reply", () => answer(false), "r");
+      add(here, "replyAll", t("act.replyAll"), "reply-all", () => answer(true), "shift+r");
+      add(here, "forward", t("act.forward"), "forward", () => forward(), "f");
+    }
+    const [pinned, muted] = [them.every((one) => one.pinned), them.every((one) => one.muted)];
+    const unread = them.some((one) => one.unread);
+    add(here, "pin", t(pinned ? "act.unpin" : "act.pin"), "pin", () => mail.togglePin(), "p");
+    add(here, "mute", t(muted ? "act.unmute" : "act.mute"), "bell-off", () => mail.toggleMute());
+    add(here, "unread", t(unread ? "act.read" : "act.unread"), "mail", () => mail.toggleRead(), "u");
+    const message = open?.messages.findLast((m) => !m.outgoing);
     if (message) add(here, "original", t("act.original"), "newspaper", () => openOriginal(message));
     if (message?.unsubscribe) add(here, "unsubscribe", t("act.unsubscribe"), "mail-x", () => unsubscribe(message));
     add(here, "block", t("act.block"), "ban", () => mail.block());

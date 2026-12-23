@@ -5,7 +5,7 @@ import { type TranslationKey, t } from "nsh/i18n";
 import { accounts, agents, attempt, mailbox, removeAccount, settings } from "../src/mail";
 import { type Account, type Agent, engine, type Level, type Settings } from "../src/native";
 import { type Appearance, appearance, type Language, language, setAppearance, setLanguage } from "../src/prefs";
-import { ago } from "../src/text";
+import { ago, trouble } from "../src/text";
 import { type Section, section, settingsOpen, signingIn } from "../src/windows";
 import { Button, IconButton } from "../ui/Button";
 import { Field, Group, Setting } from "../ui/Form";
@@ -178,7 +178,7 @@ function AccountCard(props: { account: Account }) {
   const edit = (what: Partial<Account>) => attempt(() => engine.updateAccount({ ...account(), ...what }));
   const colors = [0, 1, 2, 3, 4, 5];
   return (
-    <Group note={account().error ?? undefined}>
+    <Group note={account().error ? trouble(account().error!) : undefined}>
       <View
         role="button"
         accessibilityLabel={account().email}
@@ -376,6 +376,7 @@ const shortcuts: [string, TranslationKey][][] = [
     ["p", "act.pin"],
     ["u", "act.unread"],
     ["backspace", "act.trash"],
+    ["shift+j", "keys.several"],
   ],
   [
     ["r", "act.reply"],

@@ -21,7 +21,7 @@ import {
   type Thread,
   type View,
 } from "./native";
-import { clock, day, daysAgo, month, when } from "./text";
+import { clock, day, daysAgo, month, spaced, when } from "./text";
 
 export type Page = View | "drafts" | "activity";
 
@@ -96,6 +96,9 @@ export const thrown = new Set<string>();
 const limit = signal(PAGE);
 
 export const selected = signal<string | null>(null);
+const none: ReadonlySet<string> = new Set();
+/** Threads picked to be dealt with at once: several, or none. */
+const picked = signal(none);
 /** The draft to bring into view in the open conversation; heard every time it is set. */
 export const sought = signal<string | null>(null, { equals: false });
 export const conversation = stored<Conversation | null>(null);
@@ -137,6 +140,14 @@ export const rows = computed<Row[]>(() => {
       return dated(threads(), (thread) => thread.date);
   }
 });
+
+/** The threads that were picked, in the order of the list. */
+export const picks = computed<Thread[]>(() =>
+  picked().size ? rows().flatMap((row) => ("thread" in row && picked().has(row.id) ? [row.thread] : [])) : [],
+);
+
+/** Whether a row is the open one, or among those that were picked. */
+export const isOn = (id: string) => (picked().size ? picked().has(id) : selected() === id);
 
 /** Threads under the days they belong to, months once they are old. */
 function dated(threads: Thread[], at: (thread: Thread) => number | null) {
@@ -197,7 +208,7 @@ export function load() {
 
 /** Loads the open conversation. */
 function read(id: string | null) {
-  if (!id || id === FOLD || id.startsWith("dft_")) return conversation.set(null);
+  if (!id || id === FOLD || picked().size || drafts().some((draft) => draft.id === id)) return conversation.set(null);
   try {
     conversation.set(engine.thread(id));
   } catch {
@@ -221,9 +232,11 @@ export function more() {
 
 let reading: ReturnType<typeof setTimeout> | undefined;
 
-/** Opens a thread, at one of its drafts if that is what is sought, and marks it read once it had a moment to be seen. */
+/** Opens a thread, at one of its drafts if that is what is sought, or a draft by itself. A thread is marked read once it had a moment to be seen. */
 export function select(id: string | null, draft: string | null = null) {
+  anchor = null;
   batch(() => {
+    picked.set(none);
     selected.set(id);
     read(id);
     sought.set(draft);
@@ -234,12 +247,55 @@ export function select(id: string | null, draft: string | null = null) {
   }
 }
 
+/** Where a range of picked threads began. */
+let anchor: string | null = null;
+
+const threadIds = () => rows().flatMap((row) => ("thread" in row ? [row.id] : []));
+
+/** Takes several threads in hand; one alone is simply opened. */
+function pick(ids: string[], last: string | null) {
+  if (ids.length < 2) return select(ids[0] ?? null);
+  clearTimeout(reading);
+  batch(() => {
+    picked.set(new Set(ids));
+    selected.set(last);
+    conversation.set(null);
+  });
+}
+
+/** Picks a thread beside what is open or picked already, or puts it back. */
+export function pickAlso(id: string) {
+  const ids = new Set(picked().size ? picked() : threadIds().filter((other) => other === selected()));
+  if (!ids.delete(id)) ids.add(id);
+  pick([...ids], id);
+  anchor = id;
+}
+
+/** Picks everything from where the range began to this thread. */
+export function pickTo(id: string) {
+  const all = threadIds();
+  const from = all.indexOf(anchor ?? selected() ?? "");
+  const to = all.indexOf(id);
+  if (from < 0) return select(id);
+  pick(all.slice(Math.min(from, to), Math.max(from, to) + 1), id);
+  anchor = all[from];
+}
+
+/** Moves the end of the range by one. */
+export function stretch(by: number) {
+  const all = threadIds();
+  const next = all[all.indexOf(selected() ?? "") + by];
+  if (next) pickTo(next);
+}
+
+export const pickAll = () => pick(threadIds(), selected());
+
 export function go(to: Page) {
   batch(() => {
     page.set(to);
     query.set(null);
     limit.set(PAGE);
-    selected.set(null);
+    select(null);
     load();
   });
 }
@@ -257,6 +313,7 @@ export function onlyAccount(id: string | null) {
   batch(() => {
     account.set(account() === id ? null : id);
     limit.set(PAGE);
+    if (picked().size) select(null);
     load();
   });
 }
@@ -264,7 +321,7 @@ export function onlyAccount(id: string | null) {
 export function search(text: string | null) {
   batch(() => {
     query.set(text);
-    selected.set(null);
+    select(null);
     load();
   });
 }
@@ -346,53 +403,53 @@ const settle = () =>
     delete: { type: "easeOut", property: "opacity", duration: 140 },
   });
 
-/** What an action works on: the thread it names, or the one that is open. */
-const target = (id?: string) => id ?? conversation()?.thread.id;
+/** Whether a thread is out of the way, so that what is left to do is to bring it back. */
+export const filed = ({ place }: Thread) => place !== "inbox" && place !== "later";
 
-/** Moves a thread somewhere else and goes on to the next one. Gives the batch that takes it back. */
-export function put(change: Change, id = target()) {
-  if (!id) return null;
-  const next = id === selected() ? neighbour(id) : selected();
+/** What an action works on unless it is told: the threads that were picked, or the open one. */
+export const inHand = () => (picked().size ? picks() : conversation() ? [conversation()!.thread] : []);
+
+/** Moves threads somewhere else and goes on to the next one. Gives the batch that takes it back. */
+export function put(change: Change, them = inHand()) {
+  if (!them.length) return null;
+  const ids = them.map((thread) => thread.id);
+  const next = ids.length > 1 ? null : ids[0] === selected() ? neighbour(ids[0]) : selected();
   let made: string | null = null;
   settle();
   batch(() => {
     const work = () => {
-      const outcome = engine.act(change, [id]);
+      const outcome = engine.act(change, ids);
       made = outcome.batch;
       return outcome;
     };
-    if (attempt(work) && id !== next) select(next);
+    if (attempt(work) && ids[0] !== next) select(next);
   });
   return made;
 }
 
-function file(change: Change, said: string, id?: string) {
-  const made = put(change, id);
-  if (made) offer(said, () => revert(made));
+function file(change: Change, said: string, them = inHand()) {
+  const made = put(change, them);
+  if (made) offer(them.length > 1 ? t(`did.${change.to}`, { count: them.length }) : said, () => revert(made));
 }
 
-export const finish = (id?: string) => file({ to: "done" }, t("said.done"), id);
-export const toInbox = (id?: string) => file({ to: "inbox" }, t("said.inbox"), id);
-export const trash = (id?: string) => file({ to: "trash" }, t("said.trash"), id);
-export const spam = (id?: string) => file({ to: "spam" }, t("said.spam"), id);
-export const later = (until: number | null, id?: string) =>
-  file({ to: "later", until }, until ? t("said.later", { day: day(until) }) : t("said.someday"), id);
+export const finish = (them?: Thread[]) => file({ to: "done" }, t("said.done"), them);
+export const toInbox = (them?: Thread[]) => file({ to: "inbox" }, t("said.inbox"), them);
+export const trash = (them?: Thread[]) => file({ to: "trash" }, t("said.trash"), them);
+export const spam = (them?: Thread[]) => file({ to: "spam" }, t("said.spam"), them);
+export const later = (until: number | null, them?: Thread[]) =>
+  file({ to: "later", until }, until ? t("said.later", { day: day(until, true) }) : t("said.someday"), them);
 
-/** Changes a thread where it is. */
-function mark(change: Change, id = target()) {
-  if (id) attempt(() => engine.act(change, [id]));
+/** Changes threads where they are. */
+function mark(change: Change, them: Thread[]) {
+  const ids = them.map((thread) => thread.id);
+  if (ids.length) attempt(() => engine.act(change, ids));
 }
 
-const find = (id = target()) =>
-  conversation()?.thread.id === id
-    ? conversation()!.thread
-    : [...threads(), ...machines()].find((thread) => thread.id === id);
-
-export const togglePin = (id?: string) => mark({ to: find(id)?.pinned ? "unpin" : "pin" }, id);
-export const toggleMute = (id?: string) => mark({ to: find(id)?.muted ? "unmute" : "mute" }, id);
-export function toggleRead(id?: string) {
+export const togglePin = (them = inHand()) => mark({ to: them.every((one) => one.pinned) ? "unpin" : "pin" }, them);
+export const toggleMute = (them = inHand()) => mark({ to: them.every((one) => one.muted) ? "unmute" : "mute" }, them);
+export function toggleRead(them = inHand()) {
   clearTimeout(reading);
-  mark({ to: find(id)?.unread ? "read" : "unread" }, id);
+  mark({ to: them.some((one) => one.unread) ? "read" : "unread" }, them);
 }
 
 /** Clears a part of the inbox at once: what machines sent, or what is older than two weeks. Pinned threads stay. */
@@ -410,16 +467,27 @@ export const toggleMachines = () => {
   machinesOpen.update((open) => !open);
 };
 
-function decide(change: "welcome" | "block", id?: string) {
-  const thread = find(id);
-  if (!thread) return;
-  const next = neighbour(thread.id);
+function decide(change: "welcome" | "block", them = inHand()) {
+  if (!them.length) return;
+  const [{ id, address, senders }] = them;
+  const addresses = [...new Set(them.map((thread) => thread.address))];
+  const next = them.length > 1 ? null : neighbour(id);
+  const made: string[] = [];
   settle();
-  const said = t(change === "welcome" ? "said.welcome" : "said.block", { name: thread.senders[0] || thread.address });
-  if (attempt(() => engine[change](thread.address), said)) select(next);
+  const done = attempt(() => {
+    for (const address of addresses) {
+      const { batch } = engine[change](address);
+      if (batch) made.push(batch);
+    }
+  });
+  if (!done || !made.length) return;
+  const count = addresses.length;
+  const said = count > 1 ? t(`did.${change}`, { count }) : spaced(t(`said.${change}`, { name: senders[0] || address }));
+  offer(said, () => made.forEach(revert));
+  select(next);
 }
-export const welcome = (id?: string) => decide("welcome", id);
-export const block = (id?: string) => decide("block", id);
+export const welcome = (them?: Thread[]) => decide("welcome", them);
+export const block = (them?: Thread[]) => decide("block", them);
 
 /** Removes an account and its mail from this machine. Without any, the app greets as on its first day. */
 export function removeAccount(id: string) {

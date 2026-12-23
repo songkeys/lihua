@@ -1,29 +1,46 @@
+import type { JSX } from "nsh";
 import { Scroll, signal, Text, View } from "nsh";
 import { Menu } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { askLater } from "../src/later";
-import { reply } from "../src/letters";
-import { accountOf, conversation, finish, toggleMute, togglePin, toInbox } from "../src/mail";
+import { reply, sentOff } from "../src/letters";
+import {
+  accountOf,
+  conversation,
+  drafts,
+  filed,
+  finish,
+  picks,
+  selected,
+  toggleMute,
+  togglePin,
+  toInbox,
+} from "../src/mail";
 import { threadItems } from "../src/menus";
-import type { Conversation } from "../src/native";
+import type { Conversation, Draft } from "../src/native";
 import { openOriginal, original, unsubscribe } from "../src/reader";
 import { moment } from "../src/text";
 import { Button, IconButton } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { Desk } from "./Desk";
 import { DraftCard } from "./DraftCard";
+import { DraftView } from "./DraftView";
 import { MessageView } from "./MessageView";
 import { Original } from "./Original";
 import { Postmark } from "./Postmark";
 import { ReplyBar } from "./ReplyBar";
 import { Code } from "./rows";
+import { Several } from "./Several";
 import { Trace } from "./Trace";
 
 export function Reader() {
+  const draft = () => drafts().find((d) => d.id === selected());
   return (
     <View class="min-w-0 flex-1 bg-background">
       <If when={!conversation()}>
-        <Desk />
+        <If when={draft()} else={picks().length ? <Several threads={picks()} /> : <Desk />}>
+          {(draft) => <Alone draft={draft()} />}
+        </If>
       </If>
       <Each of={conversation() ? [conversation()!] : []} key={(open) => open.thread.id}>
         {(open) => <Letters open={open()} />}
@@ -44,6 +61,44 @@ function Letters(props: { open: Conversation }) {
   );
 }
 
+/** The column letters are read in. */
+const Sheet = (props: { children: JSX.Element }) => (
+  <Scroll class="flex-1" contentClass="items-center px-10 pt-3 pb-10" fadingEdgeLength={{ start: 10, end: 28 }}>
+    <View class="w-full max-w-[680px]">{props.children}</View>
+  </Scroll>
+);
+
+const Subject = (props: { of: string }) => (
+  <Text class="select-text font-letter text-2xl font-semibold text-foreground">{props.of || t("draft.untitled")}</Text>
+);
+
+/** The account a letter is in. */
+const Account = (props: { id: string }) => (
+  <>
+    <View class={`size-1.5 rounded-full bg-account-${(accountOf(props.id)?.color ?? 0) + 1}`} />
+    <Text class="text-xs text-faint">{accountOf(props.id)?.label}</Text>
+  </>
+);
+
+/** A draft by itself: it answers nothing, or was picked among the drafts. */
+function Alone(props: { draft: Draft }) {
+  const draft = () => props.draft;
+  return (
+    <View class="flex-1">
+      <View class="h-[52px] shrink-0" desktop={{ windowDrag: true }} />
+      <Sheet>
+        <Subject of={draft().subject} />
+        <View class="mt-2 mb-5 flex-row items-center gap-1.5">
+          <Account id={draft().accountId} />
+        </View>
+        <If when={draft().state === "waiting"} else={<DraftView draft={draft()} first />}>
+          <DraftCard draft={draft()} />
+        </If>
+      </Sheet>
+    </View>
+  );
+}
+
 function Conversed(props: { open: Conversation }) {
   const thread = () => props.open.thread;
   const messages = () => props.open.messages;
@@ -51,7 +106,9 @@ function Conversed(props: { open: Conversation }) {
   const list = () => messages().findLast((m) => m.kind === "newsletter" && m.unsubscribe);
   const page = () => messages().findLast((m) => m.kind !== "person" && m.designed);
   // A draft that is being changed is in the composer, not twice on the page.
-  const waiting = () => props.open.drafts.filter((draft) => draft.state === "waiting" && draft.id !== reply()?.id());
+  const written = () => drafts().filter((draft) => draft.threadId === thread().id && draft.id !== reply()?.id());
+  const waiting = () => written().filter((draft) => draft.state === "waiting");
+  const leaving = () => written().filter((draft) => draft.kind === "reply" && sentOff(draft));
   // What was read already waits as one line each, up to the newest message.
   const folded = signal(
     new Set(
@@ -68,72 +125,72 @@ function Conversed(props: { open: Conversation }) {
     });
   return (
     <View class="flex-1">
-      <Scroll class="flex-1" contentClass="items-center px-10 pt-3 pb-10" fadingEdgeLength={{ start: 10, end: 28 }}>
-        <View class="w-full max-w-[680px]">
-          <View class="flex-row items-start gap-4">
-            <View class="flex-1">
-              <Text class="select-text font-letter text-2xl font-semibold text-foreground">
-                {thread().subject || t("draft.untitled")}
-              </Text>
-              <View class="mt-2 flex-row items-center gap-1.5">
-                <View class={`size-1.5 rounded-full bg-account-${(accountOf(thread().accountId)?.color ?? 0) + 1}`} />
-                <Text class="text-xs text-faint">{accountOf(thread().accountId)?.label}</Text>
-                <If when={thread().laterUntil}>
-                  <Text class="text-xs text-faint">· {t("later.back", { time: moment(thread().laterUntil!) })}</Text>
-                </If>
-                <If when={list()}>
-                  {(message) => (
-                    <If
-                      when={!props.open.activity.some((a) => a.verb === "unsubscribe")}
-                      else={<Text class="ml-1 text-xs text-faint">{t("unsubscribed")}</Text>}
-                    >
-                      <Aside label={t("act.unsubscribe")} onPress={() => void unsubscribe(message())} />
-                    </If>
-                  )}
-                </If>
-                <If when={page()}>
-                  {(message) => <Aside label={t("act.original")} onPress={() => openOriginal(message())} />}
-                </If>
-                <If when={thread().code}>
-                  <View class="ml-1">
-                    <Code code={thread().code!} />
-                  </View>
-                </If>
-              </View>
+      <Sheet>
+        <View class="flex-row items-start gap-4">
+          <View class="flex-1">
+            <Subject of={thread().subject} />
+            <View class="mt-2 flex-row items-center gap-1.5">
+              <Account id={thread().accountId} />
+              <If when={thread().laterUntil}>
+                <Text class="text-xs text-faint">
+                  · {t("later.back", { time: moment(thread().laterUntil!, true) })}
+                </Text>
+              </If>
+              <If when={list()}>
+                {(message) => (
+                  <If
+                    when={!props.open.activity.some((a) => a.verb === "unsubscribe")}
+                    else={<Text class="ml-1 text-xs text-faint">{t("unsubscribed")}</Text>}
+                  >
+                    <Aside label={t("act.unsubscribe")} onPress={() => void unsubscribe(message())} />
+                  </If>
+                )}
+              </If>
+              <If when={page()}>
+                {(message) => <Aside label={t("act.original")} onPress={() => openOriginal(message())} />}
+              </If>
+              <If when={thread().code}>
+                <View class="ml-1">
+                  <Code code={thread().code!} />
+                </View>
+              </If>
             </View>
-            <If when={thread().place === "done"}>
-              <Postmark
-                at={props.open.activity.find((a) => a.verb === "done" && !a.undone)?.at ?? thread().date}
-                label={t("page.done")}
-                class="-mt-2"
-              />
-            </If>
           </View>
-          <If when={thread().note}>
-            <View class="mt-4 flex-row gap-2.5 rounded-[10px] bg-agent-soft px-3 py-2.5">
-              <Icon name="bot" class="mt-px tint-agent" />
-              <Text class="select-text flex-1 text-sm text-foreground">{thread().note!.text}</Text>
-              <Text class="text-xs/[18px] text-agent">{thread().note!.agent ?? t("you")}</Text>
-            </View>
+          <If when={thread().place === "done"}>
+            <Postmark
+              at={props.open.activity.find((a) => a.verb === "done" && !a.undone)?.at ?? thread().date}
+              label={t("page.done")}
+              class="-mt-2"
+            />
           </If>
-          <View class="mt-5">
-            <Each of={messages()} key={(message) => message.id}>
-              {(message, index) => (
-                <MessageView
-                  message={message()}
-                  first={index() === 0}
-                  open={!folded().has(message().id)}
-                  onToggle={messages().length > 1 ? () => toggle(message().id) : undefined}
-                />
-              )}
-            </Each>
-          </View>
-          <Each of={waiting()} key={(draft) => draft.id}>
-            {(draft) => <DraftCard draft={draft()} />}
-          </Each>
-          <Trace activity={props.open.activity} />
         </View>
-      </Scroll>
+        <If when={thread().note}>
+          <View class="mt-4 flex-row gap-2.5 rounded-[10px] bg-agent-soft px-3 py-2.5">
+            <Icon name="bot" class="mt-px tint-agent" />
+            <Text class="select-text flex-1 text-sm text-foreground">{thread().note!.text}</Text>
+            <Text class="text-xs/[18px] text-agent">{thread().note!.agent ?? t("you")}</Text>
+          </View>
+        </If>
+        <View class="mt-5">
+          <Each of={messages()} key={(message) => message.id}>
+            {(message, index) => (
+              <MessageView
+                message={message()}
+                first={index() === 0}
+                open={!folded().has(message().id)}
+                onToggle={messages().length > 1 ? () => toggle(message().id) : undefined}
+              />
+            )}
+          </Each>
+        </View>
+        <Each of={leaving()} key={(draft) => draft.id}>
+          {(draft) => <DraftView draft={draft()} />}
+        </Each>
+        <Each of={waiting()} key={(draft) => draft.id}>
+          {(draft) => <DraftCard draft={draft()} />}
+        </Each>
+        <Trace activity={props.open.activity} />
+      </Sheet>
       <ReplyBar open={props.open} />
     </View>
   );
@@ -150,7 +207,6 @@ function Aside(props: { label: string; onPress: () => void }) {
 
 function Bar(props: { open: Conversation }) {
   const thread = () => props.open.thread;
-  const filed = () => thread().place !== "inbox" && thread().place !== "later";
   return (
     <View class="h-[52px] shrink-0 flex-row items-center gap-1 px-3" desktop={{ windowDrag: true }}>
       <View class="flex-1" />
@@ -164,9 +220,16 @@ function Bar(props: { open: Conversation }) {
       <If when={thread().muted}>
         <IconButton icon="bell-off" label={t("act.unmute")} on onPress={() => toggleMute()} />
       </If>
-      <IconButton icon="ellipsis" label={t("act.more")} onPress={() => void Menu.popup(threadItems(thread(), true))} />
+      <IconButton
+        icon="ellipsis"
+        label={t("act.more")}
+        onPress={() => void Menu.popup(threadItems([thread()], true))}
+      />
       <View class="mx-1 h-4 w-px bg-border" />
-      <If when={!filed()} else={<Button kind="quiet" icon="inbox" label={t("act.inbox")} onPress={() => toInbox()} />}>
+      <If
+        when={!filed(thread())}
+        else={<Button kind="quiet" icon="inbox" label={t("act.inbox")} onPress={() => toInbox()} />}
+      >
         <Button kind="quiet" icon="clock" label={t("act.later")} shortcut="h" onPress={() => askLater()} />
         <Button
           kind="quiet"

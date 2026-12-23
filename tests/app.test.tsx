@@ -24,6 +24,18 @@ test("a letter is filed by key, and taken back", async () => {
   expect(placeOf("Come to Beijing")).toBe("inbox");
 });
 
+test("several letters are filed in one go, and taken back in one", async () => {
+  const app = await start();
+  await app.press("text:Come to Beijing >> nth=0");
+  for (let i = 0; i < 2; i++) await app.keyboard.press("shift+j");
+  await app.keyboard.press("e");
+  const done = () => engine.threads({ view: "done", account: null, limit: 100 }).length;
+  const filed = done();
+  expect(app.shows("text:3 done")).toBe(true);
+  await app.keyboard.press("z");
+  expect(done()).toBe(filed - 3);
+});
+
 test("the list's keys rest while a reply is written", async () => {
   const app = await start();
   await app.press("text:Table manners (urgent) >> nth=0");
