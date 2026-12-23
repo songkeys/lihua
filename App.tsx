@@ -9,8 +9,10 @@ import { ThreadList } from "./components/ThreadList";
 import { bindKeys } from "./src/keys";
 import { lookAround, mailbox, start } from "./src/mail";
 import { menuBar } from "./src/menus";
+import { loadPrefs } from "./src/prefs";
 import { Toaster } from "./ui/Toast";
 import { LetterWindows } from "./windows/LetterWindow";
+import { SettingsWindow } from "./windows/SettingsWindow";
 
 function Main() {
   bindKeys();
@@ -29,10 +31,12 @@ function Main() {
       <Palette />
       <Toaster />
       <LetterWindows />
+      <SettingsWindow />
     </View>
   );
 }
 
+await loadPrefs();
 start();
 if (!mailbox()) lookAround();
 

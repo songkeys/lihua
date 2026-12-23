@@ -177,3 +177,58 @@ empty.drafts: { en: No drafts, zh: 没有草稿 }
 empty.sent: { en: Nothing sent yet, zh: 还没有寄出过信 }
 empty.spam: { en: No spam, zh: 没有垃圾邮件 }
 empty.trash: { en: The trash is empty, zh: 废纸篓是空的 }
+
+settings.general: { en: General, zh: 通用 }
+settings.accounts: { en: Accounts, zh: 账户 }
+settings.agents: { en: Agents, zh: Agent }
+settings.shortcuts: { en: Shortcuts, zh: 快捷键 }
+settings.system: { en: Same as the system, zh: 跟随系统 }
+settings.appearance: { en: Appearance, zh: 外观 }
+settings.light: { en: Light, zh: 浅色 }
+settings.dark: { en: Dark, zh: 深色 }
+settings.language: { en: Language, zh: 语言 }
+settings.off: { en: "Off", zh: 关闭 }
+settings.seconds: { en: "%{count} seconds", zh: "%{count} 秒" }
+settings.undoSend: { en: Take back a sent letter, zh: 发出后可撤回 }
+settings.undoSend.note: { en: How long a letter waits before it leaves, zh: 信在真正寄出前等多久 }
+settings.screener: { en: Screen new senders, zh: 拦下陌生发件人 }
+settings.screener.note: { en: "People who write for the first time wait until you let them in", zh: 第一次来信的人，等你放行后才进收件箱 }
+settings.images: { en: Load pictures from the internet, zh: 加载网络图片 }
+settings.images.note: { en: Senders can see when you open a letter that has them, zh: 加载后，对方能知道你何时打开了邮件 }
+
+level.off: { en: Nothing, zh: 不允许 }
+level.read: { en: Read, zh: 只读 }
+level.triage: { en: Read and sort, zh: 读取和整理 }
+level.draft: { en: "Read, sort and draft", zh: 读取、整理和起草 }
+level.send: { en: Send as well, zh: 可以直接发送 }
+level.off.note: { en: They cannot open your mail, zh: 完全不能访问邮件 }
+level.read.note: { en: They can read and search, zh: 能看、能搜，不能改动 }
+level.triage.note: { en: "They can also file mail as Done or Later. You can undo all of it", zh: 还能处理、推迟邮件，都可以撤销 }
+level.draft.note: { en: They can also write letters. None leaves without your word, zh: 还能起草信件，但不经你点头不会寄出 }
+level.send.note: { en: They can also send to people you have written to before, zh: 还能直接给你写过信的人发信 }
+
+agents.on: { en: Let agents work with this mail, zh: 允许 Agent 使用这个邮箱 }
+agents.on.note: { en: "Through the lihua command, on this computer only", zh: 只在这台电脑上，通过 lihua 命令 }
+agents.level: { en: What they may do, zh: 允许做什么 }
+agents.known: { en: Agents seen here, zh: 来过的 Agent }
+agents.seen: { en: "%{ago}, %{count} changes this week", zh: "%{ago}来过，本周改动 %{count} 次" }
+agents.forget: { en: Forget This Agent, zh: 移除这个 Agent }
+agents.connect: { en: Connect an agent, zh: 接入 Agent }
+agents.connect.note: { en: Run one of these in a terminal. Any agent that can run commands or speaks MCP will do, zh: 在终端里运行其中一条。能执行命令或支持 MCP 的 Agent 都可以 }
+agents.skill: { en: "Claude Code, Codex and others", zh: Claude Code、Codex 等 }
+agents.mcp: { en: Over MCP, zh: 通过 MCP }
+
+account.add…: { en: Add Account…, zh: 添加账户… }
+account.local: { en: "A sample: its letters go nowhere", zh: 示例账户，不会真的收发 }
+account.remove: { en: Remove Account…, zh: 移除账户… }
+account.label: { en: Label, zh: 显示名称 }
+account.name: { en: Your name on letters, zh: 信上的署名 }
+account.color: { en: Color, zh: 颜色 }
+account.signature: { en: Signature, zh: 签名 }
+account.agents: { en: Agents may, zh: Agent 权限上限 }
+account.agents.note: { en: "At most this, for this account", zh: 对这个账户，最多到这一步 }
+
+keys.next: { en: Next, zh: 下一封 }
+keys.previous: { en: Previous, zh: 上一封 }
+keys.send: { en: "Send, or approve a draft", zh: 发送，或批准草稿 }
+keys.machines: { en: Show mail from machines, zh: 展开机器来信 }

@@ -65,7 +65,7 @@ export const menuBar = () =>
     const thread = mail.conversation()?.thread;
     const none = !thread;
     Menu.setApplicationMenu([
-      { label: t("menu.app"), submenu: [{ label: t("settings…"), shortcut: "mod+,", onSelect: openSettings }] },
+      { label: t("menu.app"), submenu: [{ label: t("settings…"), shortcut: "mod+,", onSelect: () => openSettings() }] },
       {
         label: t("menu.file"),
         submenu: [

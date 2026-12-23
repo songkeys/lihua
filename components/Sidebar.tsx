@@ -1,8 +1,7 @@
 import { Text, View } from "nsh";
 import { t } from "nsh/i18n";
 import { account, accounts, agents, counts, go, onlyAccount, page, type Page, query, settings } from "../src/mail";
-import { openSettings } from "../src/windows";
-import { activityOpen } from "../src/windows";
+import { activityOpen, openSettings } from "../src/windows";
 import { IconButton } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import type { IconName } from "../ui/icons";
@@ -89,7 +88,7 @@ export function Sidebar() {
             {settings().agents ? String(agents().length || "") : t("agents.off")}
           </Text>
         </View>
-        <IconButton icon="settings" label={t("settings")} shortcut="mod+," onPress={openSettings} />
+        <IconButton icon="settings" label={t("settings")} shortcut="mod+," onPress={() => openSettings()} />
       </View>
     </View>
   );

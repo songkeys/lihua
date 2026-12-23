@@ -1,0 +1,342 @@
+import { Clipboard, Scroll, Text, View } from "nsh";
+import { Menu, Window } from "nsh/desktop";
+import { type TranslationKey, t } from "nsh/i18n";
+import { accounts, agents, attempt, settings } from "../src/mail";
+import { type Account, type Agent, engine, type Level, type Settings } from "../src/native";
+import { type Appearance, appearance, type Language, language, setAppearance, setLanguage } from "../src/prefs";
+import { ago } from "../src/text";
+import { addingAccount, type Section, section, settingsOpen } from "../src/windows";
+import { Button, IconButton } from "../ui/Button";
+import { Field, Group, Setting } from "../ui/Form";
+import { Icon } from "../ui/Icon";
+import type { IconName } from "../ui/icons";
+import { Key } from "../ui/Key";
+import { Select } from "../ui/Select";
+import { Switch } from "../ui/Switch";
+import { toast } from "../ui/Toast";
+
+const sections: [Section, IconName][] = [
+  ["general", "settings"],
+  ["accounts", "mail"],
+  ["agents", "bot"],
+  ["shortcuts", "keyboard"],
+];
+
+export function SettingsWindow() {
+  return (
+    <Window
+      id="settings"
+      open={settingsOpen()}
+      onOpenChange={(e) => settingsOpen.set(e.open)}
+      title={t("settings")}
+      titleBar={{ style: "hidden", height: 52, controlsOffset: { x: 20, y: 19 } }}
+      defaultSize={{ width: 760, height: 560 }}
+      minSize={{ width: 680, height: 440 }}
+      backdrop="sidebar"
+    >
+      <View class="flex-1 flex-row bg-glass">
+        <View class="w-[184px] shrink-0 gap-0.5 px-2.5 pt-[52px]" desktop={{ windowDrag: true }}>
+          <Each of={sections}>
+            {(entry) => {
+              const [id, icon] = entry();
+              const on = () => section() === id;
+              return (
+                <View
+                  role="tab"
+                  accessibilityLabel={t(`settings.${id}`)}
+                  accessibilityState={{ selected: on() }}
+                  onPress={() => section.set(id)}
+                  class={`h-[30px] flex-row items-center gap-2.5 rounded-[8px] px-2.5 ${on() ? "bg-glass-selected" : "hover:bg-glass-hover"}`}
+                >
+                  <Icon name={icon} class={on() ? "tint-foreground" : ""} />
+                  <Text class={`text-sm text-foreground ${on() ? "font-medium" : ""}`}>{t(`settings.${id}`)}</Text>
+                </View>
+              );
+            }}
+          </Each>
+        </View>
+        <View class="min-w-0 flex-1 py-2 pr-2">
+          <View class="flex-1 overflow-hidden rounded-[14px] bg-background shadow-sm ring-1 ring-border">
+            <View class="h-[52px] shrink-0 justify-center px-7" desktop={{ windowDrag: true }}>
+              <Text class="font-letter text-xl font-semibold text-foreground">{t(`settings.${section()}`)}</Text>
+            </View>
+            <Scroll class="flex-1" contentClass="gap-6 px-7 pt-2 pb-8" fadingEdgeLength={{ start: 10 }}>
+              {(() => {
+                switch (section()) {
+                  case "general":
+                    return <General />;
+                  case "accounts":
+                    return <Accounts />;
+                  case "agents":
+                    return <Agents />;
+                  case "shortcuts":
+                    return <Shortcuts />;
+                }
+              })()}
+            </Scroll>
+          </View>
+        </View>
+      </View>
+    </Window>
+  );
+}
+
+const change = (what: Partial<Settings>) => attempt(() => engine.setSettings({ ...settings(), ...what }));
+
+function General() {
+  return (
+    <>
+      <Group>
+        <Setting label={t("settings.appearance")}>
+          <Select<Appearance>
+            label={t("settings.appearance")}
+            value={appearance()}
+            onChange={setAppearance}
+            options={[
+              { value: "system", title: t("settings.system") },
+              { value: "light", title: t("settings.light") },
+              { value: "dark", title: t("settings.dark") },
+            ]}
+          />
+        </Setting>
+        <Setting label={t("settings.language")}>
+          <Select<Language>
+            label={t("settings.language")}
+            value={language()}
+            onChange={setLanguage}
+            options={[
+              { value: "system", title: t("settings.system") },
+              { value: "en", title: "English" },
+              { value: "zh", title: "简体中文" },
+            ]}
+          />
+        </Setting>
+      </Group>
+      <Group>
+        <Setting label={t("settings.undoSend")} note={t("settings.undoSend.note")}>
+          <Select
+            label={t("settings.undoSend")}
+            value={String(settings().undoSendSeconds)}
+            onChange={(value) => change({ undoSendSeconds: Number(value) })}
+            options={[0, 5, 10, 20, 30].map((n) => ({
+              value: String(n),
+              title: n ? t("settings.seconds", { count: n }) : t("settings.off"),
+            }))}
+          />
+        </Setting>
+        <Setting label={t("settings.screener")} note={t("settings.screener.note")}>
+          <Switch label={t("settings.screener")} checked={settings().screener} onChange={(screener) => change({ screener })} />
+        </Setting>
+        <Setting label={t("settings.images")} note={t("settings.images.note")}>
+          <Switch
+            label={t("settings.images")}
+            checked={settings().remoteImages}
+            onChange={(remoteImages) => change({ remoteImages })}
+          />
+        </Setting>
+      </Group>
+    </>
+  );
+}
+
+const levels = (): { value: Level; title: string }[] =>
+  (["off", "read", "triage", "draft", "send"] as const).map((level) => ({ value: level, title: t(`level.${level}`) }));
+
+function Accounts() {
+  return (
+    <>
+      <Each of={accounts()} key={(account) => account.id}>
+        {(account) => <AccountCard account={account()} />}
+      </Each>
+      <View class="flex-row">
+        <Button icon="plus" label={t("account.add…")} onPress={() => addingAccount.set(true)} />
+      </View>
+    </>
+  );
+}
+
+function AccountCard(props: { account: Account }) {
+  const account = () => props.account;
+  const edit = (what: Partial<Account>) => attempt(() => engine.updateAccount({ ...account(), ...what }));
+  const colors = [0, 1, 2, 3, 4, 5];
+  return (
+    <Group note={account().error ?? undefined}>
+      <Setting
+        label={account().email}
+        note={account().server ? undefined : t("account.local")}
+        lead={<View class={`size-2.5 rounded-full bg-account-${account().color + 1}`} />}
+      >
+        <IconButton
+          icon="ellipsis"
+          label={t("act.more")}
+          onPress={() =>
+            void Menu.popup([
+              { label: t("account.remove"), destructive: true, onSelect: () => attempt(() => engine.removeAccount(account().id)) },
+            ])
+          }
+        />
+      </Setting>
+      <Setting label={t("account.label")}>
+        <Field label={t("account.label")} value={account().label} onChange={(label) => edit({ label })} class="w-56" />
+      </Setting>
+      <Setting label={t("account.name")}>
+        <Field label={t("account.name")} value={account().name} onChange={(name) => edit({ name })} class="w-56" />
+      </Setting>
+      <Setting label={t("account.color")}>
+        <View class="flex-row gap-2">
+          <Each of={colors}>
+            {(color) => (
+              <View
+                role="radio"
+                accessibilityLabel={`${t("account.color")} ${color() + 1}`}
+                accessibilityState={{ checked: account().color === color() }}
+                onPress={() => edit({ color: color() })}
+                class={`size-5 items-center justify-center rounded-full bg-account-${color() + 1} ${account().color === color() ? "ring-2 ring-foreground/60" : ""}`}
+              />
+            )}
+          </Each>
+        </View>
+      </Setting>
+      <Setting label={t("account.signature")}>
+        <Field
+          multiline
+          label={t("account.signature")}
+          value={account().signature}
+          onChange={(signature) => edit({ signature })}
+          class="w-56"
+        />
+      </Setting>
+      <Setting label={t("account.agents")} note={t("account.agents.note")}>
+        <Select
+          label={t("account.agents")}
+          value={account().agentLevel}
+          options={levels()}
+          onChange={(agentLevel) => edit({ agentLevel })}
+        />
+      </Setting>
+    </Group>
+  );
+}
+
+function Agents() {
+  return (
+    <>
+      <Group>
+        <Setting label={t("agents.on")} note={t("agents.on.note")}>
+          <Switch label={t("agents.on")} checked={settings().agents} onChange={(on) => change({ agents: on })} />
+        </Setting>
+        <Setting label={t("agents.level")} note={t(`level.${settings().agentLevel}.note`)}>
+          <Select
+            label={t("agents.level")}
+            value={settings().agentLevel}
+            disabled={!settings().agents}
+            options={levels().slice(1)}
+            onChange={(agentLevel) => change({ agentLevel })}
+          />
+        </Setting>
+      </Group>
+      <If when={agents().length}>
+        <Group title={t("agents.known")}>
+          <Each of={agents()} key={(agent) => agent.name}>
+            {(agent) => <AgentRow agent={agent()} />}
+          </Each>
+        </Group>
+      </If>
+      <Group title={t("agents.connect")} note={t("agents.connect.note")}>
+        <Command label={t("agents.skill")} command="lihua skill install" />
+        <Command label={t("agents.mcp")} command="claude mcp add lihua -- lihua mcp" />
+      </Group>
+    </>
+  );
+}
+
+function AgentRow(props: { agent: Agent }) {
+  const agent = () => props.agent;
+  return (
+    <Setting
+      label={agent().name}
+      note={t("agents.seen", { ago: ago(agent().lastSeen), count: agent().recent })}
+      lead={<Icon name="bot" class="tint-agent" />}
+    >
+      <Select
+        label={agent().name}
+        value={agent().level}
+        options={levels()}
+        onChange={(level) => attempt(() => engine.agentLevel(agent().name, level))}
+      />
+      <IconButton
+        icon="ellipsis"
+        label={t("act.more")}
+        onPress={() =>
+          void Menu.popup([{ label: t("agents.forget"), onSelect: () => attempt(() => engine.forgetAgent(agent().name)) }])
+        }
+      />
+    </Setting>
+  );
+}
+
+function Command(props: { label: string; command: string }) {
+  return (
+    <Setting label={props.label}>
+      <View
+        role="button"
+        accessibilityLabel={props.command}
+        onPress={() => {
+          void Clipboard.writeText(props.command);
+          toast(t("said.copied", { code: props.command }), undefined, 2500);
+        }}
+        class="h-7 flex-row items-center gap-2 rounded-[8px] border border-border bg-well px-2.5 hover:bg-press"
+      >
+        <Text class="font-mono text-xs text-foreground">{props.command}</Text>
+        <Icon name="copy" class="size-3 tint-faint" />
+      </View>
+    </Setting>
+  );
+}
+
+const shortcuts: [string, TranslationKey][][] = [
+  [
+    ["j", "keys.next"],
+    ["k", "keys.previous"],
+    ["e", "act.done"],
+    ["h", "act.later"],
+    ["z", "undo"],
+    ["p", "act.pin"],
+    ["u", "act.unread"],
+    ["backspace", "act.trash"],
+  ],
+  [
+    ["r", "act.reply"],
+    ["shift+r", "act.replyAll"],
+    ["f", "act.forward"],
+    ["mod+n", "compose"],
+    ["mod+enter", "keys.send"],
+  ],
+  [
+    ["1", "page.inbox"],
+    ["2", "page.later"],
+    ["3", "page.done"],
+    ["4", "page.screener"],
+    ["m", "keys.machines"],
+    ["a", "activity"],
+    ["/", "search"],
+    ["mod+k", "palette"],
+  ],
+];
+
+const Shortcuts = () => (
+  <Each of={shortcuts}>
+    {(group) => (
+      <Group>
+        <Each of={group()}>
+          {(entry) => (
+            <View class="h-9 flex-row items-center border-t border-border first:border-t-0">
+              <Text class="flex-1 text-sm text-foreground">{t(entry()[1])}</Text>
+              <Key shortcut={entry()[0]} />
+            </View>
+          )}
+        </Each>
+      </Group>
+    )}
+  </Each>
+);

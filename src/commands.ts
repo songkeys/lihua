@@ -55,7 +55,7 @@ export function commands(): Choice[] {
   add(app, "undo", t("undo"), "undo-2", () => mail.undo(), "z");
   if (mail.counts().inbox) add(app, "doneOlder", t("command.older"), "check-check", () => mail.finishOlder(14));
   add(app, "activity", t("activity"), "bot", () => activityOpen.set(true), "a");
-  add(app, "settings", t("settings…"), "settings", openSettings, "mod+,");
+  add(app, "settings", t("settings…"), "settings", () => openSettings(), "mod+,");
 
   for (const [page, icon, shortcut] of pages) {
     if (page !== "screener" || mail.settings().screener) {
