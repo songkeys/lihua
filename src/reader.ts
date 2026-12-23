@@ -2,6 +2,7 @@
 import { openUrl, signal } from "nsh";
 import { t } from "nsh/i18n";
 import { complain, toast } from "../ui/Toast";
+import { composeTo } from "./letters";
 import { engine, type Message } from "./native";
 import { nameOf } from "./text";
 
@@ -13,13 +14,17 @@ export function openOriginal(message: Message) {
 }
 
 export function openLink(url: string) {
-  void openUrl(url);
+  if (url.startsWith("mailto:")) composeTo(url);
+  else void openUrl(url);
 }
 
 export async function unsubscribe(message: Message) {
   try {
     const { page } = await engine.unsubscribe(message.id);
-    if (page) openLink(page);
+    // Some lists want a letter, from the address they write to. What it says is up to them.
+    if (page?.startsWith("mailto:"))
+      composeTo(page, { accountId: message.accountId, subject: "unsubscribe", body: "unsubscribe" });
+    else if (page) openLink(page);
     else toast(t("said.unsubscribed", { name: nameOf(message.from) }));
   } catch (error) {
     complain((error as Error).message);

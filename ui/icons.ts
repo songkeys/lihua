@@ -3,6 +3,7 @@ import arrowUp from "../assets/icons/arrow-up.svg";
 import ban from "../assets/icons/ban.svg";
 import bell from "../assets/icons/bell.svg";
 import bellOff from "../assets/icons/bell-off.svg";
+import bold from "../assets/icons/bold.svg";
 import bot from "../assets/icons/bot.svg";
 import calendar from "../assets/icons/calendar.svg";
 import calendarClock from "../assets/icons/calendar-clock.svg";
@@ -29,8 +30,12 @@ import history from "../assets/icons/history.svg";
 import image from "../assets/icons/image.svg";
 import inbox from "../assets/icons/inbox.svg";
 import infinity from "../assets/icons/infinity.svg";
+import italic from "../assets/icons/italic.svg";
 import keyboard from "../assets/icons/keyboard.svg";
 import layers from "../assets/icons/layers.svg";
+import link from "../assets/icons/link.svg";
+import list from "../assets/icons/list.svg";
+import listOrdered from "../assets/icons/list-ordered.svg";
 import mail from "../assets/icons/mail.svg";
 import mailOpen from "../assets/icons/mail-open.svg";
 import mailX from "../assets/icons/mail-x.svg";
@@ -50,10 +55,12 @@ import send from "../assets/icons/send.svg";
 import settings from "../assets/icons/settings.svg";
 import sofa from "../assets/icons/sofa.svg";
 import squarePen from "../assets/icons/square-pen.svg";
+import strikethrough from "../assets/icons/strikethrough.svg";
 import sun from "../assets/icons/sun.svg";
 import sunrise from "../assets/icons/sunrise.svg";
 import sunset from "../assets/icons/sunset.svg";
 import terminal from "../assets/icons/terminal.svg";
+import textQuote from "../assets/icons/text-quote.svg";
 import trash2 from "../assets/icons/trash-2.svg";
 import undo2 from "../assets/icons/undo-2.svg";
 import userRound from "../assets/icons/user-round.svg";
@@ -66,6 +73,7 @@ export const icons = {
   ban,
   bell,
   "bell-off": bellOff,
+  bold,
   bot,
   calendar,
   "calendar-clock": calendarClock,
@@ -92,8 +100,12 @@ export const icons = {
   image,
   inbox,
   infinity,
+  italic,
   keyboard,
   layers,
+  link,
+  list,
+  "list-ordered": listOrdered,
   mail,
   "mail-open": mailOpen,
   "mail-x": mailX,
@@ -113,10 +125,12 @@ export const icons = {
   settings,
   sofa,
   "square-pen": squarePen,
+  strikethrough,
   sun,
   sunrise,
   sunset,
   terminal,
+  "text-quote": textQuote,
   "trash-2": trash2,
   "undo-2": undo2,
   "user-round": userRound,

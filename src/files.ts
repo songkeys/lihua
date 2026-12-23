@@ -1,34 +1,42 @@
 // What leaves the app for the rest of the machine: codes and files.
 import { Clipboard, type Signal } from "nsh";
+import type { RichEditorPastedFiles } from "nsh/base";
 import { FileDialog, type MenuItem, openPath, revealPath } from "nsh/desktop";
 import { t } from "nsh/i18n";
-import { readFile, stat, writeFile } from "fs/promises";
+import { exists, mkdir, stat, writeFile } from "fs/promises";
 import { complain, toast } from "../ui/Toast";
-import type { Attachment, DraftFile } from "./native";
+import { type Attachment, type DraftFile, engine } from "./native";
 
 export function copyCode(code: string) {
   void Clipboard.writeText(code);
   toast(t("said.copied", { code }), undefined, 2500);
 }
 
-export async function openFile(file: Attachment) {
-  if (!file.path) return complain(t("file.missing"));
+async function attempt(work: () => Promise<unknown>) {
   try {
-    await openPath(file.path);
+    await work();
   } catch (error) {
     complain((error as Error).message);
   }
 }
 
-async function saveFile(file: Attachment) {
-  const to = await FileDialog.saveFile({ fileName: file.name });
-  if (!to || !file.path) return;
-  try {
-    await writeFile(to, await readFile(file.path));
-  } catch (error) {
-    complain((error as Error).message);
-  }
+export const openFile = (path: string) => attempt(() => openPath(path));
+
+/** Opens a copy, so that nothing done to it changes the letter. */
+export function openAttachment(file: Attachment) {
+  if (!file.path) return complain(t("file.missing"));
+  const copy = `${process.cacheDir}/opened/${file.id}/${file.name}`;
+  void attempt(async () => {
+    if (!(await exists(copy))) engine.saveFile(file.id, copy);
+    await openPath(copy);
+  });
 }
+
+const saveFile = (file: Attachment) =>
+  attempt(async () => {
+    const to = await FileDialog.saveFile({ fileName: file.name });
+    if (to) engine.saveFile(file.id, to);
+  });
 
 const named = async (path: string): Promise<DraftFile> => ({
   path,
@@ -51,8 +59,20 @@ export const attachDropped = (files: Signal<DraftFile[]>, drop: { uris: string[]
     drop.uris.filter((uri) => uri.startsWith("file://")).map((uri) => decodeURIComponent(uri.slice(7))),
   );
 
+/** Files copied elsewhere, and pictures that are only on the clipboard. */
+export async function attachPasted(files: Signal<DraftFile[]>, paste: RichEditorPastedFiles) {
+  if (paste.uris.length) return attachDropped(files, paste);
+  const paths = paste.files.map(async ({ name, data }, i) => {
+    const folder = `${process.cacheDir}/pasted/${Date.now()}-${i}`;
+    await mkdir(folder, { recursive: true });
+    await writeFile(`${folder}/${name}`, data);
+    return `${folder}/${name}`;
+  });
+  return add(files, await Promise.all(paths));
+}
+
 export const attachmentItems = (file: Attachment): MenuItem[] => [
-  { label: t("file.open"), onSelect: () => void openFile(file) },
+  { label: t("file.open"), onSelect: () => openAttachment(file) },
   { label: t("file.save"), disabled: !file.path, onSelect: () => void saveFile(file) },
   { label: t("file.reveal"), disabled: !file.path, onSelect: () => void revealPath(file.path!) },
 ];

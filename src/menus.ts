@@ -23,14 +23,30 @@ export function threadItems(thread: Thread, reading = false): MenuItem[] {
           { label: t("act.later…"), symbol: "clock", shortcut: "h", onSelect: () => askLater(id) },
         ]),
     line,
-    { label: t(thread.pinned ? "act.unpin" : "act.pin"), symbol: "pin", shortcut: "p", onSelect: () => mail.togglePin(id) },
-    { label: t(thread.unread ? "act.read" : "act.unread"), symbol: "envelope.badge", shortcut: "u", onSelect: () => mail.toggleRead(id) },
+    {
+      label: t(thread.pinned ? "act.unpin" : "act.pin"),
+      symbol: "pin",
+      shortcut: "p",
+      onSelect: () => mail.togglePin(id),
+    },
+    {
+      label: t(thread.unread ? "act.read" : "act.unread"),
+      symbol: "envelope.badge",
+      shortcut: "u",
+      onSelect: () => mail.toggleRead(id),
+    },
     { label: t(thread.muted ? "act.unmute" : "act.mute"), symbol: "bell.slash", onSelect: () => mail.toggleMute(id) },
     line,
     ...(reading ? readingItems() : []),
     { label: t("act.block"), symbol: "hand.raised", onSelect: () => mail.block(id) },
     { label: t("act.spam"), symbol: "exclamationmark.octagon", onSelect: () => mail.spam(id) },
-    { label: t("act.trash"), symbol: "trash", destructive: true, shortcut: "backspace", onSelect: () => mail.trash(id) },
+    {
+      label: t("act.trash"),
+      symbol: "trash",
+      destructive: true,
+      shortcut: "backspace",
+      onSelect: () => mail.trash(id),
+    },
   ];
 }
 
@@ -68,21 +84,19 @@ export const menuBar = () =>
       { label: t("menu.app"), submenu: [{ label: t("settings…"), shortcut: "mod+,", onSelect: () => openSettings() }] },
       {
         label: t("menu.file"),
-        submenu: [
-          { label: t("compose"), shortcut: "mod+n", onSelect: () => compose() },
-          line,
-          { role: "close" },
-        ],
+        submenu: [{ label: t("compose"), shortcut: "mod+n", onSelect: () => compose() }, line, { role: "close" }],
       },
       {
         label: t("menu.view"),
         submenu: [
-          ...(["inbox", "later", "done", "screener", "drafts", "sent", "spam", "trash"] as const).map((page, index) => ({
-            label: t(`page.${page}`),
-            checked: mail.page() === page,
-            shortcut: `mod+${index + 1}`,
-            onSelect: () => mail.go(page),
-          })),
+          ...(["inbox", "later", "done", "screener", "drafts", "sent", "spam", "trash"] as const).map(
+            (page, index) => ({
+              label: t(`page.${page}`),
+              checked: mail.page() === page,
+              shortcut: `mod+${index + 1}`,
+              onSelect: () => mail.go(page),
+            }),
+          ),
           line,
           { label: t("search"), shortcut: "mod+f", onSelect: () => mail.search("") },
           { label: t("palette"), shortcut: "mod+k", onSelect: () => paletteOpen.set(true) },

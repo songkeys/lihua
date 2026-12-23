@@ -1,6 +1,11 @@
 import { Switch as Base } from "nsh/base";
 
-export function Switch(props: { label: string; checked: boolean; onChange: (checked: boolean) => void; disabled?: boolean }) {
+export function Switch(props: {
+  label: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  disabled?: boolean;
+}) {
   return (
     <Base
       accessibilityLabel={props.label}

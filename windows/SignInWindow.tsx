@@ -1,4 +1,4 @@
-import { Scroll, Text, View } from "nsh";
+import { effect, Scroll, Text, View, type ViewRef } from "nsh";
 import { Window } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import type { Account, Endpoint, Server } from "../src/native";
@@ -32,12 +32,11 @@ export function SignInWindow() {
 
 function Form(props: { account: Account | null }) {
   const form = signInForm(props.account);
-  const { provider } = form;
-  const working = () => form.doing() !== null;
+  const { provider, working } = form;
   return (
     <View class="flex-1 bg-background">
       <View class="h-11 shrink-0" desktop={{ windowDrag: true }} />
-      <Scroll class="flex-1" contentClass="gap-5 px-9 pt-1 pb-6" fadingEdgeLength={{ end: 16 }}>
+      <Scroll class="flex-1" contentClass="gap-5 px-9 pt-1 pb-1" fadingEdgeLength={{ start: 10, end: 16 }}>
         <Text class="font-letter text-2xl font-semibold text-foreground">
           {t(form.account ? "signin.again" : "signin.title")}
         </Text>
@@ -50,6 +49,7 @@ function Form(props: { account: Account | null }) {
             placeholder="hua@example.com"
             value={form.email()}
             onChange={form.email.set}
+            onBlur={() => void form.look()}
             onSubmit={form.submit}
           />
         </Labeled>
@@ -140,8 +140,11 @@ function Password(props: { form: SignInForm; disabled: boolean }) {
 
 function ServerFields(props: { server: Server; onChange: (server: Server) => void }) {
   const change = (what: Partial<Server>) => props.onChange({ ...props.server, ...what });
+  let fields!: ViewRef;
+  // They open at the foot of the window, below what is in view.
+  effect(() => fields.reveal({ vertical: "nearest" }));
   return (
-    <View class="gap-3">
+    <View ref={fields} class="gap-3 pb-5">
       <EndpointFields label={t("signin.imap")} at={props.server.imap} onChange={(imap) => change({ imap })} />
       <EndpointFields label={t("signin.smtp")} at={props.server.smtp} onChange={(smtp) => change({ smtp })} />
       <Labeled label={t("signin.username")}>

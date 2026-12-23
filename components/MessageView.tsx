@@ -4,17 +4,17 @@ import { Menu } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { answer } from "../src/letters";
 import { messageItems } from "../src/menus";
-import type { Message, Person } from "../src/native";
+import { engine, type Message, type Person } from "../src/native";
 import { openLink } from "../src/reader";
 import { fullDate, moment, nameOf } from "../src/text";
 import { accounts } from "../src/mail";
-import { IconButton } from "../ui/Button";
+import { Button, IconButton } from "../ui/Button";
 import { Tip } from "../ui/Tip";
 import { Attachments } from "./Attachments";
 import { Mark, Stamp } from "./Stamp";
 
 /** How letters are set: one column, quiet quotes, nothing the sender chose. */
-const type = {
+export const lettering = {
   root: "gap-[13px] text-base text-foreground",
   heading1: "font-letter text-xl font-semibold",
   heading2: "text-[17px]/[24px] font-semibold",
@@ -54,7 +54,10 @@ export function MessageView(props: { message: Message; first: boolean; open: boo
       </View>
     );
   return (
-    <View class={`group ${props.first ? "" : "border-t border-border"}`} onContextMenu={() => void Menu.popup(messageItems(message()))}>
+    <View
+      class={`group ${props.first ? "" : "border-t border-border"}`}
+      onContextMenu={() => void Menu.popup(messageItems(message()))}
+    >
       <View
         role={props.onToggle ? "button" : undefined}
         accessibilityLabel={`${who()}, ${moment(message().date)}`}
@@ -65,23 +68,12 @@ export function MessageView(props: { message: Message; first: boolean; open: boo
         {face()}
         <View class="min-w-0 flex-1">
           <View class="flex-row items-center gap-2">
-            <Text class="truncate shrink text-sm font-semibold text-foreground">
-              {who()}
-            </Text>
+            <Text class="truncate shrink text-sm font-semibold text-foreground">{who()}</Text>
             <If when={details() && !message().outgoing}>
-              <Text class="select-text truncate shrink text-xs text-faint">
-                {message().from.address}
-              </Text>
+              <Text class="select-text truncate shrink text-xs text-faint">{message().from.address}</Text>
             </If>
           </View>
-          <If
-            when={props.open}
-            else={
-              <Text class="truncate text-sm text-faint">
-                {message().snippet}
-              </Text>
-            }
-          >
+          <If when={props.open} else={<Text class="truncate text-sm text-faint">{message().snippet}</Text>}>
             <View onPress={() => details.update((on) => !on)} class="self-start">
               <Text class={`text-xs text-faint ${details() ? "line-clamp-6" : "truncate"}`}>
                 {t("to", { names: to() })}
@@ -91,8 +83,19 @@ export function MessageView(props: { message: Message; first: boolean; open: boo
         </View>
         <If when={props.open}>
           <View class="flex-row opacity-0 transition-opacity duration-120 group-hover:opacity-100">
-            <IconButton small icon="reply" label={t("act.reply")} shortcut="r" onPress={() => answer(false, message())} />
-            <IconButton small icon="ellipsis" label={t("act.more")} onPress={() => void Menu.popup(messageItems(message()))} />
+            <IconButton
+              small
+              icon="reply"
+              label={t("act.reply")}
+              shortcut="r"
+              onPress={() => answer(false, message())}
+            />
+            <IconButton
+              small
+              icon="ellipsis"
+              label={t("act.more")}
+              onPress={() => void Menu.popup(messageItems(message()))}
+            />
           </View>
         </If>
         <Text class="text-xs text-faint" tooltip={<Tip label={fullDate(message().date)} />}>
@@ -101,7 +104,7 @@ export function MessageView(props: { message: Message; first: boolean; open: boo
       </View>
       <If when={props.open}>
         <View class="pb-6">
-          <TextView html={message().html} classes={type} selectable onLinkPress={(e) => openLink(e.url)} />
+          <TextView html={message().html} classes={lettering} selectable onLinkPress={(e) => openLink(e.url)} />
           <If when={message().history}>
             <View
               role="button"
@@ -120,15 +123,37 @@ export function MessageView(props: { message: Message; first: boolean; open: boo
             <If when={history()}>
               <TextView
                 html={message().history}
-                classes={{ ...type, root: "gap-[13px] text-base text-muted-foreground" }}
+                classes={{ ...lettering, root: "gap-[13px] text-base text-muted-foreground" }}
                 selectable
                 onLinkPress={(e) => openLink(e.url)}
                 class="mt-4"
               />
             </If>
           </If>
+          <If when={message().partial}>
+            <Rest of={message().id} />
+          </If>
           <Attachments files={message().attachments} />
         </View>
+      </If>
+    </View>
+  );
+}
+
+/** Stands at the end of a long letter while the rest of it comes in. */
+function Rest(props: { of: string }) {
+  const failed = signal<string | null>(null);
+  const fetch = () => engine.download(props.of).catch((error: Error) => failed.set(error.message));
+  void fetch();
+  const again = () => {
+    failed.set(null);
+    void fetch();
+  };
+  return (
+    <View class="mt-4 flex-row items-center gap-3">
+      <Text class="shrink text-sm text-faint">{failed() ?? t("rest.coming")}</Text>
+      <If when={failed()}>
+        <Button small label={t("rest.again")} onPress={again} />
       </If>
     </View>
   );

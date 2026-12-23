@@ -58,6 +58,7 @@ export function Field(props: {
   disabled?: boolean;
   autoFocus?: boolean;
   onSubmit?: () => void;
+  onBlur?: () => void;
   class?: string;
 }) {
   const size = () => (props.multiline ? "min-h-16 py-1.5 text-sm" : props.large ? "h-9 text-[14px]" : "h-7 text-sm");
@@ -67,6 +68,7 @@ export function Field(props: {
       value={props.value}
       onChange={(e) => props.onChange(e.value)}
       onSubmit={props.onSubmit && (() => props.onSubmit!())}
+      onBlur={() => props.onBlur?.()}
       placeholder={props.placeholder}
       masked={props.masked}
       multiline={props.multiline}

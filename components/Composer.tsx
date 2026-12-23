@@ -1,5 +1,4 @@
-import { effect, type Signal, Text, View } from "nsh";
-import { Input } from "nsh/base";
+import { cleanup, effect, type Signal, Text, View } from "nsh";
 import { t } from "nsh/i18n";
 import { attach, attachDropped } from "../src/files";
 import { type Asking, askSendTime } from "../src/later";
@@ -9,14 +8,16 @@ import { nameOf } from "../src/text";
 import { Button, IconButton } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { LetterFiles } from "./LetterFiles";
+import { Writing } from "./Writing";
 
-/** Saves a letter a moment after the last change to it. */
+/** Saves a letter a moment after the last change to it, and when it leaves the screen. */
 export function keepSaved(letter: Letter) {
   effect(() => {
     save.watch(letter);
     const timer = setTimeout(() => save(letter), 700);
     return () => clearTimeout(timer);
   });
+  cleanup(() => save(letter));
 }
 
 /** What a letter can do, under it. One in a window of its own asks for a time there. */
@@ -38,7 +39,11 @@ export function LetterActions(props: { letter: Letter; asking?: Signal<Asking | 
         disabled={!ready(letter)}
         onPress={() => askSendTime((at) => send(letter, at), props.asking)}
       />
-      <IconButton icon="paperclip" label={t("compose.attach")} onPress={() => void attach(letter.files)} />
+      <IconButton
+        icon="paperclip"
+        label={t("compose.attach")}
+        onPress={() => void attach(letter.files).then(() => letter.editor.focus())}
+      />
       <View class="flex-1" />
       <IconButton icon="trash-2" label={t("compose.discard")} onPress={() => discard(letter)} />
       <If when={!props.asking}>
@@ -54,7 +59,7 @@ export function Signature(props: { letter: Letter }) {
   const signature = () => accountOf(props.letter.accountId())?.signature.trim();
   return (
     <If when={signature()}>
-      <Text class="text-sm text-faint">{signature()}</Text>
+      <Text class="pt-3.5 text-sm text-faint">{signature()}</Text>
     </If>
   );
 }
@@ -79,15 +84,7 @@ export function Composer(props: { letter: Letter }) {
             <Text class="text-xs text-agent">{letter.agent}</Text>
           </If>
         </View>
-        <Input
-          multiline
-          autoFocus
-          accessibilityLabel={t("compose.body")}
-          value={letter.body()}
-          onChange={(e) => letter.body.set(e.value)}
-          placeholder={t("compose.body")}
-          class="max-h-80 min-h-28 px-4 py-2.5 text-base text-foreground placeholder:text-faint"
-        />
+        <Writing letter={letter} autoFocus class="max-h-80 min-h-28 px-4 py-2.5" />
         <LetterFiles files={letter.files} />
         <LetterActions letter={letter} />
       </View>

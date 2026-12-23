@@ -1,7 +1,8 @@
-import { Clipboard, Scroll, Text, View } from "nsh";
+import { Clipboard, Scroll, signal, Text, View } from "nsh";
+import { AlertDialog } from "nsh/base";
 import { Menu, Window } from "nsh/desktop";
 import { type TranslationKey, t } from "nsh/i18n";
-import { accounts, agents, attempt, settings } from "../src/mail";
+import { accounts, agents, attempt, mailbox, removeAccount, settings } from "../src/mail";
 import { type Account, type Agent, engine, type Level, type Settings } from "../src/native";
 import { type Appearance, appearance, type Language, language, setAppearance, setLanguage } from "../src/prefs";
 import { ago } from "../src/text";
@@ -15,12 +16,15 @@ import { Select } from "../ui/Select";
 import { Switch } from "../ui/Switch";
 import { toast } from "../ui/Toast";
 
-const sections: [Section, IconName][] = [
-  ["general", "settings"],
-  ["accounts", "mail"],
-  ["agents", "bot"],
-  ["shortcuts", "keyboard"],
-];
+const sections: Record<Section, IconName> = {
+  general: "settings",
+  accounts: "mail",
+  agents: "bot",
+  shortcuts: "keyboard",
+};
+
+/** What agents may do is a matter of the mailbox, once there is one. */
+const listed = () => (Object.keys(sections) as Section[]).filter((id) => id !== "agents" || mailbox());
 
 export function SettingsWindow() {
   return (
@@ -36,20 +40,19 @@ export function SettingsWindow() {
     >
       <View class="flex-1 flex-row bg-glass">
         <View class="w-[184px] shrink-0 gap-0.5 px-2.5 pt-[52px]" desktop={{ windowDrag: true }}>
-          <Each of={sections}>
-            {(entry) => {
-              const [id, icon] = entry();
-              const on = () => section() === id;
+          <Each of={listed()}>
+            {(id) => {
+              const on = () => section() === id();
               return (
                 <View
                   role="tab"
-                  accessibilityLabel={t(`settings.${id}`)}
+                  accessibilityLabel={t(`settings.${id()}`)}
                   accessibilityState={{ selected: on() }}
-                  onPress={() => section.set(id)}
+                  onPress={() => section.set(id())}
                   class={`h-[30px] flex-row items-center gap-2.5 rounded-[8px] px-2.5 ${on() ? "bg-glass-selected" : "hover:bg-glass-hover"}`}
                 >
-                  <Icon name={icon} class={on() ? "tint-foreground" : ""} />
-                  <Text class={`text-sm text-foreground ${on() ? "font-medium" : ""}`}>{t(`settings.${id}`)}</Text>
+                  <Icon name={sections[id()]} class={on() ? "tint-foreground" : ""} />
+                  <Text class={`text-sm text-foreground ${on() ? "font-medium" : ""}`}>{t(`settings.${id()}`)}</Text>
                 </View>
               );
             }}
@@ -112,30 +115,43 @@ function General() {
           />
         </Setting>
       </Group>
-      <Group>
-        <Setting label={t("settings.undoSend")} note={t("settings.undoSend.note")}>
-          <Select
-            label={t("settings.undoSend")}
-            value={String(settings().undoSendSeconds)}
-            onChange={(value) => change({ undoSendSeconds: Number(value) })}
-            options={[0, 5, 10, 20, 30].map((n) => ({
-              value: String(n),
-              title: n ? t("settings.seconds", { count: n }) : t("settings.off"),
-            }))}
-          />
-        </Setting>
-        <Setting label={t("settings.screener")} note={t("settings.screener.note")}>
-          <Switch label={t("settings.screener")} checked={settings().screener} onChange={(screener) => change({ screener })} />
-        </Setting>
-        <Setting label={t("settings.images")} note={t("settings.images.note")}>
-          <Switch
-            label={t("settings.images")}
-            checked={settings().remoteImages}
-            onChange={(remoteImages) => change({ remoteImages })}
-          />
-        </Setting>
-      </Group>
+      <If when={mailbox()}>
+        <Letters />
+      </If>
     </>
+  );
+}
+
+/** Settings the engine keeps with the mail. */
+function Letters() {
+  return (
+    <Group>
+      <Setting label={t("settings.undoSend")} note={t("settings.undoSend.note")}>
+        <Select
+          label={t("settings.undoSend")}
+          value={String(settings().undoSendSeconds)}
+          onChange={(value) => change({ undoSendSeconds: Number(value) })}
+          options={[0, 5, 10, 20, 30].map((n) => ({
+            value: String(n),
+            title: n ? t("settings.seconds", { count: n }) : t("settings.off"),
+          }))}
+        />
+      </Setting>
+      <Setting label={t("settings.screener")} note={t("settings.screener.note")}>
+        <Switch
+          label={t("settings.screener")}
+          checked={settings().screener}
+          onChange={(screener) => change({ screener })}
+        />
+      </Setting>
+      <Setting label={t("settings.images")} note={t("settings.images.note")}>
+        <Switch
+          label={t("settings.images")}
+          checked={settings().remoteImages}
+          onChange={(remoteImages) => change({ remoteImages })}
+        />
+      </Setting>
+    </Group>
   );
 }
 
@@ -155,67 +171,95 @@ function Accounts() {
   );
 }
 
+/** One account: a line where there are several, until it is pressed. */
 function AccountCard(props: { account: Account }) {
   const account = () => props.account;
+  const open = signal(accounts().length === 1);
   const edit = (what: Partial<Account>) => attempt(() => engine.updateAccount({ ...account(), ...what }));
   const colors = [0, 1, 2, 3, 4, 5];
   return (
     <Group note={account().error ?? undefined}>
-      <Setting
-        label={account().email}
-        note={account().server ? undefined : t("account.local")}
-        lead={<View class={`size-2.5 rounded-full bg-account-${account().color + 1}`} />}
+      <View
+        role="button"
+        accessibilityLabel={account().email}
+        accessibilityState={{ expanded: open() }}
+        onPress={() => open.update((on) => !on)}
       >
-        <IconButton
-          icon="ellipsis"
-          label={t("act.more")}
-          onPress={() =>
-            void Menu.popup([
-              { label: t("account.remove"), destructive: true, onSelect: () => attempt(() => engine.removeAccount(account().id)) },
-            ])
-          }
-        />
-      </Setting>
-      <Setting label={t("account.label")}>
-        <Field label={t("account.label")} value={account().label} onChange={(label) => edit({ label })} class="w-56" />
-      </Setting>
-      <Setting label={t("account.name")}>
-        <Field label={t("account.name")} value={account().name} onChange={(name) => edit({ name })} class="w-56" />
-      </Setting>
-      <Setting label={t("account.color")}>
-        <View class="flex-row gap-2">
-          <Each of={colors}>
-            {(color) => (
-              <View
-                role="radio"
-                accessibilityLabel={`${t("account.color")} ${color() + 1}`}
-                accessibilityState={{ checked: account().color === color() }}
-                onPress={() => edit({ color: color() })}
-                class={`size-5 items-center justify-center rounded-full bg-account-${color() + 1} ${account().color === color() ? "ring-2 ring-foreground/60" : ""}`}
-              />
-            )}
-          </Each>
+        <Setting
+          label={account().email}
+          note={account().server ? undefined : t("account.local")}
+          lead={<View class={`size-2.5 rounded-full bg-account-${account().color + 1}`} />}
+        >
+          <Icon name={open() ? "chevron-down" : "chevron-right"} class="size-3.5 tint-faint" />
+        </Setting>
+      </View>
+      <If when={open()}>
+        <View class="border-t border-border">
+          <Setting label={t("account.label")}>
+            <Field
+              label={t("account.label")}
+              value={account().label}
+              onChange={(label) => edit({ label })}
+              class="w-56"
+            />
+          </Setting>
+          <Setting label={t("account.name")}>
+            <Field label={t("account.name")} value={account().name} onChange={(name) => edit({ name })} class="w-56" />
+          </Setting>
+          <Setting label={t("account.color")}>
+            <View class="flex-row gap-2">
+              <Each of={colors}>
+                {(color) => (
+                  <View
+                    role="radio"
+                    accessibilityLabel={`${t("account.color")} ${color() + 1}`}
+                    accessibilityState={{ checked: account().color === color() }}
+                    onPress={() => edit({ color: color() })}
+                    class={`size-5 items-center justify-center rounded-full bg-account-${color() + 1} ${account().color === color() ? "ring-2 ring-foreground/60" : ""}`}
+                  />
+                )}
+              </Each>
+            </View>
+          </Setting>
+          <Setting label={t("account.signature")}>
+            <Field
+              multiline
+              label={t("account.signature")}
+              value={account().signature}
+              onChange={(signature) => edit({ signature })}
+              class="w-56"
+            />
+          </Setting>
+          <Setting label={t("account.agents")} note={t("account.agents.note")}>
+            <Select
+              label={t("account.agents")}
+              value={account().agentLevel}
+              options={levels()}
+              onChange={(agentLevel) => edit({ agentLevel })}
+            />
+          </Setting>
+          <View class="flex-row justify-end gap-2 border-t border-border py-2.5">
+            <If when={account().server}>
+              <Button label={t("signin.again…")} onPress={() => signingIn.set({ account: account() })} />
+            </If>
+            <Button kind="danger" label={t("account.remove…")} onPress={() => void askToRemove(account())} />
+          </View>
         </View>
-      </Setting>
-      <Setting label={t("account.signature")}>
-        <Field
-          multiline
-          label={t("account.signature")}
-          value={account().signature}
-          onChange={(signature) => edit({ signature })}
-          class="w-56"
-        />
-      </Setting>
-      <Setting label={t("account.agents")} note={t("account.agents.note")}>
-        <Select
-          label={t("account.agents")}
-          value={account().agentLevel}
-          options={levels()}
-          onChange={(agentLevel) => edit({ agentLevel })}
-        />
-      </Setting>
+      </If>
     </Group>
   );
+}
+
+async function askToRemove(account: Account) {
+  const { action } = await AlertDialog.show({
+    title: t("account.remove.title", { email: account.email }),
+    description: t("account.remove.note"),
+    actions: [
+      { label: t("cancel"), role: "cancel", id: "cancel" },
+      { label: t("account.remove"), role: "destructive", id: "remove" },
+    ],
+  });
+  if (action === "remove") removeAccount(account.id);
 }
 
 function Agents() {
@@ -268,7 +312,9 @@ function AgentRow(props: { agent: Agent }) {
         icon="ellipsis"
         label={t("act.more")}
         onPress={() =>
-          void Menu.popup([{ label: t("agents.forget"), onSelect: () => attempt(() => engine.forgetAgent(agent().name)) }])
+          void Menu.popup([
+            { label: t("agents.forget"), onSelect: () => attempt(() => engine.forgetAgent(agent().name)) },
+          ])
         }
       />
     </Setting>

@@ -1,15 +1,27 @@
 // Letters being written: the reply under a conversation and the ones in their
 // own windows. A letter is saved as a draft while it is written.
 import { batch, type Signal, signal } from "nsh";
+import {
+  command,
+  createRichEditor,
+  HardBreak,
+  link,
+  markdown,
+  type RichEditorSession,
+  StarterKit,
+  TableKit,
+} from "nsh/base";
 import { t } from "nsh/i18n";
 import { complain } from "../ui/Toast";
 import { type Draft, type DraftFile, engine, type Message, type Person, type Write } from "./native";
-import { account, accounts, conversation, load, offer, onHappened, select, settings } from "./mail";
+import { account, accounts, conversation, load, offer, onHappened, select, settings, thrown } from "./mail";
 import { moment } from "./text";
 
 export type Letter = {
   kind: Write["kind"];
   messageId: string | null;
+  /** The conversation it is a reply in. */
+  threadId: string | null;
   /** The stored draft, once there is one. */
   id: Signal<string | null>;
   /** The agent that wrote it first. */
@@ -19,21 +31,51 @@ export type Letter = {
   cc: Signal<Person[]>;
   bcc: Signal<Person[]>;
   subject: Signal<string>;
+  /** Where it is written, and what it says there as Markdown. */
+  editor: RichEditorSession;
   body: Signal<string>;
   files: Signal<DraftFile[]>;
   /** What the store has, to tell whether there is anything to save. */
   saved: string;
 };
 
-/** The reply under the open conversation. */
-export const reply = signal<Letter | null>(null);
+/** Replies being written, each under its own conversation. */
+const replies = signal<Letter[]>([]);
+/** The one under the open conversation. */
+export const reply = () => replies().find((letter) => letter.threadId === conversation()?.thread.id) ?? null;
 /** The letters in windows of their own. */
 export const letters = signal<Letter[]>([]);
 
-function letter(from: Write | Draft): Letter {
+/** Offers what Markdown can say, since that is how drafts are kept. */
+const editing = (body: string) =>
+  createRichEditor({
+    content: body,
+    format: "markdown",
+    extensions: [
+      StarterKit.configure({
+        underline: false,
+        highlight: false,
+        subscript: false,
+        superscript: false,
+        textStyle: false,
+        textAlign: false,
+        image: false,
+        typography: false,
+        trailingNode: false,
+        hardBreak: false,
+      }),
+      TableKit,
+      // Without its other key, which sends.
+      HardBreak.extend({ addKeyboardShortcuts: () => ({ "Shift-Enter": command("setHardBreak") }) }),
+    ],
+    plugins: [link({ defaultProtocol: "https" }), markdown()],
+  });
+
+function letter(from: Write | Draft, threadId: string | null = null): Letter {
   const made: Letter = {
     kind: from.kind,
     messageId: from.messageId,
+    threadId,
     id: signal("id" in from ? from.id : null),
     agent: "agent" in from ? from.agent : null,
     accountId: signal(from.accountId),
@@ -41,6 +83,7 @@ function letter(from: Write | Draft): Letter {
     cc: signal(from.cc),
     bcc: signal(from.bcc),
     subject: signal(from.subject),
+    editor: editing(from.body),
     body: signal(from.body),
     files: signal(from.files),
     saved: "",
@@ -61,14 +104,22 @@ const written = (letter: Letter): Write => ({
   files: letter.files(),
 });
 
+/** Writes the draft. Its files are copied into it then, so from here on it names the copies. */
+function store(letter: Letter) {
+  const { id, files } = engine.write(letter.id(), written(letter));
+  batch(() => {
+    letter.id.set(id);
+    letter.files.set(files);
+  });
+  letter.saved = JSON.stringify(written(letter));
+  return id;
+}
+
 /** Keeps what changed. */
 export function save(letter: Letter) {
-  const write = written(letter);
-  const now = JSON.stringify(write);
-  if (now === letter.saved) return;
+  if (JSON.stringify(written(letter)) === letter.saved) return;
   try {
-    letter.id.set(engine.write(letter.id(), write).id);
-    letter.saved = now;
+    store(letter);
   } catch (error) {
     complain((error as Error).message);
   }
@@ -79,8 +130,7 @@ save.watch = (letter: Letter) => void written(letter);
 
 const drop = (gone: Letter) =>
   batch(() => {
-    if (reply() === gone) reply.set(null);
-    letters.set(letters().filter((letter) => letter !== gone));
+    for (const open of [replies, letters]) open.set(open().filter((letter) => letter !== gone));
   });
 
 /** Puts it away; what was written stays in Drafts. */
@@ -90,11 +140,28 @@ export function close(letter: Letter) {
   load();
 }
 
+/** Throws a letter away: out of sight now, for good once nobody took it back. */
 export function discard(letter: Letter) {
+  save(letter);
   const id = letter.id();
-  if (id) engine.discard(id);
+  const place = letters().includes(letter) ? letters : replies;
   drop(letter);
+  if (!id) return;
+  const lasts = 6000;
+  const gone = setTimeout(() => engine.discard(id), lasts);
+  thrown.add(id);
   load();
+  offer(
+    t("said.discarded"),
+    () => {
+      clearTimeout(gone);
+      thrown.delete(id);
+      place.set([...place(), letter]);
+      load();
+      if (letter.threadId) select(letter.threadId);
+    },
+    lasts,
+  );
 }
 
 /** Whether it says something to someone. */
@@ -105,9 +172,7 @@ export const ready = (letter: Letter) =>
 export function send(letter: Letter, at: number | null = null) {
   if (!ready(letter)) return;
   try {
-    const { id } = engine.write(letter.id(), written(letter));
-    letter.id.set(id);
-    post(id, at, letter);
+    post(store(letter), at);
     drop(letter);
   } catch (error) {
     complain((error as Error).message);
@@ -115,14 +180,13 @@ export function send(letter: Letter, at: number | null = null) {
 }
 
 /** Sends a stored draft, with a moment to take it back. */
-export function post(id: string, at: number | null = null, from?: Letter) {
+export function post(id: string, at: number | null = null) {
   engine.send(id, at);
   load();
   const back = () => {
     const draft = engine.unsend(id);
     load();
-    if (from && letters().length === 0 && from.kind === "reply") reply.set(letter(draft));
-    else openDraft(draft);
+    openDraft(draft);
   };
   if (at) offer(t("said.scheduled", { time: moment(at) }), back);
   else if (settings().undoSendSeconds) offer(t("said.sending"), back, settings().undoSendSeconds * 1000 - 300);
@@ -131,7 +195,7 @@ export function post(id: string, at: number | null = null, from?: Letter) {
 /** Moves the reply out of the conversation into a window. */
 export function popOut(letter: Letter) {
   batch(() => {
-    if (reply() === letter) reply.set(null);
+    drop(letter);
     letters.set([...letters(), letter]);
   });
 }
@@ -141,27 +205,48 @@ export function openDraft(draft: Draft) {
   if (letters().some((open) => open.id() === draft.id)) return;
   if (draft.kind === "reply" && draft.threadId) {
     select(draft.threadId);
-    reply.set(letter(draft));
+    if (!replies().some((open) => open.id() === draft.id)) {
+      replies.set([...replies(), letter(draft, draft.threadId)]);
+    }
   } else letters.set([...letters(), letter(draft)]);
 }
 
 const last = () => conversation()?.messages.findLast((message) => !message.outgoing) ?? conversation()?.messages.at(-1);
 
 export function answer(all: boolean, to: Message | undefined = last()) {
-  if (!to) return;
-  const kept = conversation()?.drafts.find((draft) => draft.kind === "reply" && draft.state === "editing");
-  reply.set(letter(kept ?? engine.reply(to.id, all)));
+  const open = conversation();
+  if (!to || !open) return;
+  if (reply()) return reply()!.editor.focus();
+  const kept = open.drafts.find((d) => d.kind === "reply" && d.state === "editing" && !thrown.has(d.id));
+  replies.set([...replies(), letter(kept ?? engine.reply(to.id, all), open.thread.id)]);
 }
 
 export function forward(message: Message | undefined = conversation()?.messages.at(-1)) {
   if (message) letters.set([...letters(), letter(engine.forward(message.id))]);
 }
 
-export function compose(to: Person[] = []) {
+export function compose(start: Partial<Write> = {}) {
   const accountId = account() ?? accounts()[0]?.id;
   if (!accountId) return;
-  const blank = { cc: [], bcc: [], subject: "", body: "", files: [] };
-  letters.set([...letters(), letter({ accountId, kind: "new", messageId: null, to, ...blank })]);
+  const blank = { to: [], cc: [], bcc: [], subject: "", body: "", files: [] };
+  letters.set([...letters(), letter({ accountId, kind: "new", messageId: null, ...blank, ...start })]);
+}
+
+/** Starts the letter a `mailto:` link asks for. */
+export function composeTo(link: string, start: Partial<Write> = {}) {
+  const { pathname, searchParams } = new URL(link);
+  const people = (list: string) =>
+    list
+      .split(",")
+      .map((address) => ({ name: "", address: decodeURIComponent(address).trim() }))
+      .filter((person) => person.address);
+  compose({
+    ...start,
+    to: people(pathname),
+    cc: people(searchParams.get("cc") ?? ""),
+    subject: searchParams.get("subject") ?? start.subject ?? "",
+    body: searchParams.get("body") ?? start.body ?? "",
+  });
 }
 
 onHappened((event) => {

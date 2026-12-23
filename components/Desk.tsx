@@ -1,8 +1,17 @@
 import { Image, Text, View } from "nsh";
 import { t } from "nsh/i18n";
 import lihua from "../assets/lihua.svg";
-import { counts, page, query, rows } from "../src/mail";
+import { activity, counts, page, query, rows, unfinished } from "../src/mail";
+import { daysAgo } from "../src/text";
 import { Key } from "../ui/Key";
+
+/** How many letters agents had in their hands today. */
+const handled = () =>
+  new Set(
+    activity()
+      .filter((item) => !item.undone && daysAgo(item.at) === 0)
+      .map((item) => item.threadId),
+  ).size;
 
 /** The reader with nothing open: what is left to do and the keys that do it, or nobody's hurry at all. */
 export function Desk() {
@@ -11,9 +20,20 @@ export function Desk() {
   const worked = () => page() !== "drafts" && page() !== "activity";
   const left = () => {
     if (query() !== null) return "";
-    if (page() === "screener") return t("desk.strangers", { count: counts().screener });
-    if (page() !== "inbox") return "";
-    return counts().unread ? t("desk.unread", { count: counts().unread }) : t("desk.left", { count: counts().inbox });
+    const say = (key: "strangers" | "agents" | "drafts" | "unread" | "left", count: number) =>
+      count ? t(`desk.${key}`, { count }) : "";
+    switch (page()) {
+      case "screener":
+        return say("strangers", counts().screener);
+      case "activity":
+        return say("agents", handled());
+      case "drafts":
+        return say("drafts", unfinished().length);
+      case "inbox":
+        return say("unread", counts().unread) || say("left", counts().inbox);
+      default:
+        return "";
+    }
   };
   return (
     <View class="flex-1 items-center justify-center" desktop={{ windowDrag: true }}>

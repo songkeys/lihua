@@ -8,7 +8,18 @@ import { Icon } from "../ui/Icon";
 
 type Batch = { id: string; items: Activity[] };
 
-/** One command of an agent is one batch, however many letters it touched. */
+const MINUTE = 60_000;
+
+/** Whether an agent did this right before the other, and for the same reason. */
+const goesWith = (item: Activity, next: Activity) =>
+  item.batch === next.batch ||
+  (item.agent === next.agent &&
+    item.verb === next.verb &&
+    item.reason !== null &&
+    item.reason === next.reason &&
+    next.at - item.at < 10 * MINUTE);
+
+/** What an agent did in one go, whether it took one command or one for each letter. */
 function batches(items: Activity[]): Batch[] {
   const out: Batch[] = [];
   const offered = new Set<string | null>();
@@ -17,7 +28,7 @@ function batches(items: Activity[]): Batch[] {
     if (item.verb === "ask" || item.verb === "send") offered.add(item.draftId);
     else if (item.verb === "draft" && offered.has(item.draftId)) continue;
     const last = out.at(-1);
-    if (last?.id === item.batch) last.items.push(item);
+    if (last && goesWith(item, last.items.at(-1)!)) last.items.push(item);
     else out.push({ id: item.batch, items: [item] });
   }
   return out;
@@ -58,8 +69,21 @@ function BatchView(props: { batch: Batch; first: boolean }) {
         <Icon name="bot" class="size-3.5 tint-agent" />
         <Text class="text-xs font-medium text-agent">{head().agent}</Text>
         <Text class="flex-1 text-xs text-faint">{ago(head().at)}</Text>
-        <If when={undoable()} else={<If when={undone()}><Text class="text-xs text-faint">{t("activity.undone")}</Text></If>}>
-          <Button small kind="quiet" label={t("undo")} onPress={() => revert(props.batch.id)} class="-my-1 -mr-2" />
+        <If
+          when={undoable()}
+          else={
+            <If when={undone()}>
+              <Text class="text-xs text-faint">{t("activity.undone")}</Text>
+            </If>
+          }
+        >
+          <Button
+            small
+            kind="quiet"
+            label={t("undo")}
+            onPress={() => new Set(items().map((item) => item.batch)).forEach(revert)}
+            class="-my-1 -mr-2"
+          />
         </If>
       </View>
       <Text class="text-sm font-medium text-foreground">{verbs()}</Text>

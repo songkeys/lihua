@@ -9,7 +9,13 @@ import { Key } from "./Key";
 export type Choice = Omit<CommandItem, "label"> & { label: string; icon?: IconName; hint?: string; run: () => void };
 
 /** A panel that floats over the window, for one thing at a time. */
-export function Panel(props: { open: boolean; label: string; onClose: () => void; class?: string; children: JSX.Element }) {
+export function Panel(props: {
+  open: boolean;
+  label: string;
+  onClose: () => void;
+  class?: string;
+  children: JSX.Element;
+}) {
   return (
     <Dialog
       open={props.open}

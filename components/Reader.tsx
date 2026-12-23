@@ -51,11 +51,17 @@ function Conversed(props: { open: Conversation }) {
   const list = () => messages().findLast((m) => m.kind === "newsletter" && m.unsubscribe);
   // A draft that is being changed is in the composer, not twice on the page.
   const waiting = () => props.open.drafts.filter((draft) => draft.state === "waiting" && draft.id !== reply()?.id());
-  // The newest message and what was not read yet are open; the rest wait as one line each.
-  const unfolded = signal(new Set(messages().filter((m) => m.unread || m.id === last).map((m) => m.id)));
+  // What was read already waits as one line each, up to the newest message.
+  const folded = signal(
+    new Set(
+      messages()
+        .filter((m) => !m.unread && m.id !== last)
+        .map((m) => m.id),
+    ),
+  );
   const toggle = (id: string) =>
-    unfolded.update((open) => {
-      const next = new Set(open);
+    folded.update((now) => {
+      const next = new Set(now);
       if (!next.delete(id)) next.add(id);
       return next;
     });
@@ -76,13 +82,18 @@ function Conversed(props: { open: Conversation }) {
                 </If>
                 <If when={list()}>
                   {(message) => (
-                    <Text
-                      role="button"
-                      onPress={() => void unsubscribe(message())}
-                      class="ml-1 text-xs text-faint underline hover:text-foreground"
+                    <If
+                      when={!props.open.activity.some((a) => a.verb === "unsubscribe")}
+                      else={<Text class="ml-1 text-xs text-faint">{t("unsubscribed")}</Text>}
                     >
-                      {t("act.unsubscribe")}
-                    </Text>
+                      <Text
+                        role="button"
+                        onPress={() => void unsubscribe(message())}
+                        class="ml-1 text-xs text-faint underline hover:text-foreground"
+                      >
+                        {t("act.unsubscribe")}
+                      </Text>
+                    </If>
                   )}
                 </If>
                 <If when={thread().code}>
@@ -103,9 +114,7 @@ function Conversed(props: { open: Conversation }) {
           <If when={thread().note}>
             <View class="mt-4 flex-row gap-2.5 rounded-[10px] bg-agent-soft px-3 py-2.5">
               <Icon name="bot" class="mt-px tint-agent" />
-              <Text class="select-text flex-1 text-sm text-foreground">
-                {thread().note!.text}
-              </Text>
+              <Text class="select-text flex-1 text-sm text-foreground">{thread().note!.text}</Text>
               <Text class="text-xs/[18px] text-agent">{thread().note!.agent ?? t("you")}</Text>
             </View>
           </If>
@@ -115,7 +124,7 @@ function Conversed(props: { open: Conversation }) {
                 <MessageView
                   message={message()}
                   first={index() === 0}
-                  open={unfolded().has(message().id)}
+                  open={!folded().has(message().id)}
                   onToggle={messages().length > 1 ? () => toggle(message().id) : undefined}
                 />
               )}
@@ -150,12 +159,16 @@ function Bar(props: { open: Conversation }) {
       </If>
       <IconButton icon="ellipsis" label={t("act.more")} onPress={() => void Menu.popup(threadItems(thread(), true))} />
       <View class="mx-1 h-4 w-px bg-border" />
-      <If
-        when={!filed()}
-        else={<Button kind="quiet" icon="inbox" label={t("act.inbox")} onPress={() => toInbox()} />}
-      >
+      <If when={!filed()} else={<Button kind="quiet" icon="inbox" label={t("act.inbox")} onPress={() => toInbox()} />}>
         <Button kind="quiet" icon="clock" label={t("act.later")} shortcut="h" onPress={() => askLater()} />
-        <Button kind="quiet" icon="check" iconClass="tint-done" label={t("act.done")} shortcut="e" onPress={() => finish()} />
+        <Button
+          kind="quiet"
+          icon="check"
+          iconClass="tint-done"
+          label={t("act.done")}
+          shortcut="e"
+          onPress={() => finish()}
+        />
       </If>
     </View>
   );

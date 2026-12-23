@@ -67,6 +67,7 @@ act.replyAll: { en: Reply All, zh: 回复全部 }
 act.forward: { en: Forward…, zh: 转发… }
 act.original: { en: Show Original, zh: 查看原样 }
 act.unsubscribe: { en: Unsubscribe, zh: 退订 }
+unsubscribed: { en: Unsubscribed, zh: 已退订 }
 act.copyText: { en: Copy Text, zh: 拷贝正文 }
 act.copyAddress: { en: Copy Address, zh: 拷贝地址 }
 
@@ -83,6 +84,7 @@ said.copied: { en: "Copied %{code}", zh: "已复制 %{code}" }
 said.unsubscribed: { en: "%{name} will stop writing", zh: "已退订 %{name}" }
 said.sending: { en: Sending…, zh: 正在发出… }
 said.scheduled: { en: "Leaves %{time}", zh: "%{time}发出" }
+said.discarded: { en: Letter discarded, zh: 已丢弃这封信 }
 said.declined: { en: "Sent back to %{agent}", zh: "已退回给 %{agent}" }
 
 later.title: { en: Bring it back, zh: 什么时候再看 }
@@ -97,6 +99,8 @@ later.week: { en: Next week, zh: 下周 }
 desk.unread: { en: "%{count} unread", zh: "%{count} 封未读" }
 desk.left: { en: "%{count} to deal with", zh: "还有 %{count} 封没处理" }
 desk.strangers: { en: "%{count} wrote for the first time", zh: "%{count} 位第一次来信" }
+desk.agents: { en: "Agents handled %{count} letters today", zh: "Agent 今天经手 %{count} 封信" }
+desk.drafts: { en: "%{count} on the desk", zh: "%{count} 封还没寄出" }
 desk.next: { en: Next, zh: 下一封 }
 desk.clear: { en: All done, zh: 都处理完了 }
 
@@ -112,6 +116,8 @@ history: { en: Earlier mail quoted below, zh: 引用的往来 }
 original.from: { en: "As %{name} laid it out", zh: "%{name} 的原始排版" }
 original.pictures: { en: Load pictures, zh: 加载图片 }
 original.close: { en: Back to the text, zh: 回到正文 }
+rest.coming: { en: This is a long one. The rest is on its way…, zh: 这封信很长，正在取回剩下的部分… }
+rest.again: { en: Try Again, zh: 重试 }
 file.missing: { en: This file is not here yet, zh: 这个附件还没下载下来 }
 file.open: { en: Open, zh: 打开 }
 file.save: { en: Save As…, zh: 存储为… }
@@ -125,6 +131,13 @@ compose.bcc: { en: Bcc, zh: 密送 }
 compose.copies: { en: Cc/Bcc, zh: 抄送/密送 }
 compose.subject: { en: Subject, zh: 主题 }
 compose.body: { en: Write…, zh: 写点什么… }
+format.bold: { en: Bold, zh: 粗体 }
+format.italic: { en: Italic, zh: 斜体 }
+format.strike: { en: Strikethrough, zh: 删除线 }
+format.bulletList: { en: List, zh: 列表 }
+format.orderedList: { en: Numbered list, zh: 编号列表 }
+format.blockquote: { en: Quote, zh: 引用 }
+format.link: { en: Link, zh: 链接 }
 compose.send: { en: Send, zh: 发送 }
 compose.sendLater: { en: Send later…, zh: 定时发送… }
 compose.attach: { en: Attach files…, zh: 添加附件… }
@@ -223,7 +236,7 @@ level.draft: { en: "Read, sort and draft", zh: 读取、整理和起草 }
 level.send: { en: Send as well, zh: 可以直接发送 }
 level.off.note: { en: They cannot open your mail, zh: 完全不能访问邮件 }
 level.read.note: { en: They can read and search, zh: 能看、能搜，不能改动 }
-level.triage.note: { en: "They can also file mail as Done or Later. You can undo all of it", zh: 还能处理、推迟邮件，都可以撤销 }
+level.triage.note: { en: "They can also file mail, which you can undo, and unsubscribe from lists", zh: 还能处理、推迟邮件（都可以撤销），以及退订 }
 level.draft.note: { en: They can also write letters. None leaves without your word, zh: 还能起草信件，但不经你点头不会寄出 }
 level.send.note: { en: They can also send to people you have written to before, zh: 还能直接给你写过信的人发信 }
 
@@ -240,7 +253,10 @@ agents.mcp: { en: Over MCP, zh: 通过 MCP }
 
 account.add…: { en: Add Account…, zh: 添加账户… }
 account.local: { en: "A sample: its letters go nowhere", zh: 示例账户，不会真的收发 }
-account.remove: { en: Remove Account…, zh: 移除账户… }
+account.remove: { en: Remove Account, zh: 移除账户 }
+account.remove…: { en: Remove Account…, zh: 移除账户… }
+account.remove.title: { en: "Remove %{email}?", zh: "移除 %{email}？" }
+account.remove.note: { en: Its mail and drafts are deleted from this computer. What is on the server stays there., zh: 它的邮件和草稿会从这台电脑上删除，服务器上的邮件不受影响。 }
 account.label: { en: Label, zh: 显示名称 }
 account.name: { en: Your name on letters, zh: 信上的署名 }
 account.color: { en: Color, zh: 颜色 }
@@ -267,6 +283,11 @@ signin.security: { en: Security, zh: 加密方式 }
 signin.plain: { en: None, zh: 不加密 }
 signin.unsupported: { en: This service lets apps in only through a sign-in page of its own. Lihua cannot do that yet, zh: 这家邮箱只允许应用通过它自己的登录页授权，Lihua 暂时还不支持 }
 signin.noServer: { en: The mail server for this address could not be found. Fill in its names; your mail service lists them on its help pages., zh: 没找到这个地址的邮件服务器，请手动填写。邮箱服务商的帮助页面里一般会写明。 }
+signin.problem.unknown: { en: "There is no server called %{host}. Check its name, and whether you are online.", zh: "找不到 %{host} 这台服务器。检查一下名字，也看看网络是否正常。" }
+signin.problem.unreachable: { en: "%{host} does not answer. Check the port and the security setting.", zh: "%{host} 没有回应。检查一下端口和加密方式。" }
+signin.problem.certificate: { en: "%{host} could not prove that it is who it says it is, so nothing was sent to it.", zh: "%{host} 的证书不可信，所以没有把密码发给它。" }
+signin.problem.password: { en: "%{host} did not take this user name and password. It said: %{said}", zh: "%{host} 没有接受这个用户名和密码。它的回复：%{said}" }
+signin.problem.noPasswords: { en: "%{host} lets apps in only through a sign-in page of its own. Lihua cannot do that yet.", zh: "%{host} 只允许通过它自己的登录页授权，Lihua 暂时还不支持。" }
 signin.looking: { en: Looking for the server…, zh: 正在查找服务器… }
 signin.checking: { en: Signing in…, zh: 正在登录… }
 signin.add: { en: Add Account, zh: 添加账户 }

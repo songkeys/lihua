@@ -42,6 +42,13 @@ export type Provider = {
   passwordPage: string | null;
 };
 export type SignIn = { id: string | null; email: string; name: string; password: string; server: Server };
+/** Why signing in did not work. `text` says it in English, for the kinds without a translation. */
+export type Problem = {
+  kind: "unknown" | "unreachable" | "certificate" | "password" | "noPasswords" | "other";
+  host: string;
+  said: string | null;
+  text: string;
+};
 
 export type Account = {
   id: string;
@@ -259,18 +266,19 @@ export const engine = {
   setSettings: (settings: Settings) => call<null>("setSettings", { settings }),
   updateAccount: (account: Account) => call<null>("updateAccount", { account }),
   removeAccount: (id: string) => call<null>("removeAccount", { id }),
+  saveFile: (id: string, to: string) => call<null>("saveFile", { id, to }),
   /** Reads a time as a person writes it: "tomorrow", "fri 15:00", "3d". */
   when: (text: string) => call<number>("when", { text }),
   refresh: () => call<null>("refresh"),
 
   provider: (email: string) => call<Provider | null>("provider", { email }),
-  /** Looks for the servers of a domain Lihua does not know. */
-  findServer: (email: string) => request<Server | null>("findServer", { email }),
+  /** Looks for the service or the server behind a domain Lihua does not know. */
+  findServer: (email: string) => request<Provider | null>("findServer", { email }),
   /** Tries the password, and keeps the account when the server takes it. */
-  signIn: (account: SignIn) => request<Mailbox>("signIn", { account }),
+  signIn: (account: SignIn) => request<Mailbox & { problem?: Problem }>("signIn", { account }),
   /** Fetches the rest of a message that was too large to take in at once. */
   download: (message: string) => request<null>("download", { message }),
-  /** Leaves a mailing list; the address of a page when only that can do it. */
+  /** Leaves a mailing list; the page or the `mailto:` address when it takes the user to do it. */
   unsubscribe: (message: string) => request<{ page: string | null }>("unsubscribe", { message }),
 };
 

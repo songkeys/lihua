@@ -2,7 +2,7 @@ import { computed, effect, keymap, List, type ListRef, Text, untracked, View } f
 import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
 import { compose } from "../src/letters";
-import { more, move, page, query, type Row, rows, search, selected } from "../src/mail";
+import { FOLD, machinesOpen, more, move, page, query, type Row, rows, search, selected } from "../src/mail";
 import { IconButton } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { ActivityList } from "./ActivityList";
@@ -22,6 +22,12 @@ export function ThreadList() {
     if (index === 0) list?.scrollToOffset({ offset: 0, animated: true });
     else if (index > 0 && index < first) list?.scrollToIndex({ index, viewOffset: FADE.start, animated: true });
     else if (index > last) list?.scrollToIndex({ index, viewPosition: 1, viewOffset: -FADE.end, animated: true });
+  });
+  // The fold opens below what is in view, so it moves up to show what was in it.
+  effect(() => {
+    if (!machinesOpen()) return;
+    const index = untracked(rows).findIndex((row) => row.id === FOLD);
+    if (index >= 0) list?.scrollToIndex({ index, viewPosition: 0.4, animated: true });
   });
   return (
     <View class="w-[372px] shrink-0 border-r border-border bg-list">

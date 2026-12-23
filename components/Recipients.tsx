@@ -14,7 +14,12 @@ function typed(text: string): Person | null {
 }
 
 /** People a letter goes to: known ones by a few letters of their name, others by address. */
-export function Recipients(props: { label: string; people: Signal<Person[]>; autoFocus?: boolean; children?: unknown }) {
+export function Recipients(props: {
+  label: string;
+  people: Signal<Person[]>;
+  autoFocus?: boolean;
+  children?: unknown;
+}) {
   const { people } = props;
   const text = signal("");
   const focused = signal(false);

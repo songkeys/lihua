@@ -1,6 +1,18 @@
 import { Text, View } from "nsh";
 import { t } from "nsh/i18n";
-import { account, accounts, agents, counts, go, onlyAccount, page, type Page, query, settings } from "../src/mail";
+import {
+  account,
+  accounts,
+  agents,
+  counts,
+  go,
+  onlyAccount,
+  page,
+  type Page,
+  query,
+  settings,
+  unfinished,
+} from "../src/mail";
 import { openSettings } from "../src/windows";
 import { IconButton } from "../ui/Button";
 import { Icon } from "../ui/Icon";
@@ -11,7 +23,14 @@ import { Status } from "./Status";
 const row =
   "h-[30px] flex-row items-center gap-2.5 rounded-[8px] px-2.5 transition-colors duration-120 hover:bg-glass-hover active:bg-glass-selected focus-visible:ring-2 focus-visible:ring-ring";
 
-function Item(props: { page: Page; icon: IconName; label: string; count?: number; strong?: boolean; shortcut?: string }) {
+function Item(props: {
+  page: Page;
+  icon: IconName;
+  label: string;
+  count?: number;
+  strong?: boolean;
+  shortcut?: string;
+}) {
   const on = () => page() === props.page && query() === null;
   return (
     <View
@@ -25,7 +44,9 @@ function Item(props: { page: Page; icon: IconName; label: string; count?: number
       <Icon name={props.icon} class={on() ? "tint-foreground" : ""} />
       <Text class={`flex-1 text-sm ${on() ? "font-medium text-foreground" : "text-foreground/85"}`}>{props.label}</Text>
       <If when={props.count}>
-        <Text class={`text-xs ${props.strong ? "font-medium text-foreground" : "text-muted-foreground"}`}>{props.count}</Text>
+        <Text class={`text-xs ${props.strong ? "font-medium text-foreground" : "text-muted-foreground"}`}>
+          {props.count}
+        </Text>
       </If>
     </View>
   );
@@ -42,9 +63,16 @@ export function Sidebar() {
       </View>
       <View class="mt-4 gap-0.5">
         <If when={settings().screener}>
-          <Item page="screener" icon="user-round-plus" label={t("page.screener")} count={counts().screener} strong shortcut="4" />
+          <Item
+            page="screener"
+            icon="user-round-plus"
+            label={t("page.screener")}
+            count={counts().screener}
+            strong
+            shortcut="4"
+          />
         </If>
-        <Item page="drafts" icon="file-pen" label={t("page.drafts")} count={counts().drafts + counts().outbox} />
+        <Item page="drafts" icon="file-pen" label={t("page.drafts")} count={unfinished().length} />
         <Item page="sent" icon="send" label={t("page.sent")} />
       </View>
       <If when={accounts().length > 1}>
@@ -62,9 +90,7 @@ export function Sidebar() {
                 <View class="size-4 items-center justify-center">
                   <View class={`size-2 rounded-full bg-account-${a().color + 1}`} />
                 </View>
-                <Text class="truncate flex-1 text-sm text-foreground/85">
-                  {a().label}
-                </Text>
+                <Text class="truncate flex-1 text-sm text-foreground/85">{a().label}</Text>
                 <If when={a().error}>
                   <Icon name="circle-alert" class="size-3.5 tint-destructive" />
                 </If>

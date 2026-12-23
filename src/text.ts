@@ -71,7 +71,9 @@ export function senders(thread: Thread) {
 }
 
 const people = (names: string[]) =>
-  names.length === 1 ? names[0] : names.slice(0, 3).map(given).join(", ") + (names.length > 3 ? ` +${names.length - 3}` : "");
+  names.length === 1
+    ? names[0]
+    : names.slice(0, 3).map(given).join(", ") + (names.length > 3 ? ` +${names.length - 3}` : "");
 
 /** The one letter that stands for a name. */
 export const initial = (name: string) => (name.match(/[\p{L}\p{N}]/u)?.[0] ?? "·").toUpperCase();

@@ -25,9 +25,7 @@ export function Waiting() {
                 <Text class="truncate shrink text-sm text-foreground">
                   {t("waiting.to", { name: draft().to.map(nameOf).join(", ") })}
                 </Text>
-                <Text class="truncate flex-1 text-sm text-muted-foreground">
-                  {draft().subject}
-                </Text>
+                <Text class="truncate flex-1 text-sm text-muted-foreground">{draft().subject}</Text>
                 <Icon name="chevron-right" class="size-3.5 tint-faint" />
               </View>
             )}

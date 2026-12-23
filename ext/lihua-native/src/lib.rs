@@ -4,7 +4,7 @@
 mod calls;
 mod watch;
 
-use std::sync::Mutex;
+use std::{path::Path, sync::Mutex};
 
 use lihua_core::Store;
 use lihua_sync::{Engine, Event};
@@ -60,12 +60,12 @@ impl Mail {
 }
 
 /// Opens the mailbox in `dir` and starts keeping it in step with its servers.
-fn open(dir: std::path::PathBuf) -> lihua_core::Result<()> {
+fn open(dir: &Path) -> lihua_core::Result<()> {
     let mut open = OPEN.lock().unwrap();
     // The old one lets go of its files first.
     *open = None;
-    let store = Store::open(&dir)?;
-    let engine = Engine::start(&dir, |event| match event {
+    let store = Store::open(dir)?;
+    let engine = Engine::start(dir, |event| match event {
         // The watch sees every change to the store, whoever made it.
         Event::Changed => {}
         Event::Arrived { thread_id, message_id } => {
@@ -81,7 +81,7 @@ fn open(dir: std::path::PathBuf) -> lihua_core::Result<()> {
             tell(&serde_json::json!({ "type": "notSent", "draftId": draft_id, "error": error }));
         }
     })?;
-    let watch = watch::Watch::start(&dir, || tell(&serde_json::json!({ "type": "changed" })))?;
+    let watch = watch::Watch::start(dir, || tell(&serde_json::json!({ "type": "changed" })))?;
     *open = Some(Open { store, engine, _watch: watch });
     Ok(())
 }

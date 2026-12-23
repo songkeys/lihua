@@ -41,7 +41,12 @@ export function Status() {
                 <Text class="flex-1 truncate text-xs font-medium text-foreground">{account().label}</Text>
               </View>
               <Text class="line-clamp-4 text-xs text-muted-foreground">{account().error}</Text>
-              <Button small label={t("signin.again…")} onPress={() => signingIn.set({ account: account() })} class="self-start" />
+              <Button
+                small
+                label={t("signin.again…")}
+                onPress={() => signingIn.set({ account: account() })}
+                class="self-start"
+              />
             </Card>
           )}
         </If>

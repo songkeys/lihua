@@ -6,6 +6,7 @@ import { keepSaved, LetterActions, Signature } from "../components/Composer";
 import { LaterPanel } from "../components/LaterPanel";
 import { LetterFiles } from "../components/LetterFiles";
 import { Recipients } from "../components/Recipients";
+import { Writing } from "../components/Writing";
 import { attachDropped } from "../src/files";
 import type { Asking } from "../src/later";
 import { close, type Letter, letters, send } from "../src/letters";
@@ -40,7 +41,7 @@ function Paper(props: { letter: Letter }) {
   const asking = signal<Asking | null>(null);
   const copies = signal(letter.cc().length + letter.bcc().length > 0);
   keepSaved(letter);
-  keymap.bind("mod+enter", () => send(letter), { when: "always" });
+  keymap.bind("mod+enter", () => send(letter), { when: "always", overFocused: true });
   return (
     <View class="flex-1 bg-background" onFileDrop={(e) => void attachDropped(letter.files, e)}>
       <View class="h-11 shrink-0 flex-row items-center justify-end pr-2.5 pl-24" desktop={{ windowDrag: true }}>
@@ -60,7 +61,11 @@ function Paper(props: { letter: Letter }) {
             <Recipients label={t("compose.to")} people={letter.to} autoFocus={letter.to().length === 0} />
           </View>
           <If when={!copies()}>
-            <Text class="text-sm/[40px] text-faint hover:text-foreground" role="button" onPress={() => copies.set(true)}>
+            <Text
+              class="text-sm/[40px] text-faint hover:text-foreground"
+              role="button"
+              onPress={() => copies.set(true)}
+            >
               {t("compose.copies")}
             </Text>
           </If>
@@ -82,16 +87,10 @@ function Paper(props: { letter: Letter }) {
         />
       </View>
       <Scroll class="flex-1" contentClass="min-h-full px-6 py-4">
-        <Input
-          multiline
-          autoFocus={letter.to().length > 0}
-          value={letter.body()}
-          onChange={(e) => letter.body.set(e.value)}
-          accessibilityLabel={t("compose.body")}
-          placeholder={t("compose.body")}
-          class="min-h-40 text-base text-foreground placeholder:text-faint"
-        />
+        <Writing letter={letter} autoFocus={letter.to().length > 0} />
         <Signature letter={letter} />
+        {/* The rest of the page is the letter's too. */}
+        <View class="min-h-10 flex-1 cursor-text" focusable={false} onPress={() => letter.editor.focus()} />
       </Scroll>
       <View class="shrink-0 border-t border-border px-3">
         <LetterFiles files={letter.files} />

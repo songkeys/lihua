@@ -28,7 +28,11 @@ export function Trace(props: { activity: Activity[] }) {
               <Text class="text-xs text-faint">{ago(step().at)}</Text>
               <If
                 when={step().undoable && !step().undone}
-                else={<If when={step().undone}><Text class="text-xs text-faint">{t("activity.undone")}</Text></If>}
+                else={
+                  <If when={step().undone}>
+                    <Text class="text-xs text-faint">{t("activity.undone")}</Text>
+                  </If>
+                }
               >
                 <Button small kind="quiet" label={t("undo")} onPress={() => revert(step().id)} class="-mr-2" />
               </If>

@@ -24,19 +24,28 @@ function open() {
 /** Leaves the innermost thing that is open. */
 function back() {
   const letter = reply();
-  if (letter) close(letter);
+  if (paletteOpen()) paletteOpen.set(false);
+  else if (asking()) asking.set(null);
+  else if (letter) close(letter);
   else if (original()) original.set(null);
   else if (mail.query() !== null) mail.search(null);
   else mail.select(null);
 }
 
 export function bindKeys() {
-  // The list's keys rest while something is open over it.
+  const covered = () => paletteOpen() || asking() !== null;
+  // The list's keys rest while something is open over it, or a reply is being
+  // written: letters are for the reply then, wherever the focus is.
   const free = (run: () => void) => () => {
-    if (!paletteOpen() && !asking()) run();
+    if (!covered() && !reply()) run();
   };
   const walk = { j: 1, down: 1, k: -1, up: -1 };
-  for (const [key, by] of Object.entries(walk)) keymap.bind(key, free(() => mail.move(by)), { repeat: true });
+  for (const [key, by] of Object.entries(walk))
+    keymap.bind(
+      key,
+      free(() => mail.move(by)),
+      { repeat: true },
+    );
   keymap.bind({
     e: free(() => (mail.selected() === mail.FOLD ? mail.finishMachines() : mail.finish())),
     h: free(() => askLater()),
@@ -59,7 +68,9 @@ export function bindKeys() {
     "4": free(() => mail.go("screener")),
     "/": free(() => mail.search("")),
   });
-  keymap.bind("mod+k", () => paletteOpen.update((open) => !open), { when: "always" });
-  keymap.bind("mod+enter", free(approve), { when: "always" });
-  keymap.bind("escape", free(back), { when: "always" });
+  // These work while writing too, before the editor's own.
+  const always = { when: "always", overFocused: true } as const;
+  keymap.bind("mod+k", () => paletteOpen.update((open) => !open), always);
+  keymap.bind("mod+enter", () => !covered() && approve(), always);
+  keymap.bind("escape", back, always);
 }

@@ -83,6 +83,8 @@ export const counts = stored<Counts>({
 export const fetching = signal<Record<string, { done: number; total: number }>>({});
 const threads = signal<Thread[]>([]);
 export const drafts = signal<Draft[]>([]);
+/** Drafts that were just thrown away, and may be wanted back. */
+export const thrown = new Set<string>();
 const limit = signal(PAGE);
 
 export const selected = signal<string | null>(null);
@@ -93,6 +95,10 @@ export const conversation = stored<Conversation | null>(null);
 export const accountOf = (id: string) => accounts().find((a) => a.id === id);
 /** Drafts agents wrote that wait for the user's word. */
 export const waiting = computed(() => drafts().filter((d) => d.state === "waiting"));
+/** The others: letters the user left unfinished or that leave later. */
+export const unfinished = computed(() =>
+  drafts().filter((d) => d.state !== "waiting" && (!account() || d.accountId === account())),
+);
 
 const isMachine = (thread: Thread) => thread.kind !== "person" && !thread.pinned;
 
@@ -108,9 +114,7 @@ export const rows = computed<Row[]>(() => {
   if (query()) return threads().map(row);
   switch (page()) {
     case "drafts":
-      return drafts()
-        .filter((d) => d.state !== "waiting" && (!account() || d.accountId === account()))
-        .map((draft) => ({ type: "draft", id: draft.id, draft }));
+      return unfinished().map((draft) => ({ type: "draft", id: draft.id, draft }));
     case "inbox": {
       const machines = threads().filter(isMachine);
       const out = threads()
@@ -163,7 +167,12 @@ export function load() {
     settings.set(engine.settings());
     agents.set(engine.agents());
     counts.set(engine.counts(account()));
-    drafts.set(keep(drafts(), engine.drafts()));
+    drafts.set(
+      keep(
+        drafts(),
+        engine.drafts().filter((d) => !thrown.has(d.id)),
+      ),
+    );
     if (text) threads.set(keep(threads(), lookUp(text, account()) ?? threads()));
     else if (shown === "drafts") threads.set([]);
     else if (shown === "activity") {
@@ -204,7 +213,7 @@ export function select(id: string | null, draft: string | null = null) {
   });
   clearTimeout(reading);
   if (conversation()?.thread.unread) {
-    reading = setTimeout(() => attempt(() => engine.act({ to: "read" }, [id!])), 450);
+    reading = setTimeout(() => attempt(() => engine.act({ to: "read" }, [id!])), 700);
   }
 }
 
@@ -362,7 +371,11 @@ export function finishMachines() {
   const open = machines.some((thread) => thread.id === selected());
   settle();
   attempt(
-    () => engine.act({ to: "done" }, machines.map((thread) => thread.id)),
+    () =>
+      engine.act(
+        { to: "done" },
+        machines.map((thread) => thread.id),
+      ),
     t("said.machines", { count: machines.length }),
   );
   if (open || selected() === FOLD) select(null);
@@ -389,6 +402,12 @@ function decide(change: "welcome" | "block", id?: string) {
 }
 export const welcome = (id?: string) => decide("welcome", id);
 export const block = (id?: string) => decide("block", id);
+
+/** Removes an account and its mail from this machine. Without any, the app greets as on its first day. */
+export function removeAccount(id: string) {
+  if (account() === id) account.set(null);
+  if (attempt(() => engine.removeAccount(id)) && !accounts().length) settled(engine.closeSample().mailbox);
+}
 
 const happened: ((event: Happened) => void)[] = [];
 /** Hears what the engine says beside "something changed". */

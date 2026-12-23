@@ -33,7 +33,12 @@ export function ReplyBar(props: { open: Conversation }) {
                 </Text>
               </View>
               <If when={many()}>
-                <IconButton icon="reply-all" label={t("act.replyAll")} shortcut="a" onPress={() => answer(true)} />
+                <IconButton
+                  icon="reply-all"
+                  label={t("act.replyAll")}
+                  shortcut="shift+r"
+                  onPress={() => answer(true)}
+                />
               </If>
               <IconButton icon="forward" label={t("act.forward")} shortcut="f" onPress={() => forward()} />
             </View>
