@@ -1,0 +1,79 @@
+// The app and its real engine, on the sample mailbox:
+//   LIHUA_DATA_DIR=$(mktemp -d) nsh test
+import { expect, open, test } from "nsh/test";
+import { engine } from "../src/native";
+
+async function start() {
+  if (engine.closeSample().mailbox) throw new Error("This is somebody's mail. Set LIHUA_DATA_DIR to an empty folder.");
+  const app = await open("../App.tsx", { platform: "macos", width: 1240, height: 800 });
+  await app.press("Look around first");
+  return app;
+}
+
+const placeOf = (subject: string) =>
+  (["inbox", "later", "done", "trash"] as const).find((view) =>
+    engine.threads({ view, account: null, limit: 100 }).some((thread) => thread.subject === subject),
+  );
+
+test("a letter is filed by key, and taken back", async () => {
+  const app = await start();
+  await app.press("text:Come to Beijing >> nth=0");
+  await app.keyboard.press("e");
+  expect(placeOf("Come to Beijing")).toBe("done");
+  await app.keyboard.press("z");
+  expect(placeOf("Come to Beijing")).toBe("inbox");
+});
+
+test("the list's keys rest while a reply is written", async () => {
+  const app = await start();
+  await app.press("text:Table manners (urgent) >> nth=0");
+  await app.keyboard.press("r");
+  await app.type("label:Write…", "Sit where they tell you to.");
+  // The button takes the focus from the letter.
+  await app.press("label:Pin");
+  await app.keyboard.press("backspace");
+  expect(placeOf("Table manners (urgent)")).toBe("inbox");
+});
+
+test("a reply stays with its conversation", async () => {
+  const app = await start();
+  await app.press("text:Table manners (urgent) >> nth=0");
+  await app.keyboard.press("r");
+  await app.type("label:Write…", "Sit where they tell you to.");
+  await app.press("text:Would you speak in Lisbon in May? >> nth=0");
+  expect(app.shows("label:Write…")).toBe(false);
+  await app.press("text:Table manners (urgent) >> nth=0");
+  expect(app.value("label:Write…")).toBe("Sit where they tell you to.");
+});
+
+test("what an agent wrote leaves with the user's word, and can be taken back", async () => {
+  const app = await start();
+  await app.press("text:Re: Invoice 118 >> nth=0");
+  await app.press("label:Send");
+  const invoice = () => engine.drafts().find((draft) => draft.subject === "Re: Invoice 118")!;
+  expect(invoice().state).toBe("queued");
+  await app.press("text:Undo");
+  expect(invoice().state).toBe("editing");
+  expect(app.value("label:Write…")).toContain("WD-2291");
+});
+
+test("a link opens in the browser", async () => {
+  const app = await start();
+  await app.setViewport(1240, 1600);
+  await app.press("text:9 from machines");
+  await app.press("text:[paperboat] Fix the crash when a list is empty (#214) >> nth=0");
+  await app.press("text:View it on Forge");
+  expect(app.openedUrls()).toEqual(["https://forge.example/paperboat/pull/214"]);
+});
+
+test("without its last account the app greets as on the first day", async () => {
+  const app = await start();
+  app.onDialog(() => "Remove Account");
+  await app.keyboard.press("mod+,");
+  await app.press("label:Accounts");
+  for (const { email } of engine.accounts()) {
+    if (!app.shows("label:Remove Account…")) await app.press(`label:${email}`);
+    await app.press("label:Remove Account…");
+  }
+  expect(app.shows("label:Look around first")).toBe(true);
+});
