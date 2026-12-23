@@ -1,0 +1,14 @@
+[package]
+name = "lihua-sync"
+description = "Keeps Lihua's store and the mail servers in step, and sends what is due"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+lihua-core = { path = "../lihua-core" }
+
+[lints]
+workspace = true
