@@ -1,9 +1,13 @@
 import { Image, Text, View } from "nsh";
 import { t } from "nsh/i18n";
 import lihua from "../assets/lihua.svg";
-import { activity, counts, page, query, rows, unfinished } from "../src/mail";
+import { activity, counts, page, query, rows, sweep, unfinished } from "../src/mail";
 import { daysAgo } from "../src/text";
+import { Button } from "../ui/Button";
 import { Key } from "../ui/Key";
+
+/** How many old letters make an inbox that is not worked through one by one. */
+const BACKLOG = 20;
 
 /** How many letters agents had in their hands today. */
 const handled = () =>
@@ -60,6 +64,13 @@ export function Desk() {
                   <Hint keys="n" label={t("screener.block")} />
                 </If>
                 <Hint keys="mod+k" label={t("palette")} />
+              </View>
+            </If>
+            <If when={page() === "inbox" && query() === null && counts().old >= BACKLOG}>
+              <View class="mt-10 max-w-[340px] items-center gap-1">
+                <Text class="text-center text-sm text-muted-foreground">{t("desk.old", { count: counts().old })}</Text>
+                <Text class="text-center text-xs text-faint">{t("desk.old.note")}</Text>
+                <Button small icon="check" label={t("desk.old.done")} onPress={() => sweep("old")} class="mt-3" />
               </View>
             </If>
           </View>

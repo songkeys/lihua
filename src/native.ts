@@ -176,6 +176,8 @@ export type Agent = { name: string; level: Level; lastSeen: number; recent: numb
 
 export type Counts = {
   inbox: number;
+  machines: number;
+  old: number;
   unread: number;
   later: number;
   screener: number;
@@ -240,7 +242,7 @@ export const engine = {
   original: (message: string, images: boolean) => call<string>("original", { message, images }),
 
   act: (change: Change, threads: string[]) => call<Outcome>("act", { change, threads }),
-  finishOlder: (before: number, account: string | null) => call<Outcome>("finishOlder", { before, account }),
+  sweep: (what: "machines" | "old", account: string | null) => call<Outcome>("sweep", { what, account }),
   undo: (id: string) => call<Outcome>("undo", { id }),
   welcome: (address: string) => call<Outcome>("welcome", { address }),
   block: (address: string) => call<Outcome>("block", { address }),

@@ -4,7 +4,7 @@ use rusqlite::{Connection, Row, params};
 use serde::{Deserialize, Serialize};
 
 use super::{Actor, Item, Outcome, Store, activity::Batch, all, json, json_or_none, one, people, server, to_json};
-use crate::{Attachment, DraftState, Error, Kind, Level, Message, Note, Person, Place, Result, Thread, Verb};
+use crate::{Attachment, DraftState, Error, Kind, Level, Message, Note, Person, Place, Result, Thread, Verb, now};
 
 /// The most conversations an agent may change with one command.
 const BATCH_LIMIT: usize = 100;
@@ -47,11 +47,32 @@ pub struct Filter {
     pub actor: Actor,
     pub view: View,
     pub account_id: Option<String>,
-    /// Only mail from machines, or only mail from people.
+    /// Only mail from machines, or only mail from people and what is pinned.
     pub machines: Option<bool>,
     pub unread: bool,
     pub limit: u32,
     pub offset: u32,
+}
+
+/// What goes out of the inbox at once. What is pinned stays.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Sweep {
+    /// Everything machines sent.
+    Machines,
+    /// Everything nothing was added to for two weeks: how an old inbox starts
+    /// afresh.
+    Old,
+}
+
+impl Sweep {
+    /// Which of the threads `t` it takes.
+    pub(super) fn condition(self) -> String {
+        match self {
+            Sweep::Machines => "(t.kind <> 'person' AND NOT t.pinned)".to_owned(),
+            Sweep::Old => format!("(t.sort_at < {} AND NOT t.pinned)", now() - 14 * 24 * 3_600_000),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -317,9 +338,10 @@ impl Store {
             &self.db,
             &format!(
                 "SELECT {COLUMNS}{sent} FROM threads t WHERE {condition} AND t.account_id = ifnull(?1, t.account_id)
-                   AND (?2 IS NULL OR (t.kind <> 'person') = ?2) AND (NOT ?3 OR t.unread)
+                   AND (?2 IS NULL OR {} = ?2) AND (NOT ?3 OR t.unread)
                    AND (NOT ?6 OR {OPEN_TO_AGENTS})
-                 ORDER BY {order} LIMIT ?4 OFFSET ?5"
+                 ORDER BY {order} LIMIT ?4 OFFSET ?5",
+                Sweep::Machines.condition()
             ),
             params![
                 filter.account_id,
@@ -464,15 +486,17 @@ impl Store {
         })
     }
 
-    /// Everything in the inbox that nothing was added to since `before`, done
-    /// at once: how an old inbox becomes an empty one.
-    pub fn finish_older(&mut self, before: i64, account_id: Option<&str>) -> Result<Outcome> {
+    /// Clears a part of the inbox. All of it can be taken back at once.
+    pub fn sweep(&mut self, sweep: Sweep, account_id: Option<&str>) -> Result<Outcome> {
         self.write(|tx| {
             let mut batch = Batch::new(&Actor::User, None);
             let threads: Vec<(String, String)> = all(
                 tx,
-                "SELECT id, subject FROM threads WHERE place = 'inbox' AND NOT pinned AND sort_at < ?1 AND account_id = ifnull(?2, account_id)",
-                params![before, account_id],
+                &format!(
+                    "SELECT id, subject FROM threads t WHERE place = 'inbox' AND {} AND account_id = ifnull(?, account_id)",
+                    sweep.condition()
+                ),
+                [account_id],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )?;
             for (id, subject) in threads {

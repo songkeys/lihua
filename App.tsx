@@ -35,8 +35,8 @@ function Main() {
       </If>
       <LaterPanel asking={asking} />
       <Palette />
-      {/* Over the foot of the list, where nothing is written or read. */}
-      <Toaster class="bottom-2 left-[212px] w-[372px] px-3 pb-3" />
+      {/* Over the foot of the list, where nothing is written or read, and above what waits there. */}
+      <Toaster class="bottom-[58px] left-[212px] w-[372px] px-3 pb-3" />
     </View>
   );
 }

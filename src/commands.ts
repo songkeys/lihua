@@ -54,7 +54,7 @@ export function commands(): Choice[] {
   const app = t("palette.app");
   add(app, "compose", t("compose"), "square-pen", () => compose(), "mod+n");
   add(app, "undo", t("undo"), "undo-2", () => mail.undo(), "z");
-  if (mail.counts().inbox) add(app, "doneOlder", t("command.older"), "check-check", () => mail.finishOlder(14));
+  if (mail.counts().old) add(app, "sweep", t("command.old"), "check-check", () => mail.sweep("old"));
   add(app, "addAccount", t("account.add…"), "plus", () => signingIn.set({ account: null }));
   add(app, "settings", t("settings…"), "settings", () => openSettings(), "mod+,");
 

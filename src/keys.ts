@@ -47,7 +47,7 @@ export function bindKeys() {
       { repeat: true },
     );
   keymap.bind({
-    e: free(() => (mail.selected() === mail.FOLD ? mail.finishMachines() : mail.finish())),
+    e: free(() => (mail.selected() === mail.FOLD ? mail.sweep("machines") : mail.finish())),
     h: free(() => askLater()),
     l: free(() => askLater()),
     z: free(() => mail.undo()),

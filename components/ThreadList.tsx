@@ -1,8 +1,20 @@
-import { computed, effect, keymap, List, type ListRef, Text, untracked, View } from "nsh";
+import { computed, effect, keymap, List, type ListRef, signal, Text, untracked, View } from "nsh";
 import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
 import { compose } from "../src/letters";
-import { FOLD, machinesOpen, more, move, page, query, type Row, rows, search, selected } from "../src/mail";
+import {
+  FOLD,
+  machinesOpen,
+  more,
+  move,
+  page,
+  query,
+  type Row,
+  rows,
+  search,
+  selected,
+  toggleMachines,
+} from "../src/mail";
 import { IconButton } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { ActivityList } from "./ActivityList";
@@ -10,24 +22,37 @@ import { DraftRow, FoldRow, Label, MachineRow, ThreadRow } from "./rows";
 import { Waiting } from "./Waiting";
 
 const FADE = { start: 10, end: 24 };
+/** How much of the list the fold covers while it waits at the bottom. */
+const BAR = 60;
 
 export function ThreadList() {
   let list!: ListRef;
+  /** The first and the last row in full view. */
   let first = 0;
-  let last = Infinity;
+  const last = signal(Infinity);
+  const foldAt = () => rows().findIndex((row) => row.id === FOLD);
+  /** While people's letters go on below the edge, the fold waits there. */
+  const waiting = computed(() => (foldAt() > last() ? (rows()[foldAt()] as Of<"fold">) : null));
   // The keys walk past the edge of what is in full view, and the list follows.
   effect(() => {
     const id = selected();
-    const index = untracked(rows).findIndex((row) => row.id === id);
-    if (index === 0) list?.scrollToOffset({ offset: 0, animated: true });
-    else if (index > 0 && index < first) list?.scrollToIndex({ index, viewOffset: FADE.start, animated: true });
-    else if (index > last) list?.scrollToIndex({ index, viewPosition: 1, viewOffset: -FADE.end, animated: true });
+    untracked(() => {
+      const index = rows().findIndex((row) => row.id === id);
+      const bar = waiting() && id !== FOLD ? BAR : 0;
+      if (index === 0) list?.scrollToOffset({ offset: 0, animated: true });
+      else if (index > 0 && index < first) list?.scrollToIndex({ index, viewOffset: FADE.start, animated: true });
+      else if (index > last() - (bar ? 1 : 0)) {
+        list?.scrollToIndex({ index, viewPosition: 1, viewOffset: -FADE.end - bar, animated: true });
+      }
+    });
   });
   // The fold opens below what is in view, so it moves up to show what was in it.
+  const showMachines = () => {
+    const index = untracked(foldAt);
+    if (index >= 0) list?.scrollToIndex({ index, viewPosition: 0.1, animated: true });
+  };
   effect(() => {
-    if (!machinesOpen()) return;
-    const index = untracked(rows).findIndex((row) => row.id === FOLD);
-    if (index >= 0) list?.scrollToIndex({ index, viewPosition: 0.4, animated: true });
+    if (machinesOpen()) showMachines();
   });
   return (
     <View class="w-[372px] shrink-0 border-r border-border bg-list">
@@ -43,7 +68,7 @@ export function ThreadList() {
           viewabilityConfig={{ itemVisibleThreshold: 1 }}
           onViewableItemsChange={({ viewableItems }) => {
             first = viewableItems[0]?.index ?? 0;
-            last = viewableItems.at(-1)?.index ?? Infinity;
+            last.set(viewableItems.at(-1)?.index ?? Infinity);
           }}
           class="flex-1"
           header={<Waiting />}
@@ -53,6 +78,13 @@ export function ThreadList() {
         >
           {(row) => <Item row={row()} />}
         </List>
+        <If when={waiting()}>
+          {(fold) => (
+            <View class="absolute inset-x-0 bottom-0 border-t border-border bg-list px-2 py-1">
+              <FoldRow threads={fold().threads} onPress={() => (machinesOpen() ? showMachines() : toggleMachines())} />
+            </View>
+          )}
+        </If>
       </If>
     </View>
   );
@@ -111,7 +143,11 @@ function Item(props: { row: Row }) {
       }
       case "fold": {
         const fold = row("fold");
-        return <FoldRow threads={fold().threads} />;
+        return (
+          <View class="pt-2">
+            <FoldRow threads={fold().threads} />
+          </View>
+        );
       }
       case "draft": {
         const draft = row("draft");

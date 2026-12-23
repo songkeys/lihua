@@ -7,13 +7,14 @@ import {
   accountOf,
   accounts,
   block,
+  counts,
   finish,
-  finishMachines,
   FOLD,
   machinesOpen,
   page,
   select,
   selected,
+  sweep,
   toggleMachines,
   toInbox,
   welcome,
@@ -143,16 +144,16 @@ export function ThreadRow(props: { thread: Thread; at: string }) {
 }
 
 /** Everything from machines under one line, so it takes one look and one press. */
-export function FoldRow(props: { threads: Thread[] }) {
+export function FoldRow(props: { threads: Thread[]; onPress?: () => void }) {
   const names = () => [...new Set(props.threads.map((thread) => thread.senders[0] || thread.address))];
   const on = () => selected() === FOLD;
   return (
     <View
       role="button"
-      accessibilityLabel={t("machines", { count: props.threads.length })}
+      accessibilityLabel={t("machines", { count: counts().machines })}
       accessibilityState={{ expanded: machinesOpen(), selected: on() }}
-      onPress={toggleMachines}
-      class={`group mt-2 flex-row items-center gap-3 px-3 py-2 ${surface} ${on() ? "bg-selected hover:bg-selected" : ""}`}
+      onPress={props.onPress ?? toggleMachines}
+      class={`group flex-row items-center gap-3 px-3 py-2 ${surface} ${on() ? "bg-selected hover:bg-selected" : ""}`}
     >
       <View class="w-8 flex-row justify-center">
         <Mark name={names()[0]} class="size-5" />
@@ -161,14 +162,14 @@ export function FoldRow(props: { threads: Thread[] }) {
         </If>
       </View>
       <View class="min-w-0 flex-1">
-        <Text class="text-sm font-medium text-foreground">{t("machines", { count: props.threads.length })}</Text>
+        <Text class="text-sm font-medium text-foreground">{t("machines", { count: counts().machines })}</Text>
         <Text class="truncate text-xs text-faint">{names().join(", ")}</Text>
       </View>
       <Button
         small
         kind="quiet"
         label={t("machines.done")}
-        onPress={finishMachines}
+        onPress={() => sweep("machines")}
         class={on() ? "" : "hidden group-hover:flex"}
       />
       <Icon name={machinesOpen() ? "chevron-down" : "chevron-right"} class="size-3.5 tint-faint" />

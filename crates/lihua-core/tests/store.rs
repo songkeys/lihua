@@ -2,7 +2,7 @@
 
 use lihua_core::{
     DraftFile, DraftKind, DraftState, Kind, Level, Person, Place, Role, Store, mime,
-    store::{Actor, Change, Filter, Sending, ServerChange, Standing, ThreadRef, View, Want, Write},
+    store::{Actor, Change, Filter, Sending, ServerChange, Standing, Sweep, ThreadRef, View, Want, Write},
 };
 
 const DAY: i64 = 24 * 3_600_000;
@@ -97,6 +97,28 @@ fn a_reply_brings_a_finished_conversation_back() {
     assert_eq!((shown.subject.as_str(), shown.snippet.as_str()), ("About 1", "Or Saturday?"));
     // One sender, once, however she signs.
     assert_eq!(shown.senders, ["Mei"]);
+}
+
+#[test]
+fn a_full_inbox_is_swept_at_once() {
+    let mut mail = mail();
+    mail.know("mei@pens.example");
+    mail.clock -= 20 * DAY;
+    let old = mail.receive("1", "mei@pens.example", "", "Lunch?");
+    let kept = mail.receive("2", "mei@pens.example", "", "My new address");
+    mail.act(&Actor::User, Change::Pin, &kept).unwrap();
+    mail.clock += 20 * DAY;
+    let notice = mail.receive("3", "no-reply@shop.example", "", "Your pens are on their way");
+    let places = |mail: &Mail| [&old, &kept, &notice].map(|id| mail.place(id));
+
+    let counts = mail.store.counts(None).unwrap();
+    assert_eq!((counts.inbox, counts.machines, counts.old), (4, 1, 1));
+    let swept = mail.store.sweep(Sweep::Old, None).unwrap();
+    assert_eq!(places(&mail), [Place::Done, Place::Inbox, Place::Inbox]);
+    mail.store.sweep(Sweep::Machines, None).unwrap();
+    assert_eq!(places(&mail), [Place::Done, Place::Inbox, Place::Done]);
+    mail.store.undo(&Actor::User, &swept.batch.unwrap()).unwrap();
+    assert_eq!(places(&mail), [Place::Inbox, Place::Inbox, Place::Done]);
 }
 
 #[test]

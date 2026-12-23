@@ -417,6 +417,10 @@ pub struct Agent {
 #[serde(rename_all = "camelCase")]
 pub struct Counts {
     pub inbox: u32,
+    /// How much of it machines sent. What is pinned counts as from people.
+    pub machines: u32,
+    /// How much of it nothing was added to for two weeks and is not pinned.
+    pub old: u32,
     /// Letters from people not read yet; what machines send does not count.
     pub unread: u32,
     pub later: u32,

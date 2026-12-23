@@ -5,7 +5,7 @@ use lihua_core::{
     Account, Attachment, Kind, Level, Message, Server, Settings, Store,
     body::{self, Document},
     sample,
-    store::{self, Actor, Change, Filter, ThreadRef, View, Whose, Write},
+    store::{self, Actor, Change, Filter, Sweep, ThreadRef, View, Whose, Write},
     when,
 };
 use lihua_sync::{CheckError, Error, Unsubscribed, providers, secrets};
@@ -45,8 +45,8 @@ enum Call {
         change: Doing,
         threads: Vec<String>,
     },
-    FinishOlder {
-        before: i64,
+    Sweep {
+        what: Sweep,
         account: Option<String>,
     },
     Undo {
@@ -377,7 +377,7 @@ fn answer(store: &mut Store, call: Call) -> Answer {
             let threads: Vec<ThreadRef> = threads.iter().map(|t| t.parse().unwrap_or_else(|e| match e {})).collect();
             json(store.act(me, &change.into(), &threads, None))
         }
-        Call::FinishOlder { before, account } => json(store.finish_older(before, account.as_deref())),
+        Call::Sweep { what, account } => json(store.sweep(what, account.as_deref())),
         Call::Undo { id } => json(store.undo(me, &id)),
         Call::Welcome { address } => json(store.welcome(me, &address)),
         Call::Block { address } => json(store.block(me, &address)),

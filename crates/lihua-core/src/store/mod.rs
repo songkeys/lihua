@@ -21,7 +21,7 @@ pub use arrive::Arrived;
 pub use drafts::{Sending, Write};
 pub use people::{Contact, Standing};
 pub use server::{Location, Mailbox, ServerChange, Want};
-pub use threads::{Change, Filter, ThreadRef, View};
+pub use threads::{Change, Filter, Sweep, ThreadRef, View};
 
 use crate::{Account, Counts, Error, Level, Result, Server, Settings, ids};
 
@@ -206,26 +206,34 @@ impl Store {
 
     /// The numbers for one account, or for all of them.
     pub fn counts(&self, account_id: Option<&str>) -> Result<Counts> {
+        let (machines, old) = (Sweep::Machines.condition(), Sweep::Old.condition());
         Ok(self.db.query_row(
-            "SELECT
-               count(*) FILTER (WHERE place = 'inbox'),
-               count(*) FILTER (WHERE place = 'inbox' AND unread AND (kind = 'person' OR pinned)),
-               count(*) FILTER (WHERE place = 'later'),
-               count(*) FILTER (WHERE place = 'screener'),
-               (SELECT count(*) FROM drafts WHERE state = 'editing' AND account_id = ifnull(?1, account_id)),
-               (SELECT count(*) FROM drafts WHERE state = 'waiting' AND account_id = ifnull(?1, account_id)),
-               (SELECT count(*) FROM drafts WHERE state IN ('queued', 'sending', 'failed', 'unsure') AND account_id = ifnull(?1, account_id))
-             FROM threads WHERE account_id = ifnull(?1, account_id)",
+            &format!(
+                "SELECT
+                   count(*) FILTER (WHERE place = 'inbox') AS inbox,
+                   count(*) FILTER (WHERE place = 'inbox' AND {machines}) AS machines,
+                   count(*) FILTER (WHERE place = 'inbox' AND {old}) AS old,
+                   count(*) FILTER (WHERE place = 'inbox' AND unread AND NOT {machines}) AS unread,
+                   count(*) FILTER (WHERE place = 'later') AS later,
+                   count(*) FILTER (WHERE place = 'screener') AS screener,
+                   (SELECT count(*) FROM drafts WHERE state = 'editing' AND account_id = ifnull(?1, account_id)) AS drafts,
+                   (SELECT count(*) FROM drafts WHERE state = 'waiting' AND account_id = ifnull(?1, account_id)) AS waiting,
+                   (SELECT count(*) FROM drafts WHERE state IN ('queued', 'sending', 'failed', 'unsure')
+                      AND account_id = ifnull(?1, account_id)) AS outbox
+                 FROM threads t WHERE account_id = ifnull(?1, account_id)"
+            ),
             [account_id],
             |r| {
                 Ok(Counts {
-                    inbox: r.get(0)?,
-                    unread: r.get(1)?,
-                    later: r.get(2)?,
-                    screener: r.get(3)?,
-                    drafts: r.get(4)?,
-                    waiting: r.get(5)?,
-                    outbox: r.get(6)?,
+                    inbox: r.get("inbox")?,
+                    machines: r.get("machines")?,
+                    old: r.get("old")?,
+                    unread: r.get("unread")?,
+                    later: r.get("later")?,
+                    screener: r.get("screener")?,
+                    drafts: r.get("drafts")?,
+                    waiting: r.get("waiting")?,
+                    outbox: r.get("outbox")?,
                 })
             },
         )?)

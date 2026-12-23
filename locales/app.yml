@@ -78,6 +78,7 @@ said.spam: { en: Reported as spam, zh: 已标为垃圾邮件 }
 said.later: { en: "Back %{day}", zh: "%{day}再回来" }
 said.someday: { en: Kept for someday, zh: 先放着 }
 said.machines: { en: "%{count} done", zh: "%{count} 封处理完了" }
+said.old: { en: "%{count} done", zh: "%{count} 封处理完了" }
 said.welcome: { en: "%{name} can write to you", zh: "以后收 %{name} 的信" }
 said.block: { en: "%{name} is blocked", zh: "不再收 %{name} 的信" }
 said.copied: { en: "Copied %{code}", zh: "已复制 %{code}" }
@@ -102,6 +103,9 @@ desk.strangers: { en: "%{count} wrote for the first time", zh: "%{count} 位第�
 desk.agents: { en: "Agents handled %{count} letters today", zh: "Agent 今天经手 %{count} 封信" }
 desk.drafts: { en: "%{count} not sent yet", zh: "%{count} 封还没寄出" }
 desk.next: { en: Next, zh: 下一封 }
+desk.old: { en: "%{count} have been here for over two weeks", zh: "有 %{count} 封放了两周以上" }
+desk.old.note: { en: Done puts them in your archive. Search still finds them., zh: 处理完的会归档，搜索还能找到。 }
+desk.old.done: { en: Mark Them Done, zh: 全部处理完 }
 desk.clear: { en: All done, zh: 都处理完了 }
 
 letter.greeting: { en: "Hello,", zh: 你好： }
@@ -173,8 +177,7 @@ palette.app: { en: Lihua, zh: Lihua }
 palette.go: { en: Go to, zh: 前往 }
 palette.letters: { en: Letters, zh: 信件 }
 palette.search: { en: "Search all mail for “%{text}”", zh: "在全部邮件里搜索“%{text}”" }
-command.older: { en: Finish everything older than two weeks, zh: 两周以前的全部处理完 }
-said.older: { en: Older mail is done, zh: 旧邮件处理完了 }
+command.old: { en: Finish everything older than two weeks, zh: 两周以前的全部处理完 }
 
 empty.activity: { en: "Nothing yet. What an agent does to your mail shows up here, and can be undone.", zh: 还没有。Agent 动过的邮件都会列在这里，都能撤销。 }
 activity.more: { en: "and %{count} more", zh: "还有 %{count} 封" }

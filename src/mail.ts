@@ -38,6 +38,8 @@ export type Row =
 
 export const FOLD = "machines";
 const PAGE = 100;
+/** People's letters fill the inbox at once, so that what machines sent has its place right under them. */
+const PEOPLE = 1000;
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const stored = <T>(value: T) => signal<T>(value, { equals: same });
@@ -72,6 +74,8 @@ export const settings = stored<Settings>({
 });
 export const counts = stored<Counts>({
   inbox: 0,
+  machines: 0,
+  old: 0,
   unread: 0,
   later: 0,
   screener: 0,
@@ -84,6 +88,8 @@ export const unread = signal(0);
 /** How far the first look at each new account is. */
 export const fetching = signal<Record<string, { done: number; total: number }>>({});
 const threads = signal<Thread[]>([]);
+/** What machines sent to the inbox, newest first; the other threads there are from people. */
+const machines = signal<Thread[]>([]);
 export const drafts = signal<Draft[]>([]);
 /** Drafts that were just thrown away, and may be wanted back. */
 export const thrown = new Set<string>();
@@ -118,12 +124,9 @@ export const rows = computed<Row[]>(() => {
     case "drafts":
       return unfinished().map((draft) => ({ type: "draft", id: draft.id, draft }));
     case "inbox": {
-      const machines = threads().filter(isMachine);
-      const out = threads()
-        .filter((thread) => !isMachine(thread))
-        .map(row);
-      if (machines.length) out.push({ type: "fold", id: FOLD, threads: machines });
-      if (machinesOpen()) out.push(...machines.map(row));
+      const out = threads().map(row);
+      if (machines().length) out.push({ type: "fold", id: FOLD, threads: machines() });
+      if (machinesOpen()) out.push(...machines().map(row));
       return out;
     }
     case "later":
@@ -181,7 +184,13 @@ export function load() {
     else if (shown === "activity") {
       activity.set(keep(activity(), engine.activity(true)));
       threads.set([]);
-    } else threads.set(keep(threads(), engine.threads({ view: shown, account: account(), limit: limit() })));
+    } else {
+      const inbox = shown === "inbox";
+      const list = { view: shown, account: account(), limit: limit() };
+      const people = inbox ? { ...list, machines: false, limit: PEOPLE + limit() } : list;
+      threads.set(keep(threads(), engine.threads(people)));
+      machines.set(inbox ? keep(machines(), engine.threads({ ...list, machines: true })) : []);
+    }
     read(selected());
   });
 }
@@ -200,7 +209,12 @@ function read(id: string | null) {
 }
 
 export function more() {
-  if (threads().length < limit()) return;
+  const { inbox, machines: all } = counts();
+  const left =
+    page() === "inbox" && !query()
+      ? threads().length < inbox - all || (machinesOpen() && machines().length < all)
+      : threads().length >= limit();
+  if (!left) return;
   limit.update((n) => n + PAGE);
   load();
 }
@@ -317,7 +331,7 @@ export function revert(id: string) {
   let restored: string | undefined;
   attempt(() => {
     const outcome = engine.undo(id);
-    restored = outcome.items[0]?.id;
+    if (outcome.items.length === 1) restored = outcome.items[0].id;
     return outcome;
   });
   if (restored && rows().some((row) => row.id === restored)) select(restored);
@@ -370,7 +384,9 @@ function mark(change: Change, id = target()) {
 }
 
 const find = (id = target()) =>
-  conversation()?.thread.id === id ? conversation()!.thread : threads().find((thread) => thread.id === id);
+  conversation()?.thread.id === id
+    ? conversation()!.thread
+    : [...threads(), ...machines()].find((thread) => thread.id === id);
 
 export const togglePin = (id?: string) => mark({ to: find(id)?.pinned ? "unpin" : "pin" }, id);
 export const toggleMute = (id?: string) => mark({ to: find(id)?.muted ? "unmute" : "mute" }, id);
@@ -379,27 +395,14 @@ export function toggleRead(id?: string) {
   mark({ to: find(id)?.unread ? "read" : "unread" }, id);
 }
 
-/** Everything from machines in the inbox, done at once. */
-export function finishMachines() {
-  const machines = threads().filter(isMachine);
-  if (!machines.length || page() !== "inbox") return;
-  const open = machines.some((thread) => thread.id === selected());
+/** Clears a part of the inbox at once: what machines sent, or what is older than two weeks. Pinned threads stay. */
+export function sweep(what: "machines" | "old") {
+  const count = counts()[what];
+  if (!count) return;
   settle();
-  attempt(
-    () =>
-      engine.act(
-        { to: "done" },
-        machines.map((thread) => thread.id),
-      ),
-    t("said.machines", { count: machines.length }),
-  );
-  if (open || selected() === FOLD) select(null);
-}
-
-/** Clears out what has been in the inbox longer than this; pinned threads stay. */
-export function finishOlder(days: number) {
-  settle();
-  attempt(() => engine.finishOlder(Date.now() - days * 86_400_000, account()), t("said.older"));
+  if (!attempt(() => engine.sweep(what, account()), t(`said.${what}`, { count }))) return;
+  if (what === "machines") machinesOpen.set(false);
+  if (page() === "inbox" && conversation()?.thread.place !== "inbox") select(null);
 }
 
 export const toggleMachines = () => {
