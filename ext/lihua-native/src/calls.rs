@@ -12,7 +12,7 @@ use lihua_sync::{CheckError, Error, Unsubscribed, providers, secrets};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::OPEN;
+use crate::{OPEN, command};
 
 #[derive(Deserialize)]
 #[serde(tag = "do", rename_all = "camelCase", rename_all_fields = "camelCase")]
@@ -131,6 +131,9 @@ enum Call {
     Provider {
         email: String,
     },
+    /// Whether a shell finds the `lihua` command that comes with the app.
+    Command,
+    InstallCommand,
 }
 
 /// What waits for the network.
@@ -232,6 +235,8 @@ pub fn call(request: &str) -> Result<String, String> {
         Call::OpenSample { chinese } => open_sample(chinese),
         Call::CloseSample => close_sample(),
         Call::Provider { email } => Ok(json!(providers::for_email(&email))),
+        Call::Command => Ok(json!(command::installed())),
+        Call::InstallCommand => command::install().map(Value::from).map_err(text),
         call => {
             let mut open = OPEN.lock().unwrap();
             let open = open.as_mut().ok_or("no mailbox is open")?;
@@ -348,9 +353,12 @@ fn close_sample() -> Answer {
 fn answer(store: &mut Store, call: Call) -> Answer {
     let me = &Actor::User;
     match call {
-        Call::Open | Call::OpenSample { .. } | Call::CloseSample | Call::Provider { .. } => {
-            unreachable!("answered before")
-        }
+        Call::Open
+        | Call::OpenSample { .. }
+        | Call::CloseSample
+        | Call::Provider { .. }
+        | Call::Command
+        | Call::InstallCommand => unreachable!("answered before"),
         Call::Accounts => json(store.accounts()),
         Call::Counts { account } => json(store.counts(account.as_deref())),
         Call::Threads(page) => json(store.threads(&Filter {

@@ -250,6 +250,10 @@ agents.seen: { en: "%{ago}, %{count} changes this week", zh: "%{ago}来过，本
 agents.forget: { en: Forget This Agent, zh: 移除这个 Agent }
 agents.connect: { en: Connect an agent, zh: 接入 Agent }
 agents.connect.note: { en: Run one of these in a terminal. Any agent that can run commands or speaks MCP will do, zh: 在终端里运行其中一条。能执行命令或支持 MCP 的 Agent 都可以 }
+agents.command: { en: The lihua command, zh: lihua 命令 }
+agents.command.note: { en: "Linked from ~/.local/bin", zh: 链接到 ~/.local/bin }
+agents.install: { en: Install, zh: 安装 }
+agents.installed: { en: Installed, zh: 已安装 }
 agents.skill: { en: "Claude Code, Codex and others", zh: Claude Code、Codex 等 }
 agents.mcp: { en: Over MCP, zh: 通过 MCP }
 

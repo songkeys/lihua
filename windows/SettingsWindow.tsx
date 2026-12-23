@@ -287,10 +287,36 @@ function Agents() {
         </Group>
       </If>
       <Group title={t("agents.connect")} note={t("agents.connect.note")}>
+        <LihuaCommand />
         <Command label={t("agents.skill")} command="lihua skill install" />
         <Command label={t("agents.mcp")} command="claude mcp add lihua -- lihua mcp" />
       </Group>
     </>
+  );
+}
+
+/** The command agents work through. Whoever runs the app from its source builds it themselves. */
+function LihuaCommand() {
+  const installed = signal(engine.command());
+  const install = () =>
+    attempt(() => {
+      engine.installCommand();
+      installed.set(true);
+    });
+  return (
+    <If
+      when={installed() !== null}
+      else={<Command label={t("agents.command")} command="cargo install --path crates/lihua-cli" />}
+    >
+      <Setting label={t("agents.command")} note={t("agents.command.note")}>
+        <If when={installed()} else={<Button label={t("agents.install")} onPress={install} />}>
+          <View class="flex-row items-center gap-1.5">
+            <Icon name="check" class="size-3.5 tint-done" />
+            <Text class="text-sm text-muted-foreground">{t("agents.installed")}</Text>
+          </View>
+        </If>
+      </Setting>
+    </If>
   );
 }
 

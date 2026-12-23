@@ -1,4 +1,5 @@
 .nsh/
 target/
+bin/
 .DS_Store
 /.data/

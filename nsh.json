@@ -18,6 +18,11 @@
       "path": "ext/lihua-native"
     }
   },
+  "macos": {
+    "assets": [
+      "bin"
+    ]
+  },
   "capabilities": {
     "application": true,
     "clipboard": true,

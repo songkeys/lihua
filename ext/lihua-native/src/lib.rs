@@ -2,6 +2,7 @@
 //! JSON; `src/native.ts` has their types.
 
 mod calls;
+mod command;
 mod watch;
 
 use std::{path::Path, sync::Mutex};

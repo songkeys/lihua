@@ -270,6 +270,9 @@ export const engine = {
   /** Reads a time as a person writes it: "tomorrow", "fri 15:00", "3d". */
   when: (text: string) => call<number>("when", { text }),
   refresh: () => call<null>("refresh"),
+  /** Whether a shell finds the `lihua` command; `null` when this app was built without it. */
+  command: () => call<boolean | null>("command"),
+  installCommand: () => call<null>("installCommand"),
 
   provider: (email: string) => call<Provider | null>("provider", { email }),
   /** Looks for the service or the server behind a domain Lihua does not know. */
