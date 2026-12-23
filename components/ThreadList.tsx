@@ -1,7 +1,10 @@
-import { effect, List, type ListRef, Text, untracked, View } from "nsh";
+import { computed, effect, keymap, List, type ListRef, Text, untracked, View } from "nsh";
+import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
-import { more, page, query, type Row, rows, selected, waiting } from "../src/mail";
+import { compose } from "../src/letters";
+import { more, move, page, query, type Row, rows, search, selected } from "../src/mail";
 import { IconButton } from "../ui/Button";
+import { Icon } from "../ui/Icon";
 import { DraftRow, FoldRow, Label, MachineRow, ThreadRow } from "./rows";
 import { Waiting } from "./Waiting";
 
@@ -26,10 +29,11 @@ export function ThreadList() {
         fadingEdgeLength={{ start: 10, end: 24 }}
         class="flex-1"
         header={<Waiting />}
+        empty={<Empty />}
         onLoadMore={more}
         accessibilityLabel={t(`page.${page()}`)}
       >
-        {(row) => <Item row={row} />}
+        {(row) => <Item row={row()} />}
       </List>
     </View>
   );
@@ -37,27 +41,79 @@ export function ThreadList() {
 
 function Header() {
   return (
-    <View class="h-[52px] shrink-0 flex-row items-center gap-1 pr-2.5 pl-5" desktop={{ windowDrag: true }}>
-      <Text class="flex-1 font-letter text-xl font-semibold text-foreground">{t(`page.${page()}`)}</Text>
-      <IconButton icon="search" label={t("search")} shortcut="/" />
-      <IconButton icon="square-pen" label={t("compose")} shortcut="mod+n" />
+    <If when={query() !== null} else={<Title />}>
+      <SearchField />
+    </If>
+  );
+}
+
+const Title = () => (
+  <View class="h-[52px] shrink-0 flex-row items-center gap-1 pr-2.5 pl-5" desktop={{ windowDrag: true }}>
+    <Text class="flex-1 font-letter text-xl font-semibold text-foreground">{t(`page.${page()}`)}</Text>
+    <IconButton icon="search" label={t("search")} shortcut="/" onPress={() => search("")} />
+    <IconButton icon="square-pen" label={t("compose")} shortcut="mod+n" onPress={() => compose()} />
+  </View>
+);
+
+function SearchField() {
+  // The arrows walk the results while the user types.
+  keymap.bind({ down: () => move(1), up: () => move(-1) }, { when: "always", repeat: true });
+  return (
+    <View class="h-[52px] shrink-0 justify-center px-3" desktop={{ windowDrag: true }}>
+      <View class="h-8 flex-row items-center gap-2 rounded-[9px] border border-input bg-card pr-1 pl-2.5 focus-within:ring-2 focus-within:ring-ring">
+        <Icon name="search" class="size-3.5 tint-faint" />
+        <Input
+          autoFocus
+          value={query() ?? ""}
+          onChange={(e) => search(e.value)}
+          accessibilityLabel={t("search")}
+          placeholder={t("search.placeholder")}
+          class="h-full flex-1 text-sm text-foreground placeholder:text-faint"
+        />
+        <IconButton small icon="x" label={t("close")} shortcut="escape" onPress={() => search(null)} />
+      </View>
     </View>
   );
 }
 
-function Item(props: { row: () => Row }) {
-  // A row keeps its type for as long as it keeps its id.
-  const row = props.row;
-  switch (untracked(row).type) {
-    case "label":
-      return <Label text={(row() as Extract<Row, { type: "label" }>).text} />;
-    case "fold":
-      return <FoldRow threads={(row() as Extract<Row, { type: "fold" }>).threads} />;
-    case "draft":
-      return <DraftRow draft={(row() as Extract<Row, { type: "draft" }>).draft} />;
-    case "machine":
-      return <MachineRow thread={(row() as Extract<Row, { type: "machine" }>).thread} />;
-    default:
-      return <ThreadRow thread={(row() as Extract<Row, { type: "thread" }>).thread} />;
-  }
+type Of<T extends Row["type"]> = Extract<Row, { type: T }>;
+
+/** Cells are used again for other rows, so what a cell shows follows the type of its row. */
+function Item(props: { row: Row }) {
+  const type = computed(() => props.row.type);
+  // A branch on its way out still reads the last row it was for.
+  const row = <T extends Row["type"]>(type: T) =>
+    computed<Of<T>>((before) => (props.row.type === type ? (props.row as Of<T>) : before!));
+  const cell = () => {
+    switch (type()) {
+      case "label": {
+        const label = row("label");
+        return <Label text={label().text} />;
+      }
+      case "fold": {
+        const fold = row("fold");
+        return <FoldRow threads={fold().threads} />;
+      }
+      case "draft": {
+        const draft = row("draft");
+        return <DraftRow draft={draft().draft} />;
+      }
+      case "machine": {
+        const machine = row("machine");
+        return <MachineRow thread={machine().thread} />;
+      }
+      case "thread": {
+        const thread = row("thread");
+        return <ThreadRow thread={thread().thread} />;
+      }
+    }
+  };
+  return <View>{cell()}</View>;
 }
+
+/** A page with nothing on it says so once, quietly. */
+const Empty = () => (
+  <Text class="px-6 pt-24 text-center text-sm text-faint">
+    {query() === null ? t(`empty.${page()}`) : query() ? t("empty.search") : t("search.hint")}
+  </Text>
+);

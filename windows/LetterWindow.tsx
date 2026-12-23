@@ -1,0 +1,98 @@
+import { keymap, Scroll, signal, Text, View } from "nsh";
+import { Input } from "nsh/base";
+import { Window } from "nsh/desktop";
+import { t } from "nsh/i18n";
+import { keepSaved, LetterActions, Signature } from "../components/Composer";
+import { LetterFiles } from "../components/LetterFiles";
+import { Recipients } from "../components/Recipients";
+import { attachDropped } from "../src/files";
+import { close, type Letter, letters, send } from "../src/letters";
+import { accounts } from "../src/mail";
+import { Select } from "../ui/Select";
+
+let opened = 0;
+
+/** A window for every letter that is not a reply under its conversation. */
+export function LetterWindows() {
+  return (
+    <Each of={letters()}>
+      {(letter) => (
+        <Window
+          id={`letter ${++opened}`}
+          title={letter().subject() || t("compose")}
+          titleBar={{ style: "hidden", height: 44 }}
+          defaultSize={{ width: 640, height: 560 }}
+          minSize={{ width: 480, height: 360 }}
+          onOpenChange={(e) => !e.open && letters().includes(letter()) && close(letter())}
+        >
+          <Paper letter={letter()} />
+        </Window>
+      )}
+    </Each>
+  );
+}
+
+function Paper(props: { letter: Letter }) {
+  const { letter } = props;
+  const copies = signal(letter.cc().length + letter.bcc().length > 0);
+  keepSaved(letter);
+  keymap.bind("mod+enter", () => send(letter), { when: "always" });
+  return (
+    <View class="flex-1 bg-background" onFileDrop={(e) => void attachDropped(letter.files, e)}>
+      <View class="h-11 shrink-0 flex-row items-center justify-end pr-2.5 pl-24" desktop={{ windowDrag: true }}>
+        <If when={accounts().length > 1}>
+          <Select
+            quiet
+            label={t("compose.from")}
+            value={letter.accountId()}
+            options={accounts().map((a) => ({ value: a.id, title: a.email, dot: `bg-account-${a.color + 1}` }))}
+            onChange={letter.accountId.set}
+          />
+        </If>
+      </View>
+      <View class="shrink-0 px-6">
+        <View class="flex-row items-start border-b border-border">
+          <View class="flex-1">
+            <Recipients label={t("compose.to")} people={letter.to} autoFocus={letter.to().length === 0} />
+          </View>
+          <If when={!copies()}>
+            <Text class="text-sm/[40px] text-faint hover:text-foreground" role="button" onPress={() => copies.set(true)}>
+              {t("compose.copies")}
+            </Text>
+          </If>
+        </View>
+        <If when={copies()}>
+          <View class="border-b border-border">
+            <Recipients label={t("compose.cc")} people={letter.cc} />
+          </View>
+          <View class="border-b border-border">
+            <Recipients label={t("compose.bcc")} people={letter.bcc} />
+          </View>
+        </If>
+        <Input
+          value={letter.subject()}
+          onChange={(e) => letter.subject.set(e.value)}
+          accessibilityLabel={t("compose.subject")}
+          placeholder={t("compose.subject")}
+          class="h-14 border-b border-border font-letter text-xl font-semibold text-foreground placeholder:text-faint"
+        />
+      </View>
+      <Scroll class="flex-1" contentClass="min-h-full px-6 py-4">
+        <Input
+          multiline
+          autoFocus={letter.to().length > 0}
+          value={letter.body()}
+          onChange={(e) => letter.body.set(e.value)}
+          accessibilityLabel={t("compose.body")}
+          placeholder={t("compose.body")}
+          class="min-h-40 text-base text-foreground placeholder:text-faint"
+        />
+        <Signature letter={letter} />
+      </Scroll>
+      <View class="shrink-0 border-t border-border px-3">
+        <LetterFiles files={letter.files} />
+        <LetterActions letter={letter} inWindow />
+      </View>
+    </View>
+  );
+}

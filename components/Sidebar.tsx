@@ -80,7 +80,7 @@ export function Sidebar() {
           accessibilityLabel={t("agents")}
           accessibilityState={{ selected: activityOpen() }}
           onPress={() => activityOpen.update((open) => !open)}
-          tooltip={<Tip label={t("activity.open")} shortcut="a" />}
+          tooltip={<Tip label={t("activity")} shortcut="a" />}
           class={`${row} flex-1 ${activityOpen() ? "bg-glass-selected" : ""}`}
         >
           <Icon name="bot" class={settings().agents ? "tint-agent" : "tint-faint"} />

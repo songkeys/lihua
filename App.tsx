@@ -1,5 +1,8 @@
 import { mount, View } from "nsh";
 import { Application, Window } from "nsh/desktop";
+import { ActivityDrawer } from "./components/ActivityDrawer";
+import { LaterPanel } from "./components/LaterPanel";
+import { Palette } from "./components/Palette";
 import { Reader } from "./components/Reader";
 import { Sidebar } from "./components/Sidebar";
 import { ThreadList } from "./components/ThreadList";
@@ -7,6 +10,7 @@ import { bindKeys } from "./src/keys";
 import { lookAround, mailbox, start } from "./src/mail";
 import { menuBar } from "./src/menus";
 import { Toaster } from "./ui/Toast";
+import { LetterWindows } from "./windows/LetterWindow";
 
 function Main() {
   bindKeys();
@@ -18,9 +22,13 @@ function Main() {
         <View class="flex-1 flex-row overflow-hidden rounded-[14px] bg-background shadow-sm ring-1 ring-border">
           <ThreadList />
           <Reader />
+          <ActivityDrawer />
         </View>
       </View>
+      <LaterPanel />
+      <Palette />
       <Toaster />
+      <LetterWindows />
     </View>
   );
 }

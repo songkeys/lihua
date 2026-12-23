@@ -6,6 +6,7 @@ import { t } from "nsh/i18n";
 import { complain, toast } from "../ui/Toast";
 import {
   type Account,
+  type Activity,
   type Agent,
   type Change,
   type Conversation,
@@ -21,6 +22,7 @@ import {
   type View,
 } from "./native";
 import { day, daysAgo } from "./text";
+import { activityOpen } from "./windows";
 
 export type Page = View | "drafts";
 
@@ -57,6 +59,8 @@ export const machinesOpen = signal(false);
 
 export const accounts = stored<Account[]>([]);
 export const agents = stored<Agent[]>([]);
+/** What agents did, newest first; read while it is on screen. */
+export const activity = signal<Activity[]>([]);
 export const settings = stored<Settings>({
   agents: true,
   agentLevel: "draft",
@@ -86,8 +90,11 @@ export const waiting = computed(() => drafts().filter((d) => d.state === "waitin
 
 const isMachine = (thread: Thread) => thread.kind !== "person" && !thread.pinned;
 
+/** Letters from people get a full row, the rest one line. */
+const row = (thread: Thread): Row => ({ type: isMachine(thread) ? "machine" : "thread", id: thread.id, thread });
+
 export const rows = computed<Row[]>(() => {
-  if (query()) return threads().map((thread) => ({ type: "thread", id: thread.id, thread }));
+  if (query()) return threads().map(row);
   switch (page()) {
     case "drafts":
       return drafts()
@@ -95,11 +102,11 @@ export const rows = computed<Row[]>(() => {
         .map((draft) => ({ type: "draft", id: draft.id, draft }));
     case "inbox": {
       const machines = threads().filter(isMachine);
-      const out: Row[] = threads()
+      const out = threads()
         .filter((thread) => !isMachine(thread))
-        .map((thread) => ({ type: "thread", id: thread.id, thread }));
+        .map(row);
       if (machines.length) out.push({ type: "fold", id: FOLD, threads: machines });
-      if (machinesOpen()) out.push(...machines.map((thread): Row => ({ type: "machine", id: thread.id, thread })));
+      if (machinesOpen()) out.push(...machines.map(row));
       return out;
     }
     case "later":
@@ -120,7 +127,7 @@ function dated(threads: Thread[], at: (thread: Thread) => number | null) {
     const label = time === null ? t("time.someday") : Math.abs(daysAgo(time)) < 7 ? day(time) : month(time);
     if (label !== last) out.push({ type: "label", id: `label ${label}`, text: label });
     last = label;
-    out.push({ type: "thread", id: thread.id, thread });
+    out.push(row(thread));
   }
   return out;
 }
@@ -138,6 +145,7 @@ export function load() {
     agents.set(engine.agents());
     counts.set(engine.counts(account()));
     drafts.set(keep(drafts(), engine.drafts()));
+    if (activityOpen()) activity.set(keep(activity(), engine.activity(true)));
     if (text) threads.set(keep(threads(), engine.search(text, account())));
     else if (shown === "drafts") threads.set([]);
     else threads.set(keep(threads(), engine.threads({ view: shown, account: account(), limit: limit() })));
@@ -312,6 +320,12 @@ export function finishMachines() {
     t("said.machines", { count: machines.length }),
   );
   if (open || selected() === FOLD) select(null);
+}
+
+/** Clears out what has been in the inbox longer than this; pinned threads stay. */
+export function finishOlder(days: number) {
+  settle();
+  attempt(() => engine.finishOlder(Date.now() - days * 86_400_000, account()), t("said.older"));
 }
 
 export const toggleMachines = () => {

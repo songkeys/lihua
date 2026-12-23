@@ -1,10 +1,10 @@
 // What leaves the app for the rest of the machine: codes and files.
-import { Clipboard } from "nsh";
+import { Clipboard, type Signal } from "nsh";
 import { FileDialog, type MenuItem, openPath, revealPath } from "nsh/desktop";
 import { t } from "nsh/i18n";
-import { readFile, writeFile } from "fs/promises";
+import { readFile, stat, writeFile } from "fs/promises";
 import { complain, toast } from "../ui/Toast";
-import type { Attachment } from "./native";
+import type { Attachment, DraftFile } from "./native";
 
 export function copyCode(code: string) {
   void Clipboard.writeText(code);
@@ -29,6 +29,27 @@ async function saveFile(file: Attachment) {
     complain((error as Error).message);
   }
 }
+
+const named = async (path: string): Promise<DraftFile> => ({
+  path,
+  name: path.split("/").at(-1)!,
+  size: (await stat(path)).size,
+});
+
+async function add(files: Signal<DraftFile[]>, paths: string[]) {
+  const chosen = await Promise.all(paths.map(named));
+  const there = new Set(files().map((file) => file.path));
+  files.set([...files(), ...chosen.filter((file) => !there.has(file.path))]);
+}
+
+/** Asks for files and puts them in a letter. */
+export const attach = async (files: Signal<DraftFile[]>) => add(files, await FileDialog.openFiles());
+
+export const attachDropped = (files: Signal<DraftFile[]>, drop: { uris: string[] }) =>
+  add(
+    files,
+    drop.uris.filter((uri) => uri.startsWith("file://")).map((uri) => decodeURIComponent(uri.slice(7))),
+  );
 
 export const attachmentItems = (file: Attachment): MenuItem[] => [
   { label: t("file.open"), onSelect: () => void openFile(file) },

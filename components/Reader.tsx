@@ -49,7 +49,7 @@ function Letters(props: { open: Conversation }) {
               {thread().subject || t("draft.untitled")}
             </Text>
             <If when={thread().place === "done"}>
-              <Postmark at={thread().date} />
+              <Postmark at={props.open.activity.find((a) => a.verb === "done" && !a.undone)?.at ?? thread().date} />
             </If>
           </View>
           <View class="mt-2 flex-row items-center gap-1.5">

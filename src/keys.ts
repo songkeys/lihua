@@ -1,9 +1,28 @@
 // The keys. Plain letters rest while the user types.
 import { keymap } from "nsh";
 import { askLater, asking } from "./later";
-import { answer, forward } from "./letters";
+import { answer, close, forward, post, reply, send } from "./letters";
 import * as mail from "./mail";
+import { original } from "./reader";
 import { activityOpen, paletteOpen } from "./windows";
+
+/** Sends what is being written, or gives the word an agent waits for. */
+function approve() {
+  const letter = reply();
+  if (letter) return send(letter);
+  const draft = mail.conversation()?.drafts.find((d) => d.state === "waiting");
+  if (draft) post(draft.id);
+}
+
+/** Leaves the innermost thing that is open. */
+function back() {
+  const letter = reply();
+  if (letter) close(letter);
+  else if (original()) original.set(null);
+  else if (mail.query() !== null) mail.search(null);
+  else if (activityOpen()) activityOpen.set(false);
+  else mail.select(null);
+}
 
 export function bindKeys() {
   // The list's keys rest while something is open over it.
@@ -35,4 +54,6 @@ export function bindKeys() {
     "/": free(() => mail.search("")),
   });
   keymap.bind("mod+k", () => paletteOpen.update((open) => !open), { when: "always" });
+  keymap.bind("mod+enter", free(approve), { when: "always" });
+  keymap.bind("escape", free(back), { when: "always" });
 }

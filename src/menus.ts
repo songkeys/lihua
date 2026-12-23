@@ -86,7 +86,7 @@ export const menuBar = () =>
           line,
           { label: t("search"), shortcut: "mod+f", onSelect: () => mail.search("") },
           { label: t("palette"), shortcut: "mod+k", onSelect: () => paletteOpen.set(true) },
-          { label: t("activity.open"), checked: activityOpen(), onSelect: () => activityOpen.update((open) => !open) },
+          { label: t("activity"), checked: activityOpen(), onSelect: () => activityOpen.update((open) => !open) },
           line,
           { role: "toggleFullScreen" },
         ],

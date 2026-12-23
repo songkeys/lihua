@@ -71,7 +71,16 @@ export function ThreadRow(props: { thread: Thread }) {
         <If when={thread().unread}>
           <View class="absolute top-[27px] left-[3px] size-1.5 rounded-full bg-primary" accessibilityLabel={t("unread")} />
         </If>
-        <Stamp name={other()} address={thread().address} cancelled={done()} class="mt-0.5" />
+        <If
+          when={thread().kind === "person"}
+          else={
+            <View class="w-8 items-center pt-0.5">
+              <Mark name={other()} class="size-8" />
+            </View>
+          }
+        >
+          <Stamp name={other()} address={thread().address} cancelled={done()} class="mt-0.5" />
+        </If>
         <View class="min-w-0 flex-1">
           <View class="h-[18px] flex-row items-center gap-1.5">
             <Text
@@ -92,10 +101,14 @@ export function ThreadRow(props: { thread: Thread }) {
               <Icon name="paperclip" class="size-3 tint-faint" />
             </If>
             <View class="flex-1" />
-            <AccountDot id={thread().accountId} />
-            <Text class="text-xs text-faint transition-opacity duration-120 group-hover:opacity-0">
-              {thread().laterUntil && page() === "later" ? moment(thread().laterUntil!) : when(thread().date)}
-            </Text>
+            <View
+              class={`flex-row items-center gap-1.5 transition-opacity duration-120 ${page() === "screener" ? "" : "group-hover:opacity-0"}`}
+            >
+              <AccountDot id={thread().accountId} />
+              <Text class="text-xs text-faint">
+                {thread().laterUntil && page() === "later" ? moment(thread().laterUntil!) : when(thread().date)}
+              </Text>
+            </View>
           </View>
           <Text class={`truncate text-sm ${thread().unread ? "text-foreground" : "text-foreground/85"}`}>
             {thread().subject}

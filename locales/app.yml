@@ -15,7 +15,6 @@ sidebar: { en: Mailboxes, zh: 邮箱 }
 accounts: { en: Accounts, zh: 账户 }
 agents: { en: Agents, zh: Agent }
 agents.off: { en: "Off", zh: 已关闭 }
-activity.open: { en: What agents did, zh: Agent 做了什么 }
 
 page.inbox: { en: Inbox, zh: 收件箱 }
 page.later: { en: Later, zh: 稍后 }
@@ -98,9 +97,20 @@ file.save: { en: Save As…, zh: 存储为… }
 file.reveal: { en: Show in Finder, zh: 在访达中显示 }
 
 reply.to: { en: "Reply to %{name}", zh: "回复 %{name}" }
+compose.from: { en: From, zh: 发件账户 }
+compose.to: { en: To, zh: 收件人 }
+compose.cc: { en: Cc, zh: 抄送 }
+compose.bcc: { en: Bcc, zh: 密送 }
+compose.copies: { en: Cc/Bcc, zh: 抄送/密送 }
+compose.subject: { en: Subject, zh: 主题 }
 compose.body: { en: Write…, zh: 写点什么… }
 compose.send: { en: Send, zh: 发送 }
+compose.sendLater: { en: Send later…, zh: 定时发送… }
+compose.attach: { en: Attach files…, zh: 添加附件… }
+compose.window: { en: Open in a window, zh: 在新窗口中写 }
 compose.discard: { en: Discard, zh: 丢弃 }
+recipient.remove: { en: Press to remove, zh: 点按移除 }
+file.remove: { en: "Remove %{name}", zh: "移除 %{name}" }
 
 draft.nobody: { en: No one yet, zh: 还没写收件人 }
 draft.untitled: { en: No subject, zh: 无主题 }
@@ -116,3 +126,54 @@ menu.view: { en: View, zh: 显示 }
 menu.message: { en: Message, zh: 邮件 }
 menu.help: { en: Help, zh: 帮助 }
 menu.source: { en: Lihua on GitHub, zh: Lihua 的 GitHub }
+
+later.placeholder: { en: "Or type a time: friday 15:00, 3d", zh: "也可以输入时间：friday 15:00、3d" }
+later.unknown: { en: Not a time I can read, zh: 看不懂这个时间 }
+
+palette.placeholder: { en: Do something or find a letter, zh: 输入命令，或找一封信 }
+palette.empty: { en: Nothing like that, zh: 没有找到 }
+palette.thread: { en: This conversation, zh: 这封信 }
+palette.app: { en: Lihua, zh: Lihua }
+palette.go: { en: Go to, zh: 前往 }
+palette.letters: { en: Letters, zh: 信件 }
+palette.search: { en: "Search all mail for “%{text}”", zh: "在全部邮件里搜索“%{text}”" }
+command.older: { en: Finish everything older than two weeks, zh: 两周以前的全部处理完 }
+said.older: { en: Older mail is done, zh: 旧邮件处理完了 }
+
+activity: { en: What agents did, zh: Agent 做了什么 }
+activity.empty: { en: "Nothing yet. What an agent does to your mail shows up here, and can be undone.", zh: 还没有。Agent 动过的邮件都会列在这里，都能撤销。 }
+activity.more: { en: "and %{count} more", zh: "还有 %{count} 封" }
+activity.undone: { en: Undone, zh: 已撤销 }
+
+did.done: { en: "%{count} done", zh: "处理了 %{count} 封" }
+did.inbox: { en: "%{count} back to the inbox", zh: "放回收件箱 %{count} 封" }
+did.later: { en: "%{count} for later", zh: "推迟了 %{count} 封" }
+did.spam: { en: "%{count} to spam", zh: "标了 %{count} 封垃圾邮件" }
+did.trash: { en: "%{count} to trash", zh: "移到废纸篓 %{count} 封" }
+did.read: { en: "%{count} marked read", zh: "标为已读 %{count} 封" }
+did.unread: { en: "%{count} marked unread", zh: "标为未读 %{count} 封" }
+did.pin: { en: "%{count} pinned", zh: "置顶 %{count} 封" }
+did.unpin: { en: "%{count} unpinned", zh: "取消置顶 %{count} 封" }
+did.mute: { en: "%{count} muted", zh: "静音 %{count} 封" }
+did.unmute: { en: "%{count} unmuted", zh: "取消静音 %{count} 封" }
+did.note: { en: "%{count} with a note", zh: "写了 %{count} 条备注" }
+did.draft: { en: "%{count} drafted", zh: "起草了 %{count} 封" }
+did.ask: { en: "%{count} waiting for your word", zh: "%{count} 封等你点头" }
+did.send: { en: "%{count} sent", zh: "发出 %{count} 封" }
+did.decline: { en: "%{count} sent back", zh: "退回 %{count} 封" }
+did.welcome: { en: "%{count} senders let in", zh: "放行 %{count} 位发件人" }
+did.block: { en: "%{count} senders blocked", zh: "拒收 %{count} 位发件人" }
+did.unsubscribe: { en: "%{count} unsubscribed", zh: "退订 %{count} 个" }
+did.sort: { en: "%{count} senders sorted", zh: "归类 %{count} 位发件人" }
+
+search.placeholder: { en: Search all mail, zh: 搜索全部邮件 }
+search.hint: { en: "Words, names, or from:tom has:file is:unread", zh: "关键词、人名，或 from:tom has:file is:unread" }
+empty.search: { en: Nothing found, zh: 没有找到 }
+empty.inbox: { en: Nothing waits for you here, zh: 收件箱空了 }
+empty.later: { en: Nothing put off, zh: 没有推迟的信 }
+empty.done: { en: Nothing done yet, zh: 还没有处理过的信 }
+empty.screener: { en: No one new, zh: 没有陌生人来信 }
+empty.drafts: { en: No drafts, zh: 没有草稿 }
+empty.sent: { en: Nothing sent yet, zh: 还没有寄出过信 }
+empty.spam: { en: No spam, zh: 没有垃圾邮件 }
+empty.trash: { en: The trash is empty, zh: 废纸篓是空的 }

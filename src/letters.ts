@@ -61,7 +61,7 @@ const written = (letter: Letter): Write => ({
   files: letter.files(),
 });
 
-/** Keeps what changed. Reads the letter, so an effect that calls it follows what is typed. */
+/** Keeps what changed. */
 export function save(letter: Letter) {
   const write = written(letter);
   const now = JSON.stringify(write);
@@ -73,6 +73,9 @@ export function save(letter: Letter) {
     complain((error as Error).message);
   }
 }
+
+/** Reads all of a letter, so an effect that calls it runs again at every change. */
+save.watch = (letter: Letter) => void written(letter);
 
 const drop = (gone: Letter) =>
   batch(() => {
