@@ -4,7 +4,7 @@
 use std::{cell::Cell, collections::HashMap, fs, mem, rc::Rc, time::Duration};
 
 use lihua_core::{
-    Account, Role, Server, mime,
+    Account, Problem, Role, Server, mime,
     store::{Location, Mailbox, ServerChange, Want},
 };
 use tokio::{
@@ -91,7 +91,7 @@ pub async fn keep(shared: Rc<Shared>, account: Account, server: Server, signal: 
         let lasting =
             matches!(error, Error::Password { .. } | Error::NoPasswords(_) | Error::NoPassword | Error::Keychain(_));
         if lasting || failures > 1 {
-            if let Err(error) = shared.store().synced(&account.id, Some(&error.to_string())) {
+            if let Err(error) = shared.store().synced(&account.id, Some(&Problem::from(&error))) {
                 eprintln!("lihua-sync: {error}");
             }
             shared.tell(Event::Changed);
@@ -264,24 +264,22 @@ impl<'a> Session<'a> {
             return Ok(i);
         }
         let (name, attribute) = mailboxes::new(role);
-        match self.imap.create(name, attribute).await {
-            // It may have made it before, without showing it.
-            Err(Error::Refused(..)) if self.imap.tencent => {}
-            Err(Error::Refused(..)) => {
-                self.imap.create(&mailboxes::under_inbox(name, &self.listed), attribute).await?;
-            }
-            made => made?,
+        let mut made = self.imap.create(name, attribute).await;
+        // Some want every mailbox under the inbox. Tencent may have made it
+        // before, and only hide it.
+        if matches!(made, Err(Error::Refused(..))) && !self.imap.tencent {
+            made = self.imap.create(&mailboxes::under_inbox(name, &self.listed), attribute).await;
         }
-        self.list().await?;
-        self.folders.iter().position(is_it).ok_or_else(|| {
-            let why = if self.imap.tencent {
-                // Until then it shows no mailbox of the user's own.
+        let why = match made {
+            Ok(()) | Err(Error::Refused(..)) if self.imap.tencent => {
                 "turn on 收取“我的文件夹” in its settings on the web".to_owned()
-            } else {
-                format!("it made the mailbox {name} and does not show it")
-            };
-            Error::Refused(self.imap.host.clone(), why)
-        })
+            }
+            Ok(()) => "it does not list what it has made".to_owned(),
+            Err(Error::Refused(_, said)) => said,
+            Err(error) => return Err(error),
+        };
+        self.list().await?;
+        self.folders.iter().position(is_it).ok_or_else(|| Error::Hidden(self.imap.host.clone(), name, why))
     }
 
     /// Opens a mailbox anew, to hear how it is now. What the store knows of it
@@ -342,8 +340,8 @@ impl<'a> Session<'a> {
                     Ok(true) => {}
                     Ok(false) => break,
                     // What was sent stays here for the next time.
-                    Err(Error::Refused(host, said)) => {
-                        eprintln!("lihua-sync: {host} does not file sent mail: {said}");
+                    Err(error @ (Error::Refused(..) | Error::Hidden(..))) => {
+                        eprintln!("lihua-sync: sent mail is not filed: {error}");
                         break;
                     }
                     Err(error) => return Err(error),
@@ -657,11 +655,13 @@ impl<'a> Session<'a> {
                         ServerChange::Seen(seen) => self.mark(at, seen, wants).await,
                         ServerChange::Move(to) => self.relocate(at, to, wants).await,
                     };
-                    let Err(Error::Refused(host, said)) = told else {
-                        told?;
-                        continue;
+                    let error = match told {
+                        Err(error @ (Error::Refused(..) | Error::Hidden(..))) => Problem::from(&error),
+                        told => {
+                            told?;
+                            continue;
+                        }
                     };
-                    let error = format!("{host} does not take a change made here: {said}");
                     for (want, _) in wants {
                         self.shared.store().want_failed(want, &error)?;
                     }

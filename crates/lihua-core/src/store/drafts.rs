@@ -3,9 +3,13 @@ use std::{collections::HashSet, fs, path::Path};
 use rusqlite::{Connection, Row, params};
 use serde::{Deserialize, Serialize};
 
-use super::{Actor, Arrived, Store, activity::Batch, all, arrive, json, one, settings, threads::Recipients, to_json};
+use super::{
+    Actor, Arrived, Store, activity::Batch, all, arrive, json, json_or_none, one, settings, threads::Recipients,
+    to_json,
+};
 use crate::{
-    Account, Draft, DraftFile, DraftKind, DraftState, Error, Level, Message, Person, Result, Role, Verb, ids, mime,
+    Account, Draft, DraftFile, DraftKind, DraftState, Error, Level, Message, Person, Problem, ProblemKind, Result,
+    Role, Verb, ids, mime,
 };
 
 /// How long an agent's mail waits before it leaves, so the user can stop it.
@@ -124,7 +128,7 @@ fn read(row: &Row) -> rusqlite::Result<Draft> {
         agent: row.get("agent")?,
         reason: row.get("reason")?,
         feedback: row.get("feedback")?,
-        error: row.get("error")?,
+        error: json_or_none(row, "error")?,
         updated_at: row.get("updated_at")?,
     })
 }
@@ -355,30 +359,33 @@ impl Store {
     }
 
     /// The message did not go out, and may be sent again.
-    pub fn draft_failed(&mut self, id: &str, error: &str) -> Result<()> {
+    pub fn draft_failed(&mut self, id: &str, error: &Problem) -> Result<()> {
         self.set_draft_error(id, DraftState::Failed, error)
     }
 
     /// Nobody knows whether the message went out. Sending it again is for the
     /// user to decide.
-    pub fn draft_unsure(&mut self, id: &str, error: &str) -> Result<()> {
+    pub fn draft_unsure(&mut self, id: &str, error: &Problem) -> Result<()> {
         self.set_draft_error(id, DraftState::Unsure, error)
     }
 
-    fn set_draft_error(&mut self, id: &str, state: DraftState, error: &str) -> Result<()> {
+    fn set_draft_error(&mut self, id: &str, state: DraftState, error: &Problem) -> Result<()> {
         self.db.execute(
             "UPDATE drafts SET state = ?2, error = ?3, updated_at = ?4 WHERE id = ?1",
-            params![id, state, error, crate::now()],
+            params![id, state, to_json(error)?, crate::now()],
         )?;
         Ok(())
     }
 
     /// Drafts a crash left half sent. Call it when no other process sends.
     pub fn recover_drafts(&mut self) -> Result<()> {
-        self.db.execute(
-            "UPDATE drafts SET state = 'unsure', error = 'Lihua stopped while this was being sent' WHERE state = 'sending'",
-            [],
-        )?;
+        let error = Problem {
+            kind: ProblemKind::Interrupted,
+            host: None,
+            said: None,
+            text: "Lihua stopped while this was being sent".into(),
+        };
+        self.db.execute("UPDATE drafts SET state = 'unsure', error = ? WHERE state = 'sending'", [to_json(&error)?])?;
         Ok(())
     }
 

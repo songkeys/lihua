@@ -29,7 +29,7 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-use lihua_core::{Server, Store};
+use lihua_core::{Problem, Server, Store};
 use tokio::{
     runtime::{Builder, LocalOptions},
     sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
@@ -64,7 +64,7 @@ pub enum Event {
     /// A draft did not go out, or nobody can say whether it did.
     NotSent {
         draft_id: String,
-        error: String,
+        error: Problem,
     },
 }
 
@@ -115,20 +115,12 @@ impl Drop for Engine {
     }
 }
 
-/// Which of an account's two servers cannot be used, and why.
-#[derive(Debug, thiserror::Error)]
-pub enum CheckError {
-    #[error("incoming mail: {0}")]
-    Incoming(#[source] Error),
-    #[error("outgoing mail: {0}")]
-    Outgoing(#[source] Error),
-}
-
 /// Logs in to both servers to see whether these settings work.
-pub fn check(server: &Server, password: &str) -> Result<(), CheckError> {
+pub fn check(server: &Server, password: &str) -> Result<(), Problem> {
+    let on = |side, error| Problem { text: format!("{side} mail: {error}"), ..Problem::from(&error) };
     block_on(async {
-        imap::Imap::connect(server, password).await.map_err(CheckError::Incoming)?.logout().await;
-        smtp::Smtp::connect(server, password).await.map_err(CheckError::Outgoing)?.quit().await;
+        imap::Imap::connect(server, password).await.map_err(|e| on("incoming", e))?.logout().await;
+        smtp::Smtp::connect(server, password).await.map_err(|e| on("outgoing", e))?.quit().await;
         Ok(())
     })
 }
@@ -157,7 +149,7 @@ pub fn flush(dir: impl Into<PathBuf>) -> Result<bool> {
                 }
                 let visit = account::visit(&shared, &account, server).await;
                 if let Err(error) = &visit {
-                    shared.store().synced(&account.id, Some(&error.to_string()))?;
+                    shared.store().synced(&account.id, Some(&Problem::from(error)))?;
                 }
                 sent.and(visit)
             })

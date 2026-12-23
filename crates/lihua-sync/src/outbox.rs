@@ -6,7 +6,7 @@ use std::{
     time::Duration,
 };
 
-use lihua_core::{Account, Server, compose::Outgoing};
+use lihua_core::{Account, Problem, Server, compose::Outgoing};
 use tokio::time::sleep;
 
 use crate::{
@@ -42,7 +42,7 @@ pub async fn send_due(shared: &Shared, account: &Account) -> Result<bool> {
             }
             Err(failure) => {
                 let error = match &failure {
-                    Failure::NotSent(error) | Failure::Unsure(error) => error.to_string(),
+                    Failure::NotSent(error) | Failure::Unsure(error) => Problem::from(error),
                 };
                 match failure {
                     Failure::NotSent(_) => shared.store().draft_failed(&draft.id, &error)?,

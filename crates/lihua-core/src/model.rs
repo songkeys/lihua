@@ -218,6 +218,49 @@ pub struct Server {
     pub keeps_sent: bool,
 }
 
+/// What went wrong with a mail server, for the app to say in the user's
+/// language.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Problem {
+    pub kind: ProblemKind,
+    pub host: Option<String>,
+    /// The server's own words, or the keychain's.
+    pub said: Option<String>,
+    /// The same as an English sentence, for the command line.
+    pub text: String,
+}
+
+named! {
+    ProblemKind {
+        /// There is no such host, or this machine is offline.
+        Unknown = "unknown",
+        Unreachable = "unreachable",
+        /// The host shows a certificate that cannot be trusted.
+        Certificate = "certificate",
+        /// There is no secure connection to it for another reason.
+        Insecure = "insecure",
+        /// It refused the user name or the password.
+        Password = "password",
+        /// It lets apps in only through a sign-in page of its own.
+        NoPasswords = "noPasswords",
+        /// The keychain has no password for this account.
+        NoPassword = "noPassword",
+        /// The keychain did not work.
+        Keychain = "keychain",
+        /// The server is there and said no.
+        Refused = "refused",
+        /// The connection broke.
+        Lost = "lost",
+        /// The server does not show the mailbox a change needs. Tencent's (QQ
+        /// Mail, Exmail) hide the user's own until told not to.
+        Hidden = "hidden",
+        /// Lihua stopped while the letter was being sent.
+        Interrupted = "interrupted",
+        Other = "other",
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Account {
@@ -236,7 +279,7 @@ pub struct Account {
     pub server: Option<Server>,
     pub synced_at: Option<i64>,
     /// Why the last sync failed, or why the server does not take a change.
-    pub error: Option<String>,
+    pub error: Option<Problem>,
 }
 
 /// What there is to know about a conversation, in one line.
@@ -378,7 +421,7 @@ pub struct Draft {
     pub reason: Option<String>,
     /// What the user said when they declined it.
     pub feedback: Option<String>,
-    pub error: Option<String>,
+    pub error: Option<Problem>,
     pub updated_at: i64,
 }
 

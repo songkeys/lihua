@@ -1,7 +1,7 @@
 //! What the store promises, tried the way the app, an agent and sync use it.
 
 use lihua_core::{
-    DraftFile, DraftKind, DraftState, Kind, Level, Person, Place, Role, Store, mime,
+    DraftFile, DraftKind, DraftState, Kind, Level, Person, Place, Problem, ProblemKind, Role, Store, mime,
     store::{Actor, Change, Filter, Sending, ServerChange, Standing, Sweep, ThreadRef, View, Want, Write},
 };
 
@@ -79,6 +79,10 @@ impl Mail {
 
 fn agent() -> Actor {
     Actor::Agent("claude-code".into())
+}
+
+fn problem(kind: ProblemKind, text: &str) -> Problem {
+    Problem { kind, host: Some("mail.lihua.example".into()), said: None, text: text.into() }
 }
 
 #[test]
@@ -394,12 +398,14 @@ fn the_server_hears_only_what_still_needs_doing() {
     );
     // A server may say no in passing. What it says twice is for the user to know.
     let error = |mail: &Mail| mail.store.account(&mail.account).unwrap().error;
-    mail.store.want_failed(&wants[0], "not now").unwrap();
-    mail.store.want_failed(&wants[0], "nor the other copy").unwrap();
+    let refused = problem(ProblemKind::Refused, "mail.lihua.example said no");
+    mail.store.want_failed(&wants[0], &refused).unwrap();
+    // Nor does it take the other copy.
+    mail.store.want_failed(&wants[0], &refused).unwrap();
     assert_eq!(error(&mail), None);
     let again = mail.store.wants(&mail.account).unwrap().remove(0);
-    mail.store.want_failed(&again, "never").unwrap();
-    assert_eq!(error(&mail).as_deref(), Some("never"));
+    mail.store.want_failed(&again, &refused).unwrap();
+    assert_eq!(error(&mail), Some(refused));
     mail.store.server_marked(&wants[1], &wants[1].locations[0], true).unwrap();
     mail.store.server_moved(&wants[0], Some(&wants[0].locations[0]), Some((archive, 3))).unwrap();
     assert!(mail.store.wants(&mail.account).unwrap().is_empty());

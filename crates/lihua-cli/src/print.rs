@@ -225,7 +225,8 @@ pub fn draft(draft: &Draft) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "{}", amber(format!("{}  draft by {by}, {state}", draft.id)));
     let _ = writeln!(out, "  {}", dim(format!("to {}  {}", everyone(&draft.to), draft.subject)));
-    for (what, text) in [("feedback", &draft.feedback), ("error", &draft.error), ("reason", &draft.reason)] {
+    let error = draft.error.as_ref().map(|error| &error.text);
+    for (what, text) in [("feedback", draft.feedback.as_ref()), ("error", error), ("reason", draft.reason.as_ref())] {
         if let Some(text) = text {
             let _ = writeln!(out, "  {what}: {}", line(text, 400));
         }

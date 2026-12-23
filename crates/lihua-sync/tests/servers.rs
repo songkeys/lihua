@@ -18,8 +18,8 @@ mod support;
 
 use std::time::{Duration, Instant};
 
-use lihua_core::{DraftState, Place, Role, store::Change};
-use lihua_sync::{CheckError, Error, Event, check, download, flush, secrets};
+use lihua_core::{DraftState, Place, ProblemKind, Role, store::Change};
+use lihua_sync::{Error, Event, check, download, flush, secrets};
 use support::{Client, Desk, MEI, Manner, Wire, id_of, imap_server, letter, reply};
 
 /// A user with one conversation in the inbox, from someone they know.
@@ -310,7 +310,7 @@ fn a_broken_connection_is_made_again() {
     desk.other.append("INBOX", "", &letter("2@pens.example", MEI, "Saturday", "Or Saturday?"));
     desk.act(Change::Done, "Friday");
     desk.until("the user is told", |desk| desk.account().error.is_some());
-    eprintln!("{}", desk.account().error.unwrap());
+    eprintln!("{}", desk.account().error.unwrap().text);
     wire.mend();
     desk.refresh();
     desk.until("all is well", |desk| desk.account().error.is_none() && desk.about("Saturday").is_some());
@@ -325,19 +325,19 @@ fn a_wrong_password_is_said_and_corrected() {
     check(&server, support::PASSWORD).unwrap();
     desk.smtp.is(Manner::LetsNobodyIn);
     let refused = check(&server, support::PASSWORD).unwrap_err();
-    assert!(matches!(refused, CheckError::Outgoing(Error::Password { .. })), "{refused:?}");
+    assert!(refused.kind == ProblemKind::Password && refused.text.starts_with("outgoing"), "{refused:?}");
     desk.smtp.is(Manner::Takes);
     if check(&server, "wrong").is_ok() {
         eprintln!("skipped: this server takes any password");
         return;
     }
     let refused = check(&server, "wrong").unwrap_err();
-    assert!(matches!(refused, CheckError::Incoming(Error::Password { .. })), "{refused:?}");
-    eprintln!("{refused}");
+    assert!(refused.kind == ProblemKind::Password && refused.text.starts_with("incoming"), "{refused:?}");
+    eprintln!("{}", refused.text);
 
     secrets::set(&desk.account.id, "wrong").unwrap();
     desk.start();
-    desk.until("the user is told", |desk| desk.account().error.is_some_and(|e| e.contains("refused the user name")));
+    desk.until("the user is told", |desk| desk.trouble() == Some(ProblemKind::Password));
     secrets::set(&desk.account.id, support::PASSWORD).unwrap();
     desk.refresh();
     desk.until("mail comes", |desk| desk.about("Friday").is_some() && desk.account().error.is_none());
@@ -413,7 +413,7 @@ fn what_may_have_gone_out_is_not_sent_again() {
     let draft = desk.send("mei@pens.example", "Saturday", "Saturday?");
     desk.until("nobody knows", |desk| desk.store.draft(&draft).unwrap().state == DraftState::Unsure);
     let error = desk.store.draft(&draft).unwrap().error.unwrap();
-    eprintln!("{error}");
+    eprintln!("{}", error.text);
     let told = Event::NotSent { draft_id: draft.clone(), error };
     desk.until("the app hears of it", |desk| desk.events().contains(&told));
     desk.smtp.is(Manner::Takes);
@@ -430,8 +430,8 @@ fn what_may_have_gone_out_is_not_sent_again() {
     let refused = desk.send("nobody@pens.example", "Hello", "Hello");
     desk.until("it was refused", |desk| desk.store.draft(&refused).unwrap().state == DraftState::Failed);
     let error = desk.store.draft(&refused).unwrap().error.unwrap();
-    assert!(error.contains("nobody here by that name"), "{error}");
-    eprintln!("{error}");
+    assert!(error.said.is_some_and(|said| said.contains("nobody here by that name")));
+    eprintln!("{}", error.text);
 }
 
 #[test]

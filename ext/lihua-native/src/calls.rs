@@ -2,13 +2,13 @@ use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
 use lihua_core::{
-    Account, Attachment, Kind, Level, Message, Server, Settings, Store,
+    Account, Attachment, Kind, Level, Message, Problem, Server, Settings, Store,
     body::{self, Document},
     sample,
     store::{self, Actor, Change, Filter, Sweep, ThreadRef, View, Whose, Write},
     when,
 };
-use lihua_sync::{CheckError, Error, Unsubscribed, providers, secrets};
+use lihua_sync::{Unsubscribed, providers, secrets};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -268,8 +268,9 @@ pub fn request(request: &str) -> Result<String, String> {
 
 /// Tries the password, and keeps the account when both servers take it.
 fn sign_in(new: SignIn) -> Answer {
-    if let Err(error) = lihua_sync::check(&new.server, &new.password) {
-        return Ok(json!({ "mailbox": null, "problem": problem(&error) }));
+    let failed = |problem: Problem| Ok(json!({ "mailbox": null, "problem": problem }));
+    if let Err(problem) = lihua_sync::check(&new.server, &new.password) {
+        return failed(problem);
     }
     let dir = store::data_dir().map_err(text)?;
     let mut store = Store::open(&dir).map_err(text)?;
@@ -285,7 +286,7 @@ fn sign_in(new: SignIn) -> Answer {
         if new.id.is_none() {
             store.remove_account(&account.id).map_err(text)?;
         }
-        return Err(text(error));
+        return failed(Problem::from(&error));
     }
     let open = OPEN.lock().unwrap().as_ref().filter(|open| open.store.dir() == dir).map(|open| open.engine.refresh());
     if open.is_none() {
@@ -294,20 +295,6 @@ fn sign_in(new: SignIn) -> Answer {
         let _ = std::fs::remove_dir_all(dir.join("sample"));
     }
     Ok(json!({ "mailbox": Whose::Own }))
-}
-
-/// Why signing in did not work, for the app to say in the user's language.
-fn problem(error: &CheckError) -> Value {
-    let (CheckError::Incoming(cause) | CheckError::Outgoing(cause)) = error;
-    let (kind, host, said) = match cause {
-        Error::Unknown(host) => ("unknown", host.as_str(), None),
-        Error::Unreachable(host, _) => ("unreachable", host.as_str(), None),
-        Error::Certificate(host, _) => ("certificate", host.as_str(), None),
-        Error::Password { host, said } => ("password", host.as_str(), Some(said)),
-        Error::NoPasswords(host) => ("noPasswords", host.as_str(), None),
-        _ => ("other", "", None),
-    };
-    json!({ "kind": kind, "host": host, "said": said, "text": error.to_string() })
 }
 
 fn unsubscribe(dir: PathBuf, id: &str) -> lihua_sync::Result<Value> {

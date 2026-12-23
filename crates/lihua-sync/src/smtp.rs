@@ -116,10 +116,11 @@ impl Smtp {
     /// Says who the message is from and for, until the server asks for it.
     async fn address(&mut self, mail: &Outgoing) -> Result<()> {
         let address = |text: &str| {
-            text.parse::<Address>().map_err(|e| Error::Refused(self.host.clone(), format!("{text} is no address: {e}")))
+            let refused = |e| lihua_core::Error::Refused(format!("{text} is no address: {e}"));
+            text.parse::<Address>().map_err(refused)
         };
         let from = address(&mail.from)?;
-        let recipients = mail.recipients.iter().map(|to| address(to)).collect::<Result<Vec<_>>>()?;
+        let recipients = mail.recipients.iter().map(|to| address(to)).collect::<Result<Vec<_>, _>>()?;
         self.command(Mail::new(Some(from), vec![])).await?;
         for to in recipients {
             self.command(Rcpt::new(to, vec![])).await?;

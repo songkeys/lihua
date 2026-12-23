@@ -15,7 +15,7 @@ use std::{
 };
 
 use lihua_core::{
-    Account, DraftKind, Endpoint, Person, Place, Security, Server, Store, Thread,
+    Account, DraftKind, Endpoint, Person, Place, ProblemKind, Security, Server, Store, Thread,
     store::{Actor, Change, Filter, Sending, ThreadRef, View, Write as Letter},
 };
 use lihua_sync::{Engine, Event, secrets};
@@ -104,6 +104,11 @@ impl Desk {
 
     pub fn account(&self) -> Account {
         self.store.account(&self.account.id).unwrap()
+    }
+
+    /// What the user is told about the account.
+    pub fn trouble(&self) -> Option<ProblemKind> {
+        self.account().error.map(|error| error.kind)
     }
 
     pub fn events(&self) -> Vec<Event> {

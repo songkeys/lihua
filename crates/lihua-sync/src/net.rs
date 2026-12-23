@@ -9,7 +9,7 @@ use std::{
     time::Duration,
 };
 
-use lihua_core::{Endpoint, Security};
+use lihua_core::{Endpoint, Problem, ProblemKind, Security};
 use rustls::{
     CertificateError, ClientConfig, OtherError,
     crypto::{CryptoProvider, ring},
@@ -53,8 +53,11 @@ pub enum Error {
     #[error("the keychain did not work: {0}")]
     Keychain(String),
     /// The server is there and said no.
-    #[error("{0} said: {1}")]
+    #[error("{0} said no: {1}")]
     Refused(String, String),
+    /// It does not show a mailbox that is needed, and does not make it either.
+    #[error("{0} shows no mailbox {1}: {2}")]
+    Hidden(String, &'static str, String),
     #[error("the connection to {0} broke: {1}")]
     Lost(String, String),
     #[error(transparent)]
@@ -62,6 +65,26 @@ pub enum Error {
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
+
+impl From<&Error> for Problem {
+    fn from(error: &Error) -> Problem {
+        let (kind, host, said) = match error {
+            Error::Unknown(host) => (ProblemKind::Unknown, Some(host), None),
+            Error::Unreachable(host, _) => (ProblemKind::Unreachable, Some(host), None),
+            Error::Certificate(host, _) => (ProblemKind::Certificate, Some(host), None),
+            Error::Insecure(host, _) => (ProblemKind::Insecure, Some(host), None),
+            Error::Password { host, said } => (ProblemKind::Password, Some(host), Some(said)),
+            Error::NoPasswords(host) => (ProblemKind::NoPasswords, Some(host), None),
+            Error::NoPassword => (ProblemKind::NoPassword, None, None),
+            Error::Keychain(said) => (ProblemKind::Keychain, None, Some(said)),
+            Error::Refused(host, said) => (ProblemKind::Refused, Some(host), Some(said)),
+            Error::Hidden(host, ..) => (ProblemKind::Hidden, Some(host), None),
+            Error::Lost(host, _) => (ProblemKind::Lost, Some(host), None),
+            Error::Store(_) => (ProblemKind::Other, None, None),
+        };
+        Problem { kind, host: host.cloned(), said: said.cloned(), text: error.to_string() }
+    }
+}
 
 impl From<Error> for lihua_core::Error {
     fn from(error: Error) -> Self {

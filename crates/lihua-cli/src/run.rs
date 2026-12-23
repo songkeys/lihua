@@ -114,7 +114,7 @@ pub fn status(session: &Session) -> Result {
             lines.push(format!("  Here an agent may go no further than \"{limit}\"."));
         }
         match (&account.error, account.synced_at) {
-            (Some(error), _) => lines.push(format!("  {}", print::red(error))),
+            (Some(error), _) => lines.push(format!("  {}", print::red(&error.text))),
             (None, Some(at)) => lines.push(print::dim(format!("  in step with the server at {}", print::date(at)))),
             (None, None) => {}
         }
@@ -515,7 +515,7 @@ fn leave(session: &Session, id: &str, at: i64) -> Result {
         DraftState::Sent => reply("Sent.", json!({ "id": id, "state": draft.state, "threadId": draft.thread_id })),
         DraftState::Editing => reply("It was taken back.", json!(draft)),
         DraftState::Queued | DraftState::Sending => reply("It is still on its way.", json!(draft)),
-        _ => refuse(draft.error.unwrap_or_else(|| "it did not go out".into())),
+        _ => refuse(draft.error.map_or_else(|| "it did not go out".into(), |error| error.text)),
     }
 }
 

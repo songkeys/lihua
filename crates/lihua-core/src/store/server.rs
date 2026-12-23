@@ -3,8 +3,8 @@
 
 use rusqlite::{Connection, Row, params};
 
-use super::{Store, all, one, threads};
-use crate::{Place, Result, Role, mime};
+use super::{Store, all, one, threads, to_json};
+use crate::{Place, Problem, Result, Role, mime};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Mailbox {
@@ -465,12 +465,12 @@ impl Store {
 
     /// Notes that the server refused a change. What it refuses twice shows as
     /// the account's error for as long as it is wanted.
-    pub fn want_failed(&mut self, want: &Want, error: &str) -> Result<()> {
+    pub fn want_failed(&mut self, want: &Want, error: &Problem) -> Result<()> {
         let (what, value) = want.change.columns();
         // Two copies of a message are one try.
         self.db.execute(
             "UPDATE wants SET tries = ?4, error = ?5 WHERE message_id = ?1 AND what = ?2 AND value = ?3",
-            params![want.message_id, what, value, want.tries + 1, error],
+            params![want.message_id, what, value, want.tries + 1, to_json(error)?],
         )?;
         Ok(())
     }
@@ -482,10 +482,10 @@ impl Store {
     }
 
     /// Notes how the last sync of an account went.
-    pub fn synced(&mut self, account_id: &str, error: Option<&str>) -> Result<()> {
+    pub fn synced(&mut self, account_id: &str, error: Option<&Problem>) -> Result<()> {
         self.db.execute(
             "UPDATE accounts SET error = ?2, synced_at = CASE WHEN ?2 IS NULL THEN ?3 ELSE synced_at END WHERE id = ?1",
-            params![account_id, error, crate::now()],
+            params![account_id, error.map(to_json).transpose()?, crate::now()],
         )?;
         Ok(())
     }

@@ -2,7 +2,7 @@
 
 mod support;
 
-use lihua_core::{DraftState, Place, store::Change};
+use lihua_core::{DraftState, Place, ProblemKind, store::Change};
 use support::{
     Desk, MEI, id_of, letter, reply,
     services::{ALL_MAIL, Imap, Service, TRASH},
@@ -97,7 +97,9 @@ fn a_message_gmail_cannot_hand_over_is_asked_for_again() {
     // Refusing everything, the server is in trouble, and the user is told.
     gmail.is_down(true);
     gmail.put(&["INBOX"], &letter("4@pens.example", MEI, "Monday", "Hello"));
-    desk.until("the user is told", |desk| desk.account().error.is_some_and(|e| e.contains("could not be FETCHed")));
+    desk.until("the user is told", |desk| desk.trouble() == Some(ProblemKind::Refused));
+    let said = desk.account().error.unwrap().said.unwrap();
+    assert!(said.contains("could not be FETCHed"), "{said}");
     gmail.is_down(false);
     desk.refresh();
     desk.until("all is well", |desk| desk.about("Monday").is_some() && desk.account().error.is_none());
@@ -186,7 +188,7 @@ fn qq_mail_may_hide_the_archive() {
     desk.until("it is refused", |desk| desk.store.wants(&desk.account.id).unwrap().pop().unwrap().tries == 1);
     assert_eq!(desk.account().error, None, "another connection may be all it takes");
     desk.refresh();
-    desk.until("the user is told", |desk| desk.account().error.is_some_and(|e| e.contains("收取“我的文件夹”")));
+    desk.until("the user is told", |desk| desk.trouble() == Some(ProblemKind::Hidden));
     assert_eq!(desk.about("One"), Some((Place::Done, false, 1)));
     assert_eq!(qq.subjects("INBOX"), ["One", "Two"]);
 

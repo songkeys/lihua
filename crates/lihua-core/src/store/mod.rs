@@ -257,7 +257,7 @@ fn account(row: &Row) -> rusqlite::Result<Account> {
         agent_level: row.get("agent_level")?,
         server: json_or_none(row, "server")?,
         synced_at: row.get("synced_at")?,
-        error: row.get("trouble")?,
+        error: json_or_none(row, "trouble")?,
     })
 }
 
