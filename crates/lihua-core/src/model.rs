@@ -366,7 +366,7 @@ pub struct Draft {
     pub cc: Vec<Person>,
     pub bcc: Vec<Person>,
     pub subject: String,
-    /// Markdown. It goes out as it is and as HTML.
+    /// Markdown. It goes out as HTML and as plain text.
     pub body: String,
     pub files: Vec<DraftFile>,
     pub state: DraftState,

@@ -1,5 +1,5 @@
-//! Turns a draft into the message that goes out: its Markdown as plain text
-//! and as HTML, with what it answers quoted under it.
+//! Turns a draft into the message that goes out: its Markdown as HTML and as
+//! plain text, with what it answers quoted under it.
 
 use jiff::{Timestamp, tz::TimeZone};
 use mail_builder::{MessageBuilder, headers::address::Address};
@@ -19,8 +19,10 @@ pub struct Outgoing {
 }
 
 pub fn compose(draft: &Draft, account: &Account, original: Option<&Message>) -> Result<Outgoing> {
-    let mut text = draft.body.trim_end().to_owned();
-    let mut html = markdown(&draft.body);
+    let body = markdown(&draft.body);
+    let mut text = body.text();
+    let mut html =
+        body.html().replace("<table>", "<table border=\"1\" cellpadding=\"6\" style=\"border-collapse:collapse\">");
     let signature = account.signature.trim();
     if !signature.is_empty() {
         text.push_str(&format!("\n\n-- \n{signature}"));
@@ -29,11 +31,11 @@ pub fn compose(draft: &Draft, account: &Account, original: Option<&Message>) -> 
     if let Some(message) = original {
         // With what it quotes itself, for whoever joins the conversation here.
         let document = Document::of(message);
-        let whole = [document.text(), document.history_text()].join("\n\n");
+        let whole = document.whole_text();
         let (intro, quote_text) = match draft.kind {
-            DraftKind::Forward => (forward_intro(message), whole.trim_end().to_owned()),
+            DraftKind::Forward => (forward_intro(message), whole),
             _ => {
-                let quoted: Vec<_> = whole.trim_end().lines().map(|l| format!("> {l}").trim_end().to_owned()).collect();
+                let quoted: Vec<_> = whole.lines().map(|l| format!("> {l}").trim_end().to_owned()).collect();
                 (format!("On {}, {} wrote:", date(message.date), message.from), quoted.join("\n"))
             }
         };
@@ -81,18 +83,20 @@ pub fn compose(draft: &Draft, account: &Account, original: Option<&Message>) -> 
     })
 }
 
-/// Markdown as mail HTML. A line break in it is a line break, as in a letter,
+/// What Markdown says. A line break in it is a line break, as in a letter,
 /// and HTML in it is text.
-pub fn markdown(source: &str) -> String {
+pub fn markdown(source: &str) -> Document {
     let options = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS;
     let events = Parser::new_ext(source, options).map(|event| match event {
         Event::SoftBreak => Event::HardBreak,
         Event::Html(html) | Event::InlineHtml(html) => Event::Text(html),
+        // Mail has no checkboxes.
+        Event::TaskListMarker(done) => Event::Text(if done { "☑ " } else { "☐ " }.into()),
         event => event,
     });
     let mut html = String::new();
     pulldown_cmark::html::push_html(&mut html, events);
-    html
+    Document::from_html(&html)
 }
 
 fn lines(text: &str) -> String {
@@ -154,10 +158,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn markdown_keeps_line_breaks_and_shows_tags() {
+    fn a_letter_goes_out_as_html_and_as_plain_text() {
+        let letter = markdown(
+            "Hi **Mei**,\\\nsee <b>this</b>：https://a.example/b，谢谢\n\n- [x] 3 \\* 4\n- [the plan](https://a.example)",
+        );
         assert_eq!(
-            markdown("Hi **Mei**,\nsee <b>this</b>"),
-            "<p>Hi <strong>Mei</strong>,<br />\nsee &lt;b&gt;this&lt;/b&gt;</p>\n"
+            letter.html(),
+            "<p>Hi <strong>Mei</strong>,<br>see &lt;b&gt;this&lt;/b&gt;：<a href=\"https://a.example/b\">\
+             https://a.example/b</a>，谢谢</p>\
+             <ul><li>☑ 3 * 4</li><li><a href=\"https://a.example\">the plan</a></li></ul>"
+        );
+        assert_eq!(
+            letter.text(),
+            "Hi Mei,\nsee <b>this</b>：https://a.example/b，谢谢\n\n- ☑ 3 * 4\n- the plan <https://a.example>"
         );
     }
 }

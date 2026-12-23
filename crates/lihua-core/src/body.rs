@@ -124,6 +124,11 @@ impl Document {
         text_of(&self.history)
     }
 
+    /// The text with what it quotes.
+    pub fn whole_text(&self) -> String {
+        [self.text(), self.history_text()].join("\n\n").trim().to_owned()
+    }
+
     /// The opening words, for a list. Lines that are only a link ("View in
     /// browser") say nothing.
     pub fn snippet(&self) -> String {
@@ -371,7 +376,13 @@ impl Reader {
     }
 
     fn end_paragraph(&mut self) {
-        let line = std::mem::take(&mut self.line);
+        let line: Vec<_> = std::mem::take(&mut self.line)
+            .into_iter()
+            .flat_map(|inline| match inline {
+                Inline::Text { text, marks, link: None } if marks & CODE == 0 => linked(&text, marks),
+                inline => vec![inline],
+            })
+            .collect();
         (self.breaks, self.fresh) = (0, true);
         if line.iter().any(|i| !matches!(i, Inline::Text { text, .. } if text.trim().is_empty()) && *i != Inline::Break)
         {
@@ -491,10 +502,10 @@ fn text_blocks(lines: &[&str]) -> Vec<Block> {
                 let mut items: Vec<Vec<Inline>> = vec![];
                 for line in part {
                     match item_text(line) {
-                        Some(text) => items.push(linked(text)),
+                        Some(text) => items.push(linked(text, 0)),
                         None => {
                             if let Some(item) = items.last_mut() {
-                                item.extend(linked(&format!(" {}", line.trim())));
+                                item.extend(linked(&format!(" {}", line.trim()), 0));
                             }
                         }
                     }
@@ -509,11 +520,11 @@ fn text_blocks(lines: &[&str]) -> Vec<Block> {
                 let mut paragraph = vec![];
                 for (i, line) in part.iter().enumerate() {
                     if i > 0 && wrapped {
-                        paragraph.extend(linked(" "));
+                        paragraph.extend(linked(" ", 0));
                     } else if i > 0 {
                         paragraph.push(Inline::Break);
                     }
-                    paragraph.extend(linked(line.trim()));
+                    paragraph.extend(linked(line.trim(), 0));
                 }
                 blocks.push(Block::Paragraph(paragraph));
             }
@@ -545,14 +556,16 @@ fn item_text(line: &str) -> Option<&str> {
     ["- ", "* ", "• ", "· "].iter().find_map(|mark| line.trim_start().strip_prefix(mark))
 }
 
-fn linked(text: &str) -> Vec<Inline> {
+/// Makes links of the addresses in a text.
+fn linked(text: &str, marks: u8) -> Vec<Inline> {
     let mut finder = LinkFinder::new();
-    finder.kinds(&[LinkKind::Url, LinkKind::Email]);
+    // Chinese goes on right after an address, with no space between them.
+    finder.url_can_be_iri(false);
     finder
         .spans(text)
         .map(|span| Inline::Text {
             text: span.as_str().to_owned(),
-            marks: 0,
+            marks,
             link: match span.kind() {
                 Some(LinkKind::Email) => Some(format!("mailto:{}", span.as_str())),
                 Some(_) => safe_link(span.as_str()),

@@ -130,7 +130,8 @@ const PEOPLE: [(&str, &str); 9] = [TOM, LESLIE, PETER, MEI, JONAS, AMARA, YANG, 
 
 impl Sample<'_> {
     fn put(&mut self, letter: Letter) -> Result<String> {
-        let html = if letter.body.starts_with('<') { letter.body.to_owned() } else { compose::markdown(letter.body) };
+        let html =
+            if letter.body.starts_with('<') { letter.body.to_owned() } else { compose::markdown(letter.body).html() };
         let (_, domain) = letter.from.1.split_once('@').expect("an address");
         let mut message = MessageBuilder::new()
             .message_id(format!("{}@sample.example", letter.id))
@@ -657,11 +658,11 @@ impl Sample<'_> {
         // set the scene is nobody's business.
         let db = &self.store.db;
         db.execute("DELETE FROM activity WHERE agent IS NULL", [])?;
-        db.execute("UPDATE activity SET at = ?1 - ?2 WHERE verb = 'done'", [self.now, 2 * HOUR])?;
         db.execute(
-            "UPDATE activity SET at = ?1 - 9 * ?2 + 35000 * (row % 12) WHERE verb <> 'done'",
+            "UPDATE activity SET at = ?1 - ?2 * (3 + (SELECT max(row) FROM activity) - row)",
             [self.now, MINUTE],
         )?;
+        db.execute("UPDATE activity SET at = at - ?1 WHERE verb IN ('note', 'done')", [2 * HOUR])?;
         Ok(())
     }
 
