@@ -301,7 +301,7 @@ fn the_server_hears_only_what_still_needs_doing() {
         wants.iter().map(|w| w.change).collect::<Vec<_>>(),
         [ServerChange::Move(Role::Archive), ServerChange::Seen(true)]
     );
-    mail.store.server_marked(&wants[1], true).unwrap();
+    mail.store.server_marked(&wants[1], &wants[1].locations[0], true).unwrap();
     mail.store.server_moved(&wants[0], Some(&wants[0].locations[0]), Some((archive, 3))).unwrap();
     assert!(mail.store.wants(&mail.account).unwrap().is_empty());
     assert_eq!(mail.place(&thread), Place::Done);

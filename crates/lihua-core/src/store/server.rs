@@ -228,8 +228,15 @@ impl Store {
         all(&self.db, "SELECT * FROM mailboxes WHERE account_id = ? ORDER BY id", [account_id], mailbox)
     }
 
-    /// Notes how far a mailbox has been read.
-    pub fn mailbox_read(&mut self, id: i64, uid_validity: u32, uid_next: u32, mod_seq: Option<i64>) -> Result<()> {
+    /// Notes how far a mailbox has been read. Its uids are good for as long as
+    /// `uid_validity` is; `uid_next` is `None` until its first sync is over.
+    pub fn mailbox_read(
+        &mut self,
+        id: i64,
+        uid_validity: u32,
+        uid_next: Option<u32>,
+        mod_seq: Option<i64>,
+    ) -> Result<()> {
         self.db.execute(
             "UPDATE mailboxes SET uid_validity = ?2, uid_next = ?3, mod_seq = ?4 WHERE id = ?1",
             params![id, uid_validity, uid_next, mod_seq],
@@ -377,10 +384,13 @@ impl Store {
             .collect()
     }
 
-    /// The server took a read flag.
-    pub fn server_marked(&mut self, want: &Want, seen: bool) -> Result<()> {
+    /// The server took a read flag for one copy of a message.
+    pub fn server_marked(&mut self, want: &Want, at: &Location, seen: bool) -> Result<()> {
         self.write(|tx| {
-            tx.execute("UPDATE locations SET seen = ?2 WHERE message_id = ?1", params![want.message_id, seen])?;
+            tx.execute(
+                "UPDATE locations SET seen = ?3 WHERE mailbox_id = ?1 AND uid = ?2",
+                params![at.mailbox_id, at.uid, seen],
+            )?;
             // The user may have thought again while the server was at it.
             want_seen(tx, &want.message_id)
         })
@@ -428,6 +438,12 @@ impl Store {
             "UPDATE wants SET tries = tries + 1, error = ?4 WHERE message_id = ?1 AND what = ?2 AND value = ?3",
             [&*want.message_id, what, value, error],
         )?;
+        Ok(())
+    }
+
+    /// The server let Lihua in: what kept it out is over.
+    pub fn reached(&mut self, account_id: &str) -> Result<()> {
+        self.db.execute("UPDATE accounts SET error = NULL WHERE id = ? AND error IS NOT NULL", [account_id])?;
         Ok(())
     }
 
