@@ -108,6 +108,16 @@ impl Document {
     }
 
     /// Clean HTML for the native text view.
+    /// Without the heading that only says the subject again, for where the
+    /// subject already stands above the letter.
+    pub fn without_title(mut self, subject: &str) -> Document {
+        let repeats = |block: &Block| matches!(block, Block::Heading(_, line) if plain(line).trim() == subject.trim());
+        if let Some(at) = self.blocks.iter().position(repeats) {
+            self.blocks.remove(at);
+        }
+        self
+    }
+
     pub fn html(&self) -> String {
         html_of(&self.blocks)
     }

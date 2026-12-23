@@ -160,7 +160,7 @@ impl Store {
 
     /// Everything that has not gone out, newest first.
     pub fn drafts(&self) -> Result<Vec<Draft>> {
-        all(&self.db, "SELECT * FROM drafts WHERE state <> 'sent' ORDER BY updated_at DESC", [], read)
+        all(&self.db, "SELECT * FROM drafts WHERE state <> 'sent' ORDER BY updated_at DESC, rowid DESC", [], read)
     }
 
     pub fn thread_drafts(&self, thread_id: &str) -> Result<Vec<Draft>> {
