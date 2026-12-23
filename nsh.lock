@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "lihua-native",
+      "version": "0.1.0",
+      "path": "ext/lihua-native",
+      "module": "lihua-native"
+    }
+  ]
+}

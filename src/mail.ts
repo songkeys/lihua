@@ -1,0 +1,349 @@
+// The mail as the app shows it: what is on screen, and everything that can be
+// done to it. Buttons, menus, keys and the palette all call the functions here.
+import { batch, computed, LayoutAnimation, signal } from "nsh";
+import { locale } from "nsh";
+import { t } from "nsh/i18n";
+import { complain, toast } from "../ui/Toast";
+import {
+  type Account,
+  type Agent,
+  type Change,
+  type Conversation,
+  type Counts,
+  type Draft,
+  engine,
+  type Happened,
+  listen,
+  type Mailbox,
+  type Outcome,
+  type Settings,
+  type Thread,
+  type View,
+} from "./native";
+import { day, daysAgo } from "./text";
+
+export type Page = View | "drafts";
+
+/** What the list shows, top to bottom. */
+export type Row =
+  | { type: "thread"; id: string; thread: Thread }
+  | { type: "machine"; id: string; thread: Thread }
+  | { type: "draft"; id: string; draft: Draft }
+  | { type: "fold"; id: typeof FOLD; threads: Thread[] }
+  | { type: "label"; id: string; text: string };
+
+export const FOLD = "machines";
+const PAGE = 100;
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const stored = <T>(value: T) => signal<T>(value, { equals: same });
+
+/** Keeps the old object of whatever did not change, so its row is left alone. */
+function keep<T extends { id: string }>(old: readonly T[], next: T[]) {
+  const known = new Map(old.map((item) => [item.id, item]));
+  return next.map((item) => {
+    const was = known.get(item.id);
+    return was && same(was, item) ? was : item;
+  });
+}
+
+export const mailbox = signal<Mailbox["mailbox"]>(null);
+export const page = signal<Page>("inbox");
+/** The one account shown, or all of them. */
+export const account = signal<string | null>(null);
+/** What the user searches for; `null` while they do not. */
+export const query = signal<string | null>(null);
+export const machinesOpen = signal(false);
+
+export const accounts = stored<Account[]>([]);
+export const agents = stored<Agent[]>([]);
+export const settings = stored<Settings>({
+  agents: true,
+  agentLevel: "draft",
+  undoSendSeconds: 10,
+  screener: true,
+  remoteImages: false,
+});
+export const counts = stored<Counts>({
+  inbox: 0,
+  unread: 0,
+  later: 0,
+  screener: 0,
+  drafts: 0,
+  waiting: 0,
+  outbox: 0,
+});
+const threads = signal<Thread[]>([]);
+export const drafts = signal<Draft[]>([]);
+const limit = signal(PAGE);
+
+export const selected = signal<string | null>(null);
+export const conversation = stored<Conversation | null>(null);
+
+export const accountOf = (id: string) => accounts().find((a) => a.id === id);
+/** Drafts agents wrote that wait for the user's word. */
+export const waiting = computed(() => drafts().filter((d) => d.state === "waiting"));
+
+const isMachine = (thread: Thread) => thread.kind !== "person" && !thread.pinned;
+
+export const rows = computed<Row[]>(() => {
+  if (query()) return threads().map((thread) => ({ type: "thread", id: thread.id, thread }));
+  switch (page()) {
+    case "drafts":
+      return drafts()
+        .filter((d) => d.state !== "waiting" && (!account() || d.accountId === account()))
+        .map((draft) => ({ type: "draft", id: draft.id, draft }));
+    case "inbox": {
+      const machines = threads().filter(isMachine);
+      const out: Row[] = threads()
+        .filter((thread) => !isMachine(thread))
+        .map((thread) => ({ type: "thread", id: thread.id, thread }));
+      if (machines.length) out.push({ type: "fold", id: FOLD, threads: machines });
+      if (machinesOpen()) out.push(...machines.map((thread): Row => ({ type: "machine", id: thread.id, thread })));
+      return out;
+    }
+    case "later":
+      return dated(threads(), (thread) => thread.laterUntil);
+    case "screener":
+      return threads().map((thread) => ({ type: "thread", id: thread.id, thread }));
+    default:
+      return dated(threads(), (thread) => thread.date);
+  }
+});
+
+/** Threads under the days they belong to, months once they are old. */
+function dated(threads: Thread[], at: (thread: Thread) => number | null) {
+  const out: Row[] = [];
+  let last = "";
+  for (const thread of threads) {
+    const time = at(thread);
+    const label = time === null ? t("time.someday") : Math.abs(daysAgo(time)) < 7 ? day(time) : month(time);
+    if (label !== last) out.push({ type: "label", id: `label ${label}`, text: label });
+    last = label;
+    out.push({ type: "thread", id: thread.id, thread });
+  }
+  return out;
+}
+
+const month = (at: number) => new Intl.DateTimeFormat(locale(), { month: "long", year: "numeric" }).format(new Date(at));
+
+/** Reads everything on screen again. The engine answers from its store, in a few milliseconds. */
+export function load() {
+  if (!mailbox()) return;
+  batch(() => {
+    const text = query()?.trim();
+    const shown = page();
+    accounts.set(engine.accounts());
+    settings.set(engine.settings());
+    agents.set(engine.agents());
+    counts.set(engine.counts(account()));
+    drafts.set(keep(drafts(), engine.drafts()));
+    if (text) threads.set(keep(threads(), engine.search(text, account())));
+    else if (shown === "drafts") threads.set([]);
+    else threads.set(keep(threads(), engine.threads({ view: shown, account: account(), limit: limit() })));
+    read(selected());
+  });
+}
+
+/** Loads the open conversation. */
+function read(id: string | null) {
+  if (!id || id === FOLD || id.startsWith("dft_")) return conversation.set(null);
+  try {
+    conversation.set(engine.thread(id));
+  } catch {
+    batch(() => {
+      selected.set(null);
+      conversation.set(null);
+    });
+  }
+}
+
+export function more() {
+  if (threads().length < limit()) return;
+  limit.update((n) => n + PAGE);
+  load();
+}
+
+let reading: ReturnType<typeof setTimeout> | undefined;
+
+/** Opens a thread, and marks it read once it had a moment to be seen. */
+export function select(id: string | null) {
+  batch(() => {
+    selected.set(id);
+    read(id);
+  });
+  clearTimeout(reading);
+  if (conversation()?.thread.unread) {
+    reading = setTimeout(() => attempt(() => engine.act({ to: "read" }, [id!])), 450);
+  }
+}
+
+export function go(to: Page) {
+  batch(() => {
+    page.set(to);
+    query.set(null);
+    limit.set(PAGE);
+    selected.set(null);
+    load();
+  });
+}
+
+export function onlyAccount(id: string | null) {
+  batch(() => {
+    account.set(account() === id ? null : id);
+    limit.set(PAGE);
+    load();
+  });
+}
+
+export function search(text: string | null) {
+  batch(() => {
+    query.set(text);
+    selected.set(null);
+    load();
+  });
+}
+
+const stops = () => rows().filter((row) => row.type !== "label");
+
+export function move(by: number) {
+  const all = stops();
+  if (!all.length) return;
+  const at = all.findIndex((row) => row.id === selected());
+  select(all[at < 0 ? 0 : Math.max(0, Math.min(all.length - 1, at + by))].id);
+}
+
+/** Where the eye goes when a row leaves: the one after it, or before it at the end. */
+function neighbour(id: string) {
+  const all = stops();
+  const at = all.findIndex((row) => row.id === id);
+  const next = all[at + 1] ?? all[at - 1];
+  return at < 0 || !next || next.type === "fold" ? null : next.id;
+}
+
+const undoable: string[] = [];
+
+/** Does something and shows what became of it; a refusal is said in the engine's words. */
+function attempt(work: () => Outcome | unknown, said?: string) {
+  try {
+    const outcome = work() as Outcome | null;
+    load();
+    const failed = outcome?.items?.find((item) => item.error);
+    if (failed) complain(failed.error!);
+    else if (outcome?.batch && said) {
+      const { batch: id } = outcome;
+      undoable.push(id);
+      toast(said, { label: t("undo"), run: () => undo(id) });
+    }
+    return true;
+  } catch (error) {
+    complain((error as Error).message);
+    return false;
+  }
+}
+export { attempt };
+
+export function undo(id = undoable.at(-1)) {
+  if (!id) return;
+  const at = undoable.lastIndexOf(id);
+  if (at >= 0) undoable.splice(at, 1);
+  settle();
+  let restored: string | undefined;
+  attempt(() => {
+    const outcome = engine.undo(id);
+    restored = outcome.items[0]?.id;
+    return outcome;
+  });
+  if (restored && rows().some((row) => row.id === restored)) select(restored);
+}
+
+/** Rows glide to their new places in the update that follows. */
+const settle = () =>
+  LayoutAnimation.configureNext({
+    duration: 220,
+    create: { type: "easeOut", property: "opacity" },
+    update: { type: "easeOut" },
+    delete: { type: "easeOut", property: "opacity", duration: 140 },
+  });
+
+/** What an action works on: the thread it names, or the one that is open. */
+const target = (id?: string) => id ?? conversation()?.thread.id;
+
+/** Files a thread away and moves on to the next. */
+function file(change: Change, said: string, id = target()) {
+  if (!id) return;
+  const next = id === selected() ? neighbour(id) : selected();
+  settle();
+  batch(() => {
+    if (attempt(() => engine.act(change, [id]), said) && id !== next) select(next);
+  });
+}
+
+export const finish = (id?: string) => file({ to: "done" }, t("said.done"), id);
+export const toInbox = (id?: string) => file({ to: "inbox" }, t("said.inbox"), id);
+export const trash = (id?: string) => file({ to: "trash" }, t("said.trash"), id);
+export const spam = (id?: string) => file({ to: "spam" }, t("said.spam"), id);
+export const later = (until: number | null, id?: string) =>
+  file({ to: "later", until }, until ? t("said.later", { day: day(until) }) : t("said.someday"), id);
+
+/** Changes a thread where it is. */
+function mark(change: Change, id = target()) {
+  if (id) attempt(() => engine.act(change, [id]));
+}
+
+const find = (id = target()) =>
+  conversation()?.thread.id === id ? conversation()!.thread : threads().find((thread) => thread.id === id);
+
+export const togglePin = (id?: string) => mark({ to: find(id)?.pinned ? "unpin" : "pin" }, id);
+export const toggleMute = (id?: string) => mark({ to: find(id)?.muted ? "unmute" : "mute" }, id);
+export function toggleRead(id?: string) {
+  clearTimeout(reading);
+  mark({ to: find(id)?.unread ? "read" : "unread" }, id);
+}
+
+/** Everything from machines in the inbox, done at once. */
+export function finishMachines() {
+  const machines = threads().filter(isMachine);
+  if (!machines.length || page() !== "inbox") return;
+  const open = machines.some((thread) => thread.id === selected());
+  settle();
+  attempt(
+    () => engine.act({ to: "done" }, machines.map((thread) => thread.id)),
+    t("said.machines", { count: machines.length }),
+  );
+  if (open || selected() === FOLD) select(null);
+}
+
+export const toggleMachines = () => {
+  settle();
+  machinesOpen.update((open) => !open);
+};
+
+function decide(change: "welcome" | "block", id?: string) {
+  const thread = find(id);
+  if (!thread) return;
+  const next = neighbour(thread.id);
+  settle();
+  const said = t(change === "welcome" ? "said.welcome" : "said.block", { name: thread.senders[0] || thread.address });
+  if (attempt(() => engine[change](thread.address), said)) select(next);
+}
+export const welcome = (id?: string) => decide("welcome", id);
+export const block = (id?: string) => decide("block", id);
+
+const happened: ((event: Happened) => void)[] = [];
+/** Hears what the engine says beside "something changed". */
+export const onHappened = (heard: (event: Happened) => void) => void happened.push(heard);
+
+export function start() {
+  listen((event) => {
+    if (event.type === "changed") load();
+    else for (const heard of happened) heard(event);
+  });
+  mailbox.set(engine.open().mailbox);
+  load();
+}
+
+export function lookAround() {
+  mailbox.set(engine.openSample(locale().startsWith("zh")).mailbox);
+  load();
+}

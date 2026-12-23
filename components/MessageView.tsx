@@ -1,0 +1,135 @@
+import { signal, Text, View } from "nsh";
+import { TextView } from "nsh/base";
+import { Menu } from "nsh/desktop";
+import { t } from "nsh/i18n";
+import { answer } from "../src/letters";
+import { messageItems } from "../src/menus";
+import type { Message, Person } from "../src/native";
+import { openLink } from "../src/reader";
+import { fullDate, moment, nameOf } from "../src/text";
+import { accounts } from "../src/mail";
+import { IconButton } from "../ui/Button";
+import { Tip } from "../ui/Tip";
+import { Attachments } from "./Attachments";
+import { Mark, Stamp } from "./Stamp";
+
+/** How letters are set: one column, quiet quotes, nothing the sender chose. */
+const type = {
+  root: "gap-[13px] text-base text-foreground",
+  heading1: "font-letter text-xl font-semibold",
+  heading2: "text-[17px]/[24px] font-semibold",
+  heading3: "text-base font-semibold",
+  heading4: "text-base font-semibold",
+  heading5: "text-base font-semibold",
+  heading6: "text-base font-semibold",
+  strong: "font-semibold",
+  link: "text-primary underline",
+  blockquote: "border-l-2 border-input pl-3.5 text-muted-foreground",
+  listMarker: "text-faint",
+  rule: "my-1 h-px bg-border",
+  code: "rounded-[4px] bg-well text-[13px]",
+  codeBlock: "rounded-[10px] bg-well",
+  codeBlockCode: "p-3 text-[13px]/[20px]",
+  image: "overflow-hidden rounded-[10px]",
+  tableGrid: "overflow-hidden rounded-[8px] border-border",
+  tableCell: "border-border px-3 py-2 text-sm",
+  textStyle: "text-inherit",
+};
+
+const mine = (person: Person) => accounts().some((a) => a.email.toLowerCase() === person.address.toLowerCase());
+const named = (person: Person) => (mine(person) ? t("you") : nameOf(person));
+
+export function MessageView(props: { message: Message; first: boolean; open: boolean; onToggle?: () => void }) {
+  const message = () => props.message;
+  const history = signal(false);
+  const details = signal(false);
+  const to = () => [...message().to, ...message().cc].map(named).join(", ");
+  const who = () => (message().outgoing ? t("me") : nameOf(message().from));
+  const face = () =>
+    message().kind === "person" ? (
+      <Stamp name={nameOf(message().from)} address={message().from.address} />
+    ) : (
+      <View class="w-8 items-center pt-0.5">
+        <Mark name={nameOf(message().from)} class="size-8" />
+      </View>
+    );
+  return (
+    <View class={`group ${props.first ? "" : "border-t border-border"}`} onContextMenu={() => void Menu.popup(messageItems(message()))}>
+      <View
+        role={props.onToggle ? "button" : undefined}
+        accessibilityLabel={`${who()}, ${moment(message().date)}`}
+        accessibilityState={props.onToggle ? { expanded: props.open } : undefined}
+        onPress={props.onToggle}
+        class="flex-row items-center gap-3 py-4"
+      >
+        {face()}
+        <View class="min-w-0 flex-1">
+          <View class="flex-row items-center gap-2">
+            <Text class="truncate shrink text-sm font-semibold text-foreground">
+              {who()}
+            </Text>
+            <If when={details() && !message().outgoing}>
+              <Text class="select-text truncate shrink text-xs text-faint">
+                {message().from.address}
+              </Text>
+            </If>
+          </View>
+          <If
+            when={props.open}
+            else={
+              <Text class="truncate text-sm text-faint">
+                {message().snippet}
+              </Text>
+            }
+          >
+            <View onPress={() => details.update((on) => !on)} class="self-start">
+              <Text class={`text-xs text-faint ${details() ? "line-clamp-6" : "truncate"}`}>
+                {t("to", { names: to() })}
+              </Text>
+            </View>
+          </If>
+        </View>
+        <If when={props.open}>
+          <View class="flex-row opacity-0 transition-opacity duration-120 group-hover:opacity-100">
+            <IconButton small icon="reply" label={t("act.reply")} shortcut="r" onPress={() => answer(false, message())} />
+            <IconButton small icon="ellipsis" label={t("act.more")} onPress={() => void Menu.popup(messageItems(message()))} />
+          </View>
+        </If>
+        <Text class="text-xs text-faint" tooltip={<Tip label={fullDate(message().date)} />}>
+          {moment(message().date)}
+        </Text>
+      </View>
+      <If when={props.open}>
+        <View class="pb-6">
+          <TextView html={message().html} classes={type} selectable onLinkPress={(e) => openLink(e.url)} />
+          <If when={message().history}>
+            <View
+              role="button"
+              accessibilityLabel={t("history")}
+              accessibilityState={{ expanded: history() }}
+              onPress={() => history.update((on) => !on)}
+              tooltip={<Tip label={t("history")} />}
+              class="mt-4 h-4 w-8 items-center justify-center self-start rounded-[5px] bg-press hover:bg-selected"
+            >
+              <View class="flex-row gap-[3px]">
+                <View class="size-[3px] rounded-full bg-muted-foreground" />
+                <View class="size-[3px] rounded-full bg-muted-foreground" />
+                <View class="size-[3px] rounded-full bg-muted-foreground" />
+              </View>
+            </View>
+            <If when={history()}>
+              <TextView
+                html={message().history}
+                classes={{ ...type, root: "gap-[13px] text-base text-muted-foreground" }}
+                selectable
+                onLinkPress={(e) => openLink(e.url)}
+                class="mt-4"
+              />
+            </If>
+          </If>
+          <Attachments files={message().attachments} />
+        </View>
+      </If>
+    </View>
+  );
+}

@@ -1,0 +1,118 @@
+_version: 2
+
+you: { en: you, zh: 我 }
+me: { en: Me, zh: 我 }
+to: { en: "To %{names}", zh: "发给 %{names}" }
+unread: { en: Unread, zh: 未读 }
+undo: { en: Undo, zh: 撤销 }
+close: { en: Close, zh: 收起 }
+search: { en: Search, zh: 搜索 }
+compose: { en: New letter, zh: 写信 }
+palette: { en: Commands, zh: 命令 }
+settings: { en: Settings, zh: 设置 }
+settings…: { en: Settings…, zh: 设置… }
+sidebar: { en: Mailboxes, zh: 邮箱 }
+accounts: { en: Accounts, zh: 账户 }
+agents: { en: Agents, zh: Agent }
+agents.off: { en: "Off", zh: 已关闭 }
+activity.open: { en: What agents did, zh: Agent 做了什么 }
+
+page.inbox: { en: Inbox, zh: 收件箱 }
+page.later: { en: Later, zh: 稍后 }
+page.done: { en: Done, zh: 已处理 }
+page.screener: { en: New senders, zh: 新发件人 }
+page.drafts: { en: Drafts, zh: 草稿 }
+page.sent: { en: Sent, zh: 已发送 }
+page.spam: { en: Spam, zh: 垃圾邮件 }
+page.trash: { en: Trash, zh: 废纸篓 }
+
+time.now: { en: just now, zh: 刚刚 }
+time.today: { en: Today, zh: 今天 }
+time.yesterday: { en: Yesterday, zh: 昨天 }
+time.tomorrow: { en: Tomorrow, zh: 明天 }
+time.someday: { en: Someday, zh: 有空再说 }
+
+waiting.title: { en: "Waiting for you: %{count}", zh: "%{count} 封信等你点头" }
+waiting.to: { en: "To %{name}", zh: "给 %{name}" }
+
+machines: { en: "%{count} from machines", zh: "%{count} 封机器来信" }
+machines.done: { en: All done, zh: 全部处理 }
+code.copy: { en: "Copy code %{code}", zh: "复制验证码 %{code}" }
+
+screener.welcome: { en: Let in, zh: 放行 }
+screener.block: { en: Block, zh: 拒收 }
+
+act.done: { en: Done, zh: 处理完 }
+act.later: { en: Later, zh: 稍后 }
+act.later…: { en: Later…, zh: 稍后… }
+act.inbox: { en: Move to Inbox, zh: 放回收件箱 }
+act.more: { en: More, zh: 更多 }
+act.pin: { en: Pin, zh: 置顶 }
+act.unpin: { en: Unpin, zh: 取消置顶 }
+act.read: { en: Mark as Read, zh: 标为已读 }
+act.unread: { en: Mark as Unread, zh: 标为未读 }
+act.mute: { en: Mute, zh: 静音 }
+act.unmute: { en: Unmute, zh: 取消静音 }
+act.block: { en: Block Sender, zh: 拒收此人 }
+act.spam: { en: Report Spam, zh: 垃圾邮件 }
+act.trash: { en: Move to Trash, zh: 移到废纸篓 }
+act.reply: { en: Reply, zh: 回复 }
+act.replyAll: { en: Reply All, zh: 回复全部 }
+act.forward: { en: Forward…, zh: 转发… }
+act.original: { en: Show Original, zh: 查看原样 }
+act.unsubscribe: { en: Unsubscribe…, zh: 退订… }
+act.copyText: { en: Copy Text, zh: 拷贝正文 }
+act.copyAddress: { en: Copy Address, zh: 拷贝地址 }
+
+said.done: { en: Done, zh: 处理完了 }
+said.inbox: { en: Back in the inbox, zh: 已放回收件箱 }
+said.trash: { en: Moved to trash, zh: 已移到废纸篓 }
+said.spam: { en: Reported as spam, zh: 已标为垃圾邮件 }
+said.later: { en: "Back %{day}", zh: "%{day}再回来" }
+said.someday: { en: Kept for someday, zh: 先放着 }
+said.machines: { en: "%{count} done", zh: "%{count} 封处理完了" }
+said.welcome: { en: "%{name} can write to you", zh: "以后收 %{name} 的信" }
+said.block: { en: "%{name} is blocked", zh: "不再收 %{name} 的信" }
+said.copied: { en: "Copied %{code}", zh: "已复制 %{code}" }
+said.sending: { en: Sending…, zh: 正在发出… }
+said.scheduled: { en: "Leaves %{time}", zh: "%{time}发出" }
+said.declined: { en: "Sent back to %{agent}", zh: "已退回给 %{agent}" }
+
+later.title: { en: Bring it back, zh: 什么时候再看 }
+later.send: { en: Send it, zh: 什么时候发出 }
+later.back: { en: "back %{time}", zh: "%{time}回来" }
+later.today: { en: Later today, zh: 晚些时候 }
+later.evening: { en: This evening, zh: 今晚 }
+later.tomorrow: { en: Tomorrow, zh: 明天 }
+later.weekend: { en: This weekend, zh: 周末 }
+later.week: { en: Next week, zh: 下周 }
+
+desk.unread: { en: "%{count} unread", zh: "%{count} 封未读" }
+desk.next: { en: Next, zh: 下一封 }
+desk.clear: { en: All done, zh: 都处理完了 }
+
+history: { en: Earlier mail quoted below, zh: 引用的往来 }
+file.missing: { en: This file is not here yet, zh: 这个附件还没下载下来 }
+file.open: { en: Open, zh: 打开 }
+file.save: { en: Save As…, zh: 存储为… }
+file.reveal: { en: Show in Finder, zh: 在访达中显示 }
+
+reply.to: { en: "Reply to %{name}", zh: "回复 %{name}" }
+compose.body: { en: Write…, zh: 写点什么… }
+compose.send: { en: Send, zh: 发送 }
+compose.discard: { en: Discard, zh: 丢弃 }
+
+draft.nobody: { en: No one yet, zh: 还没写收件人 }
+draft.untitled: { en: No subject, zh: 无主题 }
+draft.empty: { en: Empty, zh: 还没写内容 }
+draft.by: { en: "%{agent} wrote a reply", zh: "%{agent} 起草的回信" }
+draft.send: { en: Send, zh: 发送 }
+draft.edit: { en: Edit, zh: 修改 }
+draft.decline: { en: Send back, zh: 退回 }
+
+menu.app: { en: Lihua, zh: Lihua }
+menu.file: { en: File, zh: 文件 }
+menu.view: { en: View, zh: 显示 }
+menu.message: { en: Message, zh: 邮件 }
+menu.help: { en: Help, zh: 帮助 }
+menu.source: { en: Lihua on GitHub, zh: Lihua 的 GitHub }

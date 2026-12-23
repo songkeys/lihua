@@ -1,0 +1,255 @@
+// The engine's side of the conversation: its types as they come over the
+// bridge, and one typed function per call. `ext/lihua-native` answers them.
+import { Mail } from "lihua-native";
+
+export type Place = "inbox" | "later" | "done" | "screener" | "spam" | "trash";
+export type View = Place | "sent";
+export type Kind = "person" | "code" | "notice" | "newsletter";
+export type Level = "off" | "read" | "triage" | "draft" | "send";
+export type DraftState = "editing" | "waiting" | "queued" | "sending" | "sent" | "failed" | "unsure" | "declined";
+export type Verb =
+  | "done"
+  | "inbox"
+  | "later"
+  | "spam"
+  | "trash"
+  | "read"
+  | "unread"
+  | "pin"
+  | "unpin"
+  | "mute"
+  | "unmute"
+  | "note"
+  | "draft"
+  | "ask"
+  | "send"
+  | "decline"
+  | "welcome"
+  | "block"
+  | "unsubscribe"
+  | "sort";
+
+export type Person = { name: string; address: string };
+export type Endpoint = { host: string; port: number; security: "tls" | "starttls" | "plain" };
+export type Server = { username: string; imap: Endpoint; smtp: Endpoint; keepsSent: boolean };
+
+export type Account = {
+  id: string;
+  email: string;
+  name: string;
+  label: string;
+  color: number;
+  signature: string;
+  agentLevel: Level;
+  server: Server | null;
+  syncedAt: number | null;
+  error: string | null;
+};
+
+export type Note = { text: string; agent: string | null; at: number };
+
+export type Thread = {
+  id: string;
+  accountId: string;
+  place: Place;
+  kind: Kind;
+  /** Who wrote in it, oldest first; `""` is the user. */
+  senders: string[];
+  recipients: string[];
+  address: string;
+  subject: string;
+  snippet: string;
+  date: number;
+  unread: boolean;
+  pinned: boolean;
+  muted: boolean;
+  count: number;
+  hasAttachments: boolean;
+  laterUntil: number | null;
+  /** Came back from Later by itself. */
+  woken: boolean;
+  code: string | null;
+  note: Note | null;
+  draft: DraftState | null;
+};
+
+export type Attachment = {
+  id: string;
+  messageId: string;
+  name: string;
+  mime: string;
+  size: number;
+  inline: boolean;
+  contentId: string | null;
+  path: string | null;
+};
+
+export type Unsubscribe = { url: string | null; mailto: string | null; oneClick: boolean };
+
+export type Message = {
+  id: string;
+  threadId: string;
+  accountId: string;
+  from: Person;
+  to: Person[];
+  cc: Person[];
+  bcc: Person[];
+  replyTo: Person[];
+  subject: string;
+  date: number;
+  kind: Kind;
+  code: string | null;
+  snippet: string;
+  text: string;
+  unread: boolean;
+  outgoing: boolean;
+  partial: boolean;
+  attachments: Attachment[];
+  unsubscribe: Unsubscribe | null;
+  /** Clean HTML for the text view, and the mail it quotes. */
+  html: string;
+  history: string;
+  /** Laid out by its sender: a newsletter, a receipt. */
+  designed: boolean;
+  remoteImages: boolean;
+};
+
+export type DraftFile = { name: string; path: string; size: number };
+
+export type Write = {
+  accountId: string;
+  kind: "new" | "reply" | "forward";
+  messageId: string | null;
+  to: Person[];
+  cc: Person[];
+  bcc: Person[];
+  subject: string;
+  body: string;
+  files: DraftFile[];
+};
+
+export type Draft = Write & {
+  id: string;
+  threadId: string | null;
+  state: DraftState;
+  sendAt: number | null;
+  agent: string | null;
+  reason: string | null;
+  feedback: string | null;
+  error: string | null;
+  updatedAt: number;
+};
+
+export type Activity = {
+  id: string;
+  batch: string;
+  at: number;
+  agent: string | null;
+  verb: Verb;
+  threadId: string | null;
+  draftId: string | null;
+  subject: string;
+  who: string;
+  reason: string | null;
+  undoable: boolean;
+  undone: boolean;
+};
+
+export type Agent = { name: string; level: Level; lastSeen: number; recent: number };
+
+export type Counts = {
+  inbox: number;
+  unread: number;
+  later: number;
+  screener: number;
+  drafts: number;
+  waiting: number;
+  outbox: number;
+};
+
+export type Settings = {
+  agents: boolean;
+  agentLevel: Level;
+  undoSendSeconds: number;
+  screener: boolean;
+  remoteImages: boolean;
+};
+
+export type Contact = {
+  address: string;
+  name: string;
+  received: number;
+  sent: number;
+  standing: "new" | "known" | "blocked";
+  kind: Kind | null;
+};
+
+export type Conversation = { thread: Thread; messages: Message[]; drafts: Draft[]; activity: Activity[] };
+export type Outcome = { batch: string | null; items: { id: string; subject: string; error?: string }[] };
+export type Sending = { state: "queued"; at: number } | { state: "waiting"; why: string };
+export type Mailbox = { mailbox: "own" | "sample" | null };
+
+export type Change =
+  | { to: "done" | "inbox" | "spam" | "trash" | "read" | "unread" | "pin" | "unpin" | "mute" | "unmute" }
+  | { to: "later"; until: number | null }
+  | { to: "note"; text: string };
+
+export type Happened =
+  | { type: "changed" }
+  | { type: "arrived"; threadId: string; messageId: string }
+  | { type: "progress"; accountId: string; done: number; total: number }
+  | { type: "sent"; draftId: string; threadId: string | null }
+  | { type: "notSent"; draftId: string; error: string };
+
+type Page = { view: View; account?: string | null; machines?: boolean; limit: number; offset?: number };
+
+const call = <T>(name: string, args: object = {}) => JSON.parse(Mail.call(JSON.stringify({ do: name, ...args }))) as T;
+
+/** The mail on this machine. Every call answers from the local store and throws a sentence the user can read. */
+export const engine = {
+  open: () => call<Mailbox>("open"),
+  openSample: (chinese: boolean) => call<Mailbox>("openSample", { chinese }),
+  closeSample: () => call<Mailbox>("closeSample"),
+
+  accounts: () => call<Account[]>("accounts"),
+  counts: (account: string | null) => call<Counts>("counts", { account }),
+  threads: (page: Page) => call<Thread[]>("threads", page),
+  search: (text: string, account: string | null, limit = 100) => call<Thread[]>("search", { text, account, limit }),
+  thread: (id: string) => call<Conversation>("thread", { id }),
+  /** The message as its sender laid it out, as a page that can load nothing but what it is allowed. */
+  original: (message: string, images: boolean) => call<string>("original", { message, images }),
+
+  act: (change: Change, threads: string[]) => call<Outcome>("act", { change, threads }),
+  finishOlder: (before: number, account: string | null) => call<Outcome>("finishOlder", { before, account }),
+  undo: (id: string) => call<Outcome>("undo", { id }),
+  welcome: (address: string) => call<Outcome>("welcome", { address }),
+  block: (address: string) => call<Outcome>("block", { address }),
+  sort: (address: string, kind: Kind) => call<Outcome>("sort", { address, kind }),
+  contacts: (text: string) => call<Contact[]>("contacts", { text }),
+
+  drafts: () => call<Draft[]>("drafts"),
+  draft: (id: string) => call<Draft>("draft", { id }),
+  reply: (message: string, all: boolean) => call<Write>("reply", { message, all }),
+  forward: (message: string) => call<Write>("forward", { message }),
+  write: (id: string | null, write: Write) => call<Draft>("write", { id, write }),
+  send: (id: string, at: number | null) => call<Sending>("send", { id, at }),
+  decline: (id: string, feedback: string) => call<Draft>("decline", { id, feedback }),
+  unsend: (id: string) => call<Draft>("unsend", { id }),
+  discard: (id: string) => call<null>("discard", { id }),
+
+  activity: (agents: boolean, limit = 200) => call<Activity[]>("activity", { agents, limit }),
+  agents: () => call<Agent[]>("agents"),
+  agentLevel: (name: string, level: Level) => call<null>("agentLevel", { name, level }),
+  forgetAgent: (name: string) => call<null>("forgetAgent", { name }),
+
+  settings: () => call<Settings>("settings"),
+  setSettings: (settings: Settings) => call<null>("setSettings", { settings }),
+  updateAccount: (account: Account) => call<null>("updateAccount", { account }),
+  removeAccount: (id: string) => call<null>("removeAccount", { id }),
+  /** Reads a time as a person writes it: "tomorrow", "fri 15:00", "3d". */
+  when: (text: string) => call<number>("when", { text }),
+  refresh: () => call<null>("refresh"),
+};
+
+export const listen = (happened: (event: Happened) => void) =>
+  Mail.on((event: string) => happened(JSON.parse(event) as Happened));

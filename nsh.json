@@ -1,0 +1,40 @@
+{
+  "name": "Lihua",
+  "id": "io.github.songkeys.lihua",
+  "version": "0.1.0",
+  "build": 1,
+  "nsh": ">=0.11",
+  "theme": "theme.json",
+  "dependencies": {
+    "lihua-native": {
+      "path": "ext/lihua-native"
+    }
+  },
+  "window": {
+    "title": "Lihua",
+    "defaultSize": {
+      "width": 1240,
+      "height": 800
+    },
+    "minSize": {
+      "width": 860,
+      "height": 560
+    },
+    "titleBar": {
+      "style": "hidden",
+      "height": 48
+    }
+  },
+  "watch": {
+    "ignore": [
+      "crates",
+      "docs",
+      "target"
+    ]
+  },
+  "tailwind": {
+    "fontFamily": {
+      "letter": "ui-serif, 'Songti SC', serif"
+    }
+  }
+}
