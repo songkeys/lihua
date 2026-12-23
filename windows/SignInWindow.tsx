@@ -171,10 +171,10 @@ function EndpointFields(props: { label: string; at: Endpoint; onChange: (at: End
           onChange={(host) => change({ host: host.trim() })}
         />
         <Field
-          class="w-14"
+          class="w-[68px]"
           label={t("signin.port")}
           value={String(props.at.port || "")}
-          onChange={(port) => change({ port: Number(port.replace(/\D/g, "").slice(0, 5)) })}
+          onChange={(port) => change({ port: Math.min(Number(port.replace(/\D/g, "").slice(0, 5)), 65535) })}
         />
         <Select
           label={t("signin.security")}
