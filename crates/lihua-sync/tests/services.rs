@@ -145,7 +145,7 @@ fn yahoo_may_show_only_the_newest() {
 #[test]
 fn yahoo_may_answer_for_so_many_messages_at_once() {
     let (mut desk, yahoo) = desk("limit", Service::Yahoo);
-    yahoo.show_all();
+    yahoo.hides_some(false);
     let mut subjects = vec!["One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
     put(&yahoo, &subjects);
     desk.start_and_sync();
@@ -174,6 +174,28 @@ fn qq_mail_gets_only_what_it_understands() {
     assert_eq!(qq.subjects("INBOX"), ["Two", "Four"]);
     assert_eq!(qq.subjects("&UXZO1mWHTvZZOQ-/Archive"), ["One", "Three"]);
     assert_eq!(qq.commands("IDLE"), Vec::<String>::new());
+}
+
+#[test]
+fn qq_mail_may_hide_the_archive() {
+    let (mut desk, qq) = desk("hidden", Service::QqMail);
+    qq.hides_some(true);
+    put(&qq, &["One", "Two"]);
+    desk.start_and_sync();
+    desk.act(Change::Done, "One");
+    desk.until("it is refused", |desk| desk.store.wants(&desk.account.id).unwrap().pop().unwrap().tries == 1);
+    assert_eq!(desk.account().error, None, "another connection may be all it takes");
+    desk.refresh();
+    desk.until("the user is told", |desk| desk.account().error.is_some_and(|e| e.contains("收取“我的文件夹”")));
+    assert_eq!(desk.about("One"), Some((Place::Done, false, 1)));
+    assert_eq!(qq.subjects("INBOX"), ["One", "Two"]);
+
+    qq.hides_some(false);
+    desk.refresh();
+    desk.until_told();
+    assert_eq!((qq.subjects("INBOX"), desk.account().error), (vec!["Two".into()], None));
+    assert_eq!(qq.subjects("&UXZO1mWHTvZZOQ-/Archive"), ["One"]);
+    assert_eq!(qq.commands("CREATE"), [r#"CREATE "Archive""#; 2]);
 }
 
 #[test]

@@ -1,7 +1,7 @@
 //! One account over one connection: what the user changed goes to the server,
 //! and what changed on the server comes into the store.
 
-use std::{cell::Cell, collections::HashMap, convert::Infallible, fs, rc::Rc, time::Duration};
+use std::{cell::Cell, collections::HashMap, fs, mem, rc::Rc, time::Duration};
 
 use lihua_core::{
     Account, Role, Server, mime,
@@ -68,16 +68,21 @@ pub async fn keep(shared: Rc<Shared>, account: Account, server: Server, signal: 
     loop {
         failures += 1;
         let error = match Session::start(&shared, &account, &server, &signal).await {
-            Ok(mut session) => {
-                let started = Instant::now();
-                let Err(error) = session.stay().await;
-                // Connections break. One that held for a while is worth
-                // another at once, and nothing to tell the user about.
-                if started.elapsed() > Duration::from_secs(60) {
+            Ok(mut session) => match session.stay().await {
+                Ok(()) => {
+                    session.imap.logout().await;
                     failures = 0;
+                    continue;
                 }
-                error
-            }
+                Err(error) => {
+                    // Connections break. One that held for a while is worth
+                    // another at once, and nothing to tell the user about.
+                    if session.started.elapsed() > Duration::from_secs(60) {
+                        failures = 0;
+                    }
+                    error
+                }
+            },
             Err(error) => error,
         };
         // Trying again changes nothing about these. A server may lock an
@@ -194,8 +199,11 @@ struct Session<'a> {
     first: bool,
     done: u32,
     total: u32,
-    /// When to try again what the server refused.
-    retry: Instant,
+    started: Instant,
+    /// What was refused over earlier connections was tried over this one.
+    retried: bool,
+    /// When to try over another one what was refused over this one.
+    again: Option<Instant>,
 }
 
 impl<'a> Session<'a> {
@@ -209,8 +217,20 @@ impl<'a> Session<'a> {
         shared.store().reached(&account.id)?;
         let first = shared.store().account(&account.id)?.synced_at.is_none();
         signal.refresh.set(false);
-        let (listed, folders, retry) = (vec![], vec![], Instant::now());
-        let mut session = Session { shared, account, signal, imap, listed, folders, first, done: 0, total: 0, retry };
+        let mut session = Session {
+            shared,
+            account,
+            signal,
+            imap,
+            listed: vec![],
+            folders: vec![],
+            first,
+            done: 0,
+            total: 0,
+            started: Instant::now(),
+            retried: false,
+            again: None,
+        };
         session.list().await?;
         Ok(session)
     }
@@ -220,7 +240,7 @@ impl<'a> Session<'a> {
         self.listed = self.imap.list().await?;
         let roles = mailboxes::roles(&self.listed, self.imap.is_gmail());
         let mailboxes = self.shared.store().set_mailboxes(&self.account.id, &roles)?;
-        let mut known = std::mem::take(&mut self.folders);
+        let mut known = mem::take(&mut self.folders);
         for role in [Role::Inbox, Role::Sent, Role::Archive, Role::Trash, Role::Spam] {
             let Some(mailbox) = mailboxes.iter().find(|m| m.role == role) else { continue };
             let folder = match known.iter().position(|f| f.id == mailbox.id) {
@@ -245,14 +265,23 @@ impl<'a> Session<'a> {
         }
         let (name, attribute) = mailboxes::new(role);
         match self.imap.create(name, attribute).await {
+            // It may have made it before, without showing it.
+            Err(Error::Refused(..)) if self.imap.tencent => {}
             Err(Error::Refused(..)) => {
                 self.imap.create(&mailboxes::under_inbox(name, &self.listed), attribute).await?;
             }
             made => made?,
         }
         self.list().await?;
-        let made = self.folders.iter().position(is_it);
-        made.ok_or_else(|| Error::Refused(self.imap.host.clone(), format!("it did not make the mailbox {name}")))
+        self.folders.iter().position(is_it).ok_or_else(|| {
+            let why = if self.imap.tencent {
+                // Until then it shows no mailbox of the user's own.
+                "turn on 收取“我的文件夹” in its settings on the web".to_owned()
+            } else {
+                format!("it made the mailbox {name} and does not show it")
+            };
+            Error::Refused(self.imap.host.clone(), why)
+        })
     }
 
     /// Opens a mailbox anew, to hear how it is now. What the store knows of it
@@ -286,12 +315,14 @@ impl<'a> Session<'a> {
         Ok(known.is_none_or(|known| known == opened.uid_validity))
     }
 
-    /// Keeps the account in step for as long as the connection holds.
-    async fn stay(&mut self) -> Result<Infallible> {
-        loop {
+    /// Keeps the account in step for as long as the connection holds, or until
+    /// it is time to try another one.
+    async fn stay(&mut self) -> Result<()> {
+        while self.again.is_none_or(|again| again > Instant::now()) {
             self.catch_up().await?;
             self.wait().await?;
         }
+        Ok(())
     }
 
     /// Works until neither side has anything to tell the other.
@@ -307,8 +338,16 @@ impl<'a> Session<'a> {
                 (Some(due), Some(queued)) if queued < due && !self.first => self.download(queued).await?,
                 (Some(due), _) => self.look(due).await?,
                 (None, Some(queued)) => self.download(queued).await?,
-                (None, None) if self.file_sent().await? => {}
-                (None, None) => break,
+                (None, None) => match self.file_sent().await {
+                    Ok(true) => {}
+                    Ok(false) => break,
+                    // What was sent stays here for the next time.
+                    Err(Error::Refused(host, said)) => {
+                        eprintln!("lihua-sync: {host} does not file sent mail: {said}");
+                        break;
+                    }
+                    Err(error) => return Err(error),
+                },
             }
         }
         // Every mailbox has been read, so what is missing now has not just
@@ -332,7 +371,7 @@ impl<'a> Session<'a> {
             self.folders[0].due = Instant::now();
             return Ok(());
         }
-        let round = self.folders.iter().map(|f| f.due).min().unwrap_or_else(Instant::now);
+        let round = self.folders.iter().map(|f| f.due).chain(self.again).min().unwrap_or_else(Instant::now);
         let round = if self.imap.can_idle() { round } else { round.min(Instant::now() + POLL) };
         let (shared, account, signal) = (self.shared, self.account, self.signal);
         let until = async {
@@ -348,6 +387,7 @@ impl<'a> Session<'a> {
         }
         if signal.refresh.take() {
             self.folders.iter_mut().for_each(|f| f.due = Instant::now());
+            self.again = self.again.map(|_| Instant::now());
         }
         Ok(())
     }
@@ -582,10 +622,12 @@ impl<'a> Session<'a> {
 
     /// Tells the server what the user changed.
     async fn push(&mut self) -> Result<()> {
-        let retry = self.retry <= Instant::now();
-        if retry {
-            self.retry = Instant::now() + ROUND;
+        // What was moved on another device since the last connection shows once
+        // every mailbox was looked at.
+        if self.folders.iter().any(|f| f.last.is_none()) {
+            return Ok(());
         }
+        let retry = !mem::replace(&mut self.retried, true);
         // Flags first: what has moved has another uid.
         for moves in [false, true] {
             let mut work: Vec<Batch> = vec![];
@@ -601,12 +643,6 @@ impl<'a> Session<'a> {
                 if copies.is_empty() {
                     self.shared.store().drop_want(&want)?;
                 }
-                // What was moved on another device since the last connection
-                // shows at the first look at its mailbox.
-                let unseen = |copy: &Location| self.folders.iter().any(|f| f.id == copy.mailbox_id && f.last.is_none());
-                if copies.iter().any(unseen) {
-                    continue;
-                }
                 for copy in copies {
                     let (at, change) = (copy.mailbox_id, want.change);
                     match work.iter_mut().find(|batch| batch.at == at && batch.change == change) {
@@ -621,13 +657,19 @@ impl<'a> Session<'a> {
                         ServerChange::Seen(seen) => self.mark(at, seen, wants).await,
                         ServerChange::Move(to) => self.relocate(at, to, wants).await,
                     };
-                    let Err(Error::Refused(_, said)) = told else {
+                    let Err(Error::Refused(host, said)) = told else {
                         told?;
                         continue;
                     };
+                    let error = format!("{host} does not take a change made here: {said}");
                     for (want, _) in wants {
-                        self.shared.store().want_failed(want, &said)?;
+                        self.shared.store().want_failed(want, &error)?;
                     }
+                    // The first time a new connection may be all it takes: QQ
+                    // Mail is said to list the same mailboxes throughout one.
+                    let is_news = wants.iter().all(|(want, _)| want.tries == 0);
+                    let again = self.started + if is_news { POLL } else { ROUND };
+                    self.again = Some(self.again.unwrap_or(again).min(again));
                 }
             }
         }
@@ -743,14 +785,7 @@ impl<'a> Session<'a> {
             let filed = self.shared.store().locations(&message_id)?.iter().any(|l| l.role == Role::Sent);
             if !filed {
                 let raw = fs::read(&file).map_err(lihua_core::Error::Io)?;
-                match self.imap.append(&self.folders[sent].name, &raw).await {
-                    Err(Error::Refused(host, said)) => {
-                        // It stays here for the next time.
-                        eprintln!("lihua-sync: {host} does not file sent mail: {said}");
-                        return Ok(false);
-                    }
-                    other => other?,
-                }
+                self.imap.append(&self.folders[sent].name, &raw).await?;
                 self.folders[sent].due = Instant::now();
             }
             fs::remove_file(&file).map_err(lihua_core::Error::Io)?;

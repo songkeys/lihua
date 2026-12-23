@@ -42,7 +42,8 @@ struct State {
     late: Option<String>,
     /// Hands over no message at all.
     down: bool,
-    /// Yahoo hides the older messages of a mailbox beyond its limit.
+    /// Yahoo hides the older messages of a mailbox beyond its limit, and QQ
+    /// Mail the mailboxes of the user's own.
     hides: bool,
     said: Vec<String>,
 }
@@ -97,8 +98,9 @@ impl Imap {
             next: 1,
         };
         let mailboxes = names.iter().map(mailbox).collect();
+        let hides = service == Service::Yahoo;
         let state =
-            State { service, mailboxes, mails: vec![], mod_seq: 1, late: None, down: false, hides: true, said: vec![] };
+            State { service, mailboxes, mails: vec![], mod_seq: 1, late: None, down: false, hides, said: vec![] };
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let imap = Imap { at: listener.local_addr().unwrap(), state: Arc::new(Mutex::new(state)) };
         let state = imap.state.clone();
@@ -106,7 +108,8 @@ impl Imap {
             for stream in listener.incoming().flatten() {
                 let state = state.clone();
                 let stream = BufReader::new(stream);
-                let connection = Connection { stream, state, open: None, shows_from: HashMap::new() };
+                let hides = state.lock().unwrap().hides;
+                let connection = Connection { stream, state, open: None, shows_from: HashMap::new(), hides };
                 thread::spawn(move || connection.serve());
             }
         });
@@ -142,9 +145,10 @@ impl Imap {
         self.with(|state| state.mails.iter_mut().for_each(|mail| mail.shown = Shown::Whole));
     }
 
-    /// Yahoo shows the whole of each mailbox, and only its answers are cut.
-    pub fn show_all(&self) {
-        self.with(|state| state.hides = false);
+    /// Whether the service hides what it may hide. QQ Mail goes by how it was
+    /// when a connection began.
+    pub fn hides_some(&self, hides: bool) {
+        self.with(|state| state.hides = hides);
     }
 
     pub fn is_down(&self, down: bool) {
@@ -220,6 +224,8 @@ struct Connection {
     open: Option<String>,
     /// The first uid Yahoo shows in each mailbox.
     shows_from: HashMap<String, u32>,
+    /// Whether QQ Mail hides the user's own mailboxes from it.
+    hides: bool,
 }
 
 impl Connection {
@@ -282,12 +288,17 @@ impl Connection {
             })?,
             "LIST" => {
                 let listed = |m: &Mailbox| format!("* LIST ({}) \"/\" \"{}\"", m.attributes, m.name);
-                let lines: Vec<_> = state.lock().unwrap().mailboxes.iter().map(listed).collect();
+                let shows = |m: &&Mailbox| !(self.hides && m.name.starts_with(OWN));
+                let lines: Vec<_> = state.lock().unwrap().mailboxes.iter().filter(shows).map(listed).collect();
                 lines.iter().try_for_each(|line| self.say(line))?;
             }
             "CREATE" => {
                 let name = format!("{OWN}/{}", quoted[0]);
-                state.lock().unwrap().mailboxes.push(Mailbox { name, attributes: "", holds: vec![], next: 1 });
+                let mut state = state.lock().unwrap();
+                if state.mailboxes.iter().any(|m| m.name == name) {
+                    return Some("NO there is one".into());
+                }
+                state.mailboxes.push(Mailbox { name, attributes: "", holds: vec![], next: 1 });
             }
             "SELECT" => {
                 let mut state = state.lock().unwrap();

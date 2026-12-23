@@ -29,7 +29,7 @@ pub struct Imap {
     sent: u32,
     capabilities: HashSet<String>,
     /// This is Tencent's server (QQ Mail, Exmail), which has ways of its own.
-    tencent: bool,
+    pub tencent: bool,
     /// The mailbox that is open.
     pub opened: Option<String>,
 }

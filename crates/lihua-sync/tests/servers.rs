@@ -217,6 +217,24 @@ fn another_client_archives_and_brings_back() {
 }
 
 #[test]
+fn a_change_finds_what_was_moved_meanwhile() {
+    let Some(mut desk) = desk_with("meanwhile", "Friday") else { return };
+    let trash = desk.other.mailbox_or_new("Trash");
+    desk.start_and_sync();
+    let done = desk.act(Change::Done, "Friday");
+    desk.until_told();
+    desk.stop();
+    // Thrown away on another device, and brought back on this one.
+    let archive = desk.other.mailbox("Archive").unwrap();
+    desk.other.relocate("Friday", &archive, &trash);
+    desk.undo(&done);
+    desk.start_and_sync();
+    desk.until_told();
+    assert_eq!((desk.other.count("INBOX", "Friday"), desk.other.count(&trash, "Friday")), (1, 0));
+    assert_eq!(desk.about("Friday"), Some((Place::Inbox, true, 1)));
+}
+
+#[test]
 fn what_is_read_is_read_everywhere() {
     let Some(mut desk) = desk_with("read", "Friday") else { return };
     desk.start_and_sync();

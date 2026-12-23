@@ -461,11 +461,14 @@ impl Store {
         Ok(())
     }
 
+    /// Notes that the server refused a change. What it refuses twice shows as
+    /// the account's error for as long as it is wanted.
     pub fn want_failed(&mut self, want: &Want, error: &str) -> Result<()> {
         let (what, value) = want.change.columns();
+        // Two copies of a message are one try.
         self.db.execute(
-            "UPDATE wants SET tries = tries + 1, error = ?4 WHERE message_id = ?1 AND what = ?2 AND value = ?3",
-            [&*want.message_id, what, value, error],
+            "UPDATE wants SET tries = ?4, error = ?5 WHERE message_id = ?1 AND what = ?2 AND value = ?3",
+            params![want.message_id, what, value, want.tries + 1, error],
         )?;
         Ok(())
     }

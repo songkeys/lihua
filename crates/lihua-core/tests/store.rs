@@ -392,9 +392,18 @@ fn the_server_hears_only_what_still_needs_doing() {
         wants.iter().map(|w| w.change).collect::<Vec<_>>(),
         [ServerChange::Move(Role::Archive), ServerChange::Seen(true)]
     );
+    // A server may say no in passing. What it says twice is for the user to know.
+    let error = |mail: &Mail| mail.store.account(&mail.account).unwrap().error;
+    mail.store.want_failed(&wants[0], "not now").unwrap();
+    mail.store.want_failed(&wants[0], "nor the other copy").unwrap();
+    assert_eq!(error(&mail), None);
+    let again = mail.store.wants(&mail.account).unwrap().remove(0);
+    mail.store.want_failed(&again, "never").unwrap();
+    assert_eq!(error(&mail).as_deref(), Some("never"));
     mail.store.server_marked(&wants[1], &wants[1].locations[0], true).unwrap();
     mail.store.server_moved(&wants[0], Some(&wants[0].locations[0]), Some((archive, 3))).unwrap();
     assert!(mail.store.wants(&mail.account).unwrap().is_empty());
+    assert_eq!(error(&mail), None);
     assert_eq!(mail.place(&thread), Place::Done);
 
     // On the phone it goes back to the inbox, and is then archived there.

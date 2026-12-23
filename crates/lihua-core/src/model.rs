@@ -235,7 +235,7 @@ pub struct Account {
     /// `None` for an account of the sample mailbox: nothing leaves the machine.
     pub server: Option<Server>,
     pub synced_at: Option<i64>,
-    /// Why the last sync failed.
+    /// Why the last sync failed, or why the server does not take a change.
     pub error: Option<String>,
 }
 

@@ -131,18 +131,14 @@ impl Store {
     }
 
     pub fn accounts(&self) -> Result<Vec<Account>> {
-        all(&self.db, "SELECT * FROM accounts ORDER BY position", [], account)
+        all(&self.db, &format!("{ACCOUNTS} ORDER BY position"), [], account)
     }
 
     /// An account by its id, address or label.
     pub fn account(&self, name: &str) -> Result<Account> {
-        one(
-            &self.db,
-            "SELECT * FROM accounts WHERE id = ?1 OR email = lower(?1) OR lower(label) = lower(?1) ORDER BY position",
-            [name],
-            account,
-        )?
-        .ok_or_else(|| Error::NotFound(format!("the account {name}")))
+        let named = "id = ?1 OR email = lower(?1) OR lower(label) = lower(?1)";
+        one(&self.db, &format!("{ACCOUNTS} WHERE {named} ORDER BY position"), [name], account)?
+            .ok_or_else(|| Error::NotFound(format!("the account {name}")))
     }
 
     pub fn add_account(&mut self, email: &str, name: &str, label: &str, server: Option<Server>) -> Result<Account> {
@@ -245,6 +241,11 @@ fn settings(db: &Connection) -> Result<Settings> {
     Ok(value.map(|v| serde_json::from_str(&v)).transpose()?.unwrap_or_default())
 }
 
+/// The accounts, each with what is wrong with it: the last sync failed, or the
+/// server refuses a change and did so again when it was asked once more.
+const ACCOUNTS: &str = "SELECT *, coalesce(error, (SELECT w.error FROM wants w WHERE w.tries > 1
+    AND (SELECT account_id FROM messages WHERE id = w.message_id) = accounts.id LIMIT 1)) AS trouble FROM accounts";
+
 fn account(row: &Row) -> rusqlite::Result<Account> {
     Ok(Account {
         id: row.get("id")?,
@@ -256,7 +257,7 @@ fn account(row: &Row) -> rusqlite::Result<Account> {
         agent_level: row.get("agent_level")?,
         server: json_or_none(row, "server")?,
         synced_at: row.get("synced_at")?,
-        error: row.get("error")?,
+        error: row.get("trouble")?,
     })
 }
 
