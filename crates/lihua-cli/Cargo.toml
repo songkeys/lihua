@@ -12,7 +12,19 @@ name = "lihua"
 path = "src/main.rs"
 
 [dependencies]
+anstream = "1.0.1"
+clap = { version = "4.6.10", features = ["derive", "env"] }
+directories = "6.0.0"
+jiff = "1.1.1"
 lihua-core = { path = "../lihua-core" }
+lihua-sync = { path = "../lihua-sync" }
+rmcp = { version = "3.17.0", default-features = false, features = ["base64", "macros", "server", "transport-io"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tokio = { version = "1.55.0", features = ["rt", "time"] }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+tempfile = "3.27.0"

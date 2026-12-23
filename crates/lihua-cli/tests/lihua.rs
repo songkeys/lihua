@@ -1,0 +1,98 @@
+//! The command as people and agents run it, on the sample mailbox.
+
+use std::{
+    io::{BufRead, BufReader, Write},
+    process::{Command, Output, Stdio},
+};
+
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+struct Home(TempDir);
+
+impl Home {
+    fn new() -> Home {
+        Home(TempDir::new().unwrap())
+    }
+
+    /// The command, run by the agent "tester".
+    fn lihua(&self) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_lihua"));
+        command.env("LIHUA_DATA_DIR", self.0.path()).env("LANG", "en_US.UTF-8").env_remove("LC_ALL");
+        command.args(["--demo", "--as", "tester"]);
+        command
+    }
+
+    fn run(&self, arguments: &[&str]) -> Output {
+        self.lihua().args(arguments).output().unwrap()
+    }
+
+    fn text(&self, arguments: &[&str]) -> String {
+        let output = self.run(arguments);
+        assert!(output.status.success(), "{arguments:?}: {}", String::from_utf8_lossy(&output.stderr));
+        String::from_utf8(output.stdout).unwrap()
+    }
+
+    fn json(&self, arguments: &[&str]) -> Value {
+        serde_json::from_str(&self.text(&[arguments, &["--json"]].concat())).unwrap()
+    }
+}
+
+#[test]
+fn what_an_agent_files_is_logged_and_can_be_taken_back() {
+    let home = Home::new();
+    let ids = home.text(&["search", "from:parcel in:inbox", "--ids"]);
+    let id = ids.lines().next().unwrap();
+
+    assert!(home.text(&["done", id, "--reason", "it is here"]).starts_with("Done: "));
+    assert_eq!(home.json(&["show", id])[0]["thread"]["place"], "done");
+    let last = &home.json(&["log", "-n", "1"])[0];
+    assert_eq!((&last["agent"], &last["reason"]), (&json!("tester"), &json!("it is here")));
+
+    home.text(&["undo"]);
+    assert_eq!(home.json(&["show", id])[0]["thread"]["place"], "inbox");
+    assert_eq!(home.run(&["undo"]).status.code(), Some(1), "there is nothing left to take back");
+}
+
+#[test]
+fn mail_nobody_has_read_yet_is_not_put_away() {
+    let home = Home::new();
+    let ids = home.text(&["search", "from:tom subject:beijing", "--ids"]);
+    let (id, count) = ids.trim().split_once('.').unwrap();
+    let seen = format!("{id}.{}", count.parse::<u32>().unwrap() - 1);
+    let output = home.run(&["done", &seen]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8(output.stdout).unwrap().contains("read it again first"));
+}
+
+#[test]
+fn an_agents_letter_waits_for_the_user() {
+    let home = Home::new();
+    let id = home.text(&["search", "from:leslie table manners", "--ids"]);
+    let sent = home.json(&["reply", id.trim(), "--body", "Wait for the oldest to start.", "--send"]);
+    assert_eq!(sent["state"], "waiting");
+    let drafts = home.json(&["drafts"]);
+    assert_eq!(drafts.as_array().unwrap().len(), 1, "an agent sees its own drafts only");
+    assert_eq!(drafts[0]["to"][0]["address"], "leslie@grant.example");
+}
+
+#[test]
+fn an_agent_without_a_shell_uses_the_same_commands() {
+    let home = Home::new();
+    let mut server = home.lihua().arg("mcp").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    let mut lines = BufReader::new(server.stdout.take().unwrap()).lines();
+    let mut stdin = server.stdin.take().unwrap();
+    let mut ask = |id: u32, method: &str, params: Value| -> Value {
+        writeln!(stdin, "{}", json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })).unwrap();
+        serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap()
+    };
+    let client = json!({ "name": "test", "version": "1" });
+    ask(1, "initialize", json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": client }));
+    let listed = ask(2, "tools/call", json!({ "name": "search_mail", "arguments": { "query": "from:parcel" } }));
+    let text = listed["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("Parcel Post") && !text.contains('\x1b'));
+    let refused = ask(3, "tools/call", json!({ "name": "read_thread", "arguments": { "id": "thr_nowhere" } }));
+    assert_eq!(refused["result"]["isError"], true);
+    drop(stdin);
+    assert!(server.wait().unwrap().success());
+}

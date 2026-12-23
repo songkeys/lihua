@@ -1,0 +1,108 @@
+//! Whose mail it is and who is asking.
+
+use std::{env, io::IsTerminal};
+
+use lihua_core::{
+    Account, Draft, Error, Level, Message, Result, Store, Thread, sample,
+    store::{self, Actor, ThreadRef, Whose},
+};
+
+pub struct Session {
+    pub store: Store,
+    pub actor: Actor,
+    pub whose: Whose,
+}
+
+/// What agents set in the environment of the commands they run.
+const AGENTS: &[(&str, &str)] = &[
+    ("CLAUDECODE", "claude-code"),
+    ("CODEX_THREAD_ID", "codex"),
+    ("CODEX_SANDBOX", "codex"),
+    ("CURSOR_AGENT", "cursor"),
+    ("GEMINI_CLI", "gemini-cli"),
+    ("ANTIGRAVITY_AGENT", "antigravity"),
+    ("OPENCODE", "opencode"),
+    ("COPILOT_CLI", "copilot"),
+];
+
+/// Who is running this command: the agent it names, one that shows in the
+/// environment, or the user, if there is somebody at the terminal. What is
+/// left is a script, which gets no further than an agent.
+pub fn who(named: Option<String>) -> Actor {
+    let set = |name: &str| env::var(name).ok().filter(|value| !value.is_empty());
+    // It reads like `claude-code_2-1-357_agent`.
+    let general = || set("AI_AGENT").and_then(|name| name.split(['_', '/', '@']).next().map(str::to_owned));
+    let known = || AGENTS.iter().find(|(variable, _)| set(variable).is_some()).map(|(_, name)| (*name).to_owned());
+    match named.filter(|name| !name.trim().is_empty()).or_else(general).or_else(known) {
+        Some(name) => Actor::Agent(name.trim().to_lowercase()),
+        None if std::io::stdin().is_terminal() || std::io::stdout().is_terminal() => Actor::User,
+        None => Actor::Agent("script".into()),
+    }
+}
+
+impl Session {
+    pub fn open(actor: Actor, demo: bool) -> Result<Session> {
+        let (whose, dir) = if demo {
+            let chinese = ["LC_ALL", "LANG"].iter().any(|name| env::var(name).is_ok_and(|v| v.starts_with("zh")));
+            (Whose::Sample, sample::open(chinese)?)
+        } else {
+            store::find()?.ok_or_else(|| {
+                Error::Refused("there is no mail here yet; add an account in Lihua, or look around with --demo".into())
+            })?
+        };
+        let mut store = Store::open(dir)?;
+        if let Actor::Agent(name) = &actor {
+            store.meet(name)?;
+        }
+        Ok(Session { store, actor, whose })
+    }
+
+    /// The accounts this command can see.
+    pub fn accounts(&self) -> Result<Vec<Account>> {
+        self.store.check(&self.actor, Level::Read, None)?;
+        let accounts = self.store.accounts()?;
+        Ok(accounts
+            .into_iter()
+            .filter(|account| self.store.check(&self.actor, Level::Read, Some(&account.id)).is_ok())
+            .collect())
+    }
+
+    /// The id of an account given by its address or name.
+    pub fn account_id(&self, name: Option<&str>) -> Result<Option<String>> {
+        name.map(|name| Ok(self.store.account(name)?.id)).transpose()
+    }
+
+    /// A conversation this command may read, by its own id or a message's.
+    pub fn thread(&self, id: &str) -> Result<Thread> {
+        let thread = if id.starts_with("msg_") {
+            self.store.thread(&self.store.message(id)?.thread_id)?
+        } else {
+            self.store.thread(&reference(id).id)?
+        };
+        self.store.check(&self.actor, Level::Read, Some(&thread.account_id))?;
+        Ok(thread)
+    }
+
+    /// The message meant by an id: itself, or the last one others wrote in a conversation.
+    pub fn message(&self, id: &str) -> Result<Message> {
+        let mut messages = self.messages(id)?;
+        let last = messages.iter().rposition(|m| !m.outgoing).unwrap_or(messages.len() - 1);
+        Ok(messages.swap_remove(last))
+    }
+
+    /// The one message an id names, or all of a conversation.
+    pub fn messages(&self, id: &str) -> Result<Vec<Message>> {
+        let thread = self.thread(id)?;
+        if id.starts_with("msg_") { Ok(vec![self.store.message(id)?]) } else { self.store.messages(&thread.id) }
+    }
+
+    /// Drafts this command may see: an agent only knows its own.
+    pub fn mine(&self, drafts: Vec<Draft>) -> Vec<Draft> {
+        let mine = |draft: &Draft| self.actor == Actor::User || draft.agent.as_deref() == self.actor.agent();
+        drafts.into_iter().filter(mine).collect()
+    }
+}
+
+pub fn reference(id: &str) -> ThreadRef {
+    id.parse().unwrap_or_else(|e| match e {})
+}

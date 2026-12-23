@@ -1,0 +1,565 @@
+//! What each command does. The MCP server's tools are these same functions.
+
+use std::{
+    fs,
+    io::{Read, Write as _},
+    path::{Path, PathBuf},
+    thread::sleep,
+    time::Duration,
+};
+
+use lihua_core::{
+    Counts, DraftFile, DraftKind, DraftState, Kind, Level, Person, now,
+    store::{Actor, Change, Filter, Outcome, Sending, Whose, Write},
+    when,
+};
+use lihua_sync::{Engine, Unsubscribed};
+use serde_json::{Value, json};
+
+use crate::{
+    args::{Command, Leaving, Letter, List, Listing, Search, Threads},
+    print,
+    session::{Session, reference},
+};
+
+pub struct Reply {
+    pub text: String,
+    pub json: Value,
+    /// Everything asked for was done.
+    pub done: bool,
+}
+
+pub type Result<T = Reply> = lihua_sync::Result<T>;
+
+fn reply(text: impl Into<String>, json: Value) -> Result {
+    Ok(Reply { text: text.into(), json, done: true })
+}
+
+pub fn refuse<T>(why: impl Into<String>) -> Result<T> {
+    Err(lihua_core::Error::Refused(why.into()).into())
+}
+
+pub fn run(session: &mut Session, command: Command) -> Result {
+    match command {
+        Command::Status => status(session),
+        Command::List(list) => self::list(session, list),
+        Command::Search(search) => self::search(session, search),
+        Command::Show { threads, quotes } => show(session, &threads, quotes),
+        Command::Attachment { ids, to } => attachments(session, &ids, to.as_deref()),
+
+        Command::Done(threads) => change(session, &Change::Done, &threads),
+        Command::Inbox(threads) => change(session, &Change::Inbox, &threads),
+        Command::Later { threads, until } => change(session, &Change::Later(time(until.as_deref())?), &threads),
+        Command::Note { thread, text } => note(session, thread, &text.join(" ")),
+        Command::Read(threads) => change(session, &Change::Read, &threads),
+        Command::Unread(threads) => change(session, &Change::Unread, &threads),
+        Command::Pin(threads) => change(session, &Change::Pin, &threads),
+        Command::Unpin(threads) => change(session, &Change::Unpin, &threads),
+        Command::Mute(threads) => change(session, &Change::Mute, &threads),
+        Command::Unmute(threads) => change(session, &Change::Unmute, &threads),
+        Command::Spam(threads) => change(session, &Change::Spam, &threads),
+        Command::Trash(threads) => change(session, &Change::Trash, &threads),
+        Command::Undo { id } => undo(session, id),
+        Command::Log { all, limit } => log(session, all, limit),
+
+        Command::Welcome { address } => welcome(session, &address),
+        Command::Block { address } => block(session, &address),
+        Command::Sort { address, kind } => sort(session, &address, kind),
+        Command::Unsubscribe { thread, reason } => unsubscribe(session, &thread, reason.as_deref()),
+
+        Command::Drafts => drafts(session),
+        Command::Compose { from, letter } => compose(session, from.as_deref(), typed(letter)?),
+        Command::Reply { message, all, letter } => answer(session, &message, all, typed(letter)?),
+        Command::Forward { message, letter } => forward(session, &message, typed(letter)?),
+        Command::Edit { draft, letter } => edit(session, &draft, typed(letter)?),
+        Command::Discard { draft } => discard(session, &draft),
+        Command::Send { draft, leaving } => send(session, &draft, &leaving),
+        Command::Unsend { draft } => unsend(session, &draft),
+
+        Command::Sync => sync(session),
+        Command::Watch | Command::Mcp | Command::Skill { .. } => unreachable!("run by main"),
+    }
+}
+
+pub fn time(text: Option<&str>) -> Result<Option<i64>> {
+    Ok(text.map(|text| when::parse(text, now())).transpose()?)
+}
+
+pub fn status(session: &Session) -> Result {
+    let accounts = session.accounts()?;
+    let settings = session.store.settings()?;
+    let mut lines = vec![];
+    let level = match &session.actor {
+        Actor::User => {
+            lines.push("You are the user of this mailbox.".into());
+            None
+        }
+        Actor::Agent(name) => {
+            let known = session.store.agents()?.into_iter().find(|agent| agent.name == *name);
+            let level = known.map_or(settings.agent_level, |agent| agent.level);
+            lines.push(format!("You are the agent {name}. {}", may(level)));
+            Some(level)
+        }
+    };
+    if session.whose == Whose::Sample {
+        lines.push("This is the sample mailbox: nothing in it is real, and nothing leaves it.".into());
+    }
+    let mut counted = vec![];
+    for account in &accounts {
+        let counts = session.store.counts(Some(&account.id))?;
+        lines.push(String::new());
+        lines.push(format!("{}  {}", print::bold(&account.label), account.email));
+        lines.push(format!("  {}", tally(&counts)));
+        if let Some(limit) = level.filter(|level| account.agent_level < *level).map(|_| account.agent_level) {
+            lines.push(format!("  Here an agent may go no further than \"{limit}\"."));
+        }
+        match (&account.error, account.synced_at) {
+            (Some(error), _) => lines.push(format!("  {}", print::red(error))),
+            (None, Some(at)) => lines.push(print::dim(format!("  in step with the server at {}", print::date(at)))),
+            (None, None) => {}
+        }
+        counted.push(json!({
+            "id": account.id, "email": account.email, "name": account.name, "label": account.label,
+            "agentLevel": account.agent_level, "syncedAt": account.synced_at, "error": account.error,
+            "counts": counts,
+        }));
+    }
+    let drafts = session.mine(session.store.drafts()?);
+    if !drafts.is_empty() && session.actor != Actor::User {
+        lines.push(String::new());
+        lines.push(print::drafts(&drafts));
+    }
+    reply(
+        lines.join("\n"),
+        json!({
+            "agent": session.actor.agent(), "level": level, "mailbox": session.whose,
+            "accounts": counted, "drafts": drafts,
+        }),
+    )
+}
+
+/// What a level lets an agent do, for the agent to read.
+fn may(level: Level) -> &'static str {
+    match level {
+        Level::Off => "You may not do anything here.",
+        Level::Read => "You may list, search and read.",
+        Level::Triage => {
+            "You may read and sort mail: done, later, pin, mute, note, unsubscribe. You may not write any."
+        }
+        Level::Draft => "You may read, sort and write mail. What you want to send goes to the user, who decides.",
+        Level::Send => {
+            "You may read, sort, write and send mail. Letters to people the user has never written to go to the user first."
+        }
+    }
+}
+
+fn tally(counts: &Counts) -> String {
+    let parts = [
+        ("inbox", counts.inbox),
+        ("unread from people", counts.unread),
+        ("later", counts.later),
+        ("screener", counts.screener),
+        ("drafts", counts.drafts),
+        ("waiting for the user's yes", counts.waiting),
+        ("outbox", counts.outbox),
+    ];
+    let parts = parts.iter().enumerate().filter(|(i, (_, n))| *i == 0 || *n > 0);
+    parts.map(|(_, (what, n))| format!("{what} {n}")).collect::<Vec<_>>().join(", ")
+}
+
+pub fn list(session: &Session, list: List) -> Result {
+    let machines = match (list.people, list.machines) {
+        (true, _) => Some(false),
+        (_, true) => Some(true),
+        _ => None,
+    };
+    let threads = session.store.threads(&Filter {
+        actor: session.actor.clone(),
+        view: list.place,
+        account_id: session.account_id(list.show.account.as_deref())?,
+        machines,
+        unread: list.unread,
+        limit: list.show.limit,
+        offset: 0,
+    })?;
+    listing(session, &threads, &list.show, false)
+}
+
+pub fn search(session: &Session, search: Search) -> Result {
+    let account = session.account_id(search.show.account.as_deref())?;
+    let words = search.words.join(" ");
+    let threads = session.store.search(&session.actor, &words, account.as_deref(), search.show.limit)?;
+    listing(session, &threads, &search.show, true)
+}
+
+fn listing(session: &Session, threads: &[lihua_core::Thread], show: &Listing, place: bool) -> Result {
+    let mut text = if show.ids {
+        threads.iter().map(print::seen).collect::<Vec<_>>().join("\n")
+    } else {
+        print::threads(threads, &session.accounts()?, place)
+    };
+    if !show.ids && !threads.is_empty() && threads.len() as u32 == show.limit {
+        text.push_str(&print::dim(format!("The first {}; there may be more.", show.limit)));
+    }
+    reply(text, threads.iter().map(named).collect())
+}
+
+/// A conversation as JSON, with the id that says how much of it was seen.
+fn named(thread: &lihua_core::Thread) -> Value {
+    let mut value = json!(thread);
+    value["id"] = json!(print::seen(thread));
+    value
+}
+
+pub fn show(session: &Session, ids: &[String], quotes: bool) -> Result {
+    let accounts = session.accounts()?;
+    let (mut texts, mut shown) = (vec![], vec![]);
+    for id in ids {
+        let thread = session.thread(id)?;
+        let mut messages = session.messages(id)?;
+        let mut cut = None;
+        for message in messages.iter_mut().filter(|message| message.partial) {
+            match lihua_sync::download(session.store.dir(), &message.id) {
+                Ok(()) => *message = session.store.message(&message.id)?,
+                Err(error) => cut = Some(error.to_string()),
+            }
+        }
+        let drafts = session.mine(session.store.thread_drafts(&thread.id)?);
+        let about = print::Shown { thread: &thread, messages: &messages, drafts: &drafts, cut: cut.as_deref() };
+        texts.push(print::conversation(&about, &accounts, &session.actor, quotes));
+        let messages = messages.iter().map(|message| {
+            let mut value = json!(message);
+            if quotes {
+                value["quoted"] = json!(message.history);
+            }
+            value
+        });
+        shown.push(json!({ "thread": named(&thread), "messages": messages.collect::<Vec<_>>(), "drafts": drafts }));
+    }
+    reply(texts.join("\n\n"), json!(shown))
+}
+
+pub fn attachments(session: &Session, ids: &[String], to: Option<&Path>) -> Result {
+    let mut files = vec![];
+    for id in ids {
+        let mut file = session.store.attachment(id)?;
+        let message = session.message(&file.message_id)?;
+        if file.path.is_none() {
+            lihua_sync::download(session.store.dir(), &message.id)?;
+            file = session.store.attachment(id)?;
+        }
+        let Some(here) = file.path.clone() else {
+            return refuse(format!("{} is not on this computer and cannot be fetched", file.name));
+        };
+        if let Some(folder) = to {
+            let there = free(folder, &file.name)?;
+            fs::copy(&here, &there).map_err(lihua_core::Error::from)?;
+            file.path = Some(there.display().to_string());
+        }
+        files.push(file);
+    }
+    let paths: Vec<_> = files.iter().filter_map(|file| file.path.clone()).collect();
+    reply(paths.join("\n"), json!(files))
+}
+
+/// Where `name` can go in `folder` without taking the place of another file.
+fn free(folder: &Path, name: &str) -> Result<PathBuf> {
+    fs::create_dir_all(folder).map_err(lihua_core::Error::from)?;
+    let folder = fs::canonicalize(folder).map_err(lihua_core::Error::from)?;
+    let name = Path::new(Path::new(name).file_name().unwrap_or("attachment".as_ref()));
+    let (stem, end) = (name.file_stem().unwrap_or_default().display(), name.extension());
+    let end = end.map(|end| format!(".{}", end.display())).unwrap_or_default();
+    let names = (2..).map(|n| format!("{stem} {n}{end}"));
+    let paths = std::iter::once(name.display().to_string()).chain(names).map(|name| folder.join(name));
+    Ok(paths.into_iter().find(|path| !path.exists()).expect("numbers do not run out"))
+}
+
+pub fn change(session: &mut Session, change: &Change, threads: &Threads) -> Result {
+    let refs: Vec<_> = threads.ids.iter().map(|id| reference(id)).collect();
+    let outcome = session.store.act(&session.actor, change, &refs, threads.reason.as_deref())?;
+    let done = match change {
+        Change::Done => "Done".into(),
+        Change::Inbox => "Back in the inbox".into(),
+        Change::Later(Some(until)) => format!("Out of the way until {}", print::date(*until)),
+        Change::Later(None) => "Out of the way until someone answers".into(),
+        Change::Spam => "Reported as spam".into(),
+        Change::Trash => "In the trash".into(),
+        Change::Read => "Read".into(),
+        Change::Unread => "Unread".into(),
+        Change::Pin => "Pinned".into(),
+        Change::Unpin => "Not pinned any more".into(),
+        Change::Mute => "Muted".into(),
+        Change::Unmute => "Not muted any more".into(),
+        Change::Note(text) if text.trim().is_empty() => "The note is gone".into(),
+        Change::Note(_) => "Noted".to_owned(),
+    };
+    self::outcome(&done, &outcome)
+}
+
+fn outcome(done: &str, outcome: &Outcome) -> Result {
+    Ok(Reply { text: print::outcome(done, outcome), json: json!(outcome), done: outcome.failed() == 0 })
+}
+
+pub fn note(session: &mut Session, thread: String, text: &str) -> Result {
+    change(session, &Change::Note(text.to_owned()), &Threads { ids: vec![thread], reason: None })
+}
+
+pub fn undo(session: &mut Session, id: Option<String>) -> Result {
+    let Some(id) = id.map_or_else(|| session.store.last_batch(&session.actor), |id| Ok(Some(id)))? else {
+        return refuse("there is nothing to take back");
+    };
+    let outcome = session.store.undo(&session.actor, &id)?;
+    self::outcome("Taken back", &outcome)
+}
+
+fn log(session: &Session, all: bool, limit: u32) -> Result {
+    session.accounts()?;
+    let mut items = session.store.activity(!all, limit)?;
+    // An agent does not hear about accounts that are closed to it.
+    if session.actor != Actor::User {
+        items.retain(|item| item.thread_id.as_deref().is_none_or(|id| session.thread(id).is_ok()));
+    }
+    reply(print::log(&items), json!(items))
+}
+
+/// The address someone goes by, or the one a conversation came from.
+fn sender(session: &Session, text: &str) -> Result<String> {
+    if text.starts_with("thr_") || text.starts_with("msg_") {
+        return Ok(session.message(text)?.from.address);
+    }
+    Ok(person(text).address)
+}
+
+pub fn welcome(session: &mut Session, who: &str) -> Result {
+    let address = sender(session, who)?;
+    let outcome = session.store.welcome(&session.actor, &address)?;
+    self::outcome(&format!("Let {address} in"), &outcome)
+}
+
+pub fn block(session: &mut Session, who: &str) -> Result {
+    let address = sender(session, who)?;
+    let outcome = session.store.block(&session.actor, &address)?;
+    self::outcome(&format!("Mail from {address} goes to Done from now on"), &outcome)
+}
+
+pub fn sort(session: &mut Session, who: &str, kind: Kind) -> Result {
+    let address = sender(session, who)?;
+    let outcome = session.store.sort_sender(&session.actor, &address, kind)?;
+    self::outcome(&format!("{address} is a {kind} from now on"), &outcome)
+}
+
+pub fn unsubscribe(session: &mut Session, id: &str, reason: Option<&str>) -> Result {
+    let messages = session.messages(id)?;
+    let way = messages.iter().rev().find_map(|message| Some((message, message.unsubscribe.as_ref()?)));
+    let Some((message, way)) = way else {
+        return refuse("this mail does not say how to unsubscribe; `lihua block` keeps it out of the inbox");
+    };
+    session.store.check(&session.actor, Level::Triage, Some(&message.account_id))?;
+    let who = message.from.display();
+    // The sample asks nobody anything.
+    let real = session.store.account(&message.account_id)?.server.is_some();
+    let answer = if real { lihua_sync::unsubscribe(way)? } else { Unsubscribed::Done };
+    session.store.unsubscribed(&session.actor, message, reason)?;
+    let (text, open) = match answer {
+        Unsubscribed::Done => (format!("{who} was asked to stop writing"), None),
+        Unsubscribed::Page(url) => (format!("{who} wants it done on this page: {url}"), Some(url)),
+        Unsubscribed::Mail(url) => (format!("{who} wants a letter to this address: {url}"), Some(url)),
+    };
+    reply(text, json!({ "done": open.is_none(), "open": open }))
+}
+
+fn drafts(session: &Session) -> Result {
+    session.store.check(&session.actor, Level::Read, None)?;
+    let drafts = session.mine(session.store.drafts()?);
+    reply(print::drafts(&drafts), json!(drafts))
+}
+
+/// A letter as it was typed, with its text read from standard input for "-".
+fn typed(mut letter: Letter) -> Result<Letter> {
+    if letter.body.as_deref() == Some("-") {
+        let mut body = String::new();
+        std::io::stdin().read_to_string(&mut body).map_err(lihua_core::Error::from)?;
+        letter.body = Some(body);
+    }
+    Ok(letter)
+}
+
+pub fn compose(session: &mut Session, from: Option<&str>, letter: Letter) -> Result {
+    let account_id = match (from, &session.accounts()?[..]) {
+        (Some(from), _) => session.store.account(from)?.id,
+        (None, [only]) => only.id.clone(),
+        (None, accounts) => {
+            let names: Vec<_> = accounts.iter().map(|account| account.email.as_str()).collect();
+            return refuse(format!("say which account it goes out from: {}", names.join(", ")));
+        }
+    };
+    let blank = Write {
+        account_id,
+        kind: DraftKind::New,
+        message_id: None,
+        to: vec![],
+        cc: vec![],
+        bcc: vec![],
+        subject: String::new(),
+        body: String::new(),
+        files: vec![],
+    };
+    write(session, None, blank, letter)
+}
+
+pub fn answer(session: &mut Session, to: &str, all: bool, letter: Letter) -> Result {
+    let message = session.message(to)?;
+    let own: Vec<_> = session.store.accounts()?.into_iter().map(|account| account.email).collect();
+    write(session, None, Write::reply(&message, all, &own), letter)
+}
+
+pub fn forward(session: &mut Session, id: &str, letter: Letter) -> Result {
+    let mut message = session.message(id)?;
+    if message.partial {
+        lihua_sync::download(session.store.dir(), &message.id)?;
+        message = session.store.message(&message.id)?;
+    }
+    write(session, None, Write::forward(&message), letter)
+}
+
+pub fn edit(session: &mut Session, id: &str, letter: Letter) -> Result {
+    let draft = session.store.draft(id)?;
+    let before = Write {
+        account_id: draft.account_id,
+        kind: draft.kind,
+        message_id: draft.message_id,
+        to: draft.to,
+        cc: draft.cc,
+        bcc: draft.bcc,
+        subject: draft.subject,
+        body: draft.body,
+        files: draft.files,
+    };
+    write(session, Some(id), before, letter)
+}
+
+/// Writes a draft from what it is so far and what is said about it, and
+/// sends it if that was asked for too.
+fn write(session: &mut Session, id: Option<&str>, mut write: Write, letter: Letter) -> Result {
+    for (people, said) in [(&mut write.to, &letter.to), (&mut write.cc, &letter.cc), (&mut write.bcc, &letter.bcc)] {
+        if !said.is_empty() {
+            *people = said.iter().map(|text| person(text)).collect();
+        }
+    }
+    if let Some(subject) = letter.subject {
+        write.subject = subject;
+    }
+    if let Some(body) = letter.body {
+        write.body = body;
+    }
+    for path in &letter.attach {
+        let path = std::path::absolute(path).map_err(lihua_core::Error::from)?;
+        let name = path.file_name().unwrap_or_default().display().to_string();
+        write.files.push(DraftFile { name, path: path.display().to_string(), size: 0 });
+    }
+    let draft = session.store.write_draft(&session.actor, id, &write)?;
+    if letter.send || letter.leaving.at.is_some() {
+        return send(session, &draft.id, &letter.leaving);
+    }
+    let text = format!("{}{}", print::draft(&draft), print::dim(format!("`lihua send {}` sends it", draft.id)));
+    reply(text, json!(draft))
+}
+
+/// `Name <address>`, or an address alone.
+fn person(text: &str) -> Person {
+    match text.trim().strip_suffix('>').and_then(|text| text.rsplit_once('<')) {
+        Some((name, address)) => Person::new(name.trim().trim_matches('"'), address.trim()),
+        None => Person::new("", text.trim()),
+    }
+}
+
+fn discard(session: &mut Session, id: &str) -> Result {
+    session.store.discard_draft(&session.actor, id)?;
+    reply("The draft is gone.", json!({ "id": id }))
+}
+
+pub fn send(session: &mut Session, id: &str, leaving: &Leaving) -> Result {
+    let at = time(leaving.at.as_deref())?;
+    match session.store.send_draft(&session.actor, id, at, leaving.reason.as_deref())? {
+        Sending::Waiting { why } => reply(
+            format!("{id} waits for the user in Lihua, because {why}. `lihua status` tells you what they decide."),
+            json!({ "id": id, "state": DraftState::Waiting, "why": why }),
+        ),
+        Sending::Queued { at } => {
+            let back = format!("`lihua unsend {id}` takes it back until then");
+            // Someone who has just pressed return stays to see it go.
+            if session.actor == Actor::User && at - now() <= 60_000 {
+                let _ = writeln!(anstream::stderr(), "It leaves at {}. {back}.", print::clock(at));
+                return leave(session, id, at);
+            }
+            reply(
+                format!(
+                    "{id} leaves {}; {back}. Lihua sends it if it is open then, or `lihua sync` does.",
+                    print::date(at)
+                ),
+                json!({ "id": id, "state": DraftState::Queued, "at": at }),
+            )
+        }
+    }
+}
+
+/// Waits until a letter has gone out, or did not.
+fn leave(session: &Session, id: &str, at: i64) -> Result {
+    let waits_until = |end: i64| -> Result<()> {
+        while now() < end && matches!(session.store.draft(id)?.state, DraftState::Queued | DraftState::Sending) {
+            sleep(Duration::from_millis(200));
+        }
+        Ok(())
+    };
+    waits_until(at)?;
+    if !lihua_sync::flush(session.store.dir())? {
+        // The app is open and does it.
+        waits_until(at + 15_000)?;
+    }
+    let draft = session.store.draft(id)?;
+    match draft.state {
+        DraftState::Sent => reply("Sent.", json!({ "id": id, "state": draft.state, "threadId": draft.thread_id })),
+        DraftState::Editing => reply("It was taken back.", json!(draft)),
+        DraftState::Queued | DraftState::Sending => reply("It is still on its way.", json!(draft)),
+        _ => refuse(draft.error.unwrap_or_else(|| "it did not go out".into())),
+    }
+}
+
+fn unsend(session: &mut Session, id: &str) -> Result {
+    let draft = session.store.unsend_draft(&session.actor, id)?;
+    reply(format!("Taken back.\n{}", print::draft(&draft)), json!(draft))
+}
+
+fn sync(session: &Session) -> Result {
+    session.store.check(&session.actor, Level::Read, None)?;
+    let last = session.store.last_row()?;
+    if !lihua_sync::flush(session.store.dir())? {
+        return reply("Lihua is open and keeps this mailbox in step.", json!({ "arrived": [] }));
+    }
+    let arrived: Vec<_> = session.store.arrived_after(&session.actor, last)?.into_iter().map(|(_, m)| m).collect();
+    let mut text: Vec<_> = arrived.iter().map(print::arrival).collect();
+    text.push(if arrived.is_empty() { "Nothing new.".into() } else { format!("{} new.", arrived.len()) });
+    reply(text.join("\n"), json!({ "arrived": arrived }))
+}
+
+/// Says every new letter as it comes, until nobody listens any more.
+pub fn watch(session: &Session, json: bool) -> Result<()> {
+    session.store.check(&session.actor, Level::Read, None)?;
+    let _engine = Engine::start(session.store.dir(), |_| {})?;
+    let mut last = session.store.last_row()?;
+    let mut version = None;
+    let mut out = anstream::stdout();
+    loop {
+        let now = session.store.version()?;
+        if version.replace(now) != Some(now) {
+            for (row, message) in session.store.arrived_after(&session.actor, last)? {
+                last = row;
+                let line = if json { json!(message).to_string() } else { print::arrival(&message) };
+                if writeln!(out, "{line}").and_then(|()| out.flush()).is_err() {
+                    return Ok(());
+                }
+            }
+        }
+        sleep(Duration::from_secs(1));
+    }
+}
