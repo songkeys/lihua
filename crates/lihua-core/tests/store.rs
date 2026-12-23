@@ -321,6 +321,29 @@ fn an_agent_asks_before_it_sends() {
 }
 
 #[test]
+fn a_letter_waits_in_the_queue_for_a_connection() {
+    let mut mail = mail();
+    let due = |mail: &Mail| mail.store.due_drafts(lihua_core::now() + 30_000).unwrap().len();
+    let draft = mail.draft(&Actor::User, "mei@pens.example");
+    mail.store.send_draft(&Actor::User, &draft, None, None).unwrap();
+    assert!(mail.store.take_draft(&draft).unwrap());
+    let offline = problem(ProblemKind::Unknown, "cannot find mail.lihua.example");
+    mail.store.draft_waits(&draft, &offline).unwrap();
+    let waiting = mail.store.draft(&draft).unwrap();
+    assert_eq!((waiting.state, waiting.error, due(&mail)), (DraftState::Queued, Some(offline), 0));
+    mail.store.retry_drafts(&mail.account).unwrap();
+    assert_eq!(due(&mail), 1);
+
+    // Sent again for another day, it waits for that and not for a connection.
+    let back = mail.store.unsend_draft(&Actor::User, &draft).unwrap();
+    assert_eq!((back.state, back.error), (DraftState::Editing, None));
+    let friday = lihua_core::now() + 3 * DAY;
+    mail.store.send_draft(&Actor::User, &draft, Some(friday), None).unwrap();
+    mail.store.retry_drafts(&mail.account).unwrap();
+    assert_eq!(mail.store.draft(&draft).unwrap().send_at, Some(friday));
+}
+
+#[test]
 fn what_is_sent_joins_its_conversation() {
     let mut mail = mail();
     mail.know("mei@pens.example");

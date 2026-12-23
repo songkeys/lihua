@@ -5,6 +5,7 @@ use std::{
     process::{Command, Output, Stdio},
 };
 
+use lihua_core::{Problem, ProblemKind, Store, store::Actor};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -74,6 +75,25 @@ fn an_agents_letter_waits_for_the_user() {
     let drafts = home.json(&["drafts"]);
     assert_eq!(drafts.as_array().unwrap().len(), 1, "an agent sees its own drafts only");
     assert_eq!(drafts[0]["to"][0]["address"], "leslie@grant.example");
+}
+
+#[test]
+fn a_letter_that_waits_for_a_connection_says_so() {
+    let home = Home::new();
+    let id = home.text(&["search", "from:leslie table manners", "--ids"]);
+    let draft = home.json(&["reply", id.trim(), "--body", "Yes", "--send"])["id"].as_str().unwrap().to_owned();
+    // The user says yes in the app, on a train.
+    let mut store = Store::open(home.0.path().join("sample")).unwrap();
+    store.send_draft(&Actor::User, &draft, None, None).unwrap();
+    let text = "cannot find mail.lihua.example".to_owned();
+    let offline = Problem { kind: ProblemKind::Unknown, host: Some("mail.lihua.example".into()), said: None, text };
+    store.draft_waits(&draft, &offline).unwrap();
+
+    let told = home.text(&["drafts"]);
+    assert!(told.contains("waits for a connection") && told.contains("cannot find mail.lihua.example"), "{told}");
+    let error = &home.json(&["status"])["drafts"][0]["error"];
+    let shape = json!({ "kind": "unknown", "host": "mail.lihua.example", "said": null, "text": offline.text });
+    assert_eq!(error, &shape);
 }
 
 #[test]

@@ -61,7 +61,8 @@ pub enum Event {
         draft_id: String,
         thread_id: String,
     },
-    /// A draft did not go out, or nobody can say whether it did.
+    /// A draft did not go out, or nobody can say whether it did. Nothing is
+    /// said of one that only waits for a connection.
     NotSent {
         draft_id: String,
         error: Problem,
@@ -142,6 +143,7 @@ pub fn flush(dir: impl Into<PathBuf>) -> Result<bool> {
         let visits = accounts.into_iter().map(|account| {
             let shared = shared.clone();
             spawn_local(async move {
+                shared.store().retry_drafts(&account.id)?;
                 let sent = outbox::send_due(&shared, &account).await;
                 let Some(server) = &account.server else { return sent.map(drop) };
                 if matches!(sent, Ok(true)) {

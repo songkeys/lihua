@@ -12,6 +12,8 @@ use crate::{
     Role, Verb, ids, mime,
 };
 
+/// How long a letter waits before it looks for a connection again.
+const RETRY: i64 = 60_000;
 /// How long an agent's mail waits before it leaves, so the user can stop it.
 const AGENT_DELAY: i64 = 60_000;
 
@@ -317,7 +319,7 @@ impl Store {
         owned(actor, &draft)?;
         self.write(|tx| {
             step(tx, id, &[DraftState::Queued], DraftState::Editing)?;
-            tx.execute("UPDATE drafts SET send_at = NULL WHERE id = ?", [id])?;
+            tx.execute("UPDATE drafts SET send_at = NULL, error = NULL WHERE id = ?", [id])?;
             find(tx, id)
         })
     }
@@ -356,6 +358,25 @@ impl Store {
         )?;
         let _ = fs::remove_dir_all(self.files_of(id));
         Ok(arrived)
+    }
+
+    /// There is no connection to send the message over. It goes back into the
+    /// queue, with the reason why it is still there.
+    pub fn draft_waits(&mut self, id: &str, error: &Problem) -> Result<()> {
+        self.db.execute(
+            "UPDATE drafts SET state = 'queued', error = ?2, send_at = ?3 WHERE id = ?1",
+            params![id, to_json(error)?, crate::now() + RETRY],
+        )?;
+        Ok(())
+    }
+
+    /// Lets an account's letters that wait for a connection try again now.
+    pub fn retry_drafts(&mut self, account_id: &str) -> Result<()> {
+        self.db.execute(
+            "UPDATE drafts SET send_at = ?2 WHERE account_id = ?1 AND state = 'queued' AND error IS NOT NULL",
+            params![account_id, crate::now()],
+        )?;
+        Ok(())
     }
 
     /// The message did not go out, and may be sent again.

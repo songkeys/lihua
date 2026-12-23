@@ -16,9 +16,15 @@
 
 mod support;
 
-use std::time::{Duration, Instant};
+use std::{
+    thread::sleep,
+    time::{Duration, Instant},
+};
 
-use lihua_core::{DraftState, Place, ProblemKind, Role, store::Change};
+use lihua_core::{
+    DraftState, Place, ProblemKind, Role,
+    store::{Actor, Change},
+};
 use lihua_sync::{Error, Event, check, download, flush, secrets};
 use support::{Client, Desk, MEI, Manner, Wire, id_of, imap_server, letter, reply};
 
@@ -83,7 +89,7 @@ fn new_mail_comes_by_itself() {
     desk.start_and_sync();
     let idles = desk.other.run("CAPABILITY")[0].contains("IDLE");
     // Give it the moment it takes to start waiting.
-    std::thread::sleep(Duration::from_millis(500));
+    sleep(Duration::from_millis(500));
     let start = Instant::now();
     desk.other.append("INBOX", "", &letter("2@pens.example", MEI, "Saturday", "Or Saturday?"));
     if !idles {
@@ -279,7 +285,7 @@ fn a_mailbox_that_was_numbered_anew_is_read_anew() {
     desk.other.run("SELECT INBOX");
     desk.other.run(&format!("DELETE \"{archive}\""));
     // Some servers number by the second.
-    std::thread::sleep(Duration::from_millis(1100));
+    sleep(Duration::from_millis(1100));
     if desk.other.mailbox(&archive).is_none() {
         desk.other.run(&format!("CREATE \"{archive}\""));
     }
@@ -326,6 +332,12 @@ fn a_wrong_password_is_said_and_corrected() {
     desk.smtp.is(Manner::LetsNobodyIn);
     let refused = check(&server, support::PASSWORD).unwrap_err();
     assert!(refused.kind == ProblemKind::Password && refused.text.starts_with("outgoing"), "{refused:?}");
+    // It is tried once, however many letters are to leave.
+    let logins = desk.smtp.logins();
+    let letters = ["Saturday", "Sunday"].map(|day| desk.send("mei@pens.example", day, "Hello"));
+    assert!(flush(desk.dir()).unwrap());
+    assert_eq!(letters.map(|it| desk.sending(&it)), [(DraftState::Failed, Some(ProblemKind::Password)); 2]);
+    assert_eq!(desk.smtp.logins(), logins + 1);
     desk.smtp.is(Manner::Takes);
     if check(&server, "wrong").is_ok() {
         eprintln!("skipped: this server takes any password");
@@ -418,7 +430,7 @@ fn what_may_have_gone_out_is_not_sent_again() {
     desk.until("the app hears of it", |desk| desk.events().contains(&told));
     desk.smtp.is(Manner::Takes);
     desk.refresh();
-    std::thread::sleep(Duration::from_secs(3));
+    sleep(Duration::from_secs(3));
     assert_eq!(desk.smtp.taken().len(), 1, "it is for the user to send it again");
     assert_eq!(desk.store.draft(&draft).unwrap().state, DraftState::Unsure);
 
@@ -428,10 +440,50 @@ fn what_may_have_gone_out_is_not_sent_again() {
     desk.until("it has failed", |desk| desk.store.draft(&long).unwrap().state == DraftState::Failed);
     desk.smtp.is(Manner::Refuses);
     let refused = desk.send("nobody@pens.example", "Hello", "Hello");
-    desk.until("it was refused", |desk| desk.store.draft(&refused).unwrap().state == DraftState::Failed);
+    desk.until("it was refused", |desk| desk.sending(&refused) == (DraftState::Failed, Some(ProblemKind::Refused)));
     let error = desk.store.draft(&refused).unwrap().error.unwrap();
     assert!(error.said.is_some_and(|said| said.contains("nobody here by that name")));
     eprintln!("{}", error.text);
+}
+
+#[test]
+fn a_letter_waits_until_there_is_a_connection() {
+    let Some(server) = imap_server() else { return };
+    let incoming = Wire::to(server);
+    let mut desk = Desk::through("offline", incoming.at, server);
+    let outgoing = Wire::to(desk.smtp.at);
+    let mut account = desk.account();
+    account.server.as_mut().unwrap().smtp = support::plain(outgoing.at);
+    desk.store.update_account(&account).unwrap();
+    desk.start_and_sync();
+    let wires = [&incoming, &outgoing];
+    let (waits, sent) = ((DraftState::Queued, Some(ProblemKind::Lost)), (DraftState::Sent, None));
+
+    wires.iter().for_each(|wire| wire.cut());
+    let first = desk.send("mei@pens.example", "Saturday", "Or Saturday?");
+    desk.until("it waits", |desk| desk.sending(&first) == waits);
+    wires.iter().for_each(|wire| wire.mend());
+    desk.refresh();
+    desk.until("it leaves by itself", |desk| desk.sending(&first) == sent);
+    assert!(!desk.events().iter().any(|event| matches!(event, Event::NotSent { .. })), "nobody has to see to it");
+
+    // While a server takes its time, a letter can be taken back.
+    desk.smtp.is(Manner::Dawdles);
+    let second = desk.send("mei@pens.example", "Sunday", "Or Sunday?");
+    sleep(Duration::from_millis(500));
+    desk.store.unsend_draft(&Actor::User, &second).unwrap();
+    desk.smtp.is(Manner::Takes);
+
+    // The command line tries again as soon as it is told to.
+    desk.stop();
+    wires.iter().for_each(|wire| wire.cut());
+    let third = desk.send("mei@pens.example", "Monday", "Or Monday?");
+    assert!(matches!(flush(desk.dir()), Err(Error::Lost(..))));
+    assert_eq!(desk.sending(&third), waits);
+    wires.iter().for_each(|wire| wire.mend());
+    assert!(flush(desk.dir()).unwrap());
+    assert_eq!(desk.sending(&third), sent);
+    assert_eq!((desk.smtp.taken().len(), desk.sending(&second)), (2, (DraftState::Editing, None)));
 }
 
 #[test]

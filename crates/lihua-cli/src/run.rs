@@ -9,7 +9,7 @@ use std::{
 };
 
 use lihua_core::{
-    Counts, DraftFile, DraftKind, DraftState, Kind, Level, Person, now,
+    Counts, Draft, DraftFile, DraftKind, DraftState, Kind, Level, Person, now,
     store::{Actor, Change, Filter, Outcome, Sending, Whose, Write},
     when,
 };
@@ -499,23 +499,39 @@ pub fn send(session: &mut Session, id: &str, leaving: &Leaving) -> Result {
 
 /// Waits until a letter has gone out, or did not.
 fn leave(session: &Session, id: &str, at: i64) -> Result {
+    // With an error it stays in the queue until there is a connection, which
+    // may take hours.
+    let leaves =
+        |draft: &Draft| matches!(draft.state, DraftState::Queued | DraftState::Sending) && draft.error.is_none();
     let waits_until = |end: i64| -> Result<()> {
-        while now() < end && matches!(session.store.draft(id)?.state, DraftState::Queued | DraftState::Sending) {
+        while now() < end && leaves(&session.store.draft(id)?) {
             sleep(Duration::from_millis(200));
         }
         Ok(())
     };
     waits_until(at)?;
-    if !lihua_sync::flush(session.store.dir())? {
+    let flushed = lihua_sync::flush(session.store.dir());
+    if let Ok(false) = flushed {
         // The app is open and does it.
         waits_until(at + 15_000)?;
     }
     let draft = session.store.draft(id)?;
+    if leaves(&draft) {
+        // Whatever else went wrong matters only while the letter is here.
+        flushed?;
+        return reply("It is still on its way.", json!(draft));
+    }
+    let why = draft.error.as_ref().map_or("it did not go out", |error| &error.text);
     match draft.state {
         DraftState::Sent => reply("Sent.", json!({ "id": id, "state": draft.state, "threadId": draft.thread_id })),
         DraftState::Editing => reply("It was taken back.", json!(draft)),
-        DraftState::Queued | DraftState::Sending => reply("It is still on its way.", json!(draft)),
-        _ => refuse(draft.error.map_or_else(|| "it did not go out".into(), |error| error.text)),
+        DraftState::Queued | DraftState::Sending => reply(
+            format!(
+                "It waits for a connection: {why}. Lihua sends it if it is open, or `lihua sync` does; `lihua unsend {id}` takes it back."
+            ),
+            json!(draft),
+        ),
+        _ => refuse(why),
     }
 }
 

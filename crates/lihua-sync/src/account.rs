@@ -215,6 +215,8 @@ impl<'a> Session<'a> {
     ) -> Result<Session<'a>> {
         let imap = Imap::connect(server, &password(&account.id).await?).await?;
         shared.store().reached(&account.id)?;
+        // There is a connection again.
+        shared.store().retry_drafts(&account.id)?;
         let first = shared.store().account(&account.id)?.synced_at.is_none();
         signal.refresh.set(false);
         let mut session = Session {

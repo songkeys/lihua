@@ -23,11 +23,24 @@ pub struct Smtp {
 
 /// Why a message is not known to have gone out.
 pub enum Failure {
-    /// It did not, and may be sent again.
+    /// There is no connection to send it over. It may go by itself once there
+    /// is one.
+    Waits(Error),
+    /// It did not, and the user has to see to it.
     NotSent(Error),
     /// The server had all of it when the connection broke, and may have
     /// delivered it.
     Unsure(Error),
+}
+
+/// For whatever happens before the message itself is on its way.
+impl From<Error> for Failure {
+    fn from(error: Error) -> Failure {
+        match error {
+            Error::Unknown(_) | Error::Unreachable(..) | Error::Lost(..) => Failure::Waits(error),
+            error => Failure::NotSent(error),
+        }
+    }
 }
 
 /// Connects as far as the server's first answers.
@@ -86,7 +99,7 @@ impl Smtp {
     }
 
     pub async fn send(mut self, mail: &Outgoing) -> Result<(), Failure> {
-        self.address(mail).await.map_err(Failure::NotSent)?;
+        self.address(mail).await?;
         // Once the last of it is on its way, only the server's answer tells
         // whether it took the message.
         let handed_over = Cell::new(false);

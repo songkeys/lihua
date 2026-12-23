@@ -9,13 +9,16 @@ pub mod services;
 use std::{
     io::{BufRead, BufReader, Read, Write},
     net::{Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs},
-    sync::{Arc, Mutex, Once},
+    sync::{
+        Arc, Mutex, Once,
+        atomic::{AtomicUsize, Ordering},
+    },
     thread,
     time::{Duration, Instant},
 };
 
 use lihua_core::{
-    Account, DraftKind, Endpoint, Person, Place, ProblemKind, Security, Server, Store, Thread,
+    Account, DraftKind, DraftState, Endpoint, Person, Place, ProblemKind, Security, Server, Store, Thread,
     store::{Actor, Change, Filter, Sending, ThreadRef, View, Write as Letter},
 };
 use lihua_sync::{Engine, Event, secrets};
@@ -109,6 +112,12 @@ impl Desk {
     /// What the user is told about the account.
     pub fn trouble(&self) -> Option<ProblemKind> {
         self.account().error.map(|error| error.kind)
+    }
+
+    /// How far a letter is, and what keeps it.
+    pub fn sending(&self, draft: &str) -> (DraftState, Option<ProblemKind>) {
+        let draft = self.store.draft(draft).unwrap();
+        (draft.state, draft.error.map(|error| error.kind))
     }
 
     pub fn events(&self) -> Vec<Event> {
@@ -332,6 +341,8 @@ impl Client {
 #[derive(Clone, Copy, PartialEq)]
 pub enum Manner {
     Takes,
+    /// Says nothing until it changes its ways.
+    Dawdles,
     LetsNobodyIn,
     /// Knows nobody.
     Refuses,
@@ -345,18 +356,26 @@ pub enum Manner {
 pub struct Post {
     pub at: SocketAddr,
     taken: Arc<Mutex<Vec<String>>>,
+    logins: Arc<AtomicUsize>,
     manner: Arc<Mutex<Manner>>,
 }
 
 impl Post {
     pub fn new(manner: Manner) -> Post {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let post = Post { at: listener.local_addr().unwrap(), taken: Arc::default(), manner: Arc::new(manner.into()) };
-        let (taken, manner) = (post.taken.clone(), post.manner.clone());
+        let (taken, logins, manner) = (Arc::default(), Arc::default(), Arc::new(manner.into()));
+        let post = Post { at: listener.local_addr().unwrap(), taken, logins, manner };
+        let (taken, logins, manner) = (post.taken.clone(), post.logins.clone(), post.manner.clone());
         thread::spawn(move || {
             for stream in listener.incoming().flatten() {
-                let (taken, manner) = (taken.clone(), *manner.lock().unwrap());
-                thread::spawn(move || serve(stream, manner, &taken));
+                let (taken, logins, manner) = (taken.clone(), logins.clone(), manner.clone());
+                thread::spawn(move || {
+                    while *manner.lock().unwrap() == Manner::Dawdles {
+                        thread::sleep(Duration::from_millis(20));
+                    }
+                    let manner = *manner.lock().unwrap();
+                    serve(stream, manner, &taken, &logins)
+                });
             }
         });
         post
@@ -370,9 +389,14 @@ impl Post {
     pub fn taken(&self) -> Vec<String> {
         self.taken.lock().unwrap().clone()
     }
+
+    /// How often somebody tried to log in.
+    pub fn logins(&self) -> usize {
+        self.logins.load(Ordering::Relaxed)
+    }
 }
 
-fn serve(stream: TcpStream, manner: Manner, taken: &Mutex<Vec<String>>) -> Option<()> {
+fn serve(stream: TcpStream, manner: Manner, taken: &Mutex<Vec<String>>, logins: &AtomicUsize) -> Option<()> {
     let mut stream = BufReader::new(stream);
     let say = |stream: &mut BufReader<TcpStream>, line: &str| {
         stream.get_mut().write_all(format!("{line}\r\n").as_bytes()).ok()
@@ -385,8 +409,11 @@ fn serve(stream: TcpStream, manner: Manner, taken: &Mutex<Vec<String>>) -> Optio
         }
         match line.get(..4)?.to_uppercase().as_str() {
             "EHLO" => say(&mut stream, "250-post.example\r\n250 AUTH PLAIN LOGIN")?,
-            "AUTH" if manner == Manner::LetsNobodyIn => say(&mut stream, "535 5.7.8 wrong password")?,
-            "AUTH" => say(&mut stream, "235 welcome")?,
+            "AUTH" => {
+                logins.fetch_add(1, Ordering::Relaxed);
+                let nobody = manner == Manner::LetsNobodyIn;
+                say(&mut stream, if nobody { "535 5.7.8 wrong password" } else { "235 welcome" })?;
+            }
             "RCPT" if manner == Manner::Refuses => say(&mut stream, "550 5.1.1 nobody here by that name")?,
             "MAIL" | "RCPT" | "RSET" => say(&mut stream, "250 fine")?,
             "DATA" => {

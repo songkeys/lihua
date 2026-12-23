@@ -217,6 +217,7 @@ pub fn draft(draft: &Draft) -> String {
     let state = match (draft.state, draft.send_at) {
         (DraftState::Editing, _) => "not sent".to_owned(),
         (DraftState::Waiting, _) => "waits for the user".to_owned(),
+        (DraftState::Queued, _) if draft.error.is_some() => "waits for a connection".to_owned(),
         (DraftState::Queued, Some(at)) => format!("leaves {}", date(at)),
         (DraftState::Declined, _) => "sent back by the user".to_owned(),
         (DraftState::Unsure, _) => "may have been sent; ask the user".to_owned(),
