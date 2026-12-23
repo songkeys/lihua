@@ -14,7 +14,7 @@ import {
 import { t } from "nsh/i18n";
 import { complain } from "../ui/Toast";
 import { type Draft, type DraftFile, engine, type Message, type Person, type Write } from "./native";
-import { account, accounts, conversation, load, offer, onHappened, select, settings, thrown } from "./mail";
+import { account, accounts, conversation, load, offer, onHappened, put, select, settings, thrown } from "./mail";
 import { moment } from "./text";
 
 export type Letter = {
@@ -169,22 +169,28 @@ export const ready = (letter: Letter) =>
   letter.to().length + letter.cc().length + letter.bcc().length > 0 &&
   (letter.kind === "forward" || letter.files().length > 0 || letter.body().trim() !== "");
 
-export function send(letter: Letter, at: number | null = null) {
+/** When a letter leaves, and whether that settles the conversation it is in. */
+type Sending = { at?: number; done?: boolean };
+
+export function send(letter: Letter, how?: Sending) {
   if (!ready(letter)) return;
   try {
-    post(store(letter), at);
+    const id = store(letter);
     drop(letter);
+    post(id, how);
   } catch (error) {
     complain((error as Error).message);
   }
 }
 
 /** Sends a stored draft, with a moment to take it back. */
-export function post(id: string, at: number | null = null) {
-  engine.send(id, at);
+export function post(id: string, { at, done }: Sending = {}) {
+  engine.send(id, at ?? null);
+  const filed = done ? put({ to: "done" }) : null;
   load();
   const back = () => {
     const draft = engine.unsend(id);
+    if (filed) engine.undo(filed);
     load();
     openDraft(draft);
   };

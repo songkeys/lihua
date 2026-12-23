@@ -7,11 +7,11 @@ import { original } from "./reader";
 import { paletteOpen } from "./windows";
 
 /** Sends what is being written, or gives the word an agent waits for. */
-function approve() {
+function approve(done: boolean) {
   const letter = reply();
-  if (letter) return send(letter);
+  if (letter) return send(letter, { done });
   const draft = mail.conversation()?.drafts.find((d) => d.state === "waiting");
-  if (draft) post(draft.id);
+  if (draft) post(draft.id, { done });
 }
 
 /** Opens what the keys stopped at, where that takes more than stopping. */
@@ -71,6 +71,7 @@ export function bindKeys() {
   // These work while writing too, before the editor's own.
   const always = { when: "always", overFocused: true } as const;
   keymap.bind("mod+k", () => paletteOpen.update((open) => !open), always);
-  keymap.bind("mod+enter", () => !covered() && approve(), always);
+  keymap.bind("mod+enter", () => !covered() && approve(false), always);
+  keymap.bind("mod+shift+enter", () => !covered() && approve(true), always);
   keymap.bind("escape", back, always);
 }

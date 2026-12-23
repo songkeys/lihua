@@ -9,6 +9,7 @@ import type { Draft } from "../src/native";
 import { nameOf, size } from "../src/text";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
+import { SendButtons } from "./Composer";
 import { lettering } from "./MessageView";
 
 /** A letter an agent wrote, waiting for the user's word. */
@@ -58,12 +59,7 @@ export function DraftCard(props: { draft: Draft }) {
             </View>
           </If>
           <View class="mt-1 flex-row items-center gap-2">
-            <Button
-              kind="primary"
-              label={t("draft.send")}
-              shortcut={reply() ? undefined : "mod+enter"}
-              onPress={() => post(draft().id)}
-            />
+            <SendButtons answers keys={!reply()} onSend={(done) => post(draft().id, { done })} />
             <Button label={t("draft.edit")} onPress={() => openDraft(draft())} />
             <View class="flex-1" />
             <Button kind="quiet" label={t("draft.decline")} onPress={() => decline(draft())} />

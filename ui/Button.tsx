@@ -71,6 +71,7 @@ export function IconButton(props: {
   onPress?: () => void;
   iconClass?: string;
   small?: boolean;
+  primary?: boolean;
   disabled?: boolean;
   on?: boolean;
   class?: string;
@@ -82,9 +83,12 @@ export function IconButton(props: {
       disabled={props.disabled}
       onPress={props.onPress}
       tooltip={<Tip label={props.label} shortcut={props.shortcut} />}
-      class={`shrink-0 items-center justify-center rounded-[8px] ${props.small ? "size-6" : "size-7"} ${press} ${props.on ? "bg-press" : ""} ${surface.quiet} ${props.class ?? ""}`}
+      class={`shrink-0 items-center justify-center rounded-[8px] ${props.small ? "size-6" : "size-7"} ${press} ${props.on ? "bg-press" : ""} ${surface[props.primary ? "primary" : "quiet"]} ${props.class ?? ""}`}
     >
-      <Icon name={props.icon} class={`${props.small ? "size-3.5" : "size-4"} ${props.iconClass ?? ""}`} />
+      <Icon
+        name={props.icon}
+        class={`${props.small ? "size-3.5" : "size-4"} ${props.primary ? tint.primary : ""} ${props.iconClass ?? ""}`}
+      />
     </Base>
   );
 }

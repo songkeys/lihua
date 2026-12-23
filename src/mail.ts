@@ -332,14 +332,26 @@ const settle = () =>
 /** What an action works on: the thread it names, or the one that is open. */
 const target = (id?: string) => id ?? conversation()?.thread.id;
 
-/** Files a thread away and moves on to the next. */
-function file(change: Change, said: string, id = target()) {
-  if (!id) return;
+/** Moves a thread somewhere else and goes on to the next one. Gives the batch that takes it back. */
+export function put(change: Change, id = target()) {
+  if (!id) return null;
   const next = id === selected() ? neighbour(id) : selected();
+  let made: string | null = null;
   settle();
   batch(() => {
-    if (attempt(() => engine.act(change, [id]), said) && id !== next) select(next);
+    const work = () => {
+      const outcome = engine.act(change, [id]);
+      made = outcome.batch;
+      return outcome;
+    };
+    if (attempt(work) && id !== next) select(next);
   });
+  return made;
+}
+
+function file(change: Change, said: string, id?: string) {
+  const made = put(change, id);
+  if (made) offer(said, () => revert(made));
 }
 
 export const finish = (id?: string) => file({ to: "done" }, t("said.done"), id);

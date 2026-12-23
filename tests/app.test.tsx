@@ -57,6 +57,19 @@ test("what an agent wrote leaves with the user's word, and can be taken back", a
   expect(app.value("label:Write…")).toContain("WD-2291");
 });
 
+test("a reply can settle its conversation, and both are taken back at once", async () => {
+  const app = await start();
+  await app.press("text:Table manners (urgent) >> nth=0");
+  await app.keyboard.press("r");
+  await app.type("label:Write…", "Sit where they tell you to.");
+  await app.keyboard.press("shift+mod+enter");
+  expect(placeOf("Table manners (urgent)")).toBe("done");
+  expect(app.shows("label:Write…")).toBe(false);
+  await app.press("text:Undo");
+  expect(placeOf("Table manners (urgent)")).toBe("inbox");
+  expect(app.value("label:Write…")).toBe("Sit where they tell you to.");
+});
+
 test("a link opens in the browser", async () => {
   const app = await start();
   await app.setViewport(1240, 1600);

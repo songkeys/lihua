@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { attach, attachDropped } from "../src/files";
 import { type Asking, askSendTime } from "../src/later";
 import { close, discard, type Letter, popOut, ready, save, send } from "../src/letters";
-import { accountOf } from "../src/mail";
+import { accountOf, conversation } from "../src/mail";
 import { nameOf } from "../src/text";
 import { Button, IconButton } from "../ui/Button";
 import { Icon } from "../ui/Icon";
@@ -20,24 +20,51 @@ export function keepSaved(letter: Letter) {
   cleanup(() => save(letter));
 }
 
+/** Sends a letter. One that answers the open conversation can settle it with the same press. */
+export function SendButtons(props: {
+  answers: boolean;
+  keys: boolean;
+  disabled?: boolean;
+  onSend: (done: boolean) => void;
+}) {
+  const settles = () => props.answers && ["inbox", "later"].includes(conversation()?.thread.place ?? "");
+  return (
+    <View class="flex-row gap-px">
+      <Button
+        kind="primary"
+        icon="arrow-up"
+        label={t("compose.send")}
+        shortcut={props.keys ? "mod+enter" : undefined}
+        disabled={props.disabled}
+        onPress={() => props.onSend(false)}
+        class={settles() ? "rounded-r-[3px]" : ""}
+      />
+      <If when={settles()}>
+        <IconButton
+          primary
+          icon="check"
+          label={t("compose.sendDone")}
+          shortcut={props.keys ? "mod+shift+enter" : undefined}
+          disabled={props.disabled}
+          onPress={() => props.onSend(true)}
+          class="rounded-l-[3px]"
+        />
+      </If>
+    </View>
+  );
+}
+
 /** What a letter can do, under it. One in a window of its own asks for a time there. */
 export function LetterActions(props: { letter: Letter; asking?: Signal<Asking | null> }) {
   const { letter } = props;
   return (
     <View class="flex-row items-center gap-1 p-2.5">
-      <Button
-        kind="primary"
-        icon="arrow-up"
-        label={t("compose.send")}
-        shortcut="mod+enter"
-        disabled={!ready(letter)}
-        onPress={() => send(letter)}
-      />
+      <SendButtons keys answers={!props.asking} disabled={!ready(letter)} onSend={(done) => send(letter, { done })} />
       <IconButton
         icon="calendar-clock"
         label={t("compose.sendLater")}
         disabled={!ready(letter)}
-        onPress={() => askSendTime((at) => send(letter, at), props.asking)}
+        onPress={() => askSendTime((at) => send(letter, { at }), props.asking)}
       />
       <IconButton
         icon="paperclip"

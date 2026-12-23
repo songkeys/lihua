@@ -357,6 +357,7 @@ const shortcuts: [string, TranslationKey][][] = [
     ["f", "act.forward"],
     ["mod+n", "compose"],
     ["mod+enter", "keys.send"],
+    ["mod+shift+enter", "keys.sendDone"],
   ],
   [
     ["1", "page.inbox"],
