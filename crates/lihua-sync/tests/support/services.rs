@@ -1,7 +1,8 @@
-//! An IMAP server that behaves like Gmail's or QQ Mail's, as far as Lihua
-//! talks to it. No server that runs on this machine does what they do.
+//! An IMAP server that behaves like Gmail's, Yahoo's or QQ Mail's, as far as
+//! Lihua talks to it. No server that runs on this machine does what they do.
 
 use std::{
+    collections::HashMap,
     io::{BufRead, BufReader, ErrorKind, Read, Write},
     net::{SocketAddr, TcpListener, TcpStream},
     sync::{Arc, Mutex},
@@ -15,10 +16,13 @@ pub const TRASH: &str = "[Gmail]/Trash";
 const SPAM: &str = "[Gmail]/Spam";
 /// What QQ Mail keeps the user's own mailboxes in.
 const OWN: &str = "&UXZO1mWHTvZZOQ-";
+/// For how many messages Yahoo answers at once. Really it is a thousand.
+const LIMIT: usize = 4;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Service {
     Gmail,
+    Yahoo,
     QqMail,
 }
 
@@ -38,6 +42,8 @@ struct State {
     late: Option<String>,
     /// Hands over no message at all.
     down: bool,
+    /// Yahoo hides the older messages of a mailbox beyond its limit.
+    hides: bool,
     said: Vec<String>,
 }
 
@@ -77,6 +83,9 @@ impl Imap {
                 (SPAM, "\\Junk"),
                 (TRASH, "\\Trash"),
             ],
+            Service::Yahoo => {
+                &[("INBOX", ""), ("Archive", "\\Archive"), ("Sent", "\\Sent"), ("Trash", "\\Trash"), ("Bulk", "\\Junk")]
+            }
             Service::QqMail => {
                 &[("INBOX", ""), ("Sent Messages", ""), ("Deleted Messages", ""), ("Junk", ""), (OWN, "\\NoSelect")]
             }
@@ -88,14 +97,17 @@ impl Imap {
             next: 1,
         };
         let mailboxes = names.iter().map(mailbox).collect();
-        let state = State { service, mailboxes, mails: vec![], mod_seq: 1, late: None, down: false, said: vec![] };
+        let state =
+            State { service, mailboxes, mails: vec![], mod_seq: 1, late: None, down: false, hides: true, said: vec![] };
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let imap = Imap { at: listener.local_addr().unwrap(), state: Arc::new(Mutex::new(state)) };
         let state = imap.state.clone();
         thread::spawn(move || {
             for stream in listener.incoming().flatten() {
                 let state = state.clone();
-                thread::spawn(move || Connection { stream: BufReader::new(stream), state, open: None }.serve());
+                let stream = BufReader::new(stream);
+                let connection = Connection { stream, state, open: None, shows_from: HashMap::new() };
+                thread::spawn(move || connection.serve());
             }
         });
         imap
@@ -128,6 +140,11 @@ impl Imap {
     /// Makes whole whatever is hidden or broken.
     pub fn mend(&self) {
         self.with(|state| state.mails.iter_mut().for_each(|mail| mail.shown = Shown::Whole));
+    }
+
+    /// Yahoo shows the whole of each mailbox, and only its answers are cut.
+    pub fn show_all(&self) {
+        self.with(|state| state.hides = false);
     }
 
     pub fn is_down(&self, down: bool) {
@@ -201,6 +218,8 @@ struct Connection {
     stream: BufReader<TcpStream>,
     state: Arc<Mutex<State>>,
     open: Option<String>,
+    /// The first uid Yahoo shows in each mailbox.
+    shows_from: HashMap<String, u32>,
 }
 
 impl Connection {
@@ -213,10 +232,26 @@ impl Connection {
         (self.stream.read_line(&mut line).ok()? > 0).then(|| line.trim_end().to_owned())
     }
 
+    /// What there is in the mailbox that is open. What Yahoo has hidden of it
+    /// stays hidden until the next connection.
+    fn holds(&mut self, state: &mut State) -> Option<Vec<(u32, usize)>> {
+        let open = self.open.clone()?;
+        let mut holds = state.mailbox(&open).holds.clone();
+        if state.service == Service::Yahoo && state.hides {
+            let from = self.shows_from.entry(open).or_default();
+            if let Some((uid, _)) = holds.iter().rev().nth(LIMIT - 1) {
+                *from = (*from).max(*uid);
+            }
+            holds.retain(|(uid, _)| uid >= from);
+        }
+        Some(holds)
+    }
+
     fn serve(mut self) -> Option<()> {
         let service = self.state.lock().unwrap().service;
         self.say(match service {
             Service::Gmail => "* OK Gimap ready",
+            Service::Yahoo => "* OK Welcome! IMAP Server up and ready to accept your request",
             Service::QqMail => "* OK [CAPABILITY IMAP4 IMAP4rev1 ID AUTH=PLAIN AUTH=LOGIN] QQMail XMIMAP4Server ready",
         })?;
         loop {
@@ -240,6 +275,9 @@ impl Connection {
                 Service::Gmail => {
                     "* CAPABILITY IMAP4rev1 IDLE NAMESPACE ID X-GM-EXT-1 UIDPLUS MOVE CONDSTORE LIST-EXTENDED SPECIAL-USE"
                 }
+                Service::Yahoo => {
+                    "* CAPABILITY IMAP4rev1 ID MOVE XYMHIGHESTMODSEQ UIDPLUS IDLE LIST-EXTENDED SPECIAL-USE MESSAGELIMIT=4"
+                }
                 Service::QqMail => "* CAPABILITY IMAP4rev1 XLIST MOVE IDLE NAMESPACE CHILDREN ID UIDPLUS ",
             })?,
             "LIST" => {
@@ -256,12 +294,12 @@ impl Connection {
                 if let Some(late) = state.late.take_if(|_| quoted[0] == ALL_MAIL) {
                     state.put(&["INBOX"], &late, Shown::Whole);
                 }
-                let mod_seq = state.mod_seq;
-                let mailbox = state.mailbox(quoted[0]);
                 self.open = Some(quoted[0].to_owned());
-                self.say(&format!("* {} EXISTS", mailbox.holds.len()))?;
-                self.say(&format!("* OK [UIDVALIDITY 1] fine\r\n* OK [UIDNEXT {}] fine", mailbox.next))?;
-                if service == Service::Gmail {
+                let exists = self.holds(&mut state)?.len();
+                let (mod_seq, next) = (state.mod_seq, state.mailbox(quoted[0]).next);
+                self.say(&format!("* {exists} EXISTS"))?;
+                self.say(&format!("* OK [UIDVALIDITY 1] fine\r\n* OK [UIDNEXT {next}] fine"))?;
+                if service != Service::QqMail {
                     self.say(&format!("* OK [HIGHESTMODSEQ {mod_seq}]"))?;
                 }
             }
@@ -278,9 +316,15 @@ impl Connection {
                 let (what, rest) = if by_uid { rest.split_once(' ')? } else { (verb, rest) };
                 let set = rest.split(' ').next()?;
                 let mut state = state.lock().unwrap();
-                let named = state.named(self.open.as_ref()?, set, by_uid);
+                let holds = self.holds(&mut state)?;
+                let mut named = state.named(&holds, set, by_uid);
                 match what {
                     "FETCH" => {
+                        // Lihua asks for a hundred texts at most, well below the real limit.
+                        if service == Service::Yahoo && named.len() > LIMIT && !command.contains("BODY") {
+                            named.drain(..named.len() - LIMIT);
+                            end = format!("OK [MESSAGELIMIT {LIMIT} {}] these are the newest", named[0].1);
+                        }
                         let since = command.split_once("CHANGEDSINCE ").map(|(_, n)| n.trim_end_matches(')').parse());
                         for (number, uid, mail) in named {
                             let (labels, mail) = (state.labels(mail), &state.mails[mail]);
@@ -358,10 +402,9 @@ impl Connection {
 
 impl State {
     /// The messages a set names: number, uid, and which mail it is.
-    fn named(&mut self, mailbox: &str, set: &str, by_uid: bool) -> Vec<(u32, u32, usize)> {
+    fn named(&self, holds: &[(u32, usize)], set: &str, by_uid: bool) -> Vec<(u32, u32, usize)> {
         // QQ Mail reads no further than the first comma, and says nothing.
         let set = if self.service == Service::QqMail { set.split(',').next().unwrap() } else { set };
-        let holds = self.mailbox(mailbox).holds.clone();
         let last = holds.last().map_or(0, |(uid, _)| if by_uid { *uid } else { holds.len() as u32 });
         let number = |text: &str| if text == "*" { last } else { text.parse().unwrap() };
         let ranges: Vec<_> = set

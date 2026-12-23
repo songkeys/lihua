@@ -1,4 +1,4 @@
-//! Lihua with what only Gmail and QQ Mail do.
+//! Lihua with what only Gmail, Yahoo and QQ Mail do.
 
 mod support;
 
@@ -101,6 +101,63 @@ fn a_message_gmail_cannot_hand_over_is_asked_for_again() {
     gmail.is_down(false);
     desk.refresh();
     desk.until("all is well", |desk| desk.about("Monday").is_some() && desk.account().error.is_none());
+}
+
+/// Puts letters about these into the inbox.
+fn put(service: &Imap, subjects: &[&str]) {
+    for subject in subjects {
+        service.put(&["INBOX"], &letter(&format!("{subject}@pens.example"), MEI, subject, "Hi"));
+    }
+}
+
+#[test]
+fn yahoo_may_show_only_the_newest() {
+    let (mut desk, yahoo) = desk("yahoo", Service::Yahoo);
+    put(&yahoo, &["One", "Two", "Three", "Four"]);
+    desk.start_and_sync();
+    let here = Some((Place::Inbox, true, 1));
+
+    // Another letter pushes the oldest out of sight. That one is not gone.
+    put(&yahoo, &["Five"]);
+    desk.refresh();
+    desk.until("it is here", |desk| desk.about("Five") == here);
+    assert_eq!(desk.about("One"), here);
+
+    // What is gone from among the others is noticed, however few are left.
+    desk.other.run("SELECT \"INBOX\"");
+    desk.other.run("UID MOVE 2:4 \"Trash\"");
+    desk.refresh();
+    let thrown = Some((Place::Trash, true, 1));
+    desk.until("they are thrown away", |desk| ["Two", "Three", "Four"].iter().all(|it| desk.about(it) == thrown));
+    assert_eq!((desk.about("One"), desk.about("Five")), (here, here));
+
+    // The next connection sees it again.
+    desk.stop();
+    desk.start_and_sync();
+    desk.act(Change::Done, "One");
+    desk.until_told();
+    assert_eq!((yahoo.subjects("INBOX"), yahoo.subjects("Archive")), (vec!["Five".into()], vec!["One".into()]));
+    // It would tell of new mail two minutes late, and has no CONDSTORE.
+    let not_for_it = |said: &String| said == "IDLE" || said.contains("CHANGEDSINCE");
+    assert!(!yahoo.commands("").iter().any(not_for_it));
+}
+
+#[test]
+fn yahoo_may_answer_for_so_many_messages_at_once() {
+    let (mut desk, yahoo) = desk("limit", Service::Yahoo);
+    yahoo.show_all();
+    let mut subjects = vec!["One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
+    put(&yahoo, &subjects);
+    desk.start_and_sync();
+    put(&yahoo, &["Ten"]);
+    desk.other.run("SELECT \"INBOX\"");
+    desk.other.run("UID MOVE 1 \"Archive\"");
+    desk.refresh();
+    desk.until("all is in step", |desk| {
+        desk.about("One") == Some((Place::Done, true, 1)) && desk.about("Ten").is_some()
+    });
+    subjects.push("Ten");
+    assert!(subjects[1..].iter().all(|it| desk.about(it) == Some((Place::Inbox, true, 1))));
 }
 
 #[test]

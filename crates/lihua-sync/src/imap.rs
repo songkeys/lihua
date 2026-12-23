@@ -80,6 +80,13 @@ impl Flags {
     }
 }
 
+/// Lowest uid first, and each once: a flag that changes meanwhile makes the
+/// server mention a message twice.
+fn in_order(found: &mut Vec<Fetched>) {
+    found.sort_by_key(|mail| (mail.uid, mail.text.is_none()));
+    found.dedup_by_key(|mail| mail.uid);
+}
+
 fn said(outcome: &Outcome) -> String {
     outcome.information.as_deref().unwrap_or("no").to_owned()
 }
@@ -174,9 +181,23 @@ impl Imap {
     }
 
     /// Whether the server tells by itself when mail comes. Tencent's tells only
-    /// the client that was the last to open the inbox, which may be a phone.
+    /// the client that was the last to open the inbox, which may be a phone,
+    /// and Yahoo's is two minutes late.
     pub fn can_idle(&self) -> bool {
-        self.has("IDLE") && !self.tencent
+        self.has("IDLE") && !self.tencent && !self.has("XYMHIGHESTMODSEQ")
+    }
+
+    /// How many messages the server takes on in one command (RFC 9738).
+    fn limit(&self) -> Option<u32> {
+        self.capabilities.iter().find_map(|c| c.strip_prefix("MESSAGELIMIT=")?.parse().ok())
+    }
+
+    /// Whether a mailbox that shows this many messages may have older ones.
+    /// Yahoo and AOL show no more than their limit: a new message pushes the
+    /// oldest out of sight, until a later connection finds room for it.
+    pub fn may_hide_some(&self, shown: u32) -> bool {
+        // A few may have been deleted since it was full.
+        self.limit().is_some_and(|limit| (limit - limit / 10..=limit).contains(&shown))
     }
 
     /// Reads the next response.
@@ -288,7 +309,7 @@ impl Imap {
 
     /// The messages from this number on, with their flags and dates.
     pub async fn latest(&mut self, from: u32) -> Result<Vec<Fetched>> {
-        self.fetch(&format!("FETCH {from}:* (UID FLAGS INTERNALDATE)")).await
+        self.fetch_from("FETCH", from, "(UID FLAGS INTERNALDATE)", |mail| mail.number).await
     }
 
     /// The messages from this uid on, with their flags: all of them, or only
@@ -296,7 +317,29 @@ impl Imap {
     /// uid, all of them include the last message of the mailbox.
     pub async fn flags(&mut self, from: u32, since: Option<i64>) -> Result<Vec<Fetched>> {
         let since = since.map(|mod_seq| format!(" (CHANGEDSINCE {mod_seq})")).unwrap_or_default();
-        self.fetch(&format!("UID FETCH {from}:* (UID FLAGS){since}")).await
+        self.fetch_from("UID FETCH", from, &format!("(UID FLAGS){since}"), |mail| mail.uid).await
+    }
+
+    /// Asks about every message from some place on. A server with a limit may
+    /// answer for the newest only, and has to be asked again for the others.
+    async fn fetch_from(
+        &mut self,
+        command: &str,
+        from: u32,
+        what: &str,
+        place: fn(&Fetched) -> u32,
+    ) -> Result<Vec<Fetched>> {
+        let mut found = self.fetch(&format!("{command} {from}:* {what}")).await?;
+        let mut answers = found.len();
+        while self.limit().is_some_and(|limit| answers >= limit as usize)
+            && let Some(first) = found.first().map(place).filter(|first| *first > from)
+        {
+            let older = self.fetch(&format!("{command} {from}:{} {what}", first - 1)).await?;
+            answers = older.len();
+            found.extend(older);
+            in_order(&mut found);
+        }
+        Ok(found)
     }
 
     /// What there is to know about messages before they are downloaded.
@@ -350,9 +393,7 @@ impl Imap {
             }
         })
         .await?;
-        // A flag that changes meanwhile makes the server mention a message twice.
-        found.sort_by_key(|mail| (mail.uid, mail.text.is_none()));
-        found.dedup_by_key(|mail| mail.uid);
+        in_order(&mut found);
         Ok(found)
     }
 

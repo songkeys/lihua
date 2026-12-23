@@ -144,6 +144,8 @@ struct Folder {
     count: u32,
     /// Since when the server has more messages than it lists.
     behind: Option<Instant>,
+    /// Messages with a lower uid may be there without the server showing them.
+    hidden_below: u32,
     /// When to look again.
     due: Instant,
     /// New mail that has not been downloaded, the newest at the end.
@@ -164,6 +166,7 @@ impl Folder {
             last: None,
             count: 0,
             behind: None,
+            hidden_below: 0,
             due: Instant::now(),
             queue: vec![],
             missed: vec![],
@@ -424,9 +427,9 @@ impl<'a> Session<'a> {
         opened: Opened,
         known: &[(u32, bool)],
     ) -> Result<(Vec<Fetched>, Option<u32>)> {
-        let Folder { role, next, mod_seq, last, count, .. } = self.folders[i];
+        let Folder { role, next, mod_seq, last, count, hidden_below, .. } = self.folders[i];
         if opened.exists == 0 {
-            return Ok((vec![], Some(0)));
+            return Ok((vec![], Some(hidden_below)));
         }
         let Some(next) = next else {
             // From Trash and Spam only mail is wanted that the store has, and
@@ -437,7 +440,7 @@ impl<'a> Session<'a> {
             return Ok((listed, whole));
         };
         let first = known.first().map_or(next, |(uid, _)| next.min(*uid));
-        if let Some(since) = mod_seq.filter(|_| last.is_some()) {
+        if let Some(since) = mod_seq.filter(|_| last.is_some() && self.imap.has("CONDSTORE")) {
             // This tells what has changed, but not what is gone. That shows in
             // the number of messages.
             let listed = self.imap.flags(first, Some(since)).await?;
@@ -446,7 +449,13 @@ impl<'a> Session<'a> {
                 return Ok((listed, None));
             }
         }
-        Ok((self.imap.flags(first, None).await?, Some(0)))
+        let listed = self.imap.flags(first, None).await?;
+        if let Some(oldest) = listed.first()
+            && self.imap.may_hide_some(opened.exists)
+        {
+            self.folders[i].hidden_below = oldest.uid;
+        }
+        Ok((listed, Some(self.folders[i].hidden_below)))
     }
 
     /// Notes how far a mailbox has been read, once all of it has been.

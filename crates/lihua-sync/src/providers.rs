@@ -118,6 +118,14 @@ const SERVICES: &[Service] = &[
         password_page: Some("https://login.yahoo.com/account/security"),
     },
     Service {
+        name: "AOL",
+        domains: &["aol.com"],
+        receives_at: &[],
+        hosts: Some([("imap.aol.com", 993), ("smtp.aol.com", 465)]),
+        keeps_sent: false,
+        password_page: Some("https://login.aol.com/account/security"),
+    },
+    Service {
         name: "QQ Mail",
         domains: &["qq.com", "vip.qq.com", "foxmail.com"],
         receives_at: &[],
