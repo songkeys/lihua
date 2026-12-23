@@ -1,4 +1,4 @@
-use std::fs;
+use std::{fs, path::Path};
 
 use rusqlite::{Connection, params};
 
@@ -102,12 +102,24 @@ impl Store {
             };
             let path = folder.join(name);
             fs::write(&path, &file.data)?;
+            mark_received(&path);
             // The end of a cut message is missing, and so is the end of its last file.
             let whole = !mail.partial || i + 1 < mail.files.len();
             kept.push(file.describe(message_id, i, whole.then(|| path.to_string_lossy().into_owned())));
         }
         Ok(kept)
     }
+}
+
+/// Tells the system where the file came from, so that it asks before running a
+/// program that came by mail, as it does with a download.
+fn mark_received(path: &Path) {
+    #[cfg(target_os = "macos")]
+    let _ = xattr::set(path, "com.apple.quarantine", format!("0081;{:x};Lihua;", crate::now() / 1000).as_bytes());
+    #[cfg(windows)]
+    let _ = fs::write(format!("{}:Zone.Identifier", path.display()), "[ZoneTransfer]\r\nZoneId=3\r\n");
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let _ = path;
 }
 
 fn write_message(
