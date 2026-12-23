@@ -23,7 +23,8 @@ use crate::{
 
 /// How often to look at every mailbox. The inbox tells by itself.
 const ROUND: Duration = Duration::from_secs(5 * 60);
-/// How often to look at the inbox where it does not.
+/// How often to look at the inbox where it does not, and whether the network
+/// is back.
 const POLL: Duration = Duration::from_secs(60);
 /// How soon to look again when the server is still putting mail away.
 const SOON: Duration = Duration::from_secs(20);
@@ -79,27 +80,24 @@ pub async fn keep(shared: Rc<Shared>, account: Account, server: Server, signal: 
             }
             Err(error) => error,
         };
-        // Trying again changes nothing about these, and a server may lock an
-        // account after many wrong passwords.
-        let lasting = matches!(
-            error,
-            Error::Password { .. }
-                | Error::NoPasswords(_)
-                | Error::NoPassword
-                | Error::Keychain(_)
-                | Error::Certificate(..)
-                | Error::Insecure(..)
-        );
+        // Trying again changes nothing about these. A server may lock an
+        // account after many wrong passwords, and the system may ask the user
+        // each time the keychain is read.
+        let lasting =
+            matches!(error, Error::Password { .. } | Error::NoPasswords(_) | Error::NoPassword | Error::Keychain(_));
         if lasting || failures > 1 {
             if let Err(error) = shared.store().synced(&account.id, Some(&error.to_string())) {
                 eprintln!("lihua-sync: {error}");
             }
             shared.tell(Event::Changed);
         }
+        // The network may be back any moment, but a server that said no is
+        // left alone for longer.
+        let most = if matches!(error, Error::Refused(..)) { ROUND } else { POLL };
         let pause = match failures {
             _ if lasting => Duration::from_secs(30 * 60),
             0 => Duration::ZERO,
-            n => Duration::from_secs(5 << (n - 1).min(6)).min(ROUND),
+            n => Duration::from_secs(5 << (n - 1).min(6)).min(most),
         };
         let asked = async {
             while !signal.refresh.take() {

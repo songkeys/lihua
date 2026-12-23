@@ -112,7 +112,7 @@ pub async fn secure(stream: impl Transport + 'static, at: &Endpoint) -> Result<S
     let name = ServerName::try_from(at.host.clone()).map_err(|e| insecure(e.to_string()))?;
     match greeting(at, TlsConnector::from(config.clone()).connect(name, stream)).await? {
         Ok(stream) => Ok(Box::new(stream)),
-        Err(error) => Err(tls(at, &error).unwrap_or_else(|| insecure(error.to_string()))),
+        Err(error) => Err(tls(at, &error).unwrap_or_else(|| Error::Lost(at.host.clone(), error.to_string()))),
     }
 }
 
