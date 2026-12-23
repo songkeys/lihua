@@ -275,10 +275,12 @@ impl Work {
 
     fn tick(&mut self) -> lihua_core::Result<()> {
         // Only the clock on the wall runs on while the machine sleeps. The
-        // connections did not survive that.
+        // connections did not survive that, and to wait for their answers
+        // would take minutes.
         let (wall, running) = mem::replace(&mut self.ticked, (SystemTime::now(), Instant::now()));
         if wall.elapsed().unwrap_or_default().saturating_sub(running.elapsed()) > Duration::from_secs(30) {
-            self.refresh();
+            self.accounts.drain().for_each(|(_, worker)| worker.task.abort());
+            self.version = None;
         }
         let now = lihua_core::now();
         if !self.shared.store().wake(now)?.is_empty() {
