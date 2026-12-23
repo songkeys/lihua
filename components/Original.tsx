@@ -1,14 +1,12 @@
-import { cleanup, computed, signal, Text, View, WebView } from "nsh";
+import { cleanup, computed, Text, View, WebView } from "nsh";
 import { t } from "nsh/i18n";
-import { settings } from "../src/mail";
 import { engine, type Message } from "../src/native";
-import { openLink, original } from "../src/reader";
+import { openLink, original, pictures } from "../src/reader";
 import { nameOf } from "../src/text";
 import { Button } from "../ui/Button";
 
 /** A message as its sender laid it out, in a page that runs nothing and loads only what the user lets it. */
 export function Original(props: { message: Message }) {
-  const pictures = signal(settings().remoteImages);
   const html = computed(() => engine.original(props.message.id, pictures()));
   cleanup(() => original.set(null));
   return (

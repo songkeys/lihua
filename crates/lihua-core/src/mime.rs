@@ -144,21 +144,21 @@ fn written(message: &Parsed) -> i64 {
 /// The body as the sender's HTML, if they wrote any, and as a document.
 fn body(message: &Parsed) -> (Option<String>, Document) {
     let parts: Vec<_> = message.html_body().collect();
-    if parts.iter().any(|part| matches!(part.kind(), PartKind::Html)) {
+    let html = parts.iter().any(|part| matches!(part.kind(), PartKind::Html)).then(|| {
         // Some clients cut one body into several parts around its pictures.
-        let html: String = parts
-            .iter()
-            .filter_map(|part| match part.kind() {
-                PartKind::Html => part.text().map(|t| t.into_owned()),
-                PartKind::Text => part.text().map(|t| mail_parser::text_to_html(&t)),
-                _ => None,
-            })
-            .collect();
-        let document = Document::from_html(&html);
-        return (Some(html), document);
-    }
-    let text: Vec<_> = message.text_body().filter_map(|part| part.text()).collect();
-    (None, Document::from_text(&text.join("\n")))
+        let texts = parts.iter().filter_map(|part| match part.kind() {
+            PartKind::Html => part.text().map(|t| t.into_owned()),
+            PartKind::Text => part.text().map(|t| mail_parser::text_to_html(&t)),
+            _ => None,
+        });
+        texts.collect::<String>()
+    });
+    let page = html.as_deref().map(Document::from_html).filter(|page| !page.is_empty());
+    let document = page.unwrap_or_else(|| {
+        let parts = message.text_body().filter(|part| matches!(part.kind(), PartKind::Text));
+        Document::from_text(&parts.filter_map(|part| part.text()).collect::<Vec<_>>().join("\n"))
+    });
+    (html, document)
 }
 
 fn files(message: &Parsed, html: Option<&str>) -> Vec<File> {

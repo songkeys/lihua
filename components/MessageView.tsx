@@ -5,7 +5,7 @@ import { t } from "nsh/i18n";
 import { answer } from "../src/letters";
 import { messageItems } from "../src/menus";
 import { engine, type Message, type Person } from "../src/native";
-import { openLink } from "../src/reader";
+import { openLink, openOriginal } from "../src/reader";
 import { fullDate, moment, nameOf } from "../src/text";
 import { accounts } from "../src/mail";
 import { Button, IconButton } from "../ui/Button";
@@ -33,7 +33,8 @@ export const lettering = {
   image: "overflow-hidden rounded-[10px]",
   tableGrid: "overflow-hidden rounded-[8px] border-border",
   tableCell: "border-border px-3 py-2 text-sm",
-  textStyle: "text-inherit",
+  // The engine keeps no colors: this is small print.
+  textStyle: "text-xs text-faint",
 };
 
 const mine = (person: Person) => accounts().some((a) => a.email.toLowerCase() === person.address.toLowerCase());
@@ -104,7 +105,9 @@ export function MessageView(props: { message: Message; first: boolean; open: boo
       </View>
       <If when={props.open}>
         <View class="pb-6">
-          <TextView html={message().html} classes={lettering} selectable onLinkPress={(e) => openLink(e.url)} />
+          <If when={message().html} else={<Blank message={message()} />}>
+            <TextView html={message().html} classes={lettering} selectable onLinkPress={(e) => openLink(e.url)} />
+          </If>
           <If when={message().history}>
             <View
               role="button"
@@ -137,6 +140,25 @@ export function MessageView(props: { message: Message; first: boolean; open: boo
         </View>
       </If>
     </View>
+  );
+}
+
+/** Stands in for a letter without words. */
+function Blank(props: { message: Message }) {
+  return (
+    <If
+      when={props.message.remoteImages}
+      else={
+        <If when={!props.message.attachments.length && !props.message.partial}>
+          <Text class="text-sm text-faint">{t("blank")}</Text>
+        </If>
+      }
+    >
+      <View class="flex-row items-center gap-3">
+        <Text class="text-sm text-faint">{t("blank.pictures")}</Text>
+        <Button small icon="image" label={t("original.pictures")} onPress={() => openOriginal(props.message, true)} />
+      </View>
+    </If>
   );
 }
 

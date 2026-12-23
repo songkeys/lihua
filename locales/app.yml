@@ -116,6 +116,8 @@ history: { en: Earlier mail quoted below, zh: 引用的往来 }
 original.from: { en: "As %{name} laid it out", zh: "%{name} 的原始排版" }
 original.pictures: { en: Load pictures, zh: 加载图片 }
 original.close: { en: Back to the text, zh: 回到正文 }
+blank: { en: This letter is empty., zh: 这封信没有内容。 }
+blank.pictures: { en: This letter is all pictures., zh: 这封信只有图片。 }
 rest.coming: { en: This is a long one. The rest is on its way…, zh: 这封信很长，正在取回剩下的部分… }
 rest.again: { en: Try Again, zh: 重试 }
 file.missing: { en: This file is not here yet, zh: 这个附件还没下载下来 }

@@ -6,7 +6,7 @@ import { reply } from "../src/letters";
 import { accountOf, conversation, finish, toggleMute, togglePin, toInbox } from "../src/mail";
 import { threadItems } from "../src/menus";
 import type { Conversation } from "../src/native";
-import { original, unsubscribe } from "../src/reader";
+import { openOriginal, original, unsubscribe } from "../src/reader";
 import { moment } from "../src/text";
 import { Button, IconButton } from "../ui/Button";
 import { Icon } from "../ui/Icon";
@@ -49,6 +49,7 @@ function Conversed(props: { open: Conversation }) {
   const messages = () => props.open.messages;
   const last = messages().at(-1)?.id;
   const list = () => messages().findLast((m) => m.kind === "newsletter" && m.unsubscribe);
+  const page = () => messages().findLast((m) => m.kind !== "person" && m.designed);
   // A draft that is being changed is in the composer, not twice on the page.
   const waiting = () => props.open.drafts.filter((draft) => draft.state === "waiting" && draft.id !== reply()?.id());
   // What was read already waits as one line each, up to the newest message.
@@ -86,15 +87,12 @@ function Conversed(props: { open: Conversation }) {
                       when={!props.open.activity.some((a) => a.verb === "unsubscribe")}
                       else={<Text class="ml-1 text-xs text-faint">{t("unsubscribed")}</Text>}
                     >
-                      <Text
-                        role="button"
-                        onPress={() => void unsubscribe(message())}
-                        class="ml-1 text-xs text-faint underline hover:text-foreground"
-                      >
-                        {t("act.unsubscribe")}
-                      </Text>
+                      <Aside label={t("act.unsubscribe")} onPress={() => void unsubscribe(message())} />
                     </If>
                   )}
+                </If>
+                <If when={page()}>
+                  {(message) => <Aside label={t("act.original")} onPress={() => openOriginal(message())} />}
                 </If>
                 <If when={thread().code}>
                   <View class="ml-1">
@@ -138,6 +136,15 @@ function Conversed(props: { open: Conversation }) {
       </Scroll>
       <ReplyBar open={props.open} />
     </View>
+  );
+}
+
+/** Something the letter lets one do, set as small as its date. */
+function Aside(props: { label: string; onPress: () => void }) {
+  return (
+    <Text role="button" onPress={props.onPress} class="ml-1 text-xs text-faint underline hover:text-foreground">
+      {props.label}
+    </Text>
   );
 }
 

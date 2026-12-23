@@ -19,7 +19,11 @@ const BOLD: u8 = 1;
 const ITALIC: u8 = 2;
 const STRIKE: u8 = 4;
 const CODE: u8 = 8;
-const MARKS: [(u8, &str); 4] = [(BOLD, "strong"), (ITALIC, "em"), (STRIKE, "s"), (CODE, "code")];
+const SMALL: u8 = 16;
+/// The tag for each. Of text the native view knows no small print, so that
+/// goes as text in a color, which is there for the app to style.
+const MARKS: [(u8, &str); 5] =
+    [(BOLD, "strong"), (ITALIC, "em"), (STRIKE, "s"), (CODE, "code"), (SMALL, "font color=\"gray\"")];
 
 #[derive(Clone, Debug, PartialEq)]
 enum Inline {
@@ -59,6 +63,7 @@ impl Document {
         let mut reader = Reader::default();
         reader.children(&root);
         reader.end_paragraph();
+        reader.weigh();
 
         let designed = dom.select("table").length() >= 2
             && (dom.select("img").length() >= 1 || dom.select("[bgcolor], [style*=background]").length() >= 1);
@@ -72,13 +77,17 @@ impl Document {
 
     /// The body of a message that is here.
     pub fn of(message: &Message) -> Document {
-        match &message.html {
-            Some(html) => Document::from_html(html),
-            None => {
-                let blocks = |text: &str| text_blocks(&text.lines().collect::<Vec<_>>());
-                Document { blocks: blocks(&message.text), history: blocks(&message.history), ..Document::default() }
-            }
+        let page = message.html.as_deref().map(Document::from_html).unwrap_or_default();
+        if !page.is_empty() {
+            return page;
         }
+        let blocks = |text: &str| text_blocks(&text.lines().collect::<Vec<_>>());
+        Document { blocks: blocks(&message.text), history: blocks(&message.history), ..page }
+    }
+
+    /// There is nothing to read: some letters are pictures alone.
+    pub fn is_empty(&self) -> bool {
+        is_empty(&self.blocks) && is_empty(&self.history)
     }
 
     pub fn from_text(text: &str) -> Document {
@@ -100,14 +109,14 @@ impl Document {
     /// Takes the blocks from `start` on as history, unless the author wrote
     /// below or between them, or wrote nothing else: then it is a forward.
     fn split_history(&mut self, start: usize, end: usize) {
-        let says_something =
-            |blocks: &[Block]| blocks.iter().any(|b| !text_of(std::slice::from_ref(b)).trim().is_empty());
-        if says_something(&self.blocks[..start]) && !says_something(&self.blocks[end..]) {
+        let end = end.min(self.blocks.len());
+        if !is_empty(&self.blocks[..start]) && is_empty(&self.blocks[end..]) {
+            // The line drawn above it goes with it.
+            let start = start - usize::from(self.blocks[start - 1] == Block::Rule);
             self.history = self.blocks.split_off(start);
         }
     }
 
-    /// Clean HTML for the native text view.
     /// Without the heading that only says the subject again, for where the
     /// subject already stands above the letter.
     pub fn without_title(mut self, subject: &str) -> Document {
@@ -118,6 +127,7 @@ impl Document {
         self
     }
 
+    /// Clean HTML for the native text view.
     pub fn html(&self) -> String {
         html_of(&self.blocks)
     }
@@ -164,23 +174,152 @@ impl Document {
     }
 }
 
+fn is_empty(blocks: &[Block]) -> bool {
+    blocks.iter().all(|block| *block == Block::Rule)
+}
+
+/// How many elements deep a page is read. What is deeper is taken as text: no
+/// letter needs that, and one that has it is out to do harm.
+const DEEPEST: usize = 400;
+/// How many quotes and lists are set inside each other.
+const INSETS: usize = 8;
+
 /// Reads a DOM into blocks.
-#[derive(Default)]
 struct Reader {
+    /// How many elements, and how many quotes and lists, this is in.
+    depth: usize,
+    insets: usize,
     blocks: Vec<Block>,
     line: Vec<Inline>,
     heading: Option<u8>,
     marks: u8,
     link: Option<String>,
+    /// How large text is here, in pixels.
+    size: f32,
+    /// How large the text of the line is.
+    line_size: f32,
+    /// The paragraphs in `blocks`, with the size and length of their text.
+    sizes: Vec<(usize, f32, usize)>,
+    /// The rows so far of the table being read.
+    rows: Vec<Row>,
     /// Line breaks waiting for text to follow them.
     breaks: u8,
     /// Nothing has been written since the last break.
     fresh: bool,
-    /// Text here is too small for anyone to read.
-    unseen: bool,
     remote_images: bool,
     /// Where the quoted history starts and ends in `blocks`.
     history: Option<(usize, usize)>,
+}
+
+impl Default for Reader {
+    fn default() -> Reader {
+        Reader {
+            depth: 0,
+            insets: 0,
+            blocks: vec![],
+            line: vec![],
+            heading: None,
+            marks: 0,
+            link: None,
+            size: 16.0,
+            line_size: 16.0,
+            sizes: vec![],
+            rows: vec![],
+            breaks: 0,
+            fresh: false,
+            remote_images: false,
+            history: None,
+        }
+    }
+}
+
+/// A row of a table, each cell read on its own.
+struct Row {
+    /// It names the columns.
+    head: bool,
+    cells: Vec<Reader>,
+}
+
+/// What an element says about itself, as far as it matters for reading.
+#[derive(Default)]
+struct Style {
+    /// A mail client would not show it. Some of that is harmless padding for
+    /// previews, and some is written for whatever reads the source.
+    hidden: bool,
+    size: Option<Size>,
+    bold: Option<bool>,
+    italic: bool,
+    strike: bool,
+    /// It keeps its distance from what is above or below.
+    apart: bool,
+}
+
+/// How large text is.
+#[derive(Clone, Copy)]
+enum Size {
+    Pixels(f32),
+    /// Of the size around it.
+    Share(f32),
+}
+
+impl Style {
+    fn of(node: &NodeRef) -> Style {
+        let mut style = Style { hidden: node.has_attr("hidden"), ..Style::default() };
+        if node.has_name("font") {
+            const STEPS: [f32; 7] = [10.0, 13.0, 16.0, 18.0, 24.0, 32.0, 48.0];
+            let step = node.attr("size").and_then(|size| size.parse::<usize>().ok()?.checked_sub(1));
+            style.size = step.and_then(|step| STEPS.get(step)).map(|size| Size::Pixels(*size));
+        }
+        let Some(css) = node.attr("style").map(|css| css.to_lowercase()) else { return style };
+        let (mut flat, mut clipped) = (false, false);
+        for (name, value) in css.split(';').filter_map(|declaration| declaration.split_once(':')) {
+            let value = value.trim().trim_end_matches("!important").trim();
+            match name.trim() {
+                "display" => style.hidden |= value == "none",
+                "visibility" => style.hidden |= value == "hidden",
+                "opacity" => style.hidden |= value.parse() == Ok(0.0),
+                "max-height" => flat = length(value).is_some_and(|(n, _)| n == 0.0),
+                "overflow" => clipped = value == "hidden",
+                "font-size" => style.size = Size::read(value).or(style.size),
+                "font-weight" => {
+                    style.bold =
+                        Some(value.starts_with("bold") || value.parse::<u16>().is_ok_and(|weight| weight >= 600));
+                }
+                "font-style" => style.italic = value == "italic",
+                "text-decoration" | "text-decoration-line" => style.strike = value.contains("line-through"),
+                "margin" | "padding" | "margin-top" | "margin-bottom" | "padding-top" | "padding-bottom" => {
+                    let far = |(n, unit): (f32, &str)| n >= if unit.starts_with('p') { 8.0 } else { 0.5 };
+                    // Of up to four lengths the first is the top, the third the bottom.
+                    style.apart |= value.split_whitespace().step_by(2).filter_map(length).any(far);
+                }
+                _ => {}
+            }
+        }
+        style.hidden |= flat && clipped;
+        style
+    }
+}
+
+impl Size {
+    fn read(value: &str) -> Option<Size> {
+        let Some((n, unit)) = length(value) else {
+            let named = [("small", 13.0), ("medium", 16.0), ("large", 18.0), ("x-large", 24.0), ("xx-large", 32.0)];
+            return named.iter().find(|(name, _)| *name == value).map(|(_, n)| Size::Pixels(*n));
+        };
+        Some(match unit {
+            "%" => Size::Share(n / 100.0),
+            "em" => Size::Share(n),
+            "rem" => Size::Pixels(n * 16.0),
+            "pt" => Size::Pixels(n * 4.0 / 3.0),
+            _ => Size::Pixels(n),
+        })
+    }
+}
+
+/// The number and the unit of a length.
+fn length(value: &str) -> Option<(f32, &str)> {
+    let end = value.find(|c: char| c != '.' && !c.is_ascii_digit()).unwrap_or(value.len());
+    Some((value[..end].parse().ok()?, &value[end..]))
 }
 
 impl Reader {
@@ -190,53 +329,84 @@ impl Reader {
         }
     }
 
-    /// Reads `node` on its own, as a list item or a quote is.
-    fn inside(&mut self, node: &NodeRef) -> Vec<Block> {
-        let mut inner = Reader { marks: self.marks, link: self.link.clone(), unseen: self.unseen, ..Reader::default() };
-        inner.children(node);
+    /// Reads something on its own, as a quote or a cell is.
+    fn apart(&mut self, read: impl FnOnce(&mut Reader)) -> Reader {
+        let mut inner = Reader {
+            depth: self.depth,
+            insets: self.insets,
+            marks: self.marks,
+            link: self.link.clone(),
+            size: self.size,
+            ..Reader::default()
+        };
+        read(&mut inner);
         inner.end_paragraph();
         self.remote_images |= inner.remote_images;
+        inner
+    }
+
+    /// Reads a quote or an item of a list.
+    fn inset(&mut self, node: &NodeRef) -> Vec<Block> {
+        self.insets += 1;
+        let inner = self.apart(|inner| inner.children(node));
+        self.insets -= 1;
         inner.blocks
+    }
+
+    /// Goes on with what was read apart.
+    fn adopt(&mut self, inner: Reader) {
+        let offset = self.blocks.len();
+        self.blocks.extend(inner.blocks);
+        self.sizes.extend(inner.sizes.into_iter().map(|(at, size, length)| (at + offset, size, length)));
+        if self.history.is_none() {
+            self.history = inner.history.map(|(start, end)| (start + offset, end.saturating_add(offset)));
+        }
     }
 
     fn node(&mut self, node: &NodeRef) {
         if node.is_text() {
-            if !self.unseen {
+            // Text of a pixel or two is not there to be read.
+            if self.size > 2.0 {
                 self.text(&node.text());
             }
             return;
         }
         let Some(name) = node.node_name() else { return };
-        let style = node.attr("style").map(|s| s.to_lowercase().replace(' ', "")).unwrap_or_default();
-        if is_hidden(node, &style) {
+        let style = Style::of(node);
+        if style.hidden {
             return;
         }
-        let around = self.unseen;
-        self.unseen = is_unseen(node, &style).unwrap_or(around);
-        self.visible(node, &name, &style);
-        self.unseen = around;
-    }
-
-    fn visible(&mut self, node: &NodeRef, name: &str, style: &str) {
+        if self.depth == DEEPEST {
+            return self.text(&node.text());
+        }
+        self.depth += 1;
+        let around = self.size;
+        match style.size {
+            Some(Size::Pixels(size)) => self.size = size,
+            Some(Size::Share(share)) => self.size *= share,
+            None => {}
+        }
         if self.history.is_none() && starts_history(node) {
             self.end_paragraph();
             let start = self.blocks.len();
             self.history = Some((start, usize::MAX));
-            self.element(node, name, style);
+            self.element(node, &name, &style);
             self.end_paragraph();
             // Outlook marks only the header; the rest of the page follows it.
             let to_the_end = matches!(node.id_attr().as_deref(), Some("divRplyFwdMsg" | "appendonsend"));
             let end = if to_the_end { usize::MAX } else { self.blocks.len() };
             self.history = Some((start, end));
-            return;
+        } else {
+            self.element(node, &name, &style);
         }
-        self.element(node, name, style);
+        self.size = around;
+        self.depth -= 1;
     }
 
-    fn element(&mut self, node: &NodeRef, name: &str, style: &str) {
+    fn element(&mut self, node: &NodeRef, name: &str, style: &Style) {
         match name {
-            "script" | "style" | "head" | "title" | "template" | "noscript" | "svg" | "object" | "iframe" | "form"
-            | "input" | "select" | "textarea" => {}
+            "script" | "style" | "head" | "title" | "template" | "noscript" | "svg" | "object" | "iframe" | "input"
+            | "select" | "textarea" => {}
             "br" => self.line_break(),
             "hr" => {
                 self.end_paragraph();
@@ -250,12 +420,12 @@ impl Reader {
                 self.end_paragraph();
                 self.heading = None;
             }
-            "ul" | "ol" => {
+            "ul" | "ol" if self.insets < INSETS => {
                 self.end_paragraph();
                 let items: Vec<_> = node
                     .children_it(false)
                     .filter(|item| item.is_element())
-                    .map(|item| self.inside(&item))
+                    .map(|item| self.inset(&item))
                     .filter(|blocks| !blocks.is_empty())
                     .collect();
                 if !items.is_empty() {
@@ -263,9 +433,9 @@ impl Reader {
                     self.blocks.push(Block::List { start, items });
                 }
             }
-            "blockquote" => {
+            "blockquote" if self.insets < INSETS => {
                 self.end_paragraph();
-                let blocks = self.inside(node);
+                let blocks = self.inset(node);
                 if !blocks.is_empty() {
                     self.blocks.push(Block::Quote(blocks));
                 }
@@ -277,36 +447,48 @@ impl Reader {
                     self.blocks.push(Block::Code(code.trim_matches('\n').to_owned()));
                 }
             }
-            "table" if is_data_table(node) => self.table(node),
             "p" => {
                 self.end_paragraph();
                 self.styled(node, name, style);
                 self.end_paragraph();
             }
-            "div" | "table" | "tbody" | "thead" | "tfoot" | "tr" | "td" | "th" | "center" | "section" | "article"
-            | "header" | "footer" | "main" | "aside" | "nav" | "address" | "figure" | "figcaption" | "dl" | "dt"
-            | "dd" | "li" | "fieldset" | "caption" | "details" | "summary" => {
-                self.block_edge();
+            "table" => {
+                self.end_paragraph();
                 self.styled(node, name, style);
-                self.block_edge();
+                self.end_paragraph();
+                let ruled = node.attr("border").is_some_and(|border| &*border != "0")
+                    && node.attr("role").as_deref() != Some("presentation");
+                self.end_table(ruled);
+            }
+            "tr" => {
+                let cells: Vec<_> = node.children_it(false).filter(|cell| cell.is_element()).collect();
+                let head = cells.iter().all(|cell| cell.has_name("th"));
+                let cells = cells.iter().map(|cell| self.apart(|inner| inner.node(cell))).collect();
+                self.rows.push(Row { head, cells });
+            }
+            "div" | "center" | "section" | "article" | "header" | "footer" | "main" | "aside" | "nav" | "address"
+            | "figure" | "figcaption" | "dl" | "dt" | "dd" | "blockquote" | "ul" | "ol" | "li" | "form"
+            | "fieldset" | "caption" | "details" | "summary" => {
+                self.block_edge(style.apart);
+                self.styled(node, name, style);
+                self.block_edge(style.apart);
             }
             _ => self.styled(node, name, style),
         }
     }
 
     /// Reads the children under the marks this element adds.
-    fn styled(&mut self, node: &NodeRef, name: &str, style: &str) {
+    fn styled(&mut self, node: &NodeRef, name: &str, style: &Style) {
         let (marks, link) = (self.marks, self.link.clone());
-        let weight = style.split("font-weight:").nth(1).unwrap_or_default();
-        if matches!(name, "b" | "strong") || weight.starts_with("bold") || weight.starts_with(['6', '7', '8', '9']) {
-            self.marks |= BOLD;
-        } else if weight.starts_with("normal") || weight.starts_with('4') {
-            self.marks &= !BOLD;
+        match style.bold {
+            None if !matches!(name, "b" | "strong") => {}
+            Some(false) => self.marks &= !BOLD,
+            _ => self.marks |= BOLD,
         }
-        if matches!(name, "i" | "em" | "cite") || style.contains("font-style:italic") {
+        if matches!(name, "i" | "em" | "cite") || style.italic {
             self.marks |= ITALIC;
         }
-        if matches!(name, "s" | "strike" | "del") || style.contains("line-through") {
+        if matches!(name, "s" | "strike" | "del") || style.strike {
             self.marks |= STRIKE;
         }
         if matches!(name, "code" | "tt" | "kbd" | "samp") {
@@ -367,10 +549,19 @@ impl Reader {
             self.settle_breaks();
             self.line.push(Inline::Image { source: source.to_string(), alt });
             self.fresh = false;
-        } else if source.starts_with("http") && !is_tiny(node) {
+        } else if source.starts_with("http") && !is_within(node, 2.0) {
             self.remote_images = true;
             if !alt.is_empty() {
+                // It stands in for a logo or an icon, unless it is a button.
+                // Boxes around pictures often have no text size.
+                let button = self.link.is_some() && !is_within(node, 48.0);
+                let size = std::mem::replace(&mut self.size, 16.0);
+                let marks = self.marks;
+                if !button {
+                    self.marks |= SMALL;
+                }
                 self.text(&alt);
+                (self.size, self.marks) = (size, marks);
             }
         }
     }
@@ -380,25 +571,29 @@ impl Reader {
         self.fresh = true;
     }
 
-    /// A block starts on a line of its own, which is no blank line yet.
-    fn block_edge(&mut self) {
+    /// A block starts on a line of its own, which is no blank line unless it
+    /// stands apart.
+    fn block_edge(&mut self, apart: bool) {
         if !self.line.is_empty() {
-            self.breaks = self.breaks.max(1);
+            self.breaks = self.breaks.max(if apart { 2 } else { 1 });
         }
         self.fresh = true;
     }
 
+    /// Goes on with the line, or starts another for what is coming.
     fn settle_breaks(&mut self) {
         match self.breaks {
             0 => {}
-            1 if !self.line.is_empty() => self.line.push(Inline::Break),
+            // A title and the words under it are no paragraph.
+            1 if !self.line.is_empty() && alike(self.size, self.line_size) => self.line.push(Inline::Break),
             _ => self.end_paragraph(),
         }
         self.breaks = 0;
+        self.line_size = if self.line.is_empty() { self.size } else { self.line_size.min(self.size) };
     }
 
     fn end_paragraph(&mut self) {
-        let line: Vec<_> = std::mem::take(&mut self.line)
+        let mut line: Vec<_> = std::mem::take(&mut self.line)
             .into_iter()
             .flat_map(|inline| match inline {
                 Inline::Text { text, marks, link: None } if marks & CODE == 0 => linked(&text, marks),
@@ -406,45 +601,160 @@ impl Reader {
             })
             .collect();
         (self.breaks, self.fresh) = (0, true);
-        if line.iter().any(|i| !matches!(i, Inline::Text { text, .. } if text.trim().is_empty()) && *i != Inline::Break)
-        {
-            self.blocks.push(match self.heading {
-                Some(level) => Block::Heading(level, line),
-                None => Block::Paragraph(line),
-            });
+        // The words of a button are often padded.
+        if let Some(Inline::Text { text, link: Some(_), .. }) = line.first_mut() {
+            *text = text.trim_start().to_owned();
+        }
+        if let Some(Inline::Text { text, link: Some(_), .. }) = line.last_mut() {
+            *text = text.trim_end().to_owned();
+        }
+        let empty =
+            |i: &Inline| matches!(i, Inline::Text { text, .. } if text.trim().is_empty()) || *i == Inline::Break;
+        if line.iter().all(empty) {
+            return;
+        }
+        match self.heading {
+            Some(level) => self.blocks.push(heading(level, line)),
+            None => self.put(line, self.line_size),
         }
     }
 
-    fn table(&mut self, node: &NodeRef) {
-        self.end_paragraph();
-        let mut head = false;
-        let mut rows = vec![];
-        for row in node.descendants_it().filter(|n| n.has_name("tr")) {
-            let cells: Vec<_> = row.children_it(false).filter(|c| c.has_name("td") || c.has_name("th")).collect();
-            head |= rows.is_empty() && !cells.is_empty() && cells.iter().all(|c| c.has_name("th"));
-            let cells: Vec<Vec<Inline>> = cells
-                .iter()
-                .map(|cell| {
-                    let mut line = vec![];
-                    for block in self.inside(cell) {
-                        if let Block::Paragraph(inline) | Block::Heading(_, inline) = block {
-                            if !line.is_empty() {
-                                line.push(Inline::Break);
-                            }
-                            line.extend(inline);
-                        }
-                    }
-                    line
-                })
-                .collect();
-            if !cells.is_empty() {
-                rows.push(cells);
+    fn put(&mut self, line: Vec<Inline>, size: f32) {
+        self.sizes.push((self.blocks.len(), size, plain(&line).chars().count()));
+        self.blocks.push(Block::Paragraph(line));
+    }
+
+    /// Few senders mark their headings, and none their small print. Both show in
+    /// the size of a paragraph, next to what most of the text has.
+    fn weigh(&mut self) {
+        let mut lengths: Vec<(f32, usize)> = vec![];
+        for (_, size, length) in &self.sizes {
+            match lengths.iter_mut().find(|(known, _)| known == size) {
+                Some((_, sum)) => *sum += length,
+                None => lengths.push((*size, *length)),
             }
         }
-        if !rows.is_empty() {
-            self.blocks.push(Block::Table { head, rows });
+        let Some((usual, _)) = lengths.into_iter().max_by_key(|(_, length)| *length) else { return };
+        for (at, size, length) in &self.sizes {
+            let Block::Paragraph(line) = &mut self.blocks[*at] else { continue };
+            // Next to small text, text of the common size is no title yet.
+            let text = usual.max(14.0);
+            if *size >= text * 1.2 && *length <= 120 {
+                let level = if *size >= text * 1.6 { 1 } else { 2 };
+                self.blocks[*at] = heading(level, std::mem::take(line));
+            } else if *size <= usual * 0.86 {
+                for inline in line {
+                    if let Inline::Text { marks, .. } = inline {
+                        *marks |= SMALL;
+                    }
+                }
+            }
         }
     }
+
+    /// Puts down the rows just read. Few tables in mail hold data. Most are
+    /// there for the layout and come out as what is in their cells.
+    fn end_table(&mut self, ruled: bool) {
+        let mut rows = std::mem::take(&mut self.rows);
+        // Empty rows and columns are there to keep others apart.
+        rows.retain(|row| row.cells.iter().any(|cell| !cell.blocks.is_empty()));
+        let width = rows.iter().map(|row| row.cells.len()).max().unwrap_or(0);
+        for column in (0..width).rev() {
+            if rows.iter().all(|row| row.cells.get(column).is_some_and(|cell| cell.blocks.is_empty())) {
+                rows.iter_mut().for_each(|row| drop(row.cells.remove(column)));
+            }
+        }
+        let every = |fits: &dyn Fn(&Reader) -> bool| rows.iter().flat_map(|row| &row.cells).all(fits);
+        let grid = rows.len() > 1 && rows[0].cells.len() > 1;
+        // Its author said that it is data, or it looks like a receipt.
+        let said = ruled || rows.iter().any(|row| row.head) && !rows.iter().all(|row| row.head);
+        let even = rows.iter().all(|row| row.cells.len() == rows[0].cells.len());
+        if grid && (said && every(&Reader::is_text) || even && every(&|cell| cell.is_brief(60))) {
+            let head = rows[0].head;
+            let rows = rows.into_iter().map(|row| row.cells.into_iter().map(Reader::into_line).collect()).collect();
+            self.blocks.push(Block::Table { head, rows });
+            return;
+        }
+        for row in rows {
+            let mut cells = row.cells;
+            cells.retain(|cell| !cell.blocks.is_empty());
+            // A menu, or a name and its value, reads best on one line.
+            let size = cells[0].line_size;
+            if cells.len() > 1 && cells.iter().all(|cell| cell.is_brief(40) && alike(cell.line_size, size)) {
+                let mut line = vec![];
+                for cell in cells {
+                    let words = cell.into_line();
+                    if matches!(plain(&words).trim(), "|" | "/" | "-" | "–" | "—" | "•" | "·") {
+                        continue;
+                    }
+                    if let Some(Inline::Text { text, marks, .. }) = line.last() {
+                        let between = if text.trim_end().ends_with([':', '：']) { " " } else { " · " };
+                        line.push(Inline::Text { text: between.to_owned(), marks: marks & SMALL, link: None });
+                    }
+                    line.extend(words);
+                }
+                self.put(line, size);
+            } else {
+                cells.into_iter().for_each(|cell| self.adopt(cell));
+            }
+        }
+    }
+
+    /// Nothing but text, whatever its lines.
+    fn is_text(&self) -> bool {
+        let text = |line: &[Inline]| line.iter().all(|inline| !matches!(inline, Inline::Image { .. }));
+        self.blocks.iter().all(|b| matches!(b, Block::Paragraph(line) | Block::Heading(_, line) if text(line)))
+    }
+
+    /// Nothing but text that fits on a line.
+    fn is_brief(&self, limit: usize) -> bool {
+        match &self.blocks[..] {
+            [] => true,
+            [Block::Paragraph(line)] => {
+                let lengths = line.iter().map(|inline| match inline {
+                    Inline::Text { text, .. } => Some(text.chars().count()),
+                    _ => None,
+                });
+                lengths.sum::<Option<usize>>().is_some_and(|length| length <= limit)
+            }
+            _ => false,
+        }
+    }
+
+    /// Its text as the content of a cell.
+    fn into_line(self) -> Vec<Inline> {
+        let mut whole = vec![];
+        for block in self.blocks {
+            if let Block::Paragraph(line) | Block::Heading(_, line) = block {
+                if !whole.is_empty() {
+                    whole.push(Inline::Break);
+                }
+                whole.extend(line);
+            }
+        }
+        if let Some(Inline::Text { text, .. }) = whole.first_mut() {
+            *text = text.trim_start().to_owned();
+        }
+        if let Some(Inline::Text { text, .. }) = whole.last_mut() {
+            *text = text.trim_end().to_owned();
+        }
+        whole
+    }
+}
+
+/// A heading has a weight of its own.
+fn heading(level: u8, mut line: Vec<Inline>) -> Block {
+    for inline in &mut line {
+        if let Inline::Text { marks, .. } = inline {
+            *marks &= STRIKE | CODE;
+        }
+    }
+    Block::Heading(level, line)
+}
+
+/// Whether two sizes of text look the same.
+fn alike(a: f32, b: f32) -> bool {
+    (a / b - 1.0).abs() <= 0.15
 }
 
 fn is_space(c: char) -> bool {
@@ -455,49 +765,12 @@ fn is_filler(c: char) -> bool {
     matches!(c, '\u{200b}'..='\u{200c}' | '\u{200e}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2064}' | '\u{feff}' | '\u{34f}' | '\u{ad}')
 }
 
-/// Text a mail client would not show. Some of it is harmless padding for
-/// previews, and some is written for whatever reads the source.
-fn is_hidden(node: &NodeRef, style: &str) -> bool {
-    node.has_attr("hidden")
-        || ["display:none", "visibility:hidden", "opacity:0"].iter().any(|hidden| {
-            // Not `opacity:0.8`.
-            style.split(hidden).skip(1).any(|rest| !rest.starts_with(|c: char| c == '.' || c.is_ascii_digit()))
-        })
-        || (style.contains("max-height:0") && style.contains("overflow:hidden"))
-}
-
-/// Whether an element's text is too small to read, or `None` when that is as it
-/// is around it. Layouts give a box no size, to have no gaps in it, and the
-/// words inside one of their own.
-fn is_unseen(node: &NodeRef, style: &str) -> Option<bool> {
-    let Some((_, size)) = style.rsplit_once("font-size:") else {
-        return node.has_attr("size").then_some(false);
-    };
-    let end = size.find(|c: char| c != '.' && !c.is_ascii_digit()).unwrap_or(size.len());
-    let (number, unit) = size.split_at(end);
-    match number.parse::<f32>() {
-        Ok(0.0) => Some(true),
-        Ok(_) if unit.starts_with(['%', 'e']) => None,
-        Ok(number) => Some(number <= 2.0 && unit.starts_with('p')),
-        Err(_) if ["inherit", "smaller", "larger"].iter().any(|word| unit.starts_with(word)) => None,
-        Err(_) => Some(false),
-    }
-}
-
-/// An image of a pixel or two is there to be fetched, not seen.
-fn is_tiny(node: &NodeRef) -> bool {
-    let tiny =
-        |name| node.attr(name).and_then(|v| v.trim_end_matches("px").parse::<f32>().ok()).is_some_and(|v| v <= 2.0);
-    tiny("width") || tiny("height")
-}
-
-/// Mail is laid out with tables. One with header cells or ruled cells is data.
-fn is_data_table(node: &NodeRef) -> bool {
-    let nested = |name| node.descendants_it().any(|n| n.has_name(name));
-    !nested("table")
-        && !nested("img")
-        && node.attr("role").as_deref() != Some("presentation")
-        && (nested("th") || node.attr("border").is_some_and(|b| &*b != "0"))
+/// Whether an image says that it is no wider or no higher than this. One of a
+/// pixel or two is there to be fetched, not seen.
+fn is_within(node: &NodeRef, limit: f32) -> bool {
+    let within =
+        |name| node.attr(name).and_then(|v| v.trim_end_matches("px").parse::<f32>().ok()).is_some_and(|v| v <= limit);
+    within("width") || within("height")
 }
 
 fn starts_history(node: &NodeRef) -> bool {
@@ -692,7 +965,7 @@ fn inline_html(out: &mut String, line: &[Inline]) {
                 }
                 out.push_str(&escape(text));
                 for tag in tags().rev() {
-                    let _ = write!(out, "</{tag}>");
+                    let _ = write!(out, "</{}>", tag.split(' ').next().unwrap_or(tag));
                 }
                 if link.is_some() {
                     out.push_str("</a>");
@@ -771,7 +1044,7 @@ fn says_where(text: &str, link: &str) -> bool {
 pub fn original(html: &str, images: bool, inline: impl Fn(&str) -> Option<String> + Send + Sync + 'static) -> String {
     let mut cleaner = ammonia::Builder::default();
     cleaner
-        .rm_clean_content_tags(["style"])
+        .clean_content_tags(HashSet::from(["script", "title"]))
         .add_tags(["style", "font", "center", "big", "tt", "u"])
         .add_generic_attributes([
             "style",
@@ -847,7 +1120,6 @@ mod tests {
             html("<table border=1><tr><th>Day</th><th>City</th></tr><tr><td>Mon</td><td>Lima</td></tr></table>"),
             "<table><tr><th>Day</th><th>City</th></tr><tr><td>Mon</td><td>Lima</td></tr></table>"
         );
-        assert_eq!(html("<table><tr><td>Laid</td><td>out</td></tr></table>"), "<p>Laid<br>out</p>");
     }
 
     #[test]
@@ -868,8 +1140,50 @@ mod tests {
                 "<div style='font-size:0px'>gap<div style='font-size: 14px'>Hello</div><b style='font-size:1px'>tiny</b>\
                  <img src='https://a.example/i.png' alt='A cat'><a style='mso-hide:all;font-size:1rem' href='https://a.example'>Go</a></div>"
             ),
-            "<p>Hello<br>A cat<a href=\"https://a.example\">Go</a></p>"
+            "<p>Hello<br><font color=\"gray\">A cat</font><a href=\"https://a.example\">Go</a></p>"
         );
+    }
+
+    #[test]
+    fn size_tells_a_title_from_small_print() {
+        assert_eq!(
+            html(
+                "<table><tr><td style='padding:0 0 20px'><div style='font-size:28px'><i>Your order</i></div>\
+                 <div style='font-size:15px;line-height:24px'>It is on its way and should be with you by Friday.</div></td></tr>\
+                 <tr><td style='font:11px sans-serif;font-size:11px'>You get this because you bought a lamp.</td></tr></table>"
+            ),
+            "<h1>Your order</h1><p>It is on its way and should be with you by Friday.</p>\
+             <p><font color=\"gray\">You get this because you bought a lamp.</font></p>"
+        );
+    }
+
+    #[test]
+    fn the_boxes_of_a_layout_disappear() {
+        assert_eq!(
+            html(
+                "<table><tr><th><table><tr><th><a href='https://a.example/1'>&nbsp;Shop&nbsp;</a></th></tr></table></th><th>|</th><th>Help:</th><th>555</th></tr></table>\
+                 <table><tr><td></td><td><p>One</p><p>Two</p></td><td>Three</td></tr></table>"
+            ),
+            "<p><a href=\"https://a.example/1\">Shop</a> · Help: 555</p><p>One</p><p>Two</p><p>Three</p>"
+        );
+    }
+
+    #[test]
+    fn a_receipt_is_a_table_without_saying_so() {
+        assert_eq!(
+            html(
+                "<table><tr><td>Lamp</td><td>$ 40</td></tr><tr><td>&nbsp;</td></tr><tr><td><p>Total</p></td><td><b>$ 40</b></td></tr></table>"
+            ),
+            "<table><tr><td>Lamp</td><td>$ 40</td></tr><tr><td>Total</td><td><strong>$ 40</strong></td></tr></table>"
+        );
+    }
+
+    #[test]
+    fn a_letter_without_a_bottom_is_read_all_the_same() {
+        for tag in ["div", "table><tr><td", "blockquote", "ul><li"] {
+            let html = format!("<{tag}>").repeat(1000) + "Hello";
+            assert!(Document::from_html(&html).text().ends_with("Hello"), "{tag}");
+        }
     }
 
     #[test]
@@ -880,6 +1194,11 @@ mod tests {
         );
         assert_eq!(reply.html(), "<p>Sounds good.</p>");
         assert_eq!(reply.history_html(), "<p>On Monday, Mei wrote:</p><blockquote><p>Lunch?</p></blockquote>");
+
+        let outlook = "<hr><div id=divRplyFwdMsg>From: Mei</div><div>Lunch?</div>";
+        let reply = Document::from_html(&format!("<div>Sounds good.</div>{outlook}"));
+        assert_eq!((reply.text(), reply.history_text()), ("Sounds good.".into(), "---\n\nFrom: Mei\n\nLunch?".into()));
+        assert_eq!(Document::from_html(outlook).text(), "---\n\nFrom: Mei\n\nLunch?");
 
         let forward =
             Document::from_html("<div class=gmail_quote>---------- Forwarded message ---------<br>Hello</div>");
@@ -918,7 +1237,7 @@ mod tests {
     #[test]
     fn the_original_cannot_run_or_load_anything() {
         let page = original(
-            "<style>p{color:red}</style><p onclick='x()' style='margin:0'>Hi</p><script>x()</script><iframe src='https://a.example'></iframe>\
+            "<title>Mail</title><style>p{color:red}</style><p onclick='x()' style='margin:0'>Hi</p><script>x()</script><iframe src='https://a.example'></iframe>\
              <img src='cid:logo'><img src='cid:gone'>",
             false,
             |id| (id == "logo").then(|| "data:image/png;base64,AA==".to_owned()),
@@ -926,6 +1245,6 @@ mod tests {
         assert!(page.contains("img-src data:\""));
         assert!(page.contains("<style>p{color:red}</style><p style=\"margin:0\">Hi</p>"));
         assert!(page.contains("<img src=\"data:image/png;base64,AA==\"><img>"));
-        assert!(!page.contains("x()") && !page.contains("iframe"));
+        assert!(!page.contains("x()") && !page.contains("iframe") && !page.contains("Mail"));
     }
 }
