@@ -73,6 +73,24 @@ fn role_of(place: Place) -> Role {
     }
 }
 
+/// Whether a conversation that is nowhere on the server may just be too old
+/// for it to show. QQ Mail and NetEase may let mail programs see only the last
+/// 30 days, which is a setting on their web pages.
+fn out_of_sight(db: &Connection, thread_id: &str) -> Result<bool> {
+    let came: Option<i64> =
+        db.query_row("SELECT max(date) FROM messages WHERE thread_id = ? AND NOT outgoing", [thread_id], |r| r.get(0))?;
+    // A day less, whatever clock the server goes by.
+    let Some(came) = came.filter(|at| *at < crate::now() - 29 * 24 * 3_600_000) else { return Ok(false) };
+    let shows_older: bool = db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM threads t JOIN mailboxes b ON b.account_id = t.account_id AND b.role = 'inbox'
+           JOIN locations l ON l.mailbox_id = b.id JOIN messages m ON m.id = l.message_id
+           WHERE t.id = ? AND m.date < ?)",
+        params![thread_id, came],
+        |r| r.get(0),
+    )?;
+    Ok(!shows_older)
+}
+
 /// Compares a conversation that was changed here with how the server last had
 /// it, and notes the difference. `was` is the place it has left.
 pub(super) fn want(db: &Connection, thread_id: &str, was: Place, place: Place) -> Result<()> {
@@ -360,6 +378,7 @@ impl Store {
                     _ if roles.contains(&Role::Archive) || roles.contains(&Role::Other) => Place::Done,
                     _ if roles.contains(&Role::Trash) => Place::Trash,
                     _ if roles.contains(&Role::Spam) => Place::Spam,
+                    _ if out_of_sight(tx, &id)? => continue,
                     _ => Place::Done,
                 };
                 tx.execute("UPDATE threads SET place = ?2, later_until = NULL WHERE id = ?1", params![id, place])?;

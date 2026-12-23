@@ -417,6 +417,33 @@ fn moving(mail: &Mail) -> Vec<(String, ServerChange)> {
 }
 
 #[test]
+fn mail_too_old_for_the_server_to_show_stays_where_it_is() {
+    let mut mail = mail();
+    let names = [Role::Inbox, Role::Trash].map(|role| (role.to_string(), role));
+    let boxes = mail.store.set_mailboxes(&mail.account, &names).unwrap();
+    let (inbox, trash) = (boxes[0].id, boxes[1].id);
+    mail.know("mei@pens.example");
+    mail.clock = lihua_core::now() - 31 * DAY;
+    let mut old =
+        |uid: u32| mail.receive_in(Role::Inbox, Some((inbox, uid)), &uid.to_string(), "mei@pens.example", "", "Hello");
+    let (left, later, thrown, filed) = (old(1), old(2), old(3), old(4));
+    mail.act(&Actor::User, Change::Later(None), &later).unwrap();
+    mail.clock = lihua_core::now() - 2 * DAY;
+    let recent = mail.receive_in(Role::Inbox, Some((inbox, 5)), "5", "mei@pens.example", "", "Hello");
+
+    // As long as older mail shows, its age is not why one is gone.
+    mail.store.server_gone(inbox, &[4]).unwrap();
+    mail.store.settle(&mail.account).unwrap();
+    assert_eq!(mail.place(&filed), Place::Done);
+
+    mail.store.server_gone(inbox, &[1, 2, 3, 5]).unwrap();
+    assert!(mail.locate("3", "mei@pens.example", (trash, 1), false));
+    mail.store.settle(&mail.account).unwrap();
+    let places = [&left, &later, &thrown, &recent].map(|thread| mail.place(thread));
+    assert_eq!(places, [Place::Inbox, Place::Later, Place::Trash, Place::Done]);
+}
+
+#[test]
 fn only_what_a_change_is_about_moves_on_the_server() {
     use ServerChange::Move;
     let mut mail = mail();
