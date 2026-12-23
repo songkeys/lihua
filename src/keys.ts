@@ -51,6 +51,7 @@ export function bindKeys() {
     h: free(() => askLater()),
     l: free(() => askLater()),
     z: free(() => mail.undo()),
+    "mod+z": free(() => mail.undo()),
     p: free(() => mail.togglePin()),
     u: free(() => mail.toggleRead()),
     r: free(() => answer(false)),
