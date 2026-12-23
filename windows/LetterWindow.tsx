@@ -3,12 +3,15 @@ import { Input } from "nsh/base";
 import { Window } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { keepSaved, LetterActions, Signature } from "../components/Composer";
+import { LaterPanel } from "../components/LaterPanel";
 import { LetterFiles } from "../components/LetterFiles";
 import { Recipients } from "../components/Recipients";
 import { attachDropped } from "../src/files";
+import type { Asking } from "../src/later";
 import { close, type Letter, letters, send } from "../src/letters";
 import { accounts } from "../src/mail";
 import { Select } from "../ui/Select";
+import { Toaster } from "../ui/Toast";
 
 let opened = 0;
 
@@ -34,6 +37,7 @@ export function LetterWindows() {
 
 function Paper(props: { letter: Letter }) {
   const { letter } = props;
+  const asking = signal<Asking | null>(null);
   const copies = signal(letter.cc().length + letter.bcc().length > 0);
   keepSaved(letter);
   keymap.bind("mod+enter", () => send(letter), { when: "always" });
@@ -91,8 +95,10 @@ function Paper(props: { letter: Letter }) {
       </Scroll>
       <View class="shrink-0 border-t border-border px-3">
         <LetterFiles files={letter.files} />
-        <LetterActions letter={letter} inWindow />
+        <LetterActions letter={letter} asking={asking} />
       </View>
+      <LaterPanel asking={asking} />
+      <Toaster onlyBad class="inset-x-0 bottom-14 px-6" />
     </View>
   );
 }

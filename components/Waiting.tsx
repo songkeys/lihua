@@ -18,7 +18,7 @@ export function Waiting() {
               <View
                 role="button"
                 accessibilityLabel={draft().subject}
-                onPress={() => select(draft().threadId)}
+                onPress={() => select(draft().threadId, draft().id)}
                 class="h-8 flex-row items-center gap-2 rounded-[8px] px-2 hover:bg-agent-soft active:bg-agent-soft"
               >
                 <Icon name="bot" class="size-3.5 tint-agent" />

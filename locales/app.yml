@@ -148,7 +148,7 @@ menu.message: { en: Message, zh: 邮件 }
 menu.help: { en: Help, zh: 帮助 }
 menu.source: { en: Lihua on GitHub, zh: Lihua 的 GitHub }
 
-later.placeholder: { en: "Or type a time: friday 15:00, 3d", zh: "也可以输入时间：friday 15:00、3d" }
+later.placeholder: { en: "Or type a time: friday 15:00, 3d", zh: 也可以输入时间：明天下午三点、3天后 }
 later.unknown: { en: Not a time I can read, zh: 看不懂这个时间 }
 
 palette.placeholder: { en: Do something or find a letter, zh: 输入命令，或找一封信 }

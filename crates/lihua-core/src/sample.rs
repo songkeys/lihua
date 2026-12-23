@@ -386,7 +386,9 @@ impl Sample<'_> {
 
     /// Everything that is finished, so there is something to look back at.
     fn done(&mut self) -> Result<()> {
-        let old: &[(&str, (&str, &str), &str, &str, i64, &str)] = &[
+        // Its id, who wrote it, the account, the subject, how many days ago, and the text.
+        type Old<'a> = (&'a str, (&'a str, &'a str), &'a str, &'a str, i64, &'a str);
+        let old: &[Old] = &[
             (
                 "old-mei-1",
                 MEI,

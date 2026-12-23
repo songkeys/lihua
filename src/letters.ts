@@ -2,9 +2,9 @@
 // own windows. A letter is saved as a draft while it is written.
 import { batch, type Signal, signal } from "nsh";
 import { t } from "nsh/i18n";
-import { complain, toast } from "../ui/Toast";
+import { complain } from "../ui/Toast";
 import { type Draft, type DraftFile, engine, type Message, type Person, type Write } from "./native";
-import { account, accounts, conversation, load, onHappened, select, settings } from "./mail";
+import { account, accounts, conversation, load, offer, onHappened, select, settings } from "./mail";
 import { moment } from "./text";
 
 export type Letter = {
@@ -97,12 +97,18 @@ export function discard(letter: Letter) {
   load();
 }
 
+/** Whether it says something to someone. */
+export const ready = (letter: Letter) =>
+  letter.to().length + letter.cc().length + letter.bcc().length > 0 &&
+  (letter.kind === "forward" || letter.files().length > 0 || letter.body().trim() !== "");
+
 export function send(letter: Letter, at: number | null = null) {
+  if (!ready(letter)) return;
   try {
     const { id } = engine.write(letter.id(), written(letter));
     letter.id.set(id);
-    drop(letter);
     post(id, at, letter);
+    drop(letter);
   } catch (error) {
     complain((error as Error).message);
   }
@@ -118,10 +124,8 @@ export function post(id: string, at: number | null = null, from?: Letter) {
     if (from && letters().length === 0 && from.kind === "reply") reply.set(letter(draft));
     else openDraft(draft);
   };
-  if (at) toast(t("said.scheduled", { time: moment(at) }), { label: t("undo"), run: back });
-  else if (settings().undoSendSeconds) {
-    toast(t("said.sending"), { label: t("undo"), run: back }, settings().undoSendSeconds * 1000 - 300);
-  }
+  if (at) offer(t("said.scheduled", { time: moment(at) }), back);
+  else if (settings().undoSendSeconds) offer(t("said.sending"), back, settings().undoSendSeconds * 1000 - 300);
 }
 
 /** Moves the reply out of the conversation into a window. */

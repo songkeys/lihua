@@ -1,6 +1,6 @@
-import { signal } from "nsh";
+import { type Signal, signal } from "nsh";
 import { t } from "nsh/i18n";
-import { type Asking, asking, choices } from "../src/later";
+import { type Asking, choices } from "../src/later";
 import { engine } from "../src/native";
 import { moment } from "../src/text";
 import { type Choice, Chooser, Panel } from "../ui/Panel";
@@ -15,7 +15,8 @@ const icons: Record<string, IconName> = {
 };
 
 /** Asks for a time: one of the usual ones, or any that can be typed. */
-export function LaterPanel() {
+export function LaterPanel(props: { asking: Signal<Asking | null> }) {
+  const { asking } = props;
   const close = () => asking.set(null);
   return (
     <Panel open={asking() !== null} label={asking()?.title ?? ""} onClose={close} class="w-[440px]">

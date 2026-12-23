@@ -1,6 +1,6 @@
 import { Scroll, Text, View } from "nsh";
 import { t } from "nsh/i18n";
-import { activity, select, selected, undo } from "../src/mail";
+import { activity, revert, select, selected } from "../src/mail";
 import type { Activity, Verb } from "../src/native";
 import { ago } from "../src/text";
 import { Button } from "../ui/Button";
@@ -59,7 +59,7 @@ function BatchView(props: { batch: Batch; first: boolean }) {
         <Text class="text-xs font-medium text-agent">{head().agent}</Text>
         <Text class="flex-1 text-xs text-faint">{ago(head().at)}</Text>
         <If when={undoable()} else={<If when={undone()}><Text class="text-xs text-faint">{t("activity.undone")}</Text></If>}>
-          <Button small kind="quiet" label={t("undo")} onPress={() => undo(props.batch.id)} class="-my-1 -mr-2" />
+          <Button small kind="quiet" label={t("undo")} onPress={() => revert(props.batch.id)} class="-my-1 -mr-2" />
         </If>
       </View>
       <Text class="text-sm font-medium text-foreground">{verbs()}</Text>

@@ -1,5 +1,5 @@
 // "Not now": when mail comes back, or when a letter leaves.
-import { signal } from "nsh";
+import { type Signal, signal } from "nsh";
 import { t } from "nsh/i18n";
 import { conversation, later } from "./mail";
 
@@ -11,8 +11,9 @@ export function askLater(id = conversation()?.thread.id) {
   if (id) asking.set({ title: t("later.title"), someday: true, done: (until) => later(until, id) });
 }
 
-export function askSendTime(done: (at: number) => void) {
-  asking.set({ title: t("later.send"), someday: false, done: (at) => at && done(at) });
+/** Asks in the window the letter is in. */
+export function askSendTime(done: (at: number) => void, where: Signal<Asking | null> = asking) {
+  where.set({ title: t("later.send"), someday: false, done: (at) => at && done(at) });
 }
 
 export type Time = { id: string; label: string; at: number };

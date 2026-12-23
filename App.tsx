@@ -8,6 +8,7 @@ import { ThreadList } from "./components/ThreadList";
 import { Welcome } from "./components/Welcome";
 import { alerts } from "./src/alerts";
 import { bindKeys } from "./src/keys";
+import { asking } from "./src/later";
 import { mailbox, start } from "./src/mail";
 import { menuBar } from "./src/menus";
 import { loadPrefs } from "./src/prefs";
@@ -32,9 +33,10 @@ function Main() {
           </View>
         </View>
       </If>
-      <LaterPanel />
+      <LaterPanel asking={asking} />
       <Palette />
-      <Toaster />
+      {/* Over the foot of the list, where nothing is written or read. */}
+      <Toaster class="bottom-2 left-[212px] w-[372px] px-3 pb-3" />
     </View>
   );
 }

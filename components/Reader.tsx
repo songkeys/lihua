@@ -2,10 +2,11 @@ import { Scroll, signal, Text, View } from "nsh";
 import { Menu } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { askLater } from "../src/later";
+import { reply } from "../src/letters";
 import { accountOf, conversation, finish, toggleMute, togglePin, toInbox } from "../src/mail";
 import { threadItems } from "../src/menus";
 import type { Conversation } from "../src/native";
-import { original } from "../src/reader";
+import { original, unsubscribe } from "../src/reader";
 import { moment } from "../src/text";
 import { Button, IconButton } from "../ui/Button";
 import { Icon } from "../ui/Icon";
@@ -16,6 +17,7 @@ import { Original } from "./Original";
 import { Postmark } from "./Postmark";
 import { ReplyBar } from "./ReplyBar";
 import { Code } from "./rows";
+import { Trace } from "./Trace";
 
 export function Reader() {
   return (
@@ -46,6 +48,9 @@ function Conversed(props: { open: Conversation }) {
   const thread = () => props.open.thread;
   const messages = () => props.open.messages;
   const last = messages().at(-1)?.id;
+  const list = () => messages().findLast((m) => m.kind === "newsletter" && m.unsubscribe);
+  // A draft that is being changed is in the composer, not twice on the page.
+  const waiting = () => props.open.drafts.filter((draft) => draft.state === "waiting" && draft.id !== reply()?.id());
   // The newest message and what was not read yet are open; the rest wait as one line each.
   const unfolded = signal(new Set(messages().filter((m) => m.unread || m.id === last).map((m) => m.id)));
   const toggle = (id: string) =>
@@ -59,27 +64,40 @@ function Conversed(props: { open: Conversation }) {
       <Scroll class="flex-1" contentClass="items-center px-10 pt-3 pb-10" fadingEdgeLength={{ start: 10, end: 28 }}>
         <View class="w-full max-w-[680px]">
           <View class="flex-row items-start gap-4">
-            <Text class="select-text flex-1 font-letter text-2xl font-semibold text-foreground">
-              {thread().subject || t("draft.untitled")}
-            </Text>
+            <View class="flex-1">
+              <Text class="select-text font-letter text-2xl font-semibold text-foreground">
+                {thread().subject || t("draft.untitled")}
+              </Text>
+              <View class="mt-2 flex-row items-center gap-1.5">
+                <View class={`size-1.5 rounded-full bg-account-${(accountOf(thread().accountId)?.color ?? 0) + 1}`} />
+                <Text class="text-xs text-faint">{accountOf(thread().accountId)?.label}</Text>
+                <If when={thread().laterUntil}>
+                  <Text class="text-xs text-faint">· {t("later.back", { time: moment(thread().laterUntil!) })}</Text>
+                </If>
+                <If when={list()}>
+                  {(message) => (
+                    <Text
+                      role="button"
+                      onPress={() => void unsubscribe(message())}
+                      class="ml-1 text-xs text-faint underline hover:text-foreground"
+                    >
+                      {t("act.unsubscribe")}
+                    </Text>
+                  )}
+                </If>
+                <If when={thread().code}>
+                  <View class="ml-1">
+                    <Code code={thread().code!} />
+                  </View>
+                </If>
+              </View>
+            </View>
             <If when={thread().place === "done"}>
               <Postmark
                 at={props.open.activity.find((a) => a.verb === "done" && !a.undone)?.at ?? thread().date}
                 label={t("page.done")}
                 class="-mt-2"
               />
-            </If>
-          </View>
-          <View class="mt-2 flex-row items-center gap-1.5">
-            <View class={`size-1.5 rounded-full bg-account-${(accountOf(thread().accountId)?.color ?? 0) + 1}`} />
-            <Text class="text-xs text-faint">{accountOf(thread().accountId)?.label}</Text>
-            <If when={thread().laterUntil}>
-              <Text class="text-xs text-faint">· {t("later.back", { time: moment(thread().laterUntil!) })}</Text>
-            </If>
-            <If when={thread().code}>
-              <View class="ml-1">
-                <Code code={thread().code!} />
-              </View>
             </If>
           </View>
           <If when={thread().note}>
@@ -103,9 +121,10 @@ function Conversed(props: { open: Conversation }) {
               )}
             </Each>
           </View>
-          <Each of={props.open.drafts.filter((draft) => draft.state === "waiting")} key={(draft) => draft.id}>
+          <Each of={waiting()} key={(draft) => draft.id}>
             {(draft) => <DraftCard draft={draft()} />}
           </Each>
+          <Trace activity={props.open.activity} />
         </View>
       </Scroll>
       <ReplyBar open={props.open} />

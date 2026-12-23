@@ -21,14 +21,17 @@ import {
   type Thread,
   type View,
 } from "./native";
-import { day, daysAgo } from "./text";
+import { clock, day, daysAgo, month, when } from "./text";
 
 export type Page = View | "drafts" | "activity";
 
+/** A thread in the list, and its time as this page tells it. */
+type Listed = { id: string; thread: Thread; at: string };
+
 /** What the list shows, top to bottom. */
 export type Row =
-  | { type: "thread"; id: string; thread: Thread }
-  | { type: "machine"; id: string; thread: Thread }
+  | ({ type: "thread" } & Listed)
+  | ({ type: "machine" } & Listed)
   | { type: "draft"; id: string; draft: Draft }
   | { type: "fold"; id: typeof FOLD; threads: Thread[] }
   | { type: "label"; id: string; text: string };
@@ -83,6 +86,8 @@ export const drafts = signal<Draft[]>([]);
 const limit = signal(PAGE);
 
 export const selected = signal<string | null>(null);
+/** The draft to bring into view in the open conversation; heard every time it is set. */
+export const sought = signal<string | null>(null, { equals: false });
 export const conversation = stored<Conversation | null>(null);
 
 export const accountOf = (id: string) => accounts().find((a) => a.id === id);
@@ -92,7 +97,12 @@ export const waiting = computed(() => drafts().filter((d) => d.state === "waitin
 const isMachine = (thread: Thread) => thread.kind !== "person" && !thread.pinned;
 
 /** Letters from people get a full row, the rest one line. */
-const row = (thread: Thread): Row => ({ type: isMachine(thread) ? "machine" : "thread", id: thread.id, thread });
+const row = (thread: Thread): Row => ({
+  type: isMachine(thread) ? "machine" : "thread",
+  id: thread.id,
+  thread,
+  at: when(thread.date),
+});
 
 export const rows = computed<Row[]>(() => {
   if (query()) return threads().map(row);
@@ -113,7 +123,7 @@ export const rows = computed<Row[]>(() => {
     case "later":
       return dated(threads(), (thread) => thread.laterUntil);
     case "screener":
-      return threads().map((thread) => ({ type: "thread", id: thread.id, thread }));
+      return threads().map((thread) => ({ ...row(thread), type: "thread" }) as Row);
     default:
       return dated(threads(), (thread) => thread.date);
   }
@@ -125,15 +135,14 @@ function dated(threads: Thread[], at: (thread: Thread) => number | null) {
   let last = "";
   for (const thread of threads) {
     const time = at(thread);
-    const label = time === null ? t("time.someday") : Math.abs(daysAgo(time)) < 7 ? day(time) : month(time);
+    const near = time !== null && Math.abs(daysAgo(time)) < 7;
+    const label = time === null ? t("time.someday") : near ? day(time) : month(time);
     if (label !== last) out.push({ type: "label", id: `label ${label}`, text: label });
     last = label;
-    out.push(row(thread));
+    out.push({ ...row(thread), at: near ? clock(time) : when(time ?? thread.date) } as Row);
   }
   return out;
 }
-
-const month = (at: number) => new Intl.DateTimeFormat(locale(), { month: "long", year: "numeric" }).format(new Date(at));
 
 /** Threads that match; `null` while the words cannot be read, such as `has:fil` on its way to `has:file`. */
 export function lookUp(text: string, within: string | null, most?: number) {
@@ -186,11 +195,12 @@ export function more() {
 
 let reading: ReturnType<typeof setTimeout> | undefined;
 
-/** Opens a thread, and marks it read once it had a moment to be seen. */
-export function select(id: string | null) {
+/** Opens a thread, at one of its drafts if that is what is sought, and marks it read once it had a moment to be seen. */
+export function select(id: string | null, draft: string | null = null) {
   batch(() => {
     selected.set(id);
     read(id);
+    sought.set(draft);
   });
   clearTimeout(reading);
   if (conversation()?.thread.unread) {
@@ -250,7 +260,25 @@ function neighbour(id: string) {
   return at < 0 || !next || next.type === "fold" ? null : next.id;
 }
 
-const undoable: string[] = [];
+/** The ways back from what was done, newest last. */
+const back: (() => void)[] = [];
+
+const forget = (way: () => void) => back.includes(way) && back.splice(back.indexOf(way), 1);
+
+/** Says what was done, with the way back: from the toast, or by key while it is the latest. */
+export function offer(said: string, takeBack: () => void, lasts?: number) {
+  const way = () => {
+    if (!forget(way)) return;
+    hide();
+    takeBack();
+  };
+  back.push(way);
+  if (lasts) setTimeout(() => forget(way), lasts);
+  const hide = toast(said, { label: t("undo"), run: way }, lasts);
+}
+
+/** Takes back the latest thing the user did. */
+export const undo = () => back.at(-1)?.();
 
 /** Does something and shows what became of it; a refusal is said in the engine's words. */
 function attempt(work: () => Outcome | unknown, said?: string) {
@@ -261,8 +289,7 @@ function attempt(work: () => Outcome | unknown, said?: string) {
     if (failed) complain(failed.error!);
     else if (outcome?.batch && said) {
       const { batch: id } = outcome;
-      undoable.push(id);
-      toast(said, { label: t("undo"), run: () => undo(id) });
+      offer(said, () => revert(id));
     }
     return true;
   } catch (error) {
@@ -272,10 +299,8 @@ function attempt(work: () => Outcome | unknown, said?: string) {
 }
 export { attempt };
 
-export function undo(id = undoable.at(-1)) {
-  if (!id) return;
-  const at = undoable.lastIndexOf(id);
-  if (at >= 0) undoable.splice(at, 1);
+/** Takes back a logged change, or all of what one command did. */
+export function revert(id: string) {
   settle();
   let restored: string | undefined;
   attempt(() => {

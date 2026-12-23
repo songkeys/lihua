@@ -10,6 +10,7 @@ import {
   block,
   finish,
   finishMachines,
+  FOLD,
   machinesOpen,
   page,
   select,
@@ -22,7 +23,7 @@ import { copyCode } from "../src/files";
 import { askLater } from "../src/later";
 import { openDraft } from "../src/letters";
 import { threadItems } from "../src/menus";
-import { moment, nameOf, senders, when } from "../src/text";
+import { nameOf, senders, when } from "../src/text";
 import { Button, IconButton } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { Mark, Stamp } from "./Stamp";
@@ -54,7 +55,7 @@ function Quick(props: { children: JSX.Element }) {
   );
 }
 
-export function ThreadRow(props: { thread: Thread }) {
+export function ThreadRow(props: { thread: Thread; at: string }) {
   const thread = () => props.thread;
   const on = () => selected() === thread().id;
   const other = () => thread().senders.findLast((name) => name) ?? thread().recipients[0] ?? thread().address;
@@ -105,9 +106,7 @@ export function ThreadRow(props: { thread: Thread }) {
               class={`flex-row items-center gap-1.5 transition-opacity duration-120 ${page() === "screener" ? "" : "group-hover:opacity-0"}`}
             >
               <AccountDot id={thread().accountId} />
-              <Text class="text-xs text-faint">
-                {thread().laterUntil && page() === "later" ? moment(thread().laterUntil!) : when(thread().date)}
-              </Text>
+              <Text class="text-xs text-faint">{props.at}</Text>
             </View>
           </View>
           <Text class={`truncate text-sm ${thread().unread ? "text-foreground" : "text-foreground/85"}`}>
@@ -149,13 +148,14 @@ export function ThreadRow(props: { thread: Thread }) {
 /** Everything from machines under one line, so it takes one look and one press. */
 export function FoldRow(props: { threads: Thread[] }) {
   const names = () => [...new Set(props.threads.map((thread) => thread.senders[0] || thread.address))];
+  const on = () => selected() === FOLD;
   return (
     <View
       role="button"
       accessibilityLabel={t("machines", { count: props.threads.length })}
-      accessibilityState={{ expanded: machinesOpen() }}
+      accessibilityState={{ expanded: machinesOpen(), selected: on() }}
       onPress={toggleMachines}
-      class={`group mt-2 flex-row items-center gap-3 px-3 py-2 ${surface}`}
+      class={`group mt-2 flex-row items-center gap-3 px-3 py-2 ${surface} ${on() ? "bg-selected hover:bg-selected" : ""}`}
     >
       <View class="w-8 flex-row justify-center">
         <Mark name={names()[0]} class="size-5" />
@@ -169,13 +169,13 @@ export function FoldRow(props: { threads: Thread[] }) {
           {names().join(", ")}
         </Text>
       </View>
-      <Button small kind="quiet" label={t("machines.done")} onPress={finishMachines} class="hidden group-hover:flex" />
+      <Button small kind="quiet" label={t("machines.done")} onPress={finishMachines} class={on() ? "" : "hidden group-hover:flex"} />
       <Icon name={machinesOpen() ? "chevron-down" : "chevron-right"} class="size-3.5 tint-faint" />
     </View>
   );
 }
 
-export function MachineRow(props: { thread: Thread }) {
+export function MachineRow(props: { thread: Thread; at: string }) {
   const thread = () => props.thread;
   const on = () => selected() === thread().id;
   return (
@@ -203,9 +203,7 @@ export function MachineRow(props: { thread: Thread }) {
           when={thread().code}
           else={
             <>
-              <Text class="text-xs text-faint transition-opacity duration-120 group-hover:opacity-0">
-                {when(thread().date)}
-              </Text>
+              <Text class="text-xs text-faint transition-opacity duration-120 group-hover:opacity-0">{props.at}</Text>
               <Quick>
                 <IconButton small icon="check" label={t("act.done")} shortcut="e" onPress={() => finish(thread().id)} />
               </Quick>

@@ -9,14 +9,19 @@ import { ActivityList } from "./ActivityList";
 import { DraftRow, FoldRow, Label, MachineRow, ThreadRow } from "./rows";
 import { Waiting } from "./Waiting";
 
+const FADE = { start: 10, end: 24 };
+
 export function ThreadList() {
   let list!: ListRef;
-  // The keys walk past the edge of what is visible, and the list follows.
+  let first = 0;
+  let last = Infinity;
+  // The keys walk past the edge of what is in full view, and the list follows.
   effect(() => {
     const id = selected();
-    if (!id) return;
     const index = untracked(rows).findIndex((row) => row.id === id);
-    if (index >= 0) list?.scrollToIndex({ index, animated: true });
+    if (index === 0) list?.scrollToOffset({ offset: 0, animated: true });
+    else if (index > 0 && index < first) list?.scrollToIndex({ index, viewOffset: FADE.start, animated: true });
+    else if (index > last) list?.scrollToIndex({ index, viewPosition: 1, viewOffset: -FADE.end, animated: true });
   });
   return (
     <View class="w-[372px] shrink-0 border-r border-border bg-list">
@@ -28,7 +33,12 @@ export function ThreadList() {
           keyExtractor={(row) => row.id}
           estimatedItemSize={76}
           contentClass="px-2 pt-1 pb-4"
-          fadingEdgeLength={{ start: 10, end: 24 }}
+          fadingEdgeLength={FADE}
+          viewabilityConfig={{ itemVisibleThreshold: 1 }}
+          onViewableItemsChange={({ viewableItems }) => {
+            first = viewableItems[0]?.index ?? 0;
+            last = viewableItems.at(-1)?.index ?? Infinity;
+          }}
           class="flex-1"
           header={<Waiting />}
           empty={<Empty />}
@@ -103,11 +113,11 @@ function Item(props: { row: Row }) {
       }
       case "machine": {
         const machine = row("machine");
-        return <MachineRow thread={machine().thread} />;
+        return <MachineRow thread={machine().thread} at={machine().at} />;
       }
       case "thread": {
         const thread = row("thread");
-        return <ThreadRow thread={thread().thread} />;
+        return <ThreadRow thread={thread().thread} at={thread().at} />;
       }
     }
   };

@@ -22,9 +22,12 @@ export function day(at: number) {
   if (ago === 1) return t("time.yesterday");
   if (ago === -1) return t("time.tomorrow");
   if (Math.abs(ago) < 7) return write(at, { weekday: "long" });
-  const sameYear = new Date(at).getFullYear() === new Date().getFullYear();
-  return write(at, sameYear ? { month: "short", day: "numeric" } : { year: "numeric", month: "short", day: "numeric" });
+  // A day of the year is told apart without its year for most of one.
+  const year = Math.abs(ago) < 300 ? undefined : "numeric";
+  return write(at, { year, month: "short", day: "numeric" });
 }
+
+export const month = (at: number) => write(at, { month: "long", year: "numeric" });
 
 /** When something happened, for a list: the time today, the day before that. */
 export const when = (at: number) => (daysAgo(at) === 0 ? clock(at) : day(at));

@@ -1,9 +1,9 @@
-import { effect, Text, View } from "nsh";
+import { effect, type Signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
 import { attach, attachDropped } from "../src/files";
-import { askSendTime } from "../src/later";
-import { close, discard, type Letter, popOut, save, send } from "../src/letters";
+import { type Asking, askSendTime } from "../src/later";
+import { close, discard, type Letter, popOut, ready, save, send } from "../src/letters";
 import { accountOf } from "../src/mail";
 import { nameOf } from "../src/text";
 import { Button, IconButton } from "../ui/Button";
@@ -19,17 +19,29 @@ export function keepSaved(letter: Letter) {
   });
 }
 
-/** What a letter can do, under it. */
-export function LetterActions(props: { letter: Letter; inWindow?: boolean }) {
+/** What a letter can do, under it. One in a window of its own asks for a time there. */
+export function LetterActions(props: { letter: Letter; asking?: Signal<Asking | null> }) {
   const { letter } = props;
   return (
     <View class="flex-row items-center gap-1 p-2.5">
-      <Button kind="primary" icon="arrow-up" label={t("compose.send")} shortcut="mod+enter" onPress={() => send(letter)} />
-      <IconButton icon="calendar-clock" label={t("compose.sendLater")} onPress={() => askSendTime((at) => send(letter, at))} />
+      <Button
+        kind="primary"
+        icon="arrow-up"
+        label={t("compose.send")}
+        shortcut="mod+enter"
+        disabled={!ready(letter)}
+        onPress={() => send(letter)}
+      />
+      <IconButton
+        icon="calendar-clock"
+        label={t("compose.sendLater")}
+        disabled={!ready(letter)}
+        onPress={() => askSendTime((at) => send(letter, at), props.asking)}
+      />
       <IconButton icon="paperclip" label={t("compose.attach")} onPress={() => void attach(letter.files)} />
       <View class="flex-1" />
       <IconButton icon="trash-2" label={t("compose.discard")} onPress={() => discard(letter)} />
-      <If when={!props.inWindow}>
+      <If when={!props.asking}>
         <IconButton icon="external-link" label={t("compose.window")} onPress={() => popOut(letter)} />
         <IconButton icon="chevron-down" label={t("close")} shortcut="escape" onPress={() => close(letter)} />
       </If>
