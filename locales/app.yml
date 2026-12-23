@@ -90,7 +90,18 @@ desk.unread: { en: "%{count} unread", zh: "%{count} 封未读" }
 desk.next: { en: Next, zh: 下一封 }
 desk.clear: { en: All done, zh: 都处理完了 }
 
+letter.greeting: { en: "Hello,", zh: 你好： }
+letter.first: { en: "I’m Li Hua. For years, students across China have written my letters for me: their English exams ask them to sign with my name.", zh: "我是李华。你多半在英语试卷上替我写过信：约朋友看展、谢绝聚会、感谢老师。" }
+letter.second: { en: "Now it’s my turn to look after yours. Give me your mailboxes and they become one inbox, where a letter you have dealt with is put away. If you work with an agent, it can sort and draft for you. Whether anything is sent is up to you.", zh: "现在换我替你管信。把几个邮箱都交给我，来信会放进同一个收件箱，处理完一封就收走一封。你要是用 Agent，它能帮你整理和起草，寄不寄由你说了算。" }
+letter.closing: { en: "Yours,", zh: "　　此致\n敬礼！" }
+letter.signature: { en: Li Hua, zh: 李华 }
+letter.look: { en: Look around first, zh: 先随便看看 }
+letter.note: { en: "Your mail stays on this computer. It goes straight to and from your mail server.", zh: 邮件只存在这台电脑上，直接和你的邮箱服务器收发。 }
+
 history: { en: Earlier mail quoted below, zh: 引用的往来 }
+original.from: { en: "As %{name} laid it out", zh: "%{name} 的原始排版" }
+original.pictures: { en: Load pictures, zh: 加载图片 }
+original.close: { en: Back to the text, zh: 回到正文 }
 file.missing: { en: This file is not here yet, zh: 这个附件还没下载下来 }
 file.open: { en: Open, zh: 打开 }
 file.save: { en: Save As…, zh: 存储为… }

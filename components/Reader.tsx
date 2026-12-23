@@ -5,12 +5,15 @@ import { askLater } from "../src/later";
 import { accountOf, conversation, finish, toggleMute, togglePin, toInbox } from "../src/mail";
 import { threadItems } from "../src/menus";
 import type { Conversation } from "../src/native";
+import { original } from "../src/reader";
 import { moment } from "../src/text";
 import { Button, IconButton } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { Desk } from "./Desk";
 import { DraftCard } from "./DraftCard";
 import { MessageView } from "./MessageView";
+import { Original } from "./Original";
+import { Postmark } from "./Postmark";
 import { ReplyBar } from "./ReplyBar";
 import { Code } from "./rows";
 
@@ -28,6 +31,18 @@ export function Reader() {
 }
 
 function Letters(props: { open: Conversation }) {
+  const shown = () => props.open.messages.find((m) => m.id === original());
+  return (
+    <View class="flex-1">
+      <Bar open={props.open} />
+      <If when={shown()} else={<Conversed open={props.open} />}>
+        {(message) => <Original message={message()} />}
+      </If>
+    </View>
+  );
+}
+
+function Conversed(props: { open: Conversation }) {
   const thread = () => props.open.thread;
   const messages = () => props.open.messages;
   const last = messages().at(-1)?.id;
@@ -41,7 +56,6 @@ function Letters(props: { open: Conversation }) {
     });
   return (
     <View class="flex-1">
-      <Bar open={props.open} />
       <Scroll class="flex-1" contentClass="items-center px-10 pt-3 pb-10" fadingEdgeLength={{ start: 10, end: 28 }}>
         <View class="w-full max-w-[680px]">
           <View class="flex-row items-start gap-4">
@@ -49,7 +63,11 @@ function Letters(props: { open: Conversation }) {
               {thread().subject || t("draft.untitled")}
             </Text>
             <If when={thread().place === "done"}>
-              <Postmark at={props.open.activity.find((a) => a.verb === "done" && !a.undone)?.at ?? thread().date} />
+              <Postmark
+                at={props.open.activity.find((a) => a.verb === "done" && !a.undone)?.at ?? thread().date}
+                label={t("page.done")}
+                class="-mt-2"
+              />
             </If>
           </View>
           <View class="mt-2 flex-row items-center gap-1.5">
@@ -120,26 +138,6 @@ function Bar(props: { open: Conversation }) {
         <Button kind="quiet" icon="clock" label={t("act.later")} shortcut="h" onPress={() => askLater()} />
         <Button kind="quiet" icon="check" iconClass="tint-done" label={t("act.done")} shortcut="e" onPress={() => finish()} />
       </If>
-    </View>
-  );
-}
-
-/** What the post office leaves on a letter it is done with. */
-function Postmark(props: { at: number }) {
-  const at = () => new Date(props.at);
-  const two = (n: number) => String(n).padStart(2, "0");
-  return (
-    <View
-      class="-mt-2 size-[72px] shrink-0 -rotate-12 items-center justify-center rounded-full border-[1.5px] border-done opacity-60"
-      accessibilityLabel={t("page.done")}
-    >
-      <View class="size-[62px] items-center justify-center rounded-full border border-done">
-        <Text class="text-[8px]/[10px] font-semibold tracking-[0.12em] text-done">LIHUA</Text>
-        <Text class="font-letter text-[12px]/[17px] font-semibold text-done">
-          {`${two(at().getMonth() + 1)}.${two(at().getDate())}`}
-        </Text>
-        <Text class="text-[8px]/[10px] font-semibold tracking-[0.12em] text-done">{t("page.done").toUpperCase()}</Text>
-      </View>
     </View>
   );
 }

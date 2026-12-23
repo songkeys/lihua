@@ -199,12 +199,21 @@ export function MachineRow(props: { thread: Thread }) {
         <Text class="truncate min-w-0 flex-1 text-sm text-faint">
           {thread().subject}
         </Text>
-        <If when={thread().code} else={<Text class="text-xs text-faint">{when(thread().date)}</Text>}>
+        <If
+          when={thread().code}
+          else={
+            <>
+              <Text class="text-xs text-faint transition-opacity duration-120 group-hover:opacity-0">
+                {when(thread().date)}
+              </Text>
+              <Quick>
+                <IconButton small icon="check" label={t("act.done")} shortcut="e" onPress={() => finish(thread().id)} />
+              </Quick>
+            </>
+          }
+        >
           <Code code={thread().code!} />
         </If>
-        <Quick>
-          <IconButton small icon="check" label={t("act.done")} shortcut="e" onPress={() => finish(thread().id)} />
-        </Quick>
       </View>
   );
 }

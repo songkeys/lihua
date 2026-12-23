@@ -5,6 +5,14 @@
   "build": 1,
   "nsh": ">=0.11",
   "theme": "theme.json",
+  "icon": {
+    "macos": "assets/icon.svg",
+    "ios": "assets/icon-square.svg",
+    "android": "assets/icon-square.svg",
+    "windows": "assets/icon.svg",
+    "linux": "assets/icon.svg",
+    "web": "assets/icon.svg"
+  },
   "dependencies": {
     "lihua-native": {
       "path": "ext/lihua-native"
@@ -22,7 +30,7 @@
     },
     "titleBar": {
       "style": "hidden",
-      "height": 48
+      "height": 52
     }
   },
   "watch": {
@@ -34,7 +42,7 @@
   },
   "tailwind": {
     "fontFamily": {
-      "letter": "ui-serif, 'Songti SC', serif"
+      "letter": "'.New York', 'Songti SC', serif"
     }
   }
 }

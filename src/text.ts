@@ -32,6 +32,8 @@ export const when = (at: number) => (daysAgo(at) === 0 ? clock(at) : day(at));
 /** When something happened, for the page of it: always with the time. */
 export const moment = (at: number) => `${day(at)} ${clock(at)}`;
 
+export const fullDay = (at: number) => write(at, { year: "numeric", month: "long", day: "numeric" });
+
 export const fullDate = (at: number) =>
   write(at, { weekday: "long", year: "numeric", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
 

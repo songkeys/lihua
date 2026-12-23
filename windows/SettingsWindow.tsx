@@ -5,7 +5,7 @@ import { accounts, agents, attempt, settings } from "../src/mail";
 import { type Account, type Agent, engine, type Level, type Settings } from "../src/native";
 import { type Appearance, appearance, type Language, language, setAppearance, setLanguage } from "../src/prefs";
 import { ago } from "../src/text";
-import { addingAccount, type Section, section, settingsOpen } from "../src/windows";
+import { type Section, section, settingsOpen, signingIn } from "../src/windows";
 import { Button, IconButton } from "../ui/Button";
 import { Field, Group, Setting } from "../ui/Form";
 import { Icon } from "../ui/Icon";
@@ -149,7 +149,7 @@ function Accounts() {
         {(account) => <AccountCard account={account()} />}
       </Each>
       <View class="flex-row">
-        <Button icon="plus" label={t("account.add…")} onPress={() => addingAccount.set(true)} />
+        <Button icon="plus" label={t("account.add…")} onPress={() => signingIn.set({ account: null })} />
       </View>
     </>
   );
