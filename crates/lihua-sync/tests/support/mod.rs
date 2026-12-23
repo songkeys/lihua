@@ -1,0 +1,455 @@
+//! What the tests play against an engine: the user at the app, the user's
+//! other mail client, a mail server that takes mail or fails to, and a
+//! network that breaks.
+
+#![allow(dead_code, reason = "each test file uses some of it")]
+
+pub mod services;
+
+use std::{
+    io::{BufRead, BufReader, Read, Write},
+    net::{Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs},
+    sync::{Arc, Mutex, Once},
+    thread,
+    time::{Duration, Instant},
+};
+
+use lihua_core::{
+    Account, DraftKind, Endpoint, Person, Place, Security, Server, Store, Thread,
+    store::{Actor, Change, Filter, Sending, ThreadRef, View, Write as Letter},
+};
+use lihua_sync::{Engine, Event, secrets};
+use tempfile::TempDir;
+
+pub const PASSWORD: &str = "letters";
+pub const MEI: &str = "Mei <mei@pens.example>";
+
+/// Puts the passwords of this process into memory instead of the keychain.
+pub fn use_memory_for_secrets() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        // The first use would set up the system's keychain over it.
+        let _ = keyring::Entry::store_status();
+        keyring_core::set_default_store(keyring_core::mock::Store::new().unwrap());
+    });
+}
+
+/// The IMAP server to test against, or `None` to skip the test.
+pub fn imap_server() -> Option<SocketAddr> {
+    let named = std::env::var("LIHUA_TEST_IMAP").ok();
+    if named.is_none() {
+        eprintln!("skipped: LIHUA_TEST_IMAP names no server");
+    }
+    named.map(|at| at.to_socket_addrs().unwrap().next().unwrap())
+}
+
+pub fn plain(at: SocketAddr) -> Endpoint {
+    Endpoint { host: at.ip().to_string(), port: at.port(), security: Security::Plain }
+}
+
+/// Lihua on a user's machine, with the same user's other mail client.
+pub struct Desk {
+    pub store: Store,
+    pub account: Account,
+    pub other: Client,
+    pub smtp: Post,
+    events: Arc<Mutex<Vec<Event>>>,
+    engine: Option<Engine>,
+    dir: TempDir,
+}
+
+impl Desk {
+    /// A new user, named after the test.
+    pub fn new(test: &str) -> Option<Desk> {
+        let at = imap_server()?;
+        Some(Desk::through(test, at, at))
+    }
+
+    /// Lihua reaches the server at `lihua`, the other client at `other`.
+    pub fn through(test: &str, lihua: SocketAddr, other: SocketAddr) -> Desk {
+        use_memory_for_secrets();
+        let email = format!("{test}-{}@lihua.example", lihua_core::now());
+        let (dir, smtp) = (tempfile::tempdir().unwrap(), Post::new(Manner::Takes));
+        let mut store = Store::open(dir.path()).unwrap();
+        let server = Server { username: email.clone(), imap: plain(lihua), smtp: plain(smtp.at), keeps_sent: false };
+        let account = store.add_account(&email, "Li Hua", "Letters", Some(server)).unwrap();
+        secrets::set(&account.id, PASSWORD).unwrap();
+        let other = Client::login(other, &email);
+        Desk { store, account, other, smtp, events: Arc::default(), engine: None, dir }
+    }
+
+    pub fn dir(&self) -> &std::path::Path {
+        self.dir.path()
+    }
+
+    pub fn start(&mut self) {
+        let events = self.events.clone();
+        self.engine = Some(Engine::start(self.dir.path(), move |event| events.lock().unwrap().push(event)).unwrap());
+    }
+
+    pub fn stop(&mut self) {
+        self.engine = None;
+    }
+
+    pub fn refresh(&self) {
+        self.engine.as_ref().unwrap().refresh();
+    }
+
+    /// Everything that is there has been read.
+    pub fn start_and_sync(&mut self) {
+        let before = self.account().synced_at;
+        self.start();
+        self.until("the first look is over", |desk| desk.account().synced_at > before);
+    }
+
+    pub fn account(&self) -> Account {
+        self.store.account(&self.account.id).unwrap()
+    }
+
+    pub fn events(&self) -> Vec<Event> {
+        self.events.lock().unwrap().clone()
+    }
+
+    /// How many letters the user was told about.
+    pub fn told(&self) -> usize {
+        self.events().iter().filter(|event| matches!(event, Event::Arrived { .. })).count()
+    }
+
+    /// Waits for something to become true, as the user would.
+    pub fn until(&mut self, what: &str, mut is: impl FnMut(&mut Desk) -> bool) {
+        let start = Instant::now();
+        while !is(self) {
+            assert!(
+                start.elapsed() < Duration::from_secs(12),
+                "still waiting for: {what}\nerror: {:?}\nthreads: {:#?}",
+                self.account().error,
+                self.threads().iter().map(|t| (&t.subject, t.place, t.unread, t.count)).collect::<Vec<_>>()
+            );
+            thread::sleep(Duration::from_millis(30));
+        }
+    }
+
+    /// Waits until the server has heard of everything the user did.
+    pub fn until_told(&mut self) {
+        self.until("the server has heard it all", |desk| desk.store.wants(&desk.account.id).unwrap().is_empty());
+    }
+
+    pub fn threads(&self) -> Vec<Thread> {
+        let views = [View::Inbox, View::Later, View::Done, View::Screener, View::Spam, View::Trash];
+        let list = |view| self.store.threads(&Filter { view, limit: 1000, ..Filter::default() }).unwrap();
+        views.into_iter().flat_map(list).collect()
+    }
+
+    /// The conversation about something.
+    pub fn thread(&self, subject: &str) -> Option<Thread> {
+        let mut found: Vec<_> = self.threads().into_iter().filter(|t| t.subject == subject).collect();
+        // One that moves while the lists are read, one after the other, may
+        // be in two of them.
+        assert!(found.iter().all(|t| t.id == found[0].id), "two conversations about {subject}");
+        found.pop()
+    }
+
+    /// Where a conversation is, whether it is unread, and its messages' number.
+    pub fn about(&self, subject: &str) -> Option<(Place, bool, u32)> {
+        self.thread(subject).map(|t| (t.place, t.unread, t.count))
+    }
+
+    /// The user does something to a conversation. Returns what undoes it.
+    pub fn act(&mut self, change: Change, subject: &str) -> String {
+        self.act_on(change, &[subject])
+    }
+
+    pub fn act_on(&mut self, change: Change, subjects: &[&str]) -> String {
+        let threads: Vec<ThreadRef> = subjects.iter().map(|s| self.thread(s).unwrap().id.parse().unwrap()).collect();
+        let outcome = self.store.act(&Actor::User, &change, &threads, None).unwrap();
+        assert_eq!(outcome.failed(), 0);
+        self.poke();
+        outcome.batch.unwrap()
+    }
+
+    pub fn undo(&mut self, batch: &str) {
+        assert_eq!(self.store.undo(&Actor::User, batch).unwrap().failed(), 0);
+        self.poke();
+    }
+
+    /// The user sends a letter. Returns its draft.
+    pub fn send(&mut self, to: &str, subject: &str, body: &str) -> String {
+        let draft = send(&mut self.store, &self.account.id, to, subject, body);
+        self.poke();
+        draft
+    }
+
+    /// Whether everything that was sent is in the server's Sent mailbox.
+    pub fn all_filed(&self) -> bool {
+        let outbox = std::fs::read_dir(self.dir().join("outbox").join(&self.account.id));
+        outbox.is_ok_and(|files| files.count() == 0)
+    }
+
+    pub fn poke(&self) {
+        if let Some(engine) = &self.engine {
+            engine.poke();
+        }
+    }
+}
+
+/// Sends a letter from an account, without the time to think again.
+pub fn send(store: &mut Store, account_id: &str, to: &str, subject: &str, body: &str) -> String {
+    let letter = Letter {
+        account_id: account_id.to_owned(),
+        kind: DraftKind::New,
+        message_id: None,
+        to: vec![Person::new("", to)],
+        cc: vec![],
+        bcc: vec![Person::new("", "hidden@pens.example")],
+        subject: subject.into(),
+        body: body.into(),
+        files: vec![],
+    };
+    let draft = store.write_draft(&Actor::User, None, &letter).unwrap().id;
+    let mut settings = store.settings().unwrap();
+    settings.undo_send_seconds = 0;
+    store.set_settings(&settings).unwrap();
+    assert!(matches!(store.send_draft(&Actor::User, &draft, None, None), Ok(Sending::Queued { .. })));
+    draft
+}
+
+/// A letter to the user. Its date is when it is written.
+pub fn letter(id: &str, from: &str, subject: &str, body: &str) -> String {
+    reply(id, "", from, subject, body)
+}
+
+/// The Message-ID of a letter.
+pub fn id_of(raw: &str) -> &str {
+    raw.split_once("Message-ID: <").unwrap().1.split_once('>').unwrap().0
+}
+
+/// A letter that answers the one with the Message-ID `to`.
+pub fn reply(id: &str, to: &str, from: &str, subject: &str, body: &str) -> String {
+    let date = jiff::Timestamp::now().strftime("%a, %d %b %Y %H:%M:%S +0000");
+    let answers = if to.is_empty() { String::new() } else { format!("In-Reply-To: <{to}>\r\n") };
+    format!(
+        "From: {from}\r\nTo: hua@lihua.example\r\nDate: {date}\r\nMessage-ID: <{id}>\r\n{answers}Subject: {subject}\r\n\r\n{body}\r\n"
+    )
+}
+
+/// The user's other mail client.
+pub struct Client {
+    stream: BufReader<TcpStream>,
+    commands: u32,
+}
+
+impl Client {
+    pub fn login(at: SocketAddr, user: &str) -> Client {
+        let stream = TcpStream::connect(at).unwrap();
+        stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        let mut client = Client { stream: BufReader::new(stream), commands: 0 };
+        client.line();
+        client.run(&format!("LOGIN {user} {PASSWORD}"));
+        client
+    }
+
+    fn line(&mut self) -> String {
+        let mut line = String::new();
+        self.stream.read_line(&mut line).unwrap();
+        line.trim_end().to_owned()
+    }
+
+    /// Runs a command that has to work and returns what the server said.
+    pub fn run(&mut self, command: &str) -> Vec<String> {
+        self.try_run(command).unwrap_or_else(|said| panic!("{command}: {said}"))
+    }
+
+    pub fn try_run(&mut self, command: &str) -> Result<Vec<String>, String> {
+        self.commands += 1;
+        let tag = format!("c{} ", self.commands);
+        self.stream.get_mut().write_all(format!("{tag}{command}\r\n").as_bytes()).unwrap();
+        let mut said = vec![];
+        loop {
+            let line = self.line();
+            assert!(!line.is_empty(), "the server hung up on {command}");
+            match line.strip_prefix(&tag) {
+                Some(end) if end.starts_with("OK") => return Ok(said),
+                Some(end) => return Err(end.to_owned()),
+                None => said.push(line),
+            }
+        }
+    }
+
+    pub fn append(&mut self, mailbox: &str, flags: &str, raw: &str) {
+        self.append_at(mailbox, flags, "", raw);
+    }
+
+    /// `date` is when the server is to say it got the message.
+    pub fn append_at(&mut self, mailbox: &str, flags: &str, date: &str, raw: &str) {
+        self.run(&format!("APPEND \"{mailbox}\" ({flags}) {date}{{{}+}}\r\n{raw}", raw.len()));
+    }
+
+    /// The uids in a mailbox, as it is now.
+    pub fn uids(&mut self, mailbox: &str, that: &str) -> Vec<u32> {
+        if self.try_run(&format!("SELECT \"{mailbox}\"")).is_err() {
+            return vec![];
+        }
+        let said = self.run(&format!("UID SEARCH {that}"));
+        let found = said.iter().filter_map(|line| line.strip_prefix("* SEARCH"));
+        found.flat_map(|uids| uids.split_whitespace()).map(|uid| uid.parse().unwrap()).collect()
+    }
+
+    /// How many messages about something there are in a mailbox.
+    pub fn count(&mut self, mailbox: &str, subject: &str) -> usize {
+        self.uids(mailbox, &format!("UNDELETED SUBJECT \"{subject}\"")).len()
+    }
+
+    /// Moves a message the way every server understands.
+    pub fn relocate(&mut self, subject: &str, from: &str, to: &str) {
+        let uid = self.uids(from, &format!("SUBJECT \"{subject}\""))[0];
+        self.run(&format!("UID COPY {uid} \"{to}\""));
+        self.run(&format!("UID STORE {uid} +FLAGS (\\Deleted)"));
+        self.run("EXPUNGE");
+    }
+
+    /// The mailbox for something, by the names servers give it.
+    pub fn mailbox(&mut self, like: &str) -> Option<String> {
+        let listed = self.run("LIST \"\" \"*\"");
+        let names = listed.iter().filter_map(|line| line.rsplit_once("\" ")).map(|(_, name)| name.trim_matches('"'));
+        names.into_iter().find(|name| name.contains(like)).map(str::to_owned)
+    }
+
+    pub fn mailbox_or_new(&mut self, name: &str) -> String {
+        self.mailbox(name).unwrap_or_else(|| {
+            // Some servers want every mailbox under INBOX.
+            let mut names = [name.to_owned(), format!("INBOX.{name}")].into_iter();
+            names.find(|name| self.try_run(&format!("CREATE \"{name}\"")).is_ok()).unwrap()
+        })
+    }
+}
+
+/// How a server for outgoing mail behaves.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Manner {
+    Takes,
+    LetsNobodyIn,
+    /// Knows nobody.
+    Refuses,
+    /// Hangs up when it has all of the message, without an answer.
+    HangsUpAfter,
+    /// Hangs up as soon as the message begins.
+    HangsUpDuring,
+}
+
+/// A server for outgoing mail.
+pub struct Post {
+    pub at: SocketAddr,
+    taken: Arc<Mutex<Vec<String>>>,
+    manner: Arc<Mutex<Manner>>,
+}
+
+impl Post {
+    pub fn new(manner: Manner) -> Post {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let post = Post { at: listener.local_addr().unwrap(), taken: Arc::default(), manner: Arc::new(manner.into()) };
+        let (taken, manner) = (post.taken.clone(), post.manner.clone());
+        thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let (taken, manner) = (taken.clone(), *manner.lock().unwrap());
+                thread::spawn(move || serve(stream, manner, &taken));
+            }
+        });
+        post
+    }
+
+    pub fn is(&self, manner: Manner) {
+        *self.manner.lock().unwrap() = manner;
+    }
+
+    /// The messages that got here in full.
+    pub fn taken(&self) -> Vec<String> {
+        self.taken.lock().unwrap().clone()
+    }
+}
+
+fn serve(stream: TcpStream, manner: Manner, taken: &Mutex<Vec<String>>) -> Option<()> {
+    let mut stream = BufReader::new(stream);
+    let say = |stream: &mut BufReader<TcpStream>, line: &str| {
+        stream.get_mut().write_all(format!("{line}\r\n").as_bytes()).ok()
+    };
+    say(&mut stream, "220 post.example")?;
+    loop {
+        let mut line = String::new();
+        if stream.read_line(&mut line).ok()? == 0 {
+            return None;
+        }
+        match line.get(..4)?.to_uppercase().as_str() {
+            "EHLO" => say(&mut stream, "250-post.example\r\n250 AUTH PLAIN LOGIN")?,
+            "AUTH" if manner == Manner::LetsNobodyIn => say(&mut stream, "535 5.7.8 wrong password")?,
+            "AUTH" => say(&mut stream, "235 welcome")?,
+            "RCPT" if manner == Manner::Refuses => say(&mut stream, "550 5.1.1 nobody here by that name")?,
+            "MAIL" | "RCPT" | "RSET" => say(&mut stream, "250 fine")?,
+            "DATA" => {
+                say(&mut stream, "354 go ahead")?;
+                if manner == Manner::HangsUpDuring {
+                    let _ = stream.read_exact(&mut [0; 64]);
+                    return stream.get_ref().shutdown(Shutdown::Both).ok();
+                }
+                let mut raw = String::new();
+                while !raw.ends_with("\r\n.\r\n") {
+                    if stream.read_line(&mut raw).ok()? == 0 {
+                        return None;
+                    }
+                }
+                taken.lock().unwrap().push(raw[..raw.len() - 3].replace("\r\n..", "\r\n."));
+                if manner == Manner::HangsUpAfter {
+                    return None;
+                }
+                say(&mut stream, "250 taken")?;
+            }
+            "QUIT" => return say(&mut stream, "221 bye"),
+            _ => say(&mut stream, "500 what?")?,
+        }
+    }
+}
+
+/// A connection to a server that can break.
+pub struct Wire {
+    pub at: SocketAddr,
+    open: Arc<Mutex<Vec<TcpStream>>>,
+    up: Arc<Mutex<bool>>,
+}
+
+impl Wire {
+    pub fn to(server: SocketAddr) -> Wire {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let wire = Wire { at: listener.local_addr().unwrap(), open: Arc::default(), up: Arc::new(Mutex::new(true)) };
+        let (open, up) = (wire.open.clone(), wire.up.clone());
+        thread::spawn(move || {
+            for here in listener.incoming().flatten() {
+                if !*up.lock().unwrap() {
+                    continue;
+                }
+                let there = TcpStream::connect(server).unwrap();
+                for (mut from, mut to) in [
+                    (here.try_clone().unwrap(), there.try_clone().unwrap()),
+                    (there.try_clone().unwrap(), here.try_clone().unwrap()),
+                ] {
+                    thread::spawn(move || {
+                        let _ = std::io::copy(&mut from, &mut to);
+                        let _ = to.shutdown(Shutdown::Both);
+                    });
+                }
+                open.lock().unwrap().extend([here, there]);
+            }
+        });
+        wire
+    }
+
+    /// Breaks every connection there is, and any that is made until `mend`.
+    pub fn cut(&self) {
+        *self.up.lock().unwrap() = false;
+        for stream in self.open.lock().unwrap().drain(..) {
+            let _ = stream.shutdown(Shutdown::Both);
+        }
+    }
+
+    pub fn mend(&self) {
+        *self.up.lock().unwrap() = true;
+    }
+}

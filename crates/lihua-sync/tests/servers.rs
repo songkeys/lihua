@@ -1,0 +1,459 @@
+//! Lihua against a real mail server, next to another client of the same user.
+//!
+//! Without a server these tests do nothing. Name one that runs on this
+//! machine, better two, since they differ in what they can do:
+//!
+//!     java -Dgreenmail.setup.test.smtp -Dgreenmail.setup.test.imap -Dgreenmail.auth.disabled \
+//!         -jar greenmail-standalone.jar
+//!     LIHUA_TEST_IMAP=127.0.0.1:3143 LIHUA_TEST_SMTP=127.0.0.1:3025 cargo test -p lihua-sync
+//!
+//!     docker run --rm -p 127.0.0.1:3143:3143 \
+//!         -v ./crates/lihua-sync/tests/dovecot.conf:/etc/dovecot/dovecot.conf:ro dovecot/dovecot
+//!     LIHUA_TEST_IMAP=127.0.0.1:3143 cargo test -p lihua-sync
+//!
+//! Every test makes a user of its own, so the server has to let in whoever
+//! comes with the password `letters`.
+
+mod support;
+
+use std::time::{Duration, Instant};
+
+use lihua_core::{DraftState, Place, Role, store::Change};
+use lihua_sync::{CheckError, Error, Event, check, download, flush, secrets};
+use support::{Client, Desk, MEI, Manner, Wire, id_of, imap_server, letter, reply};
+
+/// A user with one conversation in the inbox, from someone they know.
+fn desk_with(test: &str, subject: &str) -> Option<Desk> {
+    let mut desk = Desk::new(test)?;
+    desk.other.append("INBOX", "", &letter("first@pens.example", MEI, subject, "Hello"));
+    Some(desk)
+}
+
+#[test]
+fn the_first_sync_brings_what_matters() {
+    let Some(mut desk) = Desk::new("first") else { return };
+    let (sent, archive, trash) = (
+        desk.other.mailbox_or_new("Sent"),
+        desk.other.mailbox_or_new("Archive"),
+        desk.other.mailbox("Deleted").or_else(|| desk.other.mailbox("Trash")),
+    );
+    for i in 0..230 {
+        let seen = if i % 2 == 0 { "\\Seen" } else { "" };
+        desk.other.append("INBOX", seen, &letter(&format!("{i}@pens.example"), MEI, &format!("Letter {i}"), "Hi"));
+    }
+    desk.other.append("INBOX", "\\Draft", &letter("draft@pens.example", MEI, "A draft", "Hi"));
+    let own = "Li Hua <hua@lihua.example>";
+    desk.other.append(&sent, "\\Seen", &reply("answer@lihua.example", "7@pens.example", own, "Re: Letter 7", "Yes"));
+    desk.other.append(&archive, "\\Seen", &letter("put-away@pens.example", MEI, "Put away", "Hi"));
+    let long_ago = "\"01-Feb-2020 10:00:00 +0000\" ";
+    desk.other.append_at(&archive, "\\Seen", long_ago, &letter("old@pens.example", MEI, "Long ago", "Hi"));
+    if let Some(trash) = &trash {
+        desk.other.append(trash, "", &letter("thrown@pens.example", MEI, "Thrown away", "Hi"));
+    }
+
+    let start = Instant::now();
+    desk.start_and_sync();
+    eprintln!("233 messages in {:?}", start.elapsed());
+    assert_eq!(desk.about("Letter 0"), Some((Place::Inbox, false, 1)));
+    assert_eq!(desk.about("Letter 7"), Some((Place::Inbox, true, 2)), "with the answer from Sent");
+    assert_eq!(desk.about("Put away"), Some((Place::Done, false, 1)));
+    for absent in ["A draft", "Long ago", "Thrown away"] {
+        assert_eq!(desk.about(absent), None);
+    }
+    assert_eq!(desk.threads().len(), 231);
+
+    let events = desk.events();
+    let progress: Vec<(u32, u32)> = events
+        .iter()
+        .filter_map(|event| match event {
+            Event::Progress { done, total, .. } => Some((*done, *total)),
+            _ => None,
+        })
+        .collect();
+    assert!(progress.len() >= 3 && progress.is_sorted(), "{progress:?}");
+    assert!(progress.last().is_some_and(|(done, total)| done == total), "{progress:?}");
+    assert_eq!(desk.told(), 0, "none of it is news");
+    let unread = desk.other.uids("INBOX", "UNSEEN").len();
+    assert_eq!(unread, 116, "downloading marks nothing as read");
+}
+
+#[test]
+fn new_mail_comes_by_itself() {
+    let Some(mut desk) = desk_with("new", "Friday") else { return };
+    desk.start_and_sync();
+    let idles = desk.other.run("CAPABILITY")[0].contains("IDLE");
+    // Give it the moment it takes to start waiting.
+    std::thread::sleep(Duration::from_millis(500));
+    let start = Instant::now();
+    desk.other.append("INBOX", "", &letter("2@pens.example", MEI, "Saturday", "Or Saturday?"));
+    if !idles {
+        eprintln!("this server does not push: asking");
+        desk.refresh();
+    }
+    desk.until("the letter is here", |desk| desk.about("Saturday").is_some());
+    eprintln!("a new letter took {:?}", start.elapsed());
+    assert_eq!(desk.about("Saturday"), Some((Place::Inbox, true, 1)));
+    desk.until("the user hears of it", |desk| desk.told() == 1);
+    assert_eq!(desk.other.uids("INBOX", "UNSEEN").len(), 2);
+
+    // Someone nobody knows waits in the screener, quietly.
+    desk.other.append("INBOX", "", &letter("3@strange.example", "x@strange.example", "An offer", "Only today"));
+    desk.refresh();
+    desk.until("the stranger's letter is here", |desk| desk.about("An offer").is_some());
+    assert_eq!(desk.about("An offer").unwrap().0, Place::Screener);
+    assert_eq!(desk.told(), 1);
+}
+
+#[test]
+fn a_reply_brings_a_done_conversation_back() {
+    let Some(mut desk) = desk_with("reply", "Friday") else { return };
+    desk.start_and_sync();
+    desk.act(Change::Done, "Friday");
+    desk.until_told();
+    assert_eq!(desk.other.count("INBOX", "Friday"), 0);
+
+    desk.other.append("INBOX", "", &reply("2@pens.example", "first@pens.example", MEI, "Re: Friday", "Well?"));
+    desk.refresh();
+    desk.until("the conversation is back", |desk| desk.about("Friday") == Some((Place::Inbox, true, 2)));
+
+    // Done with all of it, only the new message has to move.
+    desk.act(Change::Done, "Friday");
+    desk.until_told();
+    let archive = desk.other.mailbox("Archive").unwrap();
+    assert_eq!((desk.other.count("INBOX", "Friday"), desk.other.count(&archive, "Friday")), (0, 2));
+    assert_eq!(desk.about("Friday"), Some((Place::Done, false, 2)));
+}
+
+#[test]
+fn done_and_undone() {
+    let Some(mut desk) = desk_with("undo", "Friday") else { return };
+    desk.start_and_sync();
+    desk.stop();
+    // Undone before the server heard of it, nothing has to happen there.
+    let before = desk.other.uids("INBOX", "ALL");
+    let done = desk.act(Change::Done, "Friday");
+    desk.undo(&done);
+    assert!(desk.store.wants(&desk.account.id).unwrap().is_empty());
+    desk.start_and_sync();
+    assert_eq!(desk.other.uids("INBOX", "ALL"), before);
+
+    // Undone after, it comes back from the archive.
+    let start = Instant::now();
+    let done = desk.act(Change::Done, "Friday");
+    desk.until_told();
+    eprintln!("archiving took {:?}", start.elapsed());
+    let archive = desk.other.mailbox("Archive").unwrap();
+    assert_eq!((desk.other.count("INBOX", "Friday"), desk.other.count(&archive, "Friday")), (0, 1));
+    assert!(desk.other.uids(&archive, "UNSEEN").is_empty(), "done is read");
+    desk.undo(&done);
+    desk.until_told();
+    assert_eq!((desk.other.count("INBOX", "Friday"), desk.other.count(&archive, "Friday")), (1, 0));
+    assert_eq!(desk.other.uids("INBOX", "UNSEEN").len(), 1);
+    assert_eq!(desk.about("Friday"), Some((Place::Inbox, true, 1)));
+
+    // And both once more without a pause for the server.
+    let done = desk.act(Change::Done, "Friday");
+    desk.undo(&done);
+    desk.act(Change::Done, "Friday");
+    desk.until_told();
+    assert_eq!((desk.other.count("INBOX", "Friday"), desk.other.count(&archive, "Friday")), (0, 1));
+    assert_eq!(desk.about("Friday"), Some((Place::Done, false, 1)));
+}
+
+#[test]
+fn mail_goes_to_trash_and_spam_and_comes_back() {
+    let Some(mut desk) = desk_with("trash", "Friday") else { return };
+    desk.other.append("INBOX", "", &letter("ad@shop.example", "Shop <ad@shop.example>", "Sale", "Buy"));
+    // What another client has marked as deleted is not Lihua's to remove.
+    desk.other.append("INBOX", "\\Deleted", &letter("marked@pens.example", MEI, "Marked", "Hi"));
+    desk.start_and_sync();
+    assert_eq!(desk.about("Marked"), None);
+    let thrown = desk.act(Change::Trash, "Friday");
+    desk.act(Change::Spam, "Sale");
+    desk.until_told();
+    let trash = desk.other.mailbox("Trash").or_else(|| desk.other.mailbox("Deleted")).unwrap();
+    let junk = desk.other.mailbox("Junk").unwrap();
+    assert_eq!((desk.other.count(&trash, "Friday"), desk.other.count(&junk, "Sale")), (1, 1));
+    assert!(desk.other.uids("INBOX", "UNDELETED").is_empty());
+    assert_eq!(desk.other.uids("INBOX", "SUBJECT Marked").len(), 1);
+
+    desk.undo(&thrown);
+    desk.until_told();
+    assert_eq!((desk.other.count(&trash, "Friday"), desk.other.count("INBOX", "Friday")), (0, 1));
+    // Looking at everything again changes nothing.
+    let synced = desk.account().synced_at;
+    desk.refresh();
+    desk.until("another round is over", |desk| desk.account().synced_at > synced);
+    assert_eq!(desk.about("Friday"), Some((Place::Inbox, true, 1)));
+    assert_eq!(desk.about("Sale").unwrap().0, Place::Spam);
+}
+
+#[test]
+fn another_client_archives_and_brings_back() {
+    let Some(mut desk) = desk_with("elsewhere", "Friday") else { return };
+    let archive = desk.other.mailbox_or_new("Archive");
+    desk.start_and_sync();
+    let id = desk.thread("Friday").unwrap().id;
+    desk.other.relocate("Friday", "INBOX", &archive);
+    desk.refresh();
+    desk.until("it is done here too", |desk| desk.about("Friday").unwrap().0 == Place::Done);
+    // It was recognised in the archive, not taken for another message.
+    let message = desk.store.messages(&id).unwrap().remove(0);
+    let at = |desk: &Desk| desk.store.locations(&message.id).unwrap().into_iter().map(|l| l.role).collect::<Vec<_>>();
+    assert_eq!((at(&desk), desk.threads().len()), (vec![Role::Archive], 1));
+
+    desk.other.relocate("Friday", &archive, "INBOX");
+    desk.refresh();
+    desk.until("it is back", |desk| desk.about("Friday") == Some((Place::Inbox, true, 1)));
+    desk.until("it is where it was", |desk| at(desk) == [Role::Inbox]);
+    assert_eq!(desk.told(), 0, "it is no new mail");
+
+    // Deleted elsewhere for good, it is nothing to look at any more.
+    let uid = desk.other.uids("INBOX", "ALL")[0];
+    desk.other.run(&format!("UID STORE {uid} +FLAGS (\\Deleted)"));
+    desk.other.run("EXPUNGE");
+    desk.refresh();
+    desk.until("it is out of the inbox", |desk| desk.about("Friday").unwrap().0 == Place::Done);
+}
+
+#[test]
+fn what_is_read_is_read_everywhere() {
+    let Some(mut desk) = desk_with("read", "Friday") else { return };
+    desk.start_and_sync();
+    desk.act(Change::Read, "Friday");
+    desk.until_told();
+    assert!(desk.other.uids("INBOX", "UNSEEN").is_empty());
+    desk.act(Change::Unread, "Friday");
+    desk.until_told();
+    let unseen = desk.other.uids("INBOX", "UNSEEN");
+    assert_eq!(unseen.len(), 1);
+
+    let uid = unseen[0];
+    for (sign, unread) in [('+', false), ('-', true)] {
+        desk.other.run(&format!("UID STORE {uid} {sign}FLAGS (\\Seen)"));
+        desk.refresh();
+        desk.until("the flag is known here", |desk| desk.about("Friday") == Some((Place::Inbox, unread, 1)));
+    }
+
+    // Changed on both sides, the user of this machine wins.
+    desk.stop();
+    desk.act(Change::Read, "Friday");
+    desk.act(Change::Unread, "Friday");
+    desk.act(Change::Read, "Friday");
+    desk.start_and_sync();
+    desk.until_told();
+    assert_eq!((desk.other.uids("INBOX", "UNSEEN").len(), desk.about("Friday").unwrap().1), (0, false));
+}
+
+#[test]
+fn a_mailbox_that_was_numbered_anew_is_read_anew() {
+    let Some(mut desk) = desk_with("renumbered", "Friday") else { return };
+    let archive = desk.other.mailbox_or_new("Archive");
+    let (one, two) = (letter("1@pens.example", MEI, "One", "1"), letter("2@pens.example", MEI, "Two", "2"));
+    desk.other.append(&archive, "\\Seen", &one);
+    desk.other.append(&archive, "\\Seen", &two);
+    desk.start_and_sync();
+    desk.stop();
+    let known = desk.threads().len();
+
+    // The archive is made anew with its mail in another order, and the store
+    // is made to believe that of the inbox.
+    desk.other.run("SELECT INBOX");
+    desk.other.run(&format!("DELETE \"{archive}\""));
+    // Some servers number by the second.
+    std::thread::sleep(Duration::from_millis(1100));
+    if desk.other.mailbox(&archive).is_none() {
+        desk.other.run(&format!("CREATE \"{archive}\""));
+    }
+    desk.other.append(&archive, "", &two);
+    desk.other.append(&archive, "\\Seen", &one);
+    let inbox = desk.store.mailboxes(&desk.account.id).unwrap().into_iter().find(|m| m.role == Role::Inbox).unwrap();
+    let stale = inbox.uid_validity.unwrap() - 1;
+    desk.store.mailbox_read(inbox.id, stale, inbox.uid_next, inbox.mod_seq).unwrap();
+    // A change that was on its way when it happened finds its message.
+    desk.act(Change::Done, "Friday");
+
+    desk.start_and_sync();
+    desk.until_told();
+    assert_eq!(desk.threads().len(), known, "nothing twice");
+    assert_eq!(desk.about("Two"), Some((Place::Done, true, 1)), "unread as it is there now");
+    assert_eq!((desk.other.count("INBOX", "Friday"), desk.other.count(&archive, "Friday")), (0, 1));
+    assert_eq!(desk.told(), 0);
+}
+
+#[test]
+fn a_broken_connection_is_made_again() {
+    let Some(server) = imap_server() else { return };
+    let wire = Wire::to(server);
+    let mut desk = Desk::through("broken", wire.at, server);
+    desk.other.append("INBOX", "", &letter("first@pens.example", MEI, "Friday", "Hello"));
+    desk.start_and_sync();
+    wire.cut();
+    desk.other.append("INBOX", "", &letter("2@pens.example", MEI, "Saturday", "Or Saturday?"));
+    desk.act(Change::Done, "Friday");
+    desk.until("the user is told", |desk| desk.account().error.is_some());
+    eprintln!("{}", desk.account().error.unwrap());
+    wire.mend();
+    desk.refresh();
+    desk.until("all is well", |desk| desk.account().error.is_none() && desk.about("Saturday").is_some());
+    desk.until_told();
+    assert_eq!((desk.other.count("INBOX", "Friday"), desk.other.count("INBOX", "Saturday")), (0, 1));
+}
+
+#[test]
+fn a_wrong_password_is_said_and_corrected() {
+    let Some(mut desk) = desk_with("password", "Friday") else { return };
+    let server = desk.account.server.clone().unwrap();
+    check(&server, support::PASSWORD).unwrap();
+    desk.smtp.is(Manner::LetsNobodyIn);
+    let refused = check(&server, support::PASSWORD).unwrap_err();
+    assert!(matches!(refused, CheckError::Outgoing(Error::Password { .. })), "{refused:?}");
+    desk.smtp.is(Manner::Takes);
+    if check(&server, "wrong").is_ok() {
+        eprintln!("skipped: this server takes any password");
+        return;
+    }
+    let refused = check(&server, "wrong").unwrap_err();
+    assert!(matches!(refused, CheckError::Incoming(Error::Password { .. })), "{refused:?}");
+    eprintln!("{refused}");
+
+    secrets::set(&desk.account.id, "wrong").unwrap();
+    desk.start();
+    desk.until("the user is told", |desk| desk.account().error.is_some_and(|e| e.contains("refused the user name")));
+    secrets::set(&desk.account.id, support::PASSWORD).unwrap();
+    desk.refresh();
+    desk.until("mail comes", |desk| desk.about("Friday").is_some() && desk.account().error.is_none());
+}
+
+#[test]
+fn a_large_message_comes_in_two_parts() {
+    let Some(mut desk) = Desk::new("large") else { return };
+    let line = format!("{}\r\n", "QUJD".repeat(19));
+    let file = line.repeat(20_000);
+    let raw = format!(
+        "From: {MEI}\r\nMessage-ID: <large@pens.example>\r\nSubject: Photos\r\nMIME-Version: 1.0\r\n\
+         Content-Type: multipart/mixed; boundary=x\r\n\r\n--x\r\n\r\nLook\r\n--x\r\nContent-Type: image/jpeg; name=cat.jpg\r\n\
+         Content-Disposition: attachment; filename=cat.jpg\r\nContent-Transfer-Encoding: base64\r\n\r\n{file}--x--\r\n"
+    );
+    desk.other.append("INBOX", "", &raw);
+    // This one has no Message-ID, and is known by what is in it.
+    desk.other.append("INBOX", "", &raw.replace("Message-ID: <large@pens.example>\r\n", "").replace("Photos", "More"));
+    desk.start_and_sync();
+    for subject in ["Photos", "More"] {
+        let thread = desk.thread(subject).unwrap().id;
+        let message = desk.store.messages(&thread).unwrap().remove(0);
+        assert!(message.partial && message.text.contains("Look"));
+        assert_eq!(message.attachments[0].path, None);
+        download(desk.dir(), &message.id).unwrap();
+        let messages = desk.store.messages(&thread).unwrap();
+        assert_eq!((messages.len(), messages[0].partial), (1, false));
+        let path = messages[0].attachments[0].path.clone().unwrap();
+        assert_eq!(std::fs::metadata(path).unwrap().len(), 20_000 * 57);
+    }
+    assert_eq!(desk.other.uids("INBOX", "UNSEEN").len(), 2);
+}
+
+#[test]
+fn what_is_sent_is_in_sent_once() {
+    let Some(mut desk) = desk_with("sent", "Friday") else { return };
+    desk.start_and_sync();
+    let draft = desk.send("mei@pens.example", "Saturday", "Let us say .Saturday\n\n.\n\nfine?");
+    desk.until("it is sent", |desk| desk.store.draft(&draft).unwrap().state == DraftState::Sent);
+    let taken = desk.smtp.taken();
+    assert_eq!(taken.len(), 1);
+    assert!(!taken[0].contains("hidden@pens.example") && taken[0].contains("\r\n.\r\n"), "{}", taken[0]);
+    let thread = desk.thread("Saturday").unwrap();
+    assert_eq!((thread.place, thread.count), (Place::Done, 1));
+    let sent = Event::Sent { draft_id: draft, thread_id: thread.id };
+    desk.until("the app hears of it", |desk| desk.events().contains(&sent));
+
+    let mailbox = |desk: &mut Desk| desk.other.mailbox("Sent");
+    desk.until("it is in Sent", |desk| mailbox(desk).is_some_and(|sent| desk.other.count(&sent, "Saturday") == 1));
+    let folder = mailbox(&mut desk).unwrap();
+    assert!(desk.other.uids(&folder, "UNSEEN").is_empty(), "nobody has to read it");
+
+    // This time the server files it itself, as some do.
+    let draft = desk.send("mei@pens.example", "Sunday", "Or Sunday");
+    desk.until("it is sent", |desk| desk.store.draft(&draft).unwrap().state == DraftState::Sent);
+    desk.other.append(&folder, "\\Seen", &desk.smtp.taken()[1]);
+    desk.until("nothing is left to file", |desk| desk.all_filed());
+    assert_eq!(desk.other.count(&folder, "Sunday"), 1);
+    assert_eq!(desk.about("Sunday"), Some((Place::Done, false, 1)), "one message, here as there");
+
+    // An answer to it ties in.
+    let answer = reply("yes@pens.example", id_of(&desk.smtp.taken()[1]), MEI, "Re: Sunday", "Yes");
+    desk.other.append("INBOX", "", &answer);
+    desk.refresh();
+    desk.until("the answer is in the conversation", |desk| desk.about("Sunday") == Some((Place::Inbox, true, 2)));
+}
+
+#[test]
+fn what_may_have_gone_out_is_not_sent_again() {
+    let Some(mut desk) = desk_with("unsure", "Friday") else { return };
+    desk.start_and_sync();
+    desk.smtp.is(Manner::HangsUpAfter);
+    let draft = desk.send("mei@pens.example", "Saturday", "Saturday?");
+    desk.until("nobody knows", |desk| desk.store.draft(&draft).unwrap().state == DraftState::Unsure);
+    let error = desk.store.draft(&draft).unwrap().error.unwrap();
+    eprintln!("{error}");
+    let told = Event::NotSent { draft_id: draft.clone(), error };
+    desk.until("the app hears of it", |desk| desk.events().contains(&told));
+    desk.smtp.is(Manner::Takes);
+    desk.refresh();
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(desk.smtp.taken().len(), 1, "it is for the user to send it again");
+    assert_eq!(desk.store.draft(&draft).unwrap().state, DraftState::Unsure);
+
+    // Not taken in full, it has certainly not gone out.
+    desk.smtp.is(Manner::HangsUpDuring);
+    let long = desk.send("mei@pens.example", "Long", &"A long letter. ".repeat(1_000_000));
+    desk.until("it has failed", |desk| desk.store.draft(&long).unwrap().state == DraftState::Failed);
+    desk.smtp.is(Manner::Refuses);
+    let refused = desk.send("nobody@pens.example", "Hello", "Hello");
+    desk.until("it was refused", |desk| desk.store.draft(&refused).unwrap().state == DraftState::Failed);
+    let error = desk.store.draft(&refused).unwrap().error.unwrap();
+    assert!(error.contains("nobody here by that name"), "{error}");
+    eprintln!("{error}");
+}
+
+#[test]
+fn the_command_line_does_it_all_at_once() {
+    let Some(mut desk) = desk_with("flush", "Friday") else { return };
+    desk.start_and_sync();
+    assert!(!flush(desk.dir()).unwrap(), "the app looks after it");
+    desk.stop();
+
+    desk.other.append("INBOX", "", &letter("2@pens.example", MEI, "Saturday", "Or Saturday?"));
+    desk.act(Change::Done, "Friday");
+    let draft = desk.send("mei@pens.example", "Sunday", "Or Sunday");
+    let start = Instant::now();
+    assert!(flush(desk.dir()).unwrap());
+    eprintln!("the command line took {:?}", start.elapsed());
+    assert_eq!(desk.other.count("INBOX", "Friday"), 0);
+    assert_eq!(desk.about("Saturday"), Some((Place::Inbox, true, 1)));
+    assert_eq!(desk.store.draft(&draft).unwrap().state, DraftState::Sent);
+    let sent = desk.other.mailbox("Sent").unwrap();
+    assert_eq!(desk.other.count(&sent, "Sunday"), 1);
+
+    secrets::delete(&desk.account.id).unwrap();
+    assert!(matches!(flush(desk.dir()), Err(Error::NoPassword)));
+    assert!(desk.account().error.is_some());
+}
+
+/// Needs `LIHUA_TEST_SMTP` too: a server that delivers to the one for IMAP.
+#[test]
+fn a_real_server_takes_and_delivers_it() {
+    let Some(server) = std::env::var("LIHUA_TEST_SMTP").ok().and(imap_server()) else { return };
+    let mut desk = desk_with("deliver", "Friday").unwrap();
+    let post = std::net::ToSocketAddrs::to_socket_addrs(&std::env::var("LIHUA_TEST_SMTP").unwrap()).unwrap().next();
+    let mut account = desk.account();
+    account.server.as_mut().unwrap().smtp = support::plain(post.unwrap());
+    desk.store.update_account(&account).unwrap();
+    check(account.server.as_ref().unwrap(), support::PASSWORD).unwrap();
+    let mei = format!("mei-{}@pens.example", lihua_core::now());
+    let mut her = Client::login(server, &mei);
+    desk.start_and_sync();
+    let draft = desk.send(&mei, "你好", "很高兴认识你。");
+    desk.until("it is sent", |desk| desk.store.draft(&draft).unwrap().state == DraftState::Sent);
+    desk.until("she has it", |_| her.uids("INBOX", "ALL").len() == 1);
+}

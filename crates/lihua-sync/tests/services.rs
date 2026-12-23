@@ -1,0 +1,176 @@
+//! Lihua with what only Gmail and QQ Mail do.
+
+mod support;
+
+use lihua_core::{DraftState, Place, store::Change};
+use support::{
+    Desk, MEI, id_of, letter, reply,
+    services::{ALL_MAIL, Imap, Service, TRASH},
+};
+
+fn desk(test: &str, service: Service) -> (Desk, Imap) {
+    let imap = Imap::new(service);
+    let mut desk = Desk::through(test, imap.at, imap.at);
+    desk.account.server.as_mut().unwrap().keeps_sent = service == Service::Gmail;
+    desk.store.update_account(&desk.account).unwrap();
+    (desk, imap)
+}
+
+#[test]
+fn gmail_has_every_message_once() {
+    let (mut desk, gmail) = desk("gmail", Service::Gmail);
+    gmail.put(&["INBOX"], &letter("1@pens.example", MEI, "Friday", "Hello"));
+    gmail.put(&[], &letter("2@pens.example", MEI, "Put away", "Hi"));
+    gmail.put(
+        &["[Gmail]/Sent Mail"],
+        &reply("3@lihua.example", "1@pens.example", "hua@lihua.example", "Re: Friday", "Yes"),
+    );
+    desk.start_and_sync();
+    assert_eq!(desk.about("Friday"), Some((Place::Inbox, true, 2)));
+    assert_eq!(desk.about("Put away"), Some((Place::Done, true, 1)));
+    assert_eq!(desk.threads().len(), 2);
+
+    // Done takes the inbox's label off, and undo puts it back.
+    let done = desk.act(Change::Done, "Friday");
+    desk.until_told();
+    let everything = ["Friday", "Put away", "Re: Friday"];
+    assert_eq!((gmail.subjects("INBOX"), gmail.subjects(ALL_MAIL)), (vec![], everything.map(String::from).to_vec()));
+    desk.undo(&done);
+    desk.until_told();
+    assert_eq!((gmail.subjects("INBOX").len(), gmail.subjects(ALL_MAIL).len()), (1, 3));
+
+    let thrown = desk.act(Change::Trash, "Friday");
+    desk.until_told();
+    assert_eq!((gmail.subjects(TRASH).len(), gmail.subjects(ALL_MAIL)), (2, vec!["Put away".into()]));
+    desk.undo(&thrown);
+    desk.until_told();
+    assert_eq!((gmail.subjects(TRASH).len(), gmail.subjects(ALL_MAIL).len()), (0, 3));
+
+    // Looking at everything again finds it as it is here.
+    let synced = desk.account().synced_at;
+    desk.refresh();
+    desk.until("another round is over", |desk| desk.account().synced_at > synced);
+    assert_eq!(desk.about("Friday"), Some((Place::Inbox, true, 2)));
+    assert_eq!(desk.threads().len(), 2);
+}
+
+#[test]
+fn gmail_may_show_new_mail_in_all_mail_first() {
+    let (mut desk, gmail) = desk("label", Service::Gmail);
+    gmail.put(&["INBOX"], &letter("1@pens.example", MEI, "Friday", "Hello"));
+    desk.start_and_sync();
+    gmail.deliver_when_all_mail_is_opened(&letter("2@pens.example", MEI, "Saturday", "Or Saturday?"));
+    desk.refresh();
+    desk.until("the user hears of it", |desk| desk.told() == 1);
+    assert_eq!(desk.about("Saturday"), Some((Place::Inbox, true, 1)));
+
+    // Gmail puts what is sent into Sent itself.
+    let draft = desk.send("mei@pens.example", "Sunday", "Or Sunday");
+    desk.until("it is sent", |desk| desk.store.draft(&draft).unwrap().state == DraftState::Sent);
+    gmail.put(&["[Gmail]/Sent Mail"], &desk.smtp.taken()[0]);
+    desk.refresh();
+    desk.until("it is found", |desk| {
+        let thread = desk.thread("Sunday").unwrap().id;
+        let message = desk.store.messages(&thread).unwrap().remove(0);
+        desk.store.locations(&message.id).unwrap().len() == 2
+    });
+    assert_eq!(desk.about("Sunday"), Some((Place::Done, false, 1)));
+    assert_eq!(gmail.commands("APPEND"), Vec::<String>::new());
+}
+
+#[test]
+fn a_message_gmail_cannot_hand_over_is_asked_for_again() {
+    let (mut desk, gmail) = desk("damaged", Service::Gmail);
+    gmail.put(&["INBOX"], &letter("1@pens.example", MEI, "Friday", "Hello"));
+    gmail.put_broken(&letter("2@pens.example", MEI, "Saturday", "Hello"));
+    gmail.put(&["INBOX"], &letter("3@pens.example", MEI, "Sunday", "Hello"));
+    desk.start_and_sync();
+    assert_eq!((desk.threads().len(), desk.account().error), (2, None));
+    // Another connection finds only that one to ask for.
+    desk.stop();
+    desk.start_and_sync();
+    assert_eq!((desk.threads().len(), desk.account().error), (2, None));
+    gmail.mend();
+    desk.refresh();
+    desk.until("it is here", |desk| desk.about("Saturday") == Some((Place::Inbox, true, 1)));
+
+    // Refusing everything, the server is in trouble, and the user is told.
+    gmail.is_down(true);
+    gmail.put(&["INBOX"], &letter("4@pens.example", MEI, "Monday", "Hello"));
+    desk.until("the user is told", |desk| desk.account().error.is_some_and(|e| e.contains("could not be FETCHed")));
+    gmail.is_down(false);
+    desk.refresh();
+    desk.until("all is well", |desk| desk.about("Monday").is_some() && desk.account().error.is_none());
+}
+
+#[test]
+fn qq_mail_gets_only_what_it_understands() {
+    let (mut desk, qq) = desk("qq", Service::QqMail);
+    for (i, subject) in ["One", "Two", "Three", "Four"].iter().enumerate() {
+        qq.put(&["INBOX"], &letter(&format!("{i}@pens.example"), MEI, subject, "Hi"));
+        qq.skip_uid("INBOX");
+    }
+    desk.start_and_sync();
+    assert_eq!(desk.threads().len(), 4);
+    desk.act_on(Change::Done, &["One", "Three"]);
+    desk.until_told();
+    assert_eq!(qq.subjects("INBOX"), ["Two", "Four"]);
+    assert_eq!(qq.subjects("&UXZO1mWHTvZZOQ-/Archive"), ["One", "Three"]);
+    assert_eq!(qq.commands("IDLE"), Vec::<String>::new());
+}
+
+#[test]
+fn qq_mail_counts_new_mail_before_it_hands_it_over() {
+    let (mut desk, qq) = desk("behind", Service::QqMail);
+    qq.put(&["INBOX"], &letter("1@pens.example", MEI, "Friday", "Hello"));
+    qq.put(&["INBOX"], &letter("2@pens.example", MEI, "Saturday", "Hello"));
+    desk.start_and_sync();
+    qq.put_hidden("INBOX", &letter("3@pens.example", MEI, "Sunday", "Hello"));
+    let synced = desk.account().synced_at;
+    desk.refresh();
+    desk.until("another round is over", |desk| desk.account().synced_at > synced);
+    assert_eq!((desk.threads().len(), desk.told()), (2, 0));
+    // What the user does meanwhile does not wait for it.
+    desk.act(Change::Done, "Friday");
+    desk.until_told();
+    assert_eq!(desk.about("Saturday"), Some((Place::Inbox, true, 1)));
+
+    qq.mend();
+    desk.refresh();
+    desk.until("it is here", |desk| desk.about("Sunday") == Some((Place::Inbox, true, 1)));
+    assert_eq!(desk.told(), 1);
+
+    // Nor is anything gone that it only counts.
+    qq.hide();
+    let synced = desk.account().synced_at;
+    desk.refresh();
+    desk.until("another round is over", |desk| desk.account().synced_at > synced);
+    assert_eq!(desk.about("Sunday"), Some((Place::Inbox, true, 1)));
+}
+
+#[test]
+fn qq_mail_renames_what_is_sent() {
+    let (mut desk, qq) = desk("renamed", Service::QqMail);
+    qq.put(&["INBOX"], &letter("1@pens.example", MEI, "Friday", "Hello"));
+    desk.start_and_sync();
+    let draft = desk.send("mei@pens.example", "Saturday", "Or Saturday?");
+    desk.until("it is sent", |desk| desk.store.draft(&draft).unwrap().state == DraftState::Sent);
+    let raw = desk.smtp.taken().remove(0);
+    let (mine, theirs) = (format!("Message-ID: <{}>", id_of(&raw)), "Message-ID: <tencent_1@qq.com>");
+    qq.put_hidden(
+        "Sent Messages",
+        &raw.replace(&mine, &format!("{theirs}\r\n{}", mine.replace("Message-ID", "X-OQ-MSGID"))),
+    );
+    let sent = lihua_core::now();
+    desk.until("it was looked for", |desk| desk.account().synced_at > Some(sent + 4_000));
+    assert!(!desk.all_filed(), "one more is counted there, and it may be this one");
+    qq.mend();
+    desk.refresh();
+    desk.until("it is known there", |desk| desk.all_filed());
+    assert_eq!(qq.commands("APPEND"), Vec::<String>::new());
+
+    // Mei knows it only by its other name.
+    qq.put(&["INBOX"], &reply("2@pens.example", "tencent_1@qq.com", MEI, "Re: Saturday", "Yes"));
+    desk.refresh();
+    desk.until("the answer is in the conversation", |desk| desk.about("Saturday") == Some((Place::Inbox, true, 2)));
+}
