@@ -11,7 +11,7 @@ use std::{
 
 use lihua_core::{Endpoint, Security};
 use rustls::{
-    ClientConfig,
+    CertificateError, ClientConfig, OtherError,
     crypto::{CryptoProvider, ring},
     pki_types::ServerName,
 };
@@ -122,7 +122,13 @@ pub fn tls(at: &Endpoint, error: &(dyn StdError + 'static)) -> Option<Error> {
     loop {
         match error.downcast_ref::<rustls::Error>() {
             Some(rustls::Error::InvalidCertificate(why)) => {
-                return Some(Error::Certificate(at.host.clone(), why.to_string()));
+                let why = match why {
+                    CertificateError::NotValidForName => "it is for another name".to_owned(),
+                    // The system's own words.
+                    CertificateError::Other(OtherError(said)) => said.to_string(),
+                    why => why.to_string(),
+                };
+                return Some(Error::Certificate(at.host.clone(), why));
             }
             Some(rustls::Error::InvalidMessage(_)) if at.security == Security::Tls => {
                 return Some(Error::Insecure(at.host.clone(), format!("port {} does not begin with TLS", at.port)));

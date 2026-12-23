@@ -2,13 +2,13 @@
 
 use std::time::Duration;
 
-use lihua_core::Unsubscribe;
+use lihua_core::{Endpoint, Security, Unsubscribe};
 use ureq::{
     Agent,
     tls::{RootCerts, TlsConfig},
 };
 
-use crate::net::{Error, Result, crypto};
+use crate::net::{self, Error, Result, crypto};
 
 /// What came of asking to be taken off a list.
 #[derive(Clone, Debug, PartialEq)]
@@ -48,12 +48,12 @@ pub fn unsubscribe(way: &Unsubscribe) -> Result<Unsubscribed> {
     match agent.post(url).send_form([("List-Unsubscribe", "One-Click")]) {
         Ok(response) if response.status().is_success() => Ok(Unsubscribed::Done),
         Ok(_) => by_hand(),
-        Err(e) => Err(Error::Lost(host(url).to_owned(), e.to_string())),
+        Err(e) => {
+            let host = url.split('/').nth(2).unwrap_or(url).to_owned();
+            let (at, e) = (Endpoint { host, port: 443, security: Security::Tls }, e.into_io());
+            Err(net::tls(&at, &e).unwrap_or_else(|| Error::Lost(at.host, e.to_string())))
+        }
     }
-}
-
-fn host(url: &str) -> &str {
-    url.split('/').nth(2).unwrap_or(url)
 }
 
 #[cfg(test)]
