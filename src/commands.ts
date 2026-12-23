@@ -6,7 +6,7 @@ import { askLater } from "./later";
 import { answer, compose, forward } from "./letters";
 import * as mail from "./mail";
 import { openOriginal, unsubscribe } from "./reader";
-import { activityOpen, openSettings } from "./windows";
+import { openSettings, signingIn } from "./windows";
 
 const pages: [mail.Page, IconName, string?][] = [
   ["inbox", "inbox", "1"],
@@ -17,6 +17,7 @@ const pages: [mail.Page, IconName, string?][] = [
   ["sent", "send"],
   ["spam", "octagon-alert"],
   ["trash", "trash-2"],
+  ["activity", "bot", "a"],
 ];
 
 /** English names beside the translated ones, so both find a command. */
@@ -54,7 +55,7 @@ export function commands(): Choice[] {
   add(app, "compose", t("compose"), "square-pen", () => compose(), "mod+n");
   add(app, "undo", t("undo"), "undo-2", () => mail.undo(), "z");
   if (mail.counts().inbox) add(app, "doneOlder", t("command.older"), "check-check", () => mail.finishOlder(14));
-  add(app, "activity", t("activity"), "bot", () => activityOpen.set(true), "a");
+  add(app, "addAccount", t("account.add…"), "plus", () => signingIn.set({ account: null }));
   add(app, "settings", t("settings…"), "settings", () => openSettings(), "mod+,");
 
   for (const [page, icon, shortcut] of pages) {

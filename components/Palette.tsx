@@ -1,8 +1,7 @@
 import { signal } from "nsh";
 import { t } from "nsh/i18n";
 import { commands } from "../src/commands";
-import { go, search, select } from "../src/mail";
-import { engine } from "../src/native";
+import { lookUp, reveal, search } from "../src/mail";
 import { senders } from "../src/text";
 import { paletteOpen } from "../src/windows";
 import { type Choice, Chooser, Panel } from "../ui/Panel";
@@ -29,16 +28,13 @@ function Commands(props: { onClose: () => void }) {
     const named = all.filter((command) =>
       [command.label, ...(command.keywords ?? [])].some((word) => word.toLowerCase().includes(wanted)),
     );
-    const letters = engine.search(wanted, null, 6).map((thread): Choice => ({
+    const letters = (lookUp(wanted, null, 6) ?? []).map((thread): Choice => ({
       id: thread.id,
       label: senders(thread),
       hint: thread.subject,
       icon: "mail",
       group: t("palette.letters"),
-      run: () => {
-        go(thread.place);
-        select(thread.id);
-      },
+      run: () => reveal(thread.id),
     }));
     const everywhere: Choice = {
       id: "search",

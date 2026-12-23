@@ -33,6 +33,16 @@ export type Person = { name: string; address: string };
 export type Endpoint = { host: string; port: number; security: "tls" | "starttls" | "plain" };
 export type Server = { username: string; imap: Endpoint; smtp: Endpoint; keepsSent: boolean };
 
+/** A mail service Lihua knows by the address. */
+export type Provider = {
+  name: string;
+  /** `null` when it lets apps in only through a sign-in page of its own. */
+  server: Server | null;
+  /** Where a password for one app is made, if the service wants that kind. */
+  passwordPage: string | null;
+};
+export type SignIn = { id: string | null; email: string; name: string; password: string; server: Server };
+
 export type Account = {
   id: string;
   email: string;
@@ -205,6 +215,9 @@ type Page = { view: View; account?: string | null; machines?: boolean; limit: nu
 
 const call = <T>(name: string, args: object = {}) => JSON.parse(Mail.call(JSON.stringify({ do: name, ...args }))) as T;
 
+const request = async <T>(name: string, args: object = {}) =>
+  JSON.parse(await Mail.request(JSON.stringify({ do: name, ...args }))) as T;
+
 /** The mail on this machine. Every call answers from the local store and throws a sentence the user can read. */
 export const engine = {
   open: () => call<Mailbox>("open"),
@@ -249,6 +262,16 @@ export const engine = {
   /** Reads a time as a person writes it: "tomorrow", "fri 15:00", "3d". */
   when: (text: string) => call<number>("when", { text }),
   refresh: () => call<null>("refresh"),
+
+  provider: (email: string) => call<Provider | null>("provider", { email }),
+  /** Looks for the servers of a domain Lihua does not know. */
+  findServer: (email: string) => request<Server | null>("findServer", { email }),
+  /** Tries the password, and keeps the account when the server takes it. */
+  signIn: (account: SignIn) => request<Mailbox>("signIn", { account }),
+  /** Fetches the rest of a message that was too large to take in at once. */
+  download: (message: string) => request<null>("download", { message }),
+  /** Leaves a mailing list; the address of a page when only that can do it. */
+  unsubscribe: (message: string) => request<{ page: string | null }>("unsubscribe", { message }),
 };
 
 export const listen = (happened: (event: Happened) => void) =>

@@ -1,9 +1,16 @@
 // What is open beside the mail itself.
 import { batch, signal } from "nsh";
+import { Window } from "nsh/desktop";
 import type { Account } from "./native";
 
-/** The drawer with what agents did. */
-export const activityOpen = signal(false);
+/** The app keeps running, and mail keeps coming, with its window closed. */
+export const mainOpen = signal(true);
+
+export function showMain() {
+  if (mainOpen()) Window.get("main")?.focus();
+  else mainOpen.set(true);
+}
+
 export const paletteOpen = signal(false);
 
 export type Section = "general" | "accounts" | "agents" | "shortcuts";

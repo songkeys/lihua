@@ -7,7 +7,7 @@ import { answer, compose, forward } from "./letters";
 import * as mail from "./mail";
 import type { Message, Thread } from "./native";
 import { openOriginal, unsubscribe } from "./reader";
-import { activityOpen, openSettings, paletteOpen } from "./windows";
+import { openSettings, paletteOpen } from "./windows";
 
 const line = { type: "separator" } as const;
 
@@ -86,7 +86,7 @@ export const menuBar = () =>
           line,
           { label: t("search"), shortcut: "mod+f", onSelect: () => mail.search("") },
           { label: t("palette"), shortcut: "mod+k", onSelect: () => paletteOpen.set(true) },
-          { label: t("activity"), checked: activityOpen(), onSelect: () => activityOpen.update((open) => !open) },
+          { label: t("page.activity"), checked: mail.page() === "activity", onSelect: () => mail.go("activity") },
           line,
           { role: "toggleFullScreen" },
         ],

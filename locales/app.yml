@@ -6,6 +6,7 @@ to: { en: "To %{names}", zh: "发给 %{names}" }
 unread: { en: Unread, zh: 未读 }
 undo: { en: Undo, zh: 撤销 }
 close: { en: Close, zh: 收起 }
+cancel: { en: Cancel, zh: 取消 }
 search: { en: Search, zh: 搜索 }
 compose: { en: New letter, zh: 写信 }
 palette: { en: Commands, zh: 命令 }
@@ -23,6 +24,7 @@ page.screener: { en: New senders, zh: 新发件人 }
 page.drafts: { en: Drafts, zh: 草稿 }
 page.sent: { en: Sent, zh: 已发送 }
 page.spam: { en: Spam, zh: 垃圾邮件 }
+page.activity: { en: What agents did, zh: Agent 做了什么 }
 page.trash: { en: Trash, zh: 废纸篓 }
 
 time.now: { en: just now, zh: 刚刚 }
@@ -30,6 +32,11 @@ time.today: { en: Today, zh: 今天 }
 time.yesterday: { en: Yesterday, zh: 昨天 }
 time.tomorrow: { en: Tomorrow, zh: 明天 }
 time.someday: { en: Someday, zh: 有空再说 }
+
+status.sample: { en: These letters are a sample. Try anything you like, zh: 这些信是示例，随便试 }
+status.fetching: { en: Fetching your mail…, zh: 正在收取邮件… }
+
+alert.code: { en: "Your code is %{code}. Press to copy it", zh: "验证码 %{code}，点按复制" }
 
 waiting.title: { en: "Waiting for you: %{count}", zh: "%{count} 封信等你点头" }
 waiting.to: { en: "To %{name}", zh: "给 %{name}" }
@@ -59,7 +66,7 @@ act.reply: { en: Reply, zh: 回复 }
 act.replyAll: { en: Reply All, zh: 回复全部 }
 act.forward: { en: Forward…, zh: 转发… }
 act.original: { en: Show Original, zh: 查看原样 }
-act.unsubscribe: { en: Unsubscribe…, zh: 退订… }
+act.unsubscribe: { en: Unsubscribe, zh: 退订 }
 act.copyText: { en: Copy Text, zh: 拷贝正文 }
 act.copyAddress: { en: Copy Address, zh: 拷贝地址 }
 
@@ -73,6 +80,7 @@ said.machines: { en: "%{count} done", zh: "%{count} 封处理完了" }
 said.welcome: { en: "%{name} can write to you", zh: "以后收 %{name} 的信" }
 said.block: { en: "%{name} is blocked", zh: "不再收 %{name} 的信" }
 said.copied: { en: "Copied %{code}", zh: "已复制 %{code}" }
+said.unsubscribed: { en: "%{name} will stop writing", zh: "已退订 %{name}" }
 said.sending: { en: Sending…, zh: 正在发出… }
 said.scheduled: { en: "Leaves %{time}", zh: "%{time}发出" }
 said.declined: { en: "Sent back to %{agent}", zh: "已退回给 %{agent}" }
@@ -87,6 +95,8 @@ later.weekend: { en: This weekend, zh: 周末 }
 later.week: { en: Next week, zh: 下周 }
 
 desk.unread: { en: "%{count} unread", zh: "%{count} 封未读" }
+desk.left: { en: "%{count} to deal with", zh: "还有 %{count} 封没处理" }
+desk.strangers: { en: "%{count} wrote for the first time", zh: "%{count} 位第一次来信" }
 desk.next: { en: Next, zh: 下一封 }
 desk.clear: { en: All done, zh: 都处理完了 }
 
@@ -151,8 +161,7 @@ palette.search: { en: "Search all mail for “%{text}”", zh: "在全部邮件�
 command.older: { en: Finish everything older than two weeks, zh: 两周以前的全部处理完 }
 said.older: { en: Older mail is done, zh: 旧邮件处理完了 }
 
-activity: { en: What agents did, zh: Agent 做了什么 }
-activity.empty: { en: "Nothing yet. What an agent does to your mail shows up here, and can be undone.", zh: 还没有。Agent 动过的邮件都会列在这里，都能撤销。 }
+empty.activity: { en: "Nothing yet. What an agent does to your mail shows up here, and can be undone.", zh: 还没有。Agent 动过的邮件都会列在这里，都能撤销。 }
 activity.more: { en: "and %{count} more", zh: "还有 %{count} 封" }
 activity.undone: { en: Undone, zh: 已撤销 }
 
@@ -238,6 +247,31 @@ account.color: { en: Color, zh: 颜色 }
 account.signature: { en: Signature, zh: 签名 }
 account.agents: { en: Agents may, zh: Agent 权限上限 }
 account.agents.note: { en: "At most this, for this account", zh: 对这个账户，最多到这一步 }
+
+signin.title: { en: Add an account, zh: 添加账户 }
+signin.again: { en: Sign in again, zh: 重新登录 }
+signin.again…: { en: Sign in again…, zh: 重新登录… }
+signin.email: { en: Email address, zh: 邮箱地址 }
+signin.password: { en: Password, zh: 密码 }
+signin.appPassword: { en: App password, zh: 应用专用密码 }
+signin.appPassword.note: { en: This service wants a password made for Lihua alone. The one you use on its website will not work here, zh: 这类邮箱要为 Lihua 单独生成一个密码（也叫授权码），网页登录密码在这里不能用 }
+signin.appPassword.make: { en: Make one…, zh: 去生成… }
+signin.name: { en: Your name, zh: 你的名字 }
+signin.server: { en: Server settings, zh: 服务器设置 }
+signin.imap: { en: Receiving (IMAP), zh: 收信（IMAP） }
+signin.smtp: { en: Sending (SMTP), zh: 发信（SMTP） }
+signin.username: { en: User name, zh: 用户名 }
+signin.host: { en: Server, zh: 服务器 }
+signin.port: { en: Port, zh: 端口 }
+signin.security: { en: Security, zh: 加密方式 }
+signin.plain: { en: None, zh: 不加密 }
+signin.unsupported: { en: This service lets apps in only through a sign-in page of its own. Lihua cannot do that yet, zh: 这家邮箱只允许应用通过它自己的登录页授权，Lihua 暂时还不支持 }
+signin.noServer: { en: The mail server for this address could not be found. Fill in its names; your mail service lists them on its help pages., zh: 没找到这个地址的邮件服务器，请手动填写。邮箱服务商的帮助页面里一般会写明。 }
+signin.looking: { en: Looking for the server…, zh: 正在查找服务器… }
+signin.checking: { en: Signing in…, zh: 正在登录… }
+signin.add: { en: Add Account, zh: 添加账户 }
+signin.go: { en: Sign In, zh: 登录 }
+signin.done: { en: "%{email} is here", zh: "%{email} 已添加" }
 
 keys.next: { en: Next, zh: 下一封 }
 keys.previous: { en: Previous, zh: 上一封 }

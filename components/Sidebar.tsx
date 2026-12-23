@@ -1,11 +1,12 @@
 import { Text, View } from "nsh";
 import { t } from "nsh/i18n";
 import { account, accounts, agents, counts, go, onlyAccount, page, type Page, query, settings } from "../src/mail";
-import { activityOpen, openSettings } from "../src/windows";
+import { openSettings } from "../src/windows";
 import { IconButton } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import type { IconName } from "../ui/icons";
 import { Tip } from "../ui/Tip";
+import { Status } from "./Status";
 
 const row =
   "h-[30px] flex-row items-center gap-2.5 rounded-[8px] px-2.5 transition-colors duration-120 hover:bg-glass-hover active:bg-glass-selected focus-visible:ring-2 focus-visible:ring-ring";
@@ -73,14 +74,15 @@ export function Sidebar() {
         </View>
       </If>
       <View class="flex-1" />
+      <Status />
       <View class="flex-row items-center gap-1">
         <View
           role="button"
           accessibilityLabel={t("agents")}
-          accessibilityState={{ selected: activityOpen() }}
-          onPress={() => activityOpen.update((open) => !open)}
-          tooltip={<Tip label={t("activity")} shortcut="a" />}
-          class={`${row} flex-1 ${activityOpen() ? "bg-glass-selected" : ""}`}
+          accessibilityState={{ selected: page() === "activity" }}
+          onPress={() => go("activity")}
+          tooltip={<Tip label={t("page.activity")} shortcut="a" />}
+          class={`${row} flex-1 ${page() === "activity" ? "bg-glass-selected hover:bg-glass-selected" : ""}`}
         >
           <Icon name="bot" class={settings().agents ? "tint-agent" : "tint-faint"} />
           <Text class="flex-1 text-sm text-foreground/85">{t("agents")}</Text>

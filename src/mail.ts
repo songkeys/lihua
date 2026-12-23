@@ -22,9 +22,8 @@ import {
   type View,
 } from "./native";
 import { day, daysAgo } from "./text";
-import { activityOpen } from "./windows";
 
-export type Page = View | "drafts";
+export type Page = View | "drafts" | "activity";
 
 /** What the list shows, top to bottom. */
 export type Row =
@@ -59,7 +58,7 @@ export const machinesOpen = signal(false);
 
 export const accounts = stored<Account[]>([]);
 export const agents = stored<Agent[]>([]);
-/** What agents did, newest first; read while it is on screen. */
+/** What agents did, newest first; read while its page is open. */
 export const activity = signal<Activity[]>([]);
 export const settings = stored<Settings>({
   agents: true,
@@ -77,6 +76,8 @@ export const counts = stored<Counts>({
   waiting: 0,
   outbox: 0,
 });
+/** How far the first look at each new account is. */
+export const fetching = signal<Record<string, { done: number; total: number }>>({});
 const threads = signal<Thread[]>([]);
 export const drafts = signal<Draft[]>([]);
 const limit = signal(PAGE);
@@ -134,6 +135,15 @@ function dated(threads: Thread[], at: (thread: Thread) => number | null) {
 
 const month = (at: number) => new Intl.DateTimeFormat(locale(), { month: "long", year: "numeric" }).format(new Date(at));
 
+/** Threads that match; `null` while the words cannot be read, such as `has:fil` on its way to `has:file`. */
+export function lookUp(text: string, within: string | null, most?: number) {
+  try {
+    return engine.search(text, within, most);
+  } catch {
+    return null;
+  }
+}
+
 /** Reads everything on screen again. The engine answers from its store, in a few milliseconds. */
 export function load() {
   if (!mailbox()) return;
@@ -145,10 +155,12 @@ export function load() {
     agents.set(engine.agents());
     counts.set(engine.counts(account()));
     drafts.set(keep(drafts(), engine.drafts()));
-    if (activityOpen()) activity.set(keep(activity(), engine.activity(true)));
-    if (text) threads.set(keep(threads(), engine.search(text, account())));
+    if (text) threads.set(keep(threads(), lookUp(text, account()) ?? threads()));
     else if (shown === "drafts") threads.set([]);
-    else threads.set(keep(threads(), engine.threads({ view: shown, account: account(), limit: limit() })));
+    else if (shown === "activity") {
+      activity.set(keep(activity(), engine.activity(true)));
+      threads.set([]);
+    } else threads.set(keep(threads(), engine.threads({ view: shown, account: account(), limit: limit() })));
     read(selected());
   });
 }
@@ -193,6 +205,15 @@ export function go(to: Page) {
     limit.set(PAGE);
     selected.set(null);
     load();
+  });
+}
+
+/** Opens a thread on the page it is on. */
+export function reveal(id: string) {
+  const { thread } = engine.thread(id);
+  batch(() => {
+    go(thread.place);
+    select(id);
   });
 }
 
@@ -348,16 +369,25 @@ const happened: ((event: Happened) => void)[] = [];
 /** Hears what the engine says beside "something changed". */
 export const onHappened = (heard: (event: Happened) => void) => void happened.push(heard);
 
+/** Shows the mailbox that is open now. */
+export function settled(open: Mailbox["mailbox"]) {
+  batch(() => {
+    mailbox.set(open);
+    account.set(null);
+    go("inbox");
+  });
+}
+
 export function start() {
   listen((event) => {
     if (event.type === "changed") load();
-    else for (const heard of happened) heard(event);
+    else if (event.type === "progress") {
+      const { [event.accountId]: _, ...others } = fetching();
+      const { done, total } = event;
+      fetching.set(done < total ? { ...others, [event.accountId]: { done, total } } : others);
+    } else for (const heard of happened) heard(event);
   });
-  mailbox.set(engine.open().mailbox);
-  load();
+  settled(engine.open().mailbox);
 }
 
-export function lookAround() {
-  mailbox.set(engine.openSample(locale().startsWith("zh")).mailbox);
-  load();
-}
+export const lookAround = () => settled(engine.openSample(locale().startsWith("zh")).mailbox);

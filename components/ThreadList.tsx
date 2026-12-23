@@ -5,6 +5,7 @@ import { compose } from "../src/letters";
 import { more, move, page, query, type Row, rows, search, selected } from "../src/mail";
 import { IconButton } from "../ui/Button";
 import { Icon } from "../ui/Icon";
+import { ActivityList } from "./ActivityList";
 import { DraftRow, FoldRow, Label, MachineRow, ThreadRow } from "./rows";
 import { Waiting } from "./Waiting";
 
@@ -20,21 +21,23 @@ export function ThreadList() {
   return (
     <View class="w-[372px] shrink-0 border-r border-border bg-list">
       <Header />
-      <List
-        ref={list}
-        each={rows()}
-        keyExtractor={(row) => row.id}
-        estimatedItemSize={76}
-        contentClass="px-2 pt-1 pb-4"
-        fadingEdgeLength={{ start: 10, end: 24 }}
-        class="flex-1"
-        header={<Waiting />}
-        empty={<Empty />}
-        onLoadMore={more}
-        accessibilityLabel={t(`page.${page()}`)}
-      >
-        {(row) => <Item row={row()} />}
-      </List>
+      <If when={page() !== "activity" || query() !== null} else={<ActivityList />}>
+        <List
+          ref={list}
+          each={rows()}
+          keyExtractor={(row) => row.id}
+          estimatedItemSize={76}
+          contentClass="px-2 pt-1 pb-4"
+          fadingEdgeLength={{ start: 10, end: 24 }}
+          class="flex-1"
+          header={<Waiting />}
+          empty={<Empty />}
+          onLoadMore={more}
+          accessibilityLabel={t(`page.${page()}`)}
+        >
+          {(row) => <Item row={row()} />}
+        </List>
+      </If>
     </View>
   );
 }

@@ -1,10 +1,10 @@
 // The keys. Plain letters rest while the user types.
 import { keymap } from "nsh";
 import { askLater, asking } from "./later";
-import { answer, close, forward, post, reply, send } from "./letters";
+import { answer, close, forward, openDraft, post, reply, send } from "./letters";
 import * as mail from "./mail";
 import { original } from "./reader";
-import { activityOpen, paletteOpen } from "./windows";
+import { paletteOpen } from "./windows";
 
 /** Sends what is being written, or gives the word an agent waits for. */
 function approve() {
@@ -14,13 +14,19 @@ function approve() {
   if (draft) post(draft.id);
 }
 
+/** Opens what the keys stopped at, where that takes more than stopping. */
+function open() {
+  if (mail.selected() === mail.FOLD) return mail.toggleMachines();
+  const draft = mail.drafts().find((d) => d.id === mail.selected());
+  if (draft) openDraft(draft);
+}
+
 /** Leaves the innermost thing that is open. */
 function back() {
   const letter = reply();
   if (letter) close(letter);
   else if (original()) original.set(null);
   else if (mail.query() !== null) mail.search(null);
-  else if (activityOpen()) activityOpen.set(false);
   else mail.select(null);
 }
 
@@ -44,9 +50,9 @@ export function bindKeys() {
     y: free(() => mail.page() === "screener" && mail.welcome()),
     n: free(() => mail.page() === "screener" && mail.block()),
     m: free(() => mail.toggleMachines()),
-    a: free(() => activityOpen.update((open) => !open)),
+    a: free(() => mail.go("activity")),
     backspace: free(() => mail.trash()),
-    enter: free(() => mail.selected() === mail.FOLD && mail.toggleMachines()),
+    enter: free(open),
     "1": free(() => mail.go("inbox")),
     "2": free(() => mail.go("later")),
     "3": free(() => mail.go("done")),

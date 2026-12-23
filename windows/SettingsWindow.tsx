@@ -318,7 +318,7 @@ const shortcuts: [string, TranslationKey][][] = [
     ["3", "page.done"],
     ["4", "page.screener"],
     ["m", "keys.machines"],
-    ["a", "activity"],
+    ["a", "page.activity"],
     ["/", "search"],
     ["mod+k", "palette"],
   ],

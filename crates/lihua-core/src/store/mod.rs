@@ -184,7 +184,7 @@ impl Store {
         Ok(self.db.query_row(
             "SELECT
                count(*) FILTER (WHERE place = 'inbox'),
-               count(*) FILTER (WHERE place = 'inbox' AND unread),
+               count(*) FILTER (WHERE place = 'inbox' AND unread AND (kind = 'person' OR pinned)),
                count(*) FILTER (WHERE place = 'later'),
                count(*) FILTER (WHERE place = 'screener'),
                (SELECT count(*) FROM drafts WHERE state = 'editing' AND account_id = ifnull(?1, account_id)),

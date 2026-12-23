@@ -238,12 +238,14 @@ export function Code(props: { code: string }) {
 export function DraftRow(props: { draft: Draft }) {
   const draft = () => props.draft;
   const names = () => draft().to.map(nameOf).join(", ") || t("draft.nobody");
+  const on = () => selected() === draft().id;
   return (
     <View
       role="button"
       accessibilityLabel={`${names()}, ${draft().subject}`}
+      accessibilityState={{ selected: on() }}
       onPress={() => openDraft(draft())}
-      class={`flex-row gap-3 px-3 py-2.5 ${surface}`}
+      class={`flex-row gap-3 px-3 py-2.5 ${surface} ${on() ? "bg-selected hover:bg-selected" : ""}`}
     >
       <Stamp name={names()} address={draft().to[0]?.address ?? ""} class="mt-0.5" />
       <View class="min-w-0 flex-1">
@@ -258,7 +260,7 @@ export function DraftRow(props: { draft: Draft }) {
           {draft().subject || t("draft.untitled")}
         </Text>
         <Text class={`truncate text-sm ${draft().error ? "text-destructive" : "text-faint"}`}>
-          {draft().error || draft().body || t("draft.empty")}
+          {draft().error || draft().body.replace(/\s+/g, " ") || t("draft.empty")}
         </Text>
       </View>
     </View>

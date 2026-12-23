@@ -1,10 +1,9 @@
 import { Scroll, Text, View } from "nsh";
 import { t } from "nsh/i18n";
-import { activity, select, undo } from "../src/mail";
+import { activity, select, selected, undo } from "../src/mail";
 import type { Activity, Verb } from "../src/native";
 import { ago } from "../src/text";
-import { activityOpen } from "../src/windows";
-import { Button, IconButton } from "../ui/Button";
+import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 
 type Batch = { id: string; items: Activity[] };
@@ -12,7 +11,11 @@ type Batch = { id: string; items: Activity[] };
 /** One command of an agent is one batch, however many letters it touched. */
 function batches(items: Activity[]): Batch[] {
   const out: Batch[] = [];
+  const offered = new Set<string | null>();
   for (const item of items) {
+    // Once a letter is sent or waits for a word, that an agent wrote it is no news.
+    if (item.verb === "ask" || item.verb === "send") offered.add(item.draftId);
+    else if (item.verb === "draft" && offered.has(item.draftId)) continue;
     const last = out.at(-1);
     if (last?.id === item.batch) last.items.push(item);
     else out.push({ id: item.batch, items: [item] });
@@ -23,30 +26,19 @@ function batches(items: Activity[]): Batch[] {
 const SHOWN = 4;
 
 /** What agents did, newest first, each with a way back. */
-export function ActivityDrawer() {
+export function ActivityList() {
   return (
-    <If when={activityOpen()}>
-      <View class="w-[340px] shrink-0 border-l border-border bg-list" role="group" accessibilityLabel={t("activity")}>
-        <View class="h-[52px] shrink-0 flex-row items-center pr-2.5 pl-5" desktop={{ windowDrag: true }}>
-          <Text class="flex-1 font-letter text-xl font-semibold text-foreground">{t("activity")}</Text>
-          <IconButton icon="x" label={t("close")} shortcut="a" onPress={() => activityOpen.set(false)} />
+    <Scroll class="flex-1" contentClass="px-5 pb-6" fadingEdgeLength={{ start: 10, end: 24 }}>
+      <Each of={batches(activity())} key={(batch) => batch.id}>
+        {(batch, index) => <BatchView batch={batch()} first={index() === 0} />}
+      </Each>
+      <If when={!activity().length}>
+        <View class="items-center gap-2 px-4 pt-24">
+          <Icon name="bot" class="size-6 tint-faint" />
+          <Text class="text-center text-sm text-faint">{t("empty.activity")}</Text>
         </View>
-        <Scroll class="flex-1" contentClass="px-5 pb-6" fadingEdgeLength={{ start: 10, end: 24 }}>
-          <Each
-            of={batches(activity())}
-            key={(batch) => batch.id}
-          >
-            {(batch, index) => <BatchView batch={batch()} first={index() === 0} />}
-          </Each>
-          <If when={!activity().length}>
-            <View class="items-center gap-2 px-4 pt-24">
-              <Icon name="bot" class="size-6 tint-faint" />
-              <Text class="text-center text-sm text-faint">{t("activity.empty")}</Text>
-            </View>
-          </If>
-        </Scroll>
-      </View>
-    </If>
+      </If>
+    </Scroll>
   );
 }
 
@@ -82,7 +74,7 @@ function BatchView(props: { batch: Batch; first: boolean }) {
               accessibilityLabel={item().subject}
               disabled={!item().threadId}
               onPress={() => select(item().threadId)}
-              class="h-7 flex-row items-center gap-2 rounded-[7px] px-2 hover:bg-hover active:bg-press"
+              class={`h-7 flex-row items-center gap-2 rounded-[7px] px-2 active:bg-press ${item().threadId && selected() === item().threadId ? "bg-selected" : "hover:bg-hover"}`}
             >
               <Text class="max-w-28 shrink-0 truncate text-xs text-foreground/85">{item().who}</Text>
               <Text class="flex-1 truncate text-xs text-faint">{item().subject}</Text>

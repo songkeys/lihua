@@ -414,6 +414,7 @@ pub struct Agent {
 #[serde(rename_all = "camelCase")]
 pub struct Counts {
     pub inbox: u32,
+    /// Letters from people not read yet; what machines send does not count.
     pub unread: u32,
     pub later: u32,
     pub screener: u32,

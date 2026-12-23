@@ -297,6 +297,8 @@ impl Store {
             View::Spam => ("t.place = 'spam'", "t.sort_at DESC"),
             View::Trash => ("t.place = 'trash'", "t.sort_at DESC"),
         };
+        // What the user sent is listed under the day they wrote it, whatever came back since.
+        let dated = if matches!(filter.view, View::Sent) { "sent_at" } else { "date" };
         all(
             &self.db,
             &format!(
@@ -305,7 +307,7 @@ impl Store {
                  ORDER BY {order} LIMIT ?4 OFFSET ?5"
             ),
             params![filter.account_id, filter.machines, filter.unread, filter.limit, filter.offset],
-            read,
+            |row| Ok(Thread { date: row.get(dated)?, ..read(row)? }),
         )
     }
 

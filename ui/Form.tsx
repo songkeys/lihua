@@ -33,6 +33,19 @@ export function Setting(props: { label: string; note?: string; lead?: JSX.Elemen
   );
 }
 
+/** A field under its name, for forms. */
+export function Labeled(props: { label: string; note?: string; children: JSX.Element }) {
+  return (
+    <View>
+      <View class="mb-1.5 flex-row items-center gap-2">
+        <Text class="flex-1 text-sm font-medium text-foreground">{props.label}</Text>
+        <Text class="text-xs text-faint">{props.note ?? ""}</Text>
+      </View>
+      {props.children}
+    </View>
+  );
+}
+
 /** A line of text to fill in. */
 export function Field(props: {
   label: string;
@@ -41,10 +54,13 @@ export function Field(props: {
   placeholder?: string;
   masked?: boolean;
   multiline?: boolean;
+  large?: boolean;
+  disabled?: boolean;
   autoFocus?: boolean;
   onSubmit?: () => void;
   class?: string;
 }) {
+  const size = () => (props.multiline ? "min-h-16 py-1.5 text-sm" : props.large ? "h-9 text-[14px]" : "h-7 text-sm");
   return (
     <Input
       accessibilityLabel={props.label}
@@ -54,9 +70,10 @@ export function Field(props: {
       placeholder={props.placeholder}
       masked={props.masked}
       multiline={props.multiline}
+      disabled={props.disabled}
       autoFocus={props.autoFocus}
       autoCorrect={false}
-      class={`rounded-[8px] border border-input bg-card px-2.5 text-sm text-foreground placeholder:text-faint focus:ring-2 focus:ring-ring ${props.multiline ? "min-h-16 py-1.5" : "h-7"} ${props.class ?? ""}`}
+      class={`rounded-[8px] border border-input bg-card px-2.5 text-foreground placeholder:text-faint focus:ring-2 focus:ring-ring disabled:opacity-60 ${size()} ${props.class ?? ""}`}
     />
   );
 }
