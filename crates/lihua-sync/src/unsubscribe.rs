@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use lihua_core::{Endpoint, Security, Unsubscribe};
+use lihua_core::{Endpoint, Level, Message, Security, Store, Unsubscribe, store::Actor};
 use ureq::{
     Agent,
     tls::{RootCerts, TlsConfig},
@@ -20,13 +20,28 @@ pub enum Unsubscribed {
     Mail(String),
 }
 
+/// Takes the user off the list a message came through, the way the message
+/// says, and writes that down.
+pub fn unsubscribe(store: &mut Store, actor: &Actor, message: &Message, reason: Option<&str>) -> Result<Unsubscribed> {
+    store.check(actor, Level::Triage, Some(&message.account_id))?;
+    let way = message.unsubscribe.as_ref().ok_or_else(no_way)?;
+    // The sample asks nobody anything.
+    let real = store.account(&message.account_id)?.server.is_some();
+    let answer = if real { ask(way)? } else { Unsubscribed::Done };
+    store.unsubscribed(actor, message, reason)?;
+    Ok(answer)
+}
+
+fn no_way() -> Error {
+    lihua_core::Error::Refused("this message does not say how to unsubscribe".into()).into()
+}
+
 /// Asks the sender to stop, with the one request that takes (RFC 8058), or
 /// says what the user has to do instead.
-pub fn unsubscribe(way: &Unsubscribe) -> Result<Unsubscribed> {
+fn ask(way: &Unsubscribe) -> Result<Unsubscribed> {
     let by_hand = || {
         let page = way.url.clone().map(Unsubscribed::Page);
-        page.or_else(|| way.mailto.clone().map(Unsubscribed::Mail))
-            .ok_or_else(|| lihua_core::Error::Refused("this message does not say how to unsubscribe".into()).into())
+        page.or_else(|| way.mailto.clone().map(Unsubscribed::Mail)).ok_or_else(no_way)
     };
     let Some(url) = way.url.as_deref().filter(|_| way.one_click) else { return by_hand() };
     let tls = TlsConfig::builder()
@@ -68,8 +83,8 @@ mod tests {
             one_click: false,
         };
         let (page, mail) = ("https://news.example/out", "mailto:out@news.example");
-        assert_eq!(unsubscribe(&way(Some(page), Some(mail))).unwrap(), Unsubscribed::Page(page.into()));
-        assert_eq!(unsubscribe(&way(None, Some(mail))).unwrap(), Unsubscribed::Mail(mail.into()));
-        assert!(unsubscribe(&way(None, None)).is_err());
+        assert_eq!(ask(&way(Some(page), Some(mail))).unwrap(), Unsubscribed::Page(page.into()));
+        assert_eq!(ask(&way(None, Some(mail))).unwrap(), Unsubscribed::Mail(mail.into()));
+        assert!(ask(&way(None, None)).is_err());
     }
 }

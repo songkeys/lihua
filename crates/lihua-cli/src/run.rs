@@ -350,17 +350,11 @@ pub fn sort(session: &mut Session, who: &str, kind: Kind) -> Result {
 
 pub fn unsubscribe(session: &mut Session, id: &str, reason: Option<&str>) -> Result {
     let messages = session.messages(id)?;
-    let way = messages.iter().rev().find_map(|message| Some((message, message.unsubscribe.as_ref()?)));
-    let Some((message, way)) = way else {
+    let Some(message) = messages.iter().rfind(|message| message.unsubscribe.is_some()) else {
         return refuse("this mail does not say how to unsubscribe; `lihua block` keeps it out of the inbox");
     };
-    session.store.check(&session.actor, Level::Triage, Some(&message.account_id))?;
     let who = message.from.display();
-    // The sample asks nobody anything.
-    let real = session.store.account(&message.account_id)?.server.is_some();
-    let answer = if real { lihua_sync::unsubscribe(way)? } else { Unsubscribed::Done };
-    session.store.unsubscribed(&session.actor, message, reason)?;
-    let (text, open) = match answer {
+    let (text, open) = match lihua_sync::unsubscribe(&mut session.store, &session.actor, message, reason)? {
         Unsubscribed::Done => (format!("{who} was asked to stop writing"), None),
         Unsubscribed::Page(url) => (format!("{who} wants it done on this page: {url}"), Some(url)),
         Unsubscribed::Mail(url) => (format!("{who} wants a letter to this address: {url}"), Some(url)),

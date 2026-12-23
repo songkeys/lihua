@@ -14,11 +14,11 @@ use std::{
 };
 
 use lihua_core::{
-    DraftState, Place, Role, Store, mime,
+    DraftState, Level, Message, Place, Role, Server, Store, Verb, mime,
     store::{Actor, Change},
 };
-use lihua_sync::{Engine, Event, flush};
-use support::{MEI, letter, send};
+use lihua_sync::{Engine, Event, Unsubscribed, flush, unsubscribe};
+use support::{MEI, letter, plain, send};
 
 /// A mailbox with one letter in it: the store, the account and the conversation.
 fn mailbox(dir: &Path) -> (Store, String, String) {
@@ -84,4 +84,34 @@ fn one_engine_at_a_time_looks_after_a_store() {
     later(&mut store, &thread);
     until("it is back again", || store.thread(&thread).unwrap().place == Place::Inbox);
     until("the second says so", || said_second.load(Ordering::Relaxed) > 0);
+}
+
+#[test]
+fn only_a_real_mailbox_asks_to_be_taken_off_a_list() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(dir.path()).unwrap();
+    let page = "https://news.example/out";
+    let way = format!("List-Unsubscribe: <{page}>\r\nSubject:");
+    let news = letter("1@news.example", "News <news@news.example>", "This week", "Hello").replace("Subject:", &way);
+    let news = mime::read(news.as_bytes(), lihua_core::now(), false).unwrap();
+    let mut newsletter = |name: &str, server: Option<Server>| -> Message {
+        let account = store.add_account(name, "Li Hua", name, server).unwrap().id;
+        let arrived = store.arrive(&account, Role::Inbox, None, false, true, &news).unwrap();
+        store.message(&arrived.message_id).unwrap()
+    };
+    let nowhere = plain("127.0.0.1:1".parse().unwrap());
+    let server = Server { username: "hua".into(), imap: nowhere.clone(), smtp: nowhere, keeps_sent: false };
+    let (sample, real) = (newsletter("sample@lihua.example", None), newsletter("hua@lihua.example", Some(server)));
+
+    let mut leave = |actor: &Actor, message| unsubscribe(&mut store, actor, message, Some("too many"));
+    assert_eq!(leave(&Actor::User, &sample).unwrap(), Unsubscribed::Done);
+    assert_eq!(leave(&Actor::User, &real).unwrap(), Unsubscribed::Page(page.into()));
+    let log = store.activity(false, 5).unwrap();
+    assert!(log.len() == 2 && log.iter().all(|it| it.verb == Verb::Unsubscribe), "{log:?}");
+    assert_eq!(log[0].reason.as_deref(), Some("too many"));
+
+    let mut account = store.account(&real.account_id).unwrap();
+    account.agent_level = Level::Read;
+    store.update_account(&account).unwrap();
+    assert!(unsubscribe(&mut store, &Actor::Agent("codex".into()), &real, None).is_err());
 }

@@ -313,14 +313,7 @@ fn problem(error: &CheckError) -> Value {
 fn unsubscribe(dir: PathBuf, id: &str) -> lihua_sync::Result<Value> {
     let mut store = Store::open(dir)?;
     let message = store.message(id)?;
-    let real = store.account(&message.account_id)?.server.is_some();
-    let answer = match &message.unsubscribe {
-        // The sample asks nobody anything.
-        Some(way) if real => lihua_sync::unsubscribe(way)?,
-        _ => Unsubscribed::Done,
-    };
-    store.unsubscribed(&Actor::User, &message, None)?;
-    let page = match answer {
+    let page = match lihua_sync::unsubscribe(&mut store, &Actor::User, &message, None)? {
         Unsubscribed::Done => None,
         Unsubscribed::Page(url) | Unsubscribed::Mail(url) => Some(url),
     };
