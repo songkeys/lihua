@@ -64,7 +64,7 @@ export function Chooser(props: {
       }
       searchBarClass="border-b border-border px-[18px]"
       searchClass={`${props.title ? "h-10" : "h-[52px]"} text-[16px] text-foreground placeholder:text-faint`}
-      listClass="max-h-[372px] p-2"
+      listClass="max-h-[346px] p-2"
       groupClass="px-2.5 pt-2.5 pb-1 text-xs font-medium text-faint"
       separatorClass="h-1"
       itemClass="h-9 rounded-[9px] px-2.5 focus:bg-selected active:bg-press disabled:opacity-40"

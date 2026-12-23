@@ -100,7 +100,7 @@ desk.unread: { en: "%{count} unread", zh: "%{count} 封未读" }
 desk.left: { en: "%{count} to deal with", zh: "还有 %{count} 封没处理" }
 desk.strangers: { en: "%{count} wrote for the first time", zh: "%{count} 位第一次来信" }
 desk.agents: { en: "Agents handled %{count} letters today", zh: "Agent 今天经手 %{count} 封信" }
-desk.drafts: { en: "%{count} on the desk", zh: "%{count} 封还没寄出" }
+desk.drafts: { en: "%{count} not sent yet", zh: "%{count} 封还没寄出" }
 desk.next: { en: Next, zh: 下一封 }
 desk.clear: { en: All done, zh: 都处理完了 }
 

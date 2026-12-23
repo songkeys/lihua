@@ -2,7 +2,7 @@
 
 use lihua_core::{
     DraftFile, DraftKind, DraftState, Kind, Level, Person, Place, Role, Store, mime,
-    store::{Actor, Change, Filter, Sending, ServerChange, Standing, ThreadRef, Want, Write},
+    store::{Actor, Change, Filter, Sending, ServerChange, Standing, ThreadRef, View, Want, Write},
 };
 
 const DAY: i64 = 24 * 3_600_000;
@@ -320,6 +320,12 @@ fn what_is_sent_joins_its_conversation() {
     let copy = mime::read(&outgoing.raw, lihua_core::now(), false).unwrap();
     assert!(!mail.store.arrive(&mail.account, Role::Sent, None, true, false, &copy).unwrap().fresh);
     assert_eq!(mail.store.contacts("me", 5).unwrap()[0].sent, 1);
+
+    // Among what was sent it keeps the user's own words, whatever comes back.
+    mail.clock = lihua_core::now();
+    mail.receive("2", "Mei <mei@pens.example>", "1", "See you there");
+    let sent = mail.store.threads(&Filter { view: View::Sent, limit: 5, ..Filter::default() }).unwrap();
+    assert_eq!((sent[0].count, sent[0].snippet.as_str()), (3, "Yes! At noon"));
 }
 
 #[test]

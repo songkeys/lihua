@@ -303,12 +303,20 @@ impl Store {
             View::Spam => ("t.place = 'spam'", "t.sort_at DESC"),
             View::Trash => ("t.place = 'trash'", "t.sort_at DESC"),
         };
-        // What the user sent is listed under the day they wrote it, whatever came back since.
-        let dated = if matches!(filter.view, View::Sent) { "sent_at" } else { "date" };
+        // What the user sent is listed with their own words and the day they wrote them, whatever came back since.
+        let (dated, opening, sent) = match filter.view {
+            View::Sent => (
+                "sent_at",
+                "sent_snippet",
+                ", (SELECT snippet FROM messages m WHERE m.thread_id = t.id AND outgoing ORDER BY m.date DESC LIMIT 1)
+                   AS sent_snippet",
+            ),
+            _ => ("date", "snippet", ""),
+        };
         all(
             &self.db,
             &format!(
-                "SELECT {COLUMNS} FROM threads t WHERE {condition} AND t.account_id = ifnull(?1, t.account_id)
+                "SELECT {COLUMNS}{sent} FROM threads t WHERE {condition} AND t.account_id = ifnull(?1, t.account_id)
                    AND (?2 IS NULL OR (t.kind <> 'person') = ?2) AND (NOT ?3 OR t.unread)
                    AND (NOT ?6 OR {OPEN_TO_AGENTS})
                  ORDER BY {order} LIMIT ?4 OFFSET ?5"
@@ -321,7 +329,7 @@ impl Store {
                 filter.offset,
                 filter.actor.agent().is_some()
             ],
-            |row| Ok(Thread { date: row.get(dated)?, ..read(row)? }),
+            |row| Ok(Thread { date: row.get(dated)?, snippet: row.get(opening)?, ..read(row)? }),
         )
     }
 

@@ -1,4 +1,3 @@
-import type { JSX } from "nsh";
 import { Text, View } from "nsh";
 import { Menu } from "nsh/desktop";
 import { t } from "nsh/i18n";
@@ -47,10 +46,19 @@ function AccountDot(props: { id: string }) {
 }
 
 /** What can be done to a row without opening it, over its corner while the pointer is there. */
-function Quick(props: { children: JSX.Element }) {
+function Quick(props: { thread: Thread; later?: boolean }) {
+  const thread = () => props.thread;
   return (
     <View class="absolute top-1.5 right-1.5 hidden flex-row gap-0.5 rounded-[9px] bg-popover-solid p-0.5 shadow-md ring-1 ring-border group-hover:flex">
-      {props.children}
+      <If
+        when={thread().place === "inbox" || thread().place === "later"}
+        else={<IconButton small icon="inbox" label={t("act.inbox")} onPress={() => toInbox(thread().id)} />}
+      >
+        <If when={props.later}>
+          <IconButton small icon="clock" label={t("act.later")} shortcut="h" onPress={() => askLater(thread().id)} />
+        </If>
+        <IconButton small icon="check" label={t("act.done")} shortcut="e" onPress={() => finish(thread().id)} />
+      </If>
     </View>
   );
 }
@@ -128,15 +136,7 @@ export function ThreadRow(props: { thread: Thread; at: string }) {
         </If>
       </View>
       <If when={page() !== "screener"}>
-        <Quick>
-          <If
-            when={thread().place === "inbox" || thread().place === "later"}
-            else={<IconButton small icon="inbox" label={t("act.inbox")} onPress={() => toInbox(thread().id)} />}
-          >
-            <IconButton small icon="clock" label={t("act.later")} shortcut="h" onPress={() => askLater(thread().id)} />
-            <IconButton small icon="check" label={t("act.done")} shortcut="e" onPress={() => finish(thread().id)} />
-          </If>
-        </Quick>
+        <Quick thread={thread()} later />
       </If>
     </View>
   );
@@ -206,9 +206,7 @@ export function MachineRow(props: { thread: Thread; at: string }) {
         else={
           <>
             <Text class="text-xs text-faint transition-opacity duration-120 group-hover:opacity-0">{props.at}</Text>
-            <Quick>
-              <IconButton small icon="check" label={t("act.done")} shortcut="e" onPress={() => finish(thread().id)} />
-            </Quick>
+            <Quick thread={thread()} />
           </>
         }
       >
