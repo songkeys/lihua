@@ -98,6 +98,7 @@ impl Change {
 /// What the user, an agent or the server decides about a conversation. The
 /// activity log keeps it from before and after each change.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct State {
     pub place: Place,
     pub later_until: Option<i64>,
@@ -244,7 +245,7 @@ pub(super) fn refresh_from(db: &Connection, address: &str) -> Result<()> {
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, rename_all = "camelCase")]
 pub(super) struct Recipients {
     pub to: Vec<Person>,
     #[serde(skip_serializing_if = "Vec::is_empty")]

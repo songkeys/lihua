@@ -88,6 +88,11 @@ impl Store {
         Ok(self.db.pragma_query_value(None, "data_version", |row| row.get(0))?)
     }
 
+    /// Grows with every row this connection writes.
+    pub fn total_changes(&self) -> u64 {
+        self.db.total_changes()
+    }
+
     fn write<T>(&mut self, work: impl FnOnce(&Transaction) -> Result<T>) -> Result<T> {
         let tx = self.db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let result = work(&tx)?;

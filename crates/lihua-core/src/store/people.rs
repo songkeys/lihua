@@ -26,6 +26,7 @@ impl Standing {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Contact {
     pub address: String,
     pub name: String,

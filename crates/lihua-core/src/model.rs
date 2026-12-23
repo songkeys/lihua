@@ -209,6 +209,7 @@ pub struct Endpoint {
 
 /// How to reach an account's mail. The password is in the system's keychain.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Server {
     pub username: String,
     pub imap: Endpoint,
@@ -218,6 +219,7 @@ pub struct Server {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Account {
     pub id: String,
     pub email: String,
@@ -239,6 +241,7 @@ pub struct Account {
 
 /// What there is to know about a conversation, in one line.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Note {
     pub text: String,
     /// Who wrote it, if not the user.
@@ -248,6 +251,7 @@ pub struct Note {
 
 /// A conversation as a list shows it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Thread {
     pub id: String,
     pub account_id: String,
@@ -278,6 +282,7 @@ pub struct Thread {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Attachment {
     pub id: String,
     pub message_id: String,
@@ -293,6 +298,7 @@ pub struct Attachment {
 
 /// How a newsletter lets go (RFC 2369, RFC 8058).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Unsubscribe {
     pub url: Option<String>,
     pub mailto: Option<String>,
@@ -301,6 +307,7 @@ pub struct Unsubscribe {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Message {
     pub id: String,
     pub thread_id: String,
@@ -335,6 +342,7 @@ pub struct Message {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DraftFile {
     pub name: String,
     pub path: String,
@@ -342,6 +350,7 @@ pub struct DraftFile {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Draft {
     pub id: String,
     pub account_id: String,
@@ -371,6 +380,7 @@ pub struct Draft {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Activity {
     pub id: String,
     /// The command it was part of; undoing the batch undoes them all.
@@ -390,6 +400,7 @@ pub struct Activity {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Agent {
     pub name: String,
     pub level: Level,
@@ -400,6 +411,7 @@ pub struct Agent {
 
 /// The numbers beside the sidebar's items.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Counts {
     pub inbox: u32,
     pub unread: u32,
@@ -413,7 +425,7 @@ pub struct Counts {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, rename_all = "camelCase")]
 pub struct Settings {
     /// Off stops every agent at once.
     pub agents: bool,

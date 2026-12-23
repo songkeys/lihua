@@ -13,6 +13,7 @@ const AGENT_DELAY: i64 = 60_000;
 
 /// What a draft says and to whom.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Write {
     pub account_id: String,
     pub kind: DraftKind,
