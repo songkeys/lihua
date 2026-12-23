@@ -359,6 +359,7 @@ impl Store {
                 code: r.get("code")?,
                 snippet: r.get("snippet")?,
                 text: r.get("text")?,
+                history: r.get("history")?,
                 html: r.get("html")?,
                 unread: r.get("unread")?,
                 outgoing: r.get("outgoing")?,

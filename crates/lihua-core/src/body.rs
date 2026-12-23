@@ -13,6 +13,8 @@ use std::{borrow::Cow, collections::HashSet, fmt::Write as _};
 use dom_query::{Document as Dom, NodeRef};
 use linkify::{LinkFinder, LinkKind};
 
+use crate::Message;
+
 const BOLD: u8 = 1;
 const ITALIC: u8 = 2;
 const STRIKE: u8 = 4;
@@ -66,6 +68,17 @@ impl Document {
             document.split_history(start, end);
         }
         document
+    }
+
+    /// The body of a message that is here.
+    pub fn of(message: &Message) -> Document {
+        match &message.html {
+            Some(html) => Document::from_html(html),
+            None => {
+                let blocks = |text: &str| text_blocks(&text.lines().collect::<Vec<_>>());
+                Document { blocks: blocks(&message.text), history: blocks(&message.history), ..Document::default() }
+            }
+        }
     }
 
     pub fn from_text(text: &str) -> Document {

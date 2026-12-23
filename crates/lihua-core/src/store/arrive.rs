@@ -128,9 +128,9 @@ fn write_message(
     let (unread, outgoing) = flags.unwrap_or_default();
     db.prepare_cached(
         "INSERT INTO messages (id, thread_id, account_id, rfc_id, refs, from_name, from_address, recipients, subject, date,
-           kind, code, snippet, text, html, unsubscribe, unread, outgoing, partial)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
-         ON CONFLICT (id) DO UPDATE SET kind = ?11, code = ?12, snippet = ?13, text = ?14, html = ?15, partial = ?19",
+           kind, code, snippet, text, history, html, unsubscribe, unread, outgoing, partial)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)
+         ON CONFLICT (id) DO UPDATE SET kind = ?11, code = ?12, snippet = ?13, text = ?14, history = ?15, html = ?16, partial = ?20",
     )?
     .execute(params![
         id,
@@ -146,8 +146,8 @@ fn write_message(
         mail.kind,
         mail.code,
         mail.snippet,
-        // An agent reads what the author wrote; the quoted part is in the messages before it.
         mail.text,
+        mail.history,
         mail.html,
         mail.unsubscribe.as_ref().map(to_json).transpose()?,
         unread,

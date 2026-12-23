@@ -27,19 +27,18 @@ pub fn compose(draft: &Draft, account: &Account, original: Option<&Message>) -> 
         html.push_str(&format!("<p class=\"lihua_signature\" style=\"color:#777\">{}</p>", lines(signature)));
     }
     if let Some(message) = original {
-        let document = match &message.html {
-            Some(html) => Document::from_html(html),
-            None => Document::from_text(&message.text),
-        };
+        // With what it quotes itself, for whoever joins the conversation here.
+        let document = Document::of(message);
+        let whole = [document.text(), document.history_text()].join("\n\n");
         let (intro, quote_text) = match draft.kind {
-            DraftKind::Forward => (forward_intro(message), document.text()),
+            DraftKind::Forward => (forward_intro(message), whole.trim_end().to_owned()),
             _ => {
-                let quoted: Vec<_> = document.text().lines().map(|l| format!("> {l}").trim_end().to_owned()).collect();
+                let quoted: Vec<_> = whole.trim_end().lines().map(|l| format!("> {l}").trim_end().to_owned()).collect();
                 (format!("On {}, {} wrote:", date(message.date), message.from), quoted.join("\n"))
             }
         };
         text.push_str(&format!("\n\n{intro}\n{quote_text}"));
-        let quote_html = document.html();
+        let quote_html = document.html() + &document.history_html();
         // The class is what makes other clients fold it away.
         html.push_str(&match draft.kind {
             DraftKind::Forward => format!("<br><div class=\"gmail_quote\">{}<br><br>{quote_html}</div>", lines(&intro)),

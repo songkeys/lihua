@@ -70,7 +70,9 @@ CREATE TABLE messages (
   kind TEXT NOT NULL,
   code TEXT,
   snippet TEXT NOT NULL,
+  -- what its author wrote, and the earlier mail quoted under it
   text TEXT NOT NULL,
+  history TEXT NOT NULL,
   html TEXT,
   unsubscribe TEXT,
   unread INTEGER NOT NULL,

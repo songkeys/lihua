@@ -322,8 +322,11 @@ pub struct Message {
     pub kind: Kind,
     pub code: Option<String>,
     pub snippet: String,
-    /// The message as plain text.
+    /// What its author wrote, as plain text.
     pub text: String,
+    /// The earlier mail quoted under it. Most of it is in the messages before.
+    #[serde(skip)]
+    pub history: String,
     /// The sender's HTML, as it came. Never show it as it is: see `body`.
     #[serde(skip)]
     pub html: Option<String>,

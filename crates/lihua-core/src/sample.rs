@@ -98,10 +98,11 @@ impl<'a> Letter<'a> {
         ago: i64,
         body: &'a str,
     ) -> Letter<'a> {
+        let name = PEOPLE.iter().find(|person| person.1 == to).map_or("Li Hua", |person| person.0);
         Letter {
             id,
             from,
-            to: vec![("Li Hua", to)],
+            to: vec![(name, to)],
             subject,
             ago,
             body,
@@ -125,6 +126,7 @@ const AMARA: (&str, &str) = ("Amara Okafor", "amara@signsandplaces.example");
 const YANG: (&str, &str) = ("周扬", "zhouyang@hutong.example");
 const AUNT: (&str, &str) = ("小姨", "xiaoyi@family.example");
 const CHEN: (&str, &str) = ("陈师傅", "chen@fangdong.example");
+const PEOPLE: [(&str, &str); 9] = [TOM, LESLIE, PETER, MEI, JONAS, AMARA, YANG, AUNT, CHEN];
 
 impl Sample<'_> {
     fn put(&mut self, letter: Letter) -> Result<String> {
