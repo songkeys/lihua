@@ -29,7 +29,7 @@ const MARKS: [(u8, &str); 5] =
 enum Inline {
     Text { text: String, marks: u8, link: Option<String> },
     Break,
-    Image { source: String, alt: String },
+    Image { source: String, alt: String, link: Option<String> },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -547,7 +547,7 @@ impl Reader {
         let alt = node.attr("alt").map(|a| a.trim().to_owned()).unwrap_or_default();
         if source.starts_with("cid:") {
             self.settle_breaks();
-            self.line.push(Inline::Image { source: source.to_string(), alt });
+            self.line.push(Inline::Image { source: source.to_string(), alt, link: self.link.clone() });
             self.fresh = false;
         } else if source.starts_with("http") && !is_within(node, 2.0) {
             self.remote_images = true;
@@ -952,8 +952,14 @@ fn inline_html(out: &mut String, line: &[Inline]) {
     for inline in line {
         match inline {
             Inline::Break => out.push_str("<br>"),
-            Inline::Image { source, alt } => {
+            Inline::Image { source, alt, link } => {
+                if let Some(link) = link {
+                    let _ = write!(out, "<a href=\"{}\">", escape(link));
+                }
                 let _ = write!(out, "<img src=\"{}\" alt=\"{}\">", escape(source), escape(alt));
+                if link.is_some() {
+                    out.push_str("</a>");
+                }
             }
             Inline::Text { text, marks, link } => {
                 if let Some(link) = link {
@@ -1119,6 +1125,15 @@ mod tests {
         assert_eq!(
             html("<table border=1><tr><th>Day</th><th>City</th></tr><tr><td>Mon</td><td>Lima</td></tr></table>"),
             "<table><tr><th>Day</th><th>City</th></tr><tr><td>Mon</td><td>Lima</td></tr></table>"
+        );
+    }
+
+    #[test]
+    fn a_picture_keeps_its_link() {
+        assert_eq!(
+            html("<img src='cid:cat' alt='A cat'><p><a href='https://a.example'><img src='cid:logo'></a></p>"),
+            "<p><img src=\"cid:cat\" alt=\"A cat\"></p>\
+             <p><a href=\"https://a.example\"><img src=\"cid:logo\" alt=\"\"></a></p>"
         );
     }
 

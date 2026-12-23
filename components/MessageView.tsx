@@ -2,11 +2,12 @@ import { signal, Text, View } from "nsh";
 import { TextView } from "nsh/base";
 import { Menu } from "nsh/desktop";
 import { t } from "nsh/i18n";
+import { openPicture } from "../src/files";
 import { answer } from "../src/letters";
 import { messageItems } from "../src/menus";
 import { engine, type Message, type Person } from "../src/native";
 import { openLink, openOriginal } from "../src/reader";
-import { fullDate, moment, nameOf } from "../src/text";
+import { fullDate, moment, nameOf, spaced } from "../src/text";
 import { accounts } from "../src/mail";
 import { Button, IconButton } from "../ui/Button";
 import { Tip } from "../ui/Tip";
@@ -77,7 +78,7 @@ export function MessageView(props: { message: Message; first: boolean; open: boo
           <If when={props.open} else={<Text class="truncate text-sm text-faint">{message().snippet}</Text>}>
             <View onPress={() => details.update((on) => !on)} class="self-start">
               <Text class={`text-xs text-faint ${details() ? "line-clamp-6" : "truncate"}`}>
-                {t("to", { names: to() })}
+                {spaced(t("to", { names: to() }))}
               </Text>
             </View>
           </If>
@@ -106,7 +107,13 @@ export function MessageView(props: { message: Message; first: boolean; open: boo
       <If when={props.open}>
         <View class="pb-6">
           <If when={message().html} else={<Blank message={message()} />}>
-            <TextView html={message().html} classes={lettering} selectable onLinkPress={(e) => openLink(e.url)} />
+            <TextView
+              html={message().html}
+              classes={lettering}
+              selectable
+              onLinkPress={(e) => openLink(e.url)}
+              onImagePress={(e) => openPicture(message(), e.image.src)}
+            />
           </If>
           <If when={message().history}>
             <View
@@ -129,6 +136,7 @@ export function MessageView(props: { message: Message; first: boolean; open: boo
                 classes={{ ...lettering, root: "gap-[13px] text-base text-muted-foreground" }}
                 selectable
                 onLinkPress={(e) => openLink(e.url)}
+                onImagePress={(e) => openPicture(message(), e.image.src)}
                 class="mt-4"
               />
             </If>

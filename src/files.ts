@@ -6,7 +6,7 @@ import { t } from "nsh/i18n";
 import { exists, mkdir, stat, writeFile } from "fs/promises";
 import { fileURLToPath } from "url";
 import { complain, toast } from "../ui/Toast";
-import { type Attachment, type DraftFile, engine } from "./native";
+import { type Attachment, type DraftFile, engine, type Message } from "./native";
 
 export function copyCode(code: string) {
   void Clipboard.writeText(code);
@@ -31,6 +31,12 @@ export function openAttachment(file: Attachment) {
     if (!(await exists(copy))) engine.saveFile(file.id, copy);
     await openPath(copy);
   });
+}
+
+/** Opens a picture that stands in a letter, by the address it is shown from. */
+export function openPicture(message: Message, url: string) {
+  const file = url.startsWith("file:") && message.attachments.find(({ path }) => path === fileURLToPath(url));
+  if (file) openAttachment(file);
 }
 
 const saveFile = (file: Attachment) =>
