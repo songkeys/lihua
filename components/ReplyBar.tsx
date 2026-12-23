@@ -1,8 +1,9 @@
 import { Text, View } from "nsh";
 import { t } from "nsh/i18n";
 import { answer, forward, reply } from "../src/letters";
+import { drafts } from "../src/mail";
 import type { Conversation } from "../src/native";
-import { nameOf } from "../src/text";
+import { nameOf, spaced } from "../src/text";
 import { IconButton } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { Composer } from "./Composer";
@@ -14,6 +15,9 @@ export function ReplyBar(props: { open: Conversation }) {
     const message = to();
     return message !== undefined && message.to.length + message.cc.length > 1;
   };
+  /** What was begun and left waits here, not for the list to show it. */
+  const begun = () =>
+    drafts().find((d) => d.threadId === props.open.thread.id && d.kind === "reply" && d.state === "editing");
   return (
     <If
       when={reply()}
@@ -28,9 +32,21 @@ export function ReplyBar(props: { open: Conversation }) {
                 class="h-full flex-1 flex-row items-center gap-2.5 rounded-l-[12px] pl-3.5"
               >
                 <Icon name="reply" />
-                <Text class="truncate flex-1 text-sm text-faint">
-                  {t("reply.to", { name: to() ? nameOf(to()!.from) : "" })}
-                </Text>
+                <If
+                  when={begun()}
+                  else={
+                    <Text class="truncate flex-1 text-sm text-faint">
+                      {spaced(t("reply.to", { name: to() ? nameOf(to()!.from) : "" }))}
+                    </Text>
+                  }
+                >
+                  {(draft) => (
+                    <Text class="truncate flex-1 text-sm text-muted-foreground">
+                      <Text class="font-medium text-primary">{t("draft")}</Text>
+                      {`  ${draft().body.replace(/\s+/g, " ")}`}
+                    </Text>
+                  )}
+                </If>
               </View>
               <If when={many()}>
                 <IconButton

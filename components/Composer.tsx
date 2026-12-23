@@ -81,9 +81,9 @@ export function LetterActions(props: { letter: Letter; asking?: Signal<Asking | 
   );
 }
 
-/** The user's own ending, shown where it will be. */
-export function Signature(props: { letter: Letter }) {
-  const signature = () => accountOf(props.letter.accountId())?.signature.trim();
+/** The ending an account puts under its letters, shown where it will be. */
+export function Signature(props: { of: string }) {
+  const signature = () => accountOf(props.of)?.signature.trim();
   return (
     <If when={signature()}>
       <Text class="pt-3.5 text-sm text-faint">{signature()}</Text>

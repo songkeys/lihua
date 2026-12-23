@@ -42,11 +42,26 @@ export type Provider = {
   passwordPage: string | null;
 };
 export type SignIn = { id: string | null; email: string; name: string; password: string; server: Server };
-/** Why signing in did not work. `text` says it in English, for the kinds without a translation. */
+/** What went wrong with a mail server. */
 export type Problem = {
-  kind: "unknown" | "unreachable" | "certificate" | "password" | "noPasswords" | "other";
-  host: string;
+  kind:
+    | "unknown"
+    | "unreachable"
+    | "lost"
+    | "certificate"
+    | "insecure"
+    | "password"
+    | "noPasswords"
+    | "noPassword"
+    | "keychain"
+    | "refused"
+    | "hidden"
+    | "interrupted"
+    | "other";
+  host: string | null;
+  /** The server's own words. */
   said: string | null;
+  /** The same in English, as the command line says it. */
   text: string;
 };
 
@@ -60,7 +75,7 @@ export type Account = {
   agentLevel: Level;
   server: Server | null;
   syncedAt: number | null;
-  error: string | null;
+  error: Problem | null;
 };
 
 export type Note = { text: string; agent: string | null; at: number };
@@ -153,7 +168,7 @@ export type Draft = Write & {
   agent: string | null;
   reason: string | null;
   feedback: string | null;
-  error: string | null;
+  error: Problem | null;
   updatedAt: number;
 };
 
@@ -218,7 +233,7 @@ export type Happened =
   | { type: "arrived"; threadId: string; messageId: string }
   | { type: "progress"; accountId: string; done: number; total: number }
   | { type: "sent"; draftId: string; threadId: string | null }
-  | { type: "notSent"; draftId: string; error: string };
+  | { type: "notSent"; draftId: string; error: Problem };
 
 type Page = { view: View; account?: string | null; machines?: boolean; limit: number; offset?: number };
 

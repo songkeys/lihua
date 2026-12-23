@@ -1,7 +1,7 @@
 // How the app writes times, names and sizes.
 import { locale } from "nsh";
 import { t } from "nsh/i18n";
-import type { Person, Thread } from "./native";
+import type { Person, Problem, Thread } from "./native";
 
 const DAY = 86_400_000;
 
@@ -15,9 +15,11 @@ const write = (at: number, options: Intl.DateTimeFormatOptions) =>
 
 export const clock = (at: number) => write(at, { hour: "numeric", minute: "2-digit" });
 
-/** The day, as short as it can be told apart from others. */
-export function day(at: number) {
+/** The day, as short as it can be told apart from others. Inside a sentence, tomorrow has no capital. */
+export function day(at: number, inside = false) {
   const ago = daysAgo(at);
+  if (inside && Math.abs(ago) < 2)
+    return new Intl.RelativeTimeFormat(locale(), { numeric: "auto" }).format(-ago, "day");
   if (ago === 0) return t("time.today");
   if (ago === 1) return t("time.yesterday");
   if (ago === -1) return t("time.tomorrow");
@@ -33,7 +35,7 @@ export const month = (at: number) => write(at, { month: "long", year: "numeric" 
 export const when = (at: number) => (daysAgo(at) === 0 ? clock(at) : day(at));
 
 /** When something happened, for the page of it: always with the time. */
-export const moment = (at: number) => `${day(at)} ${clock(at)}`;
+export const moment = (at: number, inside?: boolean) => `${day(at, inside)} ${clock(at)}`;
 
 export const fullDay = (at: number) => write(at, { year: "numeric", month: "long", day: "numeric" });
 
@@ -59,6 +61,9 @@ export function size(bytes: number) {
   return `${bytes < 10 && step > 1 ? bytes.toFixed(1) : Math.round(bytes)} ${units[step]}`;
 }
 
+/** A sentence with a name in it: Chinese puts a space next to Latin words, but none between its own. */
+export const spaced = (text: string) => text.replace(/(?<=\p{Script=Han}) (?=\p{Script=Han})/gu, "");
+
 export const nameOf = (person: Person) => person.name || person.address;
 
 const given = (name: string) => (/^[\p{Script=Latin}'’.-]+ /u.test(name) ? name.split(" ")[0] : name);
@@ -66,7 +71,7 @@ const given = (name: string) => (/^[\p{Script=Latin}'’.-]+ /u.test(name) ? nam
 /** Who a thread is with: "Tom Whitfield", "Tom, Leslie", "Tom, Leslie, Peter +2". */
 export function senders(thread: Thread) {
   const others = thread.senders.filter((name) => name);
-  if (!others.length) return t("to", { names: people(thread.recipients) });
+  if (!others.length) return spaced(t("to", { names: people(thread.recipients) }));
   return people(others);
 }
 
@@ -77,3 +82,16 @@ const people = (names: string[]) =>
 
 /** The one letter that stands for a name. */
 export const initial = (name: string) => (name.match(/[\p{L}\p{N}]/u)?.[0] ?? "·").toUpperCase();
+
+/** What went wrong with a mail server, as the user would say it. */
+export const explain = (problem: Problem) =>
+  problem.kind === "other"
+    ? problem.text
+    : t(`problem.${problem.kind}`, { host: problem.host ?? "", said: problem.said ?? "" });
+
+/** Whether it is only that there is no connection now. Lihua tries again by itself. */
+export const offline = ({ kind }: Problem) => kind === "unknown" || kind === "unreachable" || kind === "lost";
+
+/** The same for an account that has worked: its settings are right, so no connection is nobody's mistake. */
+export const trouble = (problem: Problem) =>
+  offline(problem) ? t("status.offline", { host: problem.host ?? "" }) : explain(problem);

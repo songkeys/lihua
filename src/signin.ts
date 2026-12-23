@@ -3,7 +3,8 @@ import { computed, signal } from "nsh";
 import { t } from "nsh/i18n";
 import { toast } from "../ui/Toast";
 import { settled } from "./mail";
-import { type Account, engine, type Problem, type Provider, type Server } from "./native";
+import { type Account, engine, type Provider, type Server } from "./native";
+import { explain } from "./text";
 import { signingIn } from "./windows";
 
 const blank = (email: string): Server => ({
@@ -12,11 +13,6 @@ const blank = (email: string): Server => ({
   smtp: { host: "", port: 465, security: "tls" },
   keepsSent: false,
 });
-
-const said = (problem: Problem) =>
-  problem.kind === "other"
-    ? problem.text
-    : t(`signin.problem.${problem.kind}`, { host: problem.host, said: problem.said ?? "" });
 
 /** Everything the window shows, for a new account or for one whose password was refused. */
 export function signInForm(account: Account | null) {
@@ -86,7 +82,7 @@ export function signInForm(account: Account | null) {
       password: provider()?.passwordPage ? password().replace(/\s/g, "") : password(),
       server: server()!,
     });
-    if (problem) return error.set(said(problem));
+    if (problem) return error.set(explain(problem));
     settled(mailbox);
     signingIn.set(null);
     toast(t("signin.done", { email: address() }));

@@ -11,10 +11,10 @@ import check from "../assets/icons/check.svg";
 import checkCheck from "../assets/icons/check-check.svg";
 import chevronDown from "../assets/icons/chevron-down.svg";
 import chevronRight from "../assets/icons/chevron-right.svg";
-import chevronUp from "../assets/icons/chevron-up.svg";
 import circleAlert from "../assets/icons/circle-alert.svg";
 import circleCheck from "../assets/icons/circle-check.svg";
 import clock from "../assets/icons/clock.svg";
+import cloudOff from "../assets/icons/cloud-off.svg";
 import copy from "../assets/icons/copy.svg";
 import download from "../assets/icons/download.svg";
 import ellipsis from "../assets/icons/ellipsis.svg";
@@ -24,7 +24,6 @@ import file from "../assets/icons/file.svg";
 import fileArchive from "../assets/icons/file-archive.svg";
 import filePen from "../assets/icons/file-pen.svg";
 import fileText from "../assets/icons/file-text.svg";
-import folderOpen from "../assets/icons/folder-open.svg";
 import forward from "../assets/icons/forward.svg";
 import history from "../assets/icons/history.svg";
 import image from "../assets/icons/image.svg";
@@ -37,7 +36,6 @@ import link from "../assets/icons/link.svg";
 import list from "../assets/icons/list.svg";
 import listOrdered from "../assets/icons/list-ordered.svg";
 import mail from "../assets/icons/mail.svg";
-import mailOpen from "../assets/icons/mail-open.svg";
 import mailX from "../assets/icons/mail-x.svg";
 import moon from "../assets/icons/moon.svg";
 import newspaper from "../assets/icons/newspaper.svg";
@@ -47,7 +45,6 @@ import pencil from "../assets/icons/pencil.svg";
 import pin from "../assets/icons/pin.svg";
 import pinOff from "../assets/icons/pin-off.svg";
 import plus from "../assets/icons/plus.svg";
-import refreshCw from "../assets/icons/refresh-cw.svg";
 import reply from "../assets/icons/reply.svg";
 import replyAll from "../assets/icons/reply-all.svg";
 import search from "../assets/icons/search.svg";
@@ -63,8 +60,6 @@ import terminal from "../assets/icons/terminal.svg";
 import textQuote from "../assets/icons/text-quote.svg";
 import trash2 from "../assets/icons/trash-2.svg";
 import undo2 from "../assets/icons/undo-2.svg";
-import userRound from "../assets/icons/user-round.svg";
-import userRoundCheck from "../assets/icons/user-round-check.svg";
 import userRoundPlus from "../assets/icons/user-round-plus.svg";
 import x from "../assets/icons/x.svg";
 
@@ -81,10 +76,10 @@ export const icons = {
   "check-check": checkCheck,
   "chevron-down": chevronDown,
   "chevron-right": chevronRight,
-  "chevron-up": chevronUp,
   "circle-alert": circleAlert,
   "circle-check": circleCheck,
   clock,
+  "cloud-off": cloudOff,
   copy,
   download,
   ellipsis,
@@ -94,7 +89,6 @@ export const icons = {
   "file-archive": fileArchive,
   "file-pen": filePen,
   "file-text": fileText,
-  "folder-open": folderOpen,
   forward,
   history,
   image,
@@ -107,7 +101,6 @@ export const icons = {
   list,
   "list-ordered": listOrdered,
   mail,
-  "mail-open": mailOpen,
   "mail-x": mailX,
   moon,
   newspaper,
@@ -117,7 +110,6 @@ export const icons = {
   pin,
   "pin-off": pinOff,
   plus,
-  "refresh-cw": refreshCw,
   reply,
   "reply-all": replyAll,
   search,
@@ -133,8 +125,6 @@ export const icons = {
   "text-quote": textQuote,
   "trash-2": trash2,
   "undo-2": undo2,
-  "user-round": userRound,
-  "user-round-check": userRoundCheck,
   "user-round-plus": userRoundPlus,
   x,
 };

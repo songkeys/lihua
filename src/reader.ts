@@ -5,7 +5,7 @@ import { complain, toast } from "../ui/Toast";
 import { composeTo } from "./letters";
 import { settings } from "./mail";
 import { engine, type Message } from "./native";
-import { nameOf } from "./text";
+import { nameOf, spaced } from "./text";
 
 /** The message shown as its sender laid it out, and whether its pictures may come from the sender's server. */
 export const original = signal<string | null>(null);
@@ -28,7 +28,7 @@ export async function unsubscribe(message: Message) {
     if (page?.startsWith("mailto:"))
       composeTo(page, { accountId: message.accountId, subject: "unsubscribe", body: "unsubscribe" });
     else if (page) openLink(page);
-    else toast(t("said.unsubscribed", { name: nameOf(message.from) }));
+    else toast(spaced(t("said.unsubscribed", { name: nameOf(message.from) })));
   } catch (error) {
     complain((error as Error).message);
   }

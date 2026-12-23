@@ -1,7 +1,7 @@
 import { Text, View } from "nsh";
 import { t } from "nsh/i18n";
 import { page, query, select, waiting } from "../src/mail";
-import { nameOf } from "../src/text";
+import { nameOf, spaced } from "../src/text";
 import { Icon } from "../ui/Icon";
 
 /** Letters agents wrote that go nowhere without the user's word. There only when there are some. */
@@ -18,12 +18,12 @@ export function Waiting() {
               <View
                 role="button"
                 accessibilityLabel={draft().subject}
-                onPress={() => select(draft().threadId, draft().id)}
+                onPress={() => select(draft().threadId ?? draft().id, draft().id)}
                 class="h-8 flex-row items-center gap-2 rounded-[8px] px-2 hover:bg-agent-soft active:bg-agent-soft"
               >
                 <Icon name="bot" class="size-3.5 tint-agent" />
                 <Text class="truncate shrink text-sm text-foreground">
-                  {t("waiting.to", { name: draft().to.map(nameOf).join(", ") })}
+                  {spaced(t("waiting.to", { name: draft().to.map(nameOf).join(", ") }))}
                 </Text>
                 <Text class="truncate flex-1 text-sm text-muted-foreground">{draft().subject}</Text>
                 <Icon name="chevron-right" class="size-3.5 tint-faint" />

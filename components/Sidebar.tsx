@@ -1,5 +1,6 @@
 import { Text, View } from "nsh";
 import { t } from "nsh/i18n";
+import { stuck } from "../src/letters";
 import {
   account,
   accounts,
@@ -29,6 +30,7 @@ function Item(props: {
   label: string;
   count?: number;
   strong?: boolean;
+  bad?: boolean;
   shortcut?: string;
 }) {
   const on = () => page() === props.page && query() === null;
@@ -44,7 +46,9 @@ function Item(props: {
       <Icon name={props.icon} class={on() ? "tint-foreground" : ""} />
       <Text class={`flex-1 text-sm ${on() ? "font-medium text-foreground" : "text-foreground/85"}`}>{props.label}</Text>
       <If when={props.count}>
-        <Text class={`text-xs ${props.strong ? "font-medium text-foreground" : "text-muted-foreground"}`}>
+        <Text
+          class={`text-xs ${props.bad ? "font-medium text-destructive" : props.strong ? "font-medium text-foreground" : "text-muted-foreground"}`}
+        >
           {props.count}
         </Text>
       </If>
@@ -72,7 +76,13 @@ export function Sidebar() {
             shortcut="4"
           />
         </If>
-        <Item page="drafts" icon="file-pen" label={t("page.drafts")} count={unfinished().length} />
+        <Item
+          page="drafts"
+          icon="file-pen"
+          label={t("page.drafts")}
+          count={unfinished().length}
+          bad={unfinished().some(stuck)}
+        />
         <Item page="sent" icon="send" label={t("page.sent")} />
       </View>
       <If when={accounts().length > 1}>

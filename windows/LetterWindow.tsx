@@ -88,7 +88,7 @@ function Paper(props: { letter: Letter }) {
       </View>
       <Scroll class="flex-1" contentClass="min-h-full px-6 py-4">
         <Writing letter={letter} autoFocus={letter.to().length > 0} />
-        <Signature letter={letter} />
+        <Signature of={letter.accountId()} />
         {/* The rest of the page is the letter's too. */}
         <View class="min-h-10 flex-1 cursor-text" focusable={false} onPress={() => letter.editor.focus()} />
       </Scroll>

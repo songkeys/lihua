@@ -4,6 +4,7 @@ import { batch, type Signal, signal } from "nsh";
 import {
   command,
   createRichEditor,
+  focus,
   HardBreak,
   link,
   markdown,
@@ -14,8 +15,22 @@ import {
 import { t } from "nsh/i18n";
 import { complain } from "../ui/Toast";
 import { type Draft, type DraftFile, engine, type Message, type Person, type Write } from "./native";
-import { account, accounts, conversation, load, offer, onHappened, put, select, settings, thrown } from "./mail";
-import { moment } from "./text";
+import {
+  account,
+  accounts,
+  attempt,
+  conversation,
+  load,
+  offer,
+  onHappened,
+  put,
+  select,
+  selected,
+  settings,
+  sought,
+  thrown,
+} from "./mail";
+import { explain, moment } from "./text";
 
 export type Letter = {
   kind: Write["kind"];
@@ -47,8 +62,8 @@ export const reply = () => replies().find((letter) => letter.threadId === conver
 export const letters = signal<Letter[]>([]);
 
 /** Offers what Markdown can say, since that is how drafts are kept. */
-const editing = (body: string) =>
-  createRichEditor({
+function editing(body: string) {
+  const editor = createRichEditor({
     content: body,
     format: "markdown",
     extensions: [
@@ -70,6 +85,10 @@ const editing = (body: string) =>
     ],
     plugins: [link({ defaultProtocol: "https" }), markdown()],
   });
+  // An unfinished letter goes on where it stopped.
+  editor.run(focus("end"));
+  return editor;
+}
 
 function letter(from: Write | Draft, threadId: string | null = null): Letter {
   const made: Letter = {
@@ -140,13 +159,8 @@ export function close(letter: Letter) {
   load();
 }
 
-/** Throws a letter away: out of sight now, for good once nobody took it back. */
-export function discard(letter: Letter) {
-  save(letter);
-  const id = letter.id();
-  const place = letters().includes(letter) ? letters : replies;
-  drop(letter);
-  if (!id) return;
+/** Throws a draft away: out of sight now, for good once nobody took it back. */
+function throwAway(id: string, takeBack: () => void) {
   const lasts = 6000;
   const gone = setTimeout(() => engine.discard(id), lasts);
   thrown.add(id);
@@ -156,13 +170,35 @@ export function discard(letter: Letter) {
     () => {
       clearTimeout(gone);
       thrown.delete(id);
-      place.set([...place(), letter]);
-      load();
-      if (letter.threadId) select(letter.threadId);
+      batch(takeBack);
     },
     lasts,
   );
 }
+
+export function discard(letter: Letter) {
+  save(letter);
+  const id = letter.id();
+  const place = letters().includes(letter) ? letters : replies;
+  drop(letter);
+  if (!id) return;
+  throwAway(id, () => {
+    place.set([...place(), letter]);
+    load();
+    if (letter.threadId) select(letter.threadId);
+  });
+}
+
+export const discardDraft = (draft: Draft) =>
+  attempt(() => {
+    const planned = draft.state === "queued";
+    if (planned) engine.unsend(draft.id);
+    throwAway(draft.id, () => {
+      if (planned) engine.send(draft.id, draft.sendAt);
+      load();
+      select(conversation()?.thread.id ?? draft.id);
+    });
+  });
 
 /** Whether it says something to someone. */
 export const ready = (letter: Letter) =>
@@ -187,14 +223,17 @@ export function send(letter: Letter, how?: Sending) {
 export function post(id: string, { at, done }: Sending = {}) {
   engine.send(id, at ?? null);
   const filed = done ? put({ to: "done" }) : null;
-  load();
+  batch(() => {
+    load();
+    sought.set(id);
+  });
   const back = () => {
     const draft = engine.unsend(id);
     if (filed) engine.undo(filed);
     load();
-    openDraft(draft);
+    write(draft);
   };
-  if (at) offer(t("said.scheduled", { time: moment(at) }), back);
+  if (at) offer(t("said.scheduled", { time: moment(at, true) }), back);
   else if (settings().undoSendSeconds) offer(t("said.sending"), back, settings().undoSendSeconds * 1000 - 300);
 }
 
@@ -206,8 +245,25 @@ export function popOut(letter: Letter) {
   });
 }
 
-/** Opens a draft where it belongs: under its conversation, or in a window. */
-export function openDraft(draft: Draft) {
+/** Whether a draft did not get through and waits for the user. */
+export const stuck = (draft: Draft) => draft.state === "failed" || draft.state === "unsure";
+
+/** Whether it is on its way, or about to be. One that waits for its time or for a connection is not. */
+export const sending = (draft: Draft) =>
+  draft.state === "sending" || (draft.state === "queued" && !draft.error && draft.sendAt! - Date.now() < 60_000);
+
+/** Whether it is out of the user's hands. */
+export const sentOff = (draft: Draft) => draft.state === "queued" || draft.state === "sending" || stuck(draft);
+
+/** Sends what was to leave later. */
+export const sendNow = ({ id }: Draft) =>
+  attempt(() => {
+    engine.unsend(id);
+    post(id);
+  });
+
+/** Opens the writer on a draft: under its conversation, or in a window. */
+function write(draft: Draft) {
   if (letters().some((open) => open.id() === draft.id)) return;
   if (draft.kind === "reply" && draft.threadId) {
     select(draft.threadId);
@@ -216,6 +272,12 @@ export function openDraft(draft: Draft) {
     }
   } else letters.set([...letters(), letter(draft)]);
 }
+
+/** Opens a draft where it is written. One that was sent off is only shown, with what can be done about it. */
+export const openDraft = (draft: Draft) => (sentOff(draft) ? select(draft.id) : write(draft));
+
+/** Takes a draft into the user's hands, wherever it stood. */
+export const edit = (draft: Draft) => attempt(() => write(draft.state === "queued" ? engine.unsend(draft.id) : draft));
 
 const last = () => conversation()?.messages.findLast((message) => !message.outgoing) ?? conversation()?.messages.at(-1);
 
@@ -240,24 +302,36 @@ export function compose(start: Partial<Write> = {}) {
 
 /** Starts the letter a `mailto:` link asks for. */
 export function composeTo(link: string, start: Partial<Write> = {}) {
-  const { pathname, searchParams } = new URL(link);
-  const people = (list: string) =>
-    list
+  // A plus is a plus there, not a space as on the web.
+  const fields = new URLSearchParams(link.replace(/^mailto:([^?]*)\??/i, "to=$1&").replaceAll("+", "%2B"));
+  const asked = (field: string) =>
+    [...fields]
+      .filter(([name]) => name.toLowerCase() === field)
+      .map(([, value]) => value)
+      .join(",");
+  const people = (field: string) =>
+    asked(field)
       .split(",")
-      .map((address) => ({ name: "", address: decodeURIComponent(address).trim() }))
+      .map((address) => ({ name: "", address: address.trim() }))
       .filter((person) => person.address);
+  // Plain text, line by line, as Markdown.
+  const body = asked("body")
+    .replace(/[\\`*_~[<]/g, "\\$&")
+    .replace(/\r?\n/g, "  \n");
   compose({
     ...start,
-    to: people(pathname),
-    cc: people(searchParams.get("cc") ?? ""),
-    subject: searchParams.get("subject") ?? start.subject ?? "",
-    body: searchParams.get("body") ?? start.body ?? "",
+    to: people("to"),
+    cc: people("cc"),
+    subject: asked("subject") || start.subject || "",
+    body: body || start.body || "",
   });
 }
 
 onHappened((event) => {
+  // The letter stays in view as what it has become.
+  if (event.type === "sent" && selected() === event.draftId) select(event.threadId);
   if (event.type === "notSent") {
     load();
-    complain(event.error);
+    complain(explain(event.error));
   }
 });

@@ -21,7 +21,7 @@ const handled = () =>
 export function Desk() {
   const clear = () => page() === "inbox" && query() === null && rows().length === 0;
   // Letters being written and what agents did are not worked through one by one.
-  const worked = () => page() !== "drafts" && page() !== "activity";
+  const worked = () => rows().length > 0 && page() !== "drafts" && page() !== "activity";
   const left = () => {
     if (query() !== null) return "";
     const say = (key: "strangers" | "agents" | "drafts" | "unread" | "left", count: number) =>

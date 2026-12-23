@@ -34,6 +34,8 @@ time.tomorrow: { en: Tomorrow, zh: 明天 }
 time.someday: { en: Someday, zh: 有空再说 }
 
 status.sample: { en: These letters are a sample. Try anything you like, zh: 这些信是示例，随便试 }
+status.offline: { en: "No connection to %{host}. Lihua keeps trying.", zh: "连不上 %{host}，Lihua 会一直重试。" }
+status.again: { en: Try Now, zh: 现在重试 }
 status.fetching: { en: Fetching your mail…, zh: 正在收取邮件… }
 
 alert.code: { en: "Your code is %{code}. Press to copy it", zh: "验证码 %{code}，点按复制" }
@@ -41,6 +43,7 @@ alert.code: { en: "Your code is %{code}. Press to copy it", zh: "验证码 %{cod
 waiting.title: { en: "Waiting for you: %{count}", zh: "%{count} 封信等你点头" }
 waiting.to: { en: "To %{name}", zh: "给 %{name}" }
 
+several: { en: "%{count} selected", zh: "选了 %{count} 封" }
 machines: { en: "%{count} from machines", zh: "%{count} 封机器来信" }
 machines.done: { en: All done, zh: 全部处理 }
 code.copy: { en: "Copy code %{code}", zh: "复制验证码 %{code}" }
@@ -153,12 +156,21 @@ compose.discard: { en: Discard, zh: 丢弃 }
 recipient.remove: { en: Press to remove, zh: 点按移除 }
 file.remove: { en: "Remove %{name}", zh: "移除 %{name}" }
 
+draft: { en: Draft, zh: 草稿 }
 draft.nobody: { en: No one yet, zh: 还没写收件人 }
 draft.untitled: { en: No subject, zh: 无主题 }
 draft.empty: { en: Empty, zh: 还没写内容 }
-draft.by: { en: "%{agent} wrote a reply", zh: "%{agent} 起草的回信" }
+draft.by.reply: { en: "%{agent} wrote a reply", zh: "%{agent} 起草的回信" }
+draft.by.new: { en: "%{agent} wrote a letter", zh: "%{agent} 起草的信" }
+draft.by.forward: { en: "%{agent} wants to forward this", zh: "%{agent} 想转发这封信" }
 draft.edit: { en: Edit, zh: 修改 }
 draft.decline: { en: Send back, zh: 退回 }
+draft.offline: { en: Leaves when there is a connection, zh: 联网后发出 }
+draft.failed: { en: Not sent, zh: 没有寄出 }
+draft.unsure: { en: May not have been sent, zh: 不确定是否寄出 }
+draft.unsure.note: { en: It may still have arrived. Ask before you send it again., zh: 对方也可能已经收到，重新发送前先问一下。 }
+draft.again: { en: Send Again, zh: 重新发送 }
+draft.now: { en: Send Now, zh: 现在就发 }
 
 menu.app: { en: Lihua, zh: Lihua }
 menu.file: { en: File, zh: 文件 }
@@ -196,7 +208,7 @@ did.mute: { en: "%{count} muted", zh: "静音 %{count} 封" }
 did.unmute: { en: "%{count} unmuted", zh: "取消静音 %{count} 封" }
 did.note: { en: "%{count} with a note", zh: "写了 %{count} 条备注" }
 did.draft: { en: "%{count} drafted", zh: "起草了 %{count} 封" }
-did.ask: { en: "%{count} waiting for your word", zh: "%{count} 封等你点头" }
+did.ask: { en: "Asked you about %{count}", zh: "请你过目 %{count} 封" }
 did.send: { en: "%{count} sent", zh: "发出 %{count} 封" }
 did.decline: { en: "%{count} sent back", zh: "退回 %{count} 封" }
 did.welcome: { en: "%{count} senders let in", zh: "放行 %{count} 位发件人" }
@@ -292,19 +304,28 @@ signin.security: { en: Security, zh: 加密方式 }
 signin.plain: { en: None, zh: 不加密 }
 signin.unsupported: { en: This service lets apps in only through a sign-in page of its own. Lihua cannot do that yet, zh: 这家邮箱只允许应用通过它自己的登录页授权，Lihua 暂时还不支持 }
 signin.noServer: { en: The mail server for this address could not be found. Fill in its names; your mail service lists them on its help pages., zh: 没找到这个地址的邮件服务器，请手动填写。邮箱服务商的帮助页面里一般会写明。 }
-signin.problem.unknown: { en: "There is no server called %{host}. Check its name, and whether you are online.", zh: "找不到 %{host} 这台服务器。检查一下名字，也看看网络是否正常。" }
-signin.problem.unreachable: { en: "%{host} does not answer. Check the port and the security setting.", zh: "%{host} 没有回应。检查一下端口和加密方式。" }
-signin.problem.certificate: { en: "%{host} could not prove that it is who it says it is, so nothing was sent to it.", zh: "%{host} 的证书不可信，所以没有把密码发给它。" }
-signin.problem.password: { en: "%{host} did not take this user name and password. It said: %{said}", zh: "%{host} 没有接受这个用户名和密码。它的回复：%{said}" }
-signin.problem.noPasswords: { en: "%{host} lets apps in only through a sign-in page of its own. Lihua cannot do that yet.", zh: "%{host} 只允许通过它自己的登录页授权，Lihua 暂时还不支持。" }
 signin.looking: { en: Looking for the server…, zh: 正在查找服务器… }
 signin.checking: { en: Signing in…, zh: 正在登录… }
 signin.add: { en: Add Account, zh: 添加账户 }
 signin.go: { en: Sign In, zh: 登录 }
 signin.done: { en: "%{email} is here", zh: "%{email} 已添加" }
 
+problem.unknown: { en: "There is no server called %{host}. Check its name, and whether you are online.", zh: "找不到 %{host} 这台服务器。检查一下名字，也看看网络是否正常。" }
+problem.unreachable: { en: "%{host} does not answer. Check the port and the security setting.", zh: "%{host} 没有回应。检查一下端口和加密方式。" }
+problem.lost: { en: "The connection to %{host} broke.", zh: "和 %{host} 的连接断了。" }
+problem.certificate: { en: "%{host} could not prove that it is who it says it is, so nothing was sent to it.", zh: "%{host} 的证书不可信，所以什么都没有发给它。" }
+problem.insecure: { en: "%{host} offers no secure connection, so nothing was sent to it.", zh: "%{host} 没有提供加密连接，所以什么都没有发给它。" }
+problem.password: { en: "%{host} did not take this user name and password. It said: %{said}", zh: "%{host} 没有接受这个用户名和密码。它的回复：%{said}" }
+problem.noPasswords: { en: "%{host} lets apps in only through a sign-in page of its own. Lihua cannot do that yet.", zh: "%{host} 只允许通过它自己的登录页授权，Lihua 暂时还不支持。" }
+problem.noPassword: { en: The password for this account is no longer in the keychain. Enter it again., zh: 钥匙串里没有这个账户的密码了，请重新输入。 }
+problem.keychain: { en: "The keychain did not work: %{said}", zh: "钥匙串出了问题：%{said}" }
+problem.refused: { en: "%{host} said no: %{said}", zh: "%{host} 没有同意：%{said}" }
+problem.hidden: { en: "%{host} hides your own folders from apps, so mail cannot be archived there. With QQ Mail, turn on 收取“我的文件夹” in its settings on the web.", zh: "%{host} 没有对应用开放你的文件夹，处理完的信归不了档。如果是 QQ 邮箱，到网页版设置里打开收取“我的文件夹”。" }
+problem.interrupted: { en: Lihua was closed while this was on its way., zh: 寄出途中 Lihua 被关掉了。 }
+
 keys.next: { en: Next, zh: 下一封 }
 keys.previous: { en: Previous, zh: 上一封 }
+keys.several: { en: Select several, zh: 多选 }
 keys.send: { en: "Send, or approve a draft", zh: 发送，或批准草稿 }
 keys.sendDone: { en: "The same, and Done", zh: 发送，并把这封信处理完 }
 keys.machines: { en: Show mail from machines, zh: 展开机器来信 }

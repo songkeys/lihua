@@ -2,13 +2,17 @@ import type { JSX } from "nsh";
 import { Text, View } from "nsh";
 import { t } from "nsh/i18n";
 import { accounts, fetching, mailbox } from "../src/mail";
+import { type Account, engine, type Problem } from "../src/native";
+import { offline, trouble } from "../src/text";
 import { signingIn } from "../src/windows";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 
 /** What the user should know about the mailbox itself: it is a sample, it is filling, or a server said no. */
 export function Status() {
-  const refused = () => accounts().find((account) => account.error);
+  // What the user has to see to comes before a connection that is only gone.
+  const troubled = () => accounts().filter((account) => account.error);
+  const refused = () => troubled().find((account) => !offline(account.error!)) ?? troubled()[0];
   const share = () => {
     const all = Object.values(fetching());
     const total = all.reduce((sum, one) => sum + one.total, 0);
@@ -34,21 +38,7 @@ export function Status() {
             </If>
           }
         >
-          {(account) => (
-            <Card>
-              <View class="flex-row items-center gap-1.5">
-                <Icon name="circle-alert" class="size-3.5 tint-destructive" />
-                <Text class="flex-1 truncate text-xs font-medium text-foreground">{account().label}</Text>
-              </View>
-              <Text class="line-clamp-4 text-xs text-muted-foreground">{account().error}</Text>
-              <Button
-                small
-                label={t("signin.again…")}
-                onPress={() => signingIn.set({ account: account() })}
-                class="self-start"
-              />
-            </Card>
-          )}
+          {(account) => <Trouble account={account()} />}
         </If>
       }
     >
@@ -57,6 +47,36 @@ export function Status() {
         <Button small label={t("account.add…")} onPress={() => signingIn.set({ account: null })} class="self-start" />
       </Card>
     </If>
+  );
+}
+
+/** The kinds of trouble that signing in again can end. */
+const signIn: Problem["kind"][] = ["password", "noPassword", "noPasswords", "certificate", "insecure"];
+
+function Trouble(props: { account: Account }) {
+  const problem = () => props.account.error!;
+  return (
+    <Card>
+      <View class="flex-row items-center gap-1.5">
+        <Icon
+          name={offline(problem()) ? "cloud-off" : "circle-alert"}
+          class={`size-3.5 ${offline(problem()) ? "tint-faint" : "tint-destructive"}`}
+        />
+        <Text class="flex-1 truncate text-xs font-medium text-foreground">{props.account.label}</Text>
+      </View>
+      <Text class="line-clamp-6 text-xs text-muted-foreground">{trouble(problem())}</Text>
+      <If
+        when={signIn.includes(problem().kind)}
+        else={<Button small label={t("status.again")} onPress={() => engine.refresh()} class="self-start" />}
+      >
+        <Button
+          small
+          label={t("signin.again…")}
+          onPress={() => signingIn.set({ account: props.account })}
+          class="self-start"
+        />
+      </If>
+    </Card>
   );
 }
 
