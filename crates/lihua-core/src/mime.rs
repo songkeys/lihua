@@ -17,6 +17,8 @@ pub struct Incoming {
     pub reply_to: Vec<Person>,
     pub subject: String,
     pub date: i64,
+    /// What its own `Date` says, 0 without one.
+    pub written: i64,
     pub kind: Kind,
     pub code: Option<String>,
     pub snippet: String,
@@ -43,10 +45,11 @@ pub struct File {
 /// message at all.
 pub fn read(raw: &[u8], received: i64, partial: bool) -> Option<Incoming> {
     let message = MessageParser::default().parse(raw)?;
-    let from = people(message.from().or_else(|| message.sender())).into_iter().next().unwrap_or_default();
+    let from = author(&message);
     let subject = message.subject().map(one_line).unwrap_or_default();
+    let written = written(&message);
     // A date in the future would hold a message at the top of the list.
-    let date = message.date().map(|d| d.to_timestamp() * 1000).filter(|d| *d > 0).unwrap_or(received).min(received);
+    let date = if written > 0 { written.min(received) } else { received };
 
     let (html, document) = body(&message);
     let text = document.text();
@@ -58,7 +61,7 @@ pub fn read(raw: &[u8], received: i64, partial: bool) -> Option<Incoming> {
     let rfc_id = message
         .message_id()
         .map(str::to_owned)
-        .unwrap_or_else(|| ids::derived("none", &[&from.address, &date.to_string(), &subject, &text]));
+        .unwrap_or_else(|| ids::derived("none", &[&from.address, &written.to_string(), &subject, &text]));
     let mut references: Vec<String> = vec![];
     for list in [message.references(), message.in_reply_to()].into_iter().flatten() {
         for id in list.iter().filter(|id| *id != rfc_id) {
@@ -78,6 +81,7 @@ pub fn read(raw: &[u8], received: i64, partial: bool) -> Option<Incoming> {
         from,
         subject,
         date,
+        written,
         kind,
         code,
         snippet: document.snippet(),
@@ -88,6 +92,35 @@ pub fn read(raw: &[u8], received: i64, partial: bool) -> Option<Incoming> {
         files,
         partial,
     })
+}
+
+impl Incoming {
+    /// Its id in the store of an account.
+    pub fn id(&self, account_id: &str) -> String {
+        id(account_id, &self.rfc_id, &self.from, self.written)
+    }
+}
+
+/// The id [`Incoming::id`] gives a message, from its header alone. `None` when
+/// it has no Message-ID: its id is then made from everything in it.
+pub fn identify(account_id: &str, header: &[u8]) -> Option<String> {
+    let message = MessageParser::default().parse_headers(header)?;
+    Some(id(account_id, message.message_id()?, &author(&message), written(&message)))
+}
+
+/// Some senders give everything they send one Message-ID, so that alone does
+/// not tell messages apart. When the server got it does not count: that
+/// differs between copies of one message.
+fn id(account_id: &str, rfc_id: &str, from: &Person, written: i64) -> String {
+    ids::derived("msg", &[account_id, rfc_id, &from.address, &written.to_string()])
+}
+
+fn author(message: &Parsed) -> Person {
+    people(message.from().or_else(|| message.sender())).into_iter().next().unwrap_or_default()
+}
+
+fn written(message: &Parsed) -> i64 {
+    message.date().map_or(0, |d| d.to_timestamp() * 1000).max(0)
 }
 
 /// The body as the sender's HTML, if they wrote any, and as a document.
@@ -229,6 +262,18 @@ mod tests {
     #[test]
     fn a_date_in_the_future_is_when_it_came() {
         assert_eq!(read("From: a@b.example\nDate: Thu, 24 Dec 2099 10:00:00 +0000\n\nhi").date, RECEIVED);
+    }
+
+    #[test]
+    fn the_header_tells_which_message_it_is() {
+        let header = |id: &str, date: &str| {
+            format!("From: Bank <notice@bank.example>\nDate: {date}\nMessage-ID: <{id}>\n\n").replace('\n', "\r\n")
+        };
+        let (monday, tuesday) = ("Mon, 21 Dec 2026 10:00:00 +0800", "Tue, 22 Dec 2026 10:00:00 +0800");
+        let mail = read(&format!("Subject: Your statement\n{}Hello\n", header("1@bank.example", monday)));
+        assert_eq!(identify("acc", header("1@bank.example", monday).as_bytes()), Some(mail.id("acc")));
+        assert_ne!(identify("acc", header("1@bank.example", tuesday).as_bytes()), Some(mail.id("acc")));
+        assert_eq!(identify("acc", b"From: a@b.example\r\n\r\n"), None);
     }
 
     #[test]

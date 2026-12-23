@@ -2,7 +2,7 @@
 
 use lihua_core::{
     DraftKind, DraftState, Kind, Level, Person, Place, Role, Store, mime,
-    store::{Actor, Change, Filter, Sending, ServerChange, Standing, ThreadRef, Write},
+    store::{Actor, Change, Filter, Sending, ServerChange, Standing, ThreadRef, Want, Write},
 };
 
 const DAY: i64 = 24 * 3_600_000;
@@ -302,15 +302,73 @@ fn the_server_hears_only_what_still_needs_doing() {
         [ServerChange::Move(Role::Archive), ServerChange::Seen(true)]
     );
     mail.store.server_marked(&wants[1], true).unwrap();
-    mail.store.server_moved(&wants[0], &wants[0].locations[0], Some((archive, 3))).unwrap();
+    mail.store.server_moved(&wants[0], Some(&wants[0].locations[0]), Some((archive, 3))).unwrap();
     assert!(mail.store.wants(&mail.account).unwrap().is_empty());
     assert_eq!(mail.place(&thread), Place::Done);
 
     // On the phone it goes back to the inbox, and is then archived there.
-    assert!(mail.store.locate(&mail.account, "1", inbox, 9, true).unwrap());
+    let message = &wants[0].message_id;
+    assert!(mail.store.locate(message, inbox, 9, true).unwrap());
     assert_eq!(mail.place(&thread), Place::Inbox);
     mail.store.server_gone(inbox, &[9]).unwrap();
     assert_eq!(mail.place(&thread), Place::Inbox, "until every mailbox has been read");
     mail.store.settle(&mail.account).unwrap();
     assert_eq!(mail.place(&thread), Place::Done);
+    // Its read flag comes along when it turns up somewhere.
+    assert!(!mail.store.thread(&thread).unwrap().unread);
+    mail.store.server_gone(archive, &[3]).unwrap();
+    assert!(mail.store.locate(message, inbox, 10, false).unwrap());
+    assert!(mail.store.thread(&thread).unwrap().unread);
+}
+
+/// What the server still has to move.
+fn moves(mail: &Mail) -> Vec<Want> {
+    let wants = mail.store.wants(&mail.account).unwrap();
+    wants.into_iter().filter(|want| matches!(want.change, ServerChange::Move(_))).collect()
+}
+
+/// The same as Message-IDs and where they go.
+fn moving(mail: &Mail) -> Vec<(String, ServerChange)> {
+    let id = |want: &Want| mail.store.message(&want.message_id).unwrap().rfc_id;
+    moves(mail).iter().map(|want| (id(want), want.change)).collect()
+}
+
+#[test]
+fn only_what_a_change_is_about_moves_on_the_server() {
+    use ServerChange::Move;
+    let mut mail = mail();
+    mail.know("mei@pens.example");
+    let names = [Role::Inbox, Role::Archive, Role::Trash].map(|role| (role.to_string(), role));
+    let boxes = mail.store.set_mailboxes(&mail.account, &names).unwrap();
+    let (inbox, archive, trash) = (boxes[0].id, boxes[1].id, boxes[2].id);
+    let thread = mail.receive_in(Role::Archive, Some((archive, 1)), "1", "mei@pens.example", "", "done long ago");
+    mail.receive_in(Role::Inbox, Some((inbox, 1)), "2", "mei@pens.example", "1", "deleted on the phone");
+    mail.receive_in(Role::Inbox, Some((inbox, 2)), "3", "mei@pens.example", "1", "new");
+    let second = mail.store.messages(&thread).unwrap()[1].id.clone();
+    mail.store.server_gone(inbox, &[1]).unwrap();
+    mail.store.locate(&second, trash, 1, false).unwrap();
+    mail.store.settle(&mail.account).unwrap();
+
+    // Reading it moves nothing, and Done moves only what is in the inbox.
+    mail.act(&Actor::User, Change::Read, &thread).unwrap();
+    assert_eq!(moving(&mail), []);
+    let done = mail.act(&Actor::User, Change::Done, &thread).unwrap();
+    assert_eq!(moving(&mail), [("3".to_owned(), Move(Role::Archive))]);
+
+    // Undone while the server is at it, the message has to come back.
+    let want = moves(&mail).remove(0);
+    mail.store.undo(&Actor::User, &done).unwrap();
+    assert_eq!(moving(&mail), []);
+    mail.store.server_moved(&want, Some(&want.locations[0]), Some((archive, 2))).unwrap();
+    assert_eq!(moving(&mail), [("3".to_owned(), Move(Role::Inbox))]);
+
+    // Trash takes the whole conversation along, and Undo brings it all back.
+    let binned = mail.act(&Actor::User, Change::Trash, &thread).unwrap();
+    assert_eq!(moving(&mail), [("1".to_owned(), Move(Role::Trash)), ("3".to_owned(), Move(Role::Trash))]);
+    for (want, uid) in moves(&mail).iter().zip(2..) {
+        mail.store.server_moved(want, Some(&want.locations[0]), Some((trash, uid))).unwrap();
+    }
+    assert_eq!(moving(&mail), []);
+    mail.store.undo(&Actor::User, &binned).unwrap();
+    assert_eq!(moving(&mail).len(), 3);
 }

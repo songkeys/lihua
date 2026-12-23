@@ -30,7 +30,7 @@ impl Store {
         first_sync: bool,
         mail: &Incoming,
     ) -> Result<Arrived> {
-        let id = ids::derived("msg", &[account_id, &mail.rfc_id, &mail.from.address, &mail.date.to_string()]);
+        let id = mail.id(account_id);
         let attachments = self.keep_files(&id, mail)?;
         self.write(|tx| {
             let known = one(tx, "SELECT thread_id, partial FROM messages WHERE id = ?", [&id], |r| {
@@ -66,18 +66,17 @@ impl Store {
                     (thread_id, true)
                 }
             };
-            if let Some((mailbox, uid)) = at {
-                tx.execute(
-                    "INSERT OR REPLACE INTO locations (mailbox_id, uid, message_id, seen) VALUES (?1, ?2, ?3, ?4)",
-                    params![mailbox, uid, id, seen],
-                )?;
-                if !fresh && role == Role::Inbox {
-                    server::back_in_inbox(tx, &id, &thread_id)?;
-                }
+            match at {
+                Some(at) if fresh => server::keep_location(tx, &id, at, seen)?,
+                Some(at) => server::found(tx, &id, at, seen)?,
+                None => {}
             }
             let state = threads::state(tx, &thread_id)?;
             if fresh {
-                server::want(tx, &thread_id, state.place)?;
+                if role == Role::Inbox && state.place == Place::Done {
+                    // Muted or blocked: it leaves the server's inbox as well.
+                    server::want(tx, &thread_id, Place::Inbox, Place::Done)?;
+                }
                 threads::refresh(tx, &thread_id)?;
             }
             let notify = fresh

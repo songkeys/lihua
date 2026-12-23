@@ -125,6 +125,7 @@ pub(super) fn state(db: &Connection, id: &str) -> Result<State> {
 }
 
 pub(super) fn set_state(db: &Connection, id: &str, state: &State) -> Result<()> {
+    let was = db.query_row("SELECT place FROM threads WHERE id = ?", [id], |r| r.get(0))?;
     db.prepare_cached(
         "UPDATE threads SET woken_at = CASE WHEN place = ?2 THEN woken_at END,
            place = ?2, later_until = ?3, pinned = ?4, muted = ?5, note = ?6 WHERE id = ?1",
@@ -139,7 +140,7 @@ pub(super) fn set_state(db: &Connection, id: &str, state: &State) -> Result<()> 
     ])?;
     db.prepare_cached("UPDATE messages SET unread = id IN (SELECT value FROM json_each(?2)) WHERE thread_id = ?1")?
         .execute(params![id, to_json(&state.unread)?])?;
-    server::want(db, id, state.place)?;
+    server::want(db, id, was, state.place)?;
     refresh(db, id)
 }
 

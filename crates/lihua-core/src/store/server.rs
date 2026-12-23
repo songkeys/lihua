@@ -62,30 +62,73 @@ fn mailbox(row: &Row) -> rusqlite::Result<Mailbox> {
     })
 }
 
-/// Compares where a conversation's messages are on the server, and whether
-/// they are read there, with how it should be, and notes the difference.
-pub(super) fn want(db: &Connection, thread_id: &str, place: Place) -> Result<()> {
-    let role = match place {
+/// The mailbox a place is on the server. Later is Lihua's own and leaves mail
+/// in the inbox, and so does the screener until the user decides.
+fn role_of(place: Place) -> Role {
+    match place {
         Place::Inbox | Place::Later | Place::Screener => Role::Inbox,
         Place::Done => Role::Archive,
         Place::Spam => Role::Spam,
         Place::Trash => Role::Trash,
-    };
-    let messages: Vec<(String, bool)> =
-        all(db, "SELECT id, unread FROM messages WHERE thread_id = ?", [thread_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
-    for (id, unread) in messages {
-        let locations = locations(db, &id)?;
-        let kept: Vec<Role> =
-            locations.iter().map(|l| l.role).filter(|r| !matches!(r, Role::Sent | Role::Drafts)).collect();
-        let settled = kept.is_empty()
+    }
+}
+
+/// Compares a conversation that was changed here with how the server last had
+/// it, and notes the difference. `was` is the place it has left.
+pub(super) fn want(db: &Connection, thread_id: &str, was: Place, place: Place) -> Result<()> {
+    struct Line {
+        id: String,
+        outgoing: bool,
+        /// It was to move already.
+        moving: bool,
+        /// Where it is, but for the copies that never move.
+        at: Vec<Role>,
+    }
+    let mut lines = all(
+        db,
+        "SELECT id, outgoing, EXISTS (SELECT 1 FROM wants w WHERE w.message_id = m.id AND w.what = 'place')
+         FROM messages m WHERE thread_id = ? ORDER BY date",
+        [thread_id],
+        |r| Ok(Line { id: r.get(0)?, outgoing: r.get(1)?, moving: r.get(2)?, at: vec![] }),
+    )?;
+    for line in &mut lines {
+        want_seen(db, &line.id)?;
+        let roles = locations(db, &line.id)?.into_iter().map(|l| l.role);
+        line.at = roles.filter(|r| !matches!(r, Role::Sent | Role::Drafts)).collect();
+    }
+    let role = role_of(place);
+    if role == role_of(was) {
+        return Ok(());
+    }
+    let thrown = |line: &Line| line.at.iter().any(|r| matches!(r, Role::Spam | Role::Trash));
+    // One message in the server's inbox is enough to show the conversation
+    // there. The others were put away long before, and stay where they are.
+    let shown = lines.iter().any(|l| l.at.contains(&Role::Inbox));
+    let newest = lines.iter().rposition(|l| !l.outgoing && !l.at.is_empty() && !thrown(l));
+    for (i, line) in lines.iter().enumerate() {
+        let settled = line.at.is_empty()
             || match role {
-                Role::Archive => !kept.iter().any(|r| matches!(r, Role::Inbox | Role::Spam | Role::Trash)),
-                role => kept.contains(&role),
+                Role::Trash => line.at.contains(&Role::Trash),
+                Role::Spam => line.outgoing || line.at.contains(&Role::Spam),
+                Role::Archive if line.at.contains(&Role::Inbox) => false,
+                Role::Inbox if line.at.contains(&Role::Inbox) => true,
+                // Deleted by itself on another device, it stays deleted. With
+                // its conversation it comes back.
+                _ if thrown(line) => !line.moving && !matches!(was, Place::Spam | Place::Trash),
+                Role::Inbox => shown || newest != Some(i),
+                _ => true,
             };
-        note(db, &id, ServerChange::Move(role), settled)?;
-        note(db, &id, ServerChange::Seen(!unread), locations.iter().all(|l| l.seen != unread))?;
+        note(db, &line.id, ServerChange::Move(role), settled)?;
     }
     Ok(())
+}
+
+/// Notes whether the server has to change a message's read flag.
+fn want_seen(db: &Connection, message_id: &str) -> Result<()> {
+    let unread: Option<bool> = one(db, "SELECT unread FROM messages WHERE id = ?", [message_id], |r| r.get(0))?;
+    let Some(unread) = unread else { return Ok(()) };
+    let settled = locations(db, message_id)?.iter().all(|l| l.seen != unread);
+    note(db, message_id, ServerChange::Seen(!unread), settled)
 }
 
 fn note(db: &Connection, message_id: &str, change: ServerChange, settled: bool) -> Result<()> {
@@ -118,18 +161,46 @@ fn locations(db: &Connection, message_id: &str) -> Result<Vec<Location>> {
     )
 }
 
-/// A message the store knew has turned up in the inbox: somebody moved it
-/// there on another device, unless Lihua is about to move it away.
-pub(super) fn back_in_inbox(db: &Connection, message_id: &str, thread_id: &str) -> Result<()> {
-    let leaving: bool = db.query_row(
-        "SELECT EXISTS (SELECT 1 FROM wants WHERE message_id = ? AND what = 'place')",
-        [message_id],
+pub(super) fn keep_location(db: &Connection, message_id: &str, (mailbox, uid): (i64, u32), seen: bool) -> Result<()> {
+    db.prepare_cached("INSERT OR REPLACE INTO locations (mailbox_id, uid, message_id, seen) VALUES (?1, ?2, ?3, ?4)")?
+        .execute(params![mailbox, uid, message_id, seen])?;
+    Ok(())
+}
+
+/// A message the store knew has turned up somewhere on the server.
+pub(super) fn found(db: &Connection, message_id: &str, at: (i64, u32), seen: bool) -> Result<()> {
+    keep_location(db, message_id, at, seen)?;
+    // Of two copies one may well be unread. Read anywhere is read.
+    if seen || locations(db, message_id)?.len() == 1 {
+        take_flag(db, message_id, seen)?;
+    }
+    let role: Role = db.query_row("SELECT role FROM mailboxes WHERE id = ?", [at.0], |r| r.get(0))?;
+    if role == Role::Inbox { back_in_inbox(db, message_id) } else { Ok(()) }
+}
+
+/// Takes a read flag as the server has it. One the user changed here and the
+/// server has not heard of yet stays as the user wants it.
+fn take_flag(db: &Connection, message_id: &str, seen: bool) -> Result<()> {
+    let thread: Option<String> = one(
+        db,
+        "UPDATE messages SET unread = NOT ?2 WHERE id = ?1 AND unread = ?2 AND NOT outgoing
+           AND NOT EXISTS (SELECT 1 FROM wants w WHERE w.message_id = messages.id AND w.what = 'seen')
+         RETURNING thread_id",
+        params![message_id, seen],
         |r| r.get(0),
     )?;
-    let state = threads::state(db, thread_id)?;
-    if !leaving && matches!(state.place, Place::Done | Place::Spam | Place::Trash) {
-        db.execute("UPDATE threads SET place = 'inbox' WHERE id = ?", [thread_id])?;
-    }
+    thread.map_or(Ok(()), |thread| threads::refresh(db, &thread))
+}
+
+/// Somebody moved a message to the inbox on another device, unless Lihua is
+/// about to move it away.
+fn back_in_inbox(db: &Connection, message_id: &str) -> Result<()> {
+    db.execute(
+        "UPDATE threads SET place = 'inbox' WHERE place IN ('done', 'spam', 'trash')
+           AND id = (SELECT thread_id FROM messages WHERE id = ?1)
+           AND NOT EXISTS (SELECT 1 FROM wants WHERE message_id = ?1 AND what = 'place')",
+        [message_id],
+    )?;
     Ok(())
 }
 
@@ -187,60 +258,36 @@ impl Store {
         })
     }
 
-    /// Whether a message the server names by its Message-ID is here in full.
-    pub fn has(&self, account_id: &str, rfc_id: &str) -> Result<bool> {
-        Ok(self.db.query_row(
-            "SELECT EXISTS (SELECT 1 FROM messages WHERE account_id = ? AND rfc_id = ? AND NOT partial)",
-            [account_id, rfc_id],
-            |r| r.get(0),
-        )?)
+    /// Where on the server a message is.
+    pub fn locations(&self, message_id: &str) -> Result<Vec<Location>> {
+        locations(&self.db, message_id)
     }
 
-    /// Notes that a message the store has is also at this place on the server,
-    /// without downloading it again. False when the store has no such message.
-    pub fn locate(&mut self, account_id: &str, rfc_id: &str, mailbox_id: i64, uid: u32, seen: bool) -> Result<bool> {
+    /// Notes that a message is also at this place on the server, without
+    /// downloading it again: `mime::identify` tells its id. False when the
+    /// store has no such message.
+    pub fn locate(&mut self, message_id: &str, mailbox_id: i64, uid: u32, seen: bool) -> Result<bool> {
         self.write(|tx| {
-            let found = one(
-                tx,
-                "SELECT id, thread_id FROM messages WHERE account_id = ? AND rfc_id = ?",
-                [account_id, rfc_id],
-                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
-            )?;
-            let Some((id, thread_id)) = found else { return Ok(false) };
-            tx.execute(
-                "INSERT OR REPLACE INTO locations (mailbox_id, uid, message_id, seen) VALUES (?1, ?2, ?3, ?4)",
-                params![mailbox_id, uid, id, seen],
-            )?;
-            let role: Role = tx.query_row("SELECT role FROM mailboxes WHERE id = ?", [mailbox_id], |r| r.get(0))?;
-            if role == Role::Inbox {
-                back_in_inbox(tx, &id, &thread_id)?;
+            let known = one(tx, "SELECT 1 FROM messages WHERE id = ?", [message_id], |_| Ok(()))?.is_some();
+            if known {
+                found(tx, message_id, (mailbox_id, uid), seen)?;
             }
-            Ok(true)
+            Ok(known)
         })
     }
 
-    /// Takes read flags as the server has them. A flag the user changed here
-    /// and the server has not heard of yet stays as the user wants it.
+    /// Takes read flags as the server has them.
     pub fn server_flags(&mut self, mailbox_id: i64, flags: &[(u32, bool)]) -> Result<()> {
         self.write(|tx| {
             for (uid, seen) in flags {
-                let changed = tx
-                    .prepare_cached("UPDATE locations SET seen = ?3 WHERE mailbox_id = ?1 AND uid = ?2 AND seen <> ?3")?
-                    .execute(params![mailbox_id, uid, seen])?;
-                if changed == 0 {
-                    continue;
-                }
-                let thread: Option<String> = one(
+                let changed: Option<String> = one(
                     tx,
-                    "UPDATE messages SET unread = NOT ?3 WHERE NOT outgoing
-                       AND id = (SELECT message_id FROM locations WHERE mailbox_id = ?1 AND uid = ?2)
-                       AND NOT EXISTS (SELECT 1 FROM wants w WHERE w.message_id = messages.id AND w.what = 'seen')
-                     RETURNING thread_id",
+                    "UPDATE locations SET seen = ?3 WHERE mailbox_id = ?1 AND uid = ?2 AND seen <> ?3 RETURNING message_id",
                     params![mailbox_id, uid, seen],
                     |r| r.get(0),
                 )?;
-                if let Some(thread) = thread {
-                    threads::refresh(tx, &thread)?;
+                if let Some(message) = changed {
+                    take_flag(tx, &message, *seen)?;
                 }
             }
             Ok(())
@@ -334,28 +381,45 @@ impl Store {
     pub fn server_marked(&mut self, want: &Want, seen: bool) -> Result<()> {
         self.write(|tx| {
             tx.execute("UPDATE locations SET seen = ?2 WHERE message_id = ?1", params![want.message_id, seen])?;
-            done(tx, want)
+            // The user may have thought again while the server was at it.
+            want_seen(tx, &want.message_id)
         })
     }
 
-    /// The server moved a message out of `from` and, when it said so, to
-    /// `to`: a mailbox and the uid the message has there.
-    pub fn server_moved(&mut self, want: &Want, from: &Location, to: Option<(i64, u32)>) -> Result<()> {
+    /// The server moved a message out of `from`, or only copied it where that
+    /// is `None`, and when it said so, to `to`: a mailbox and the uid the
+    /// message has there.
+    pub fn server_moved(&mut self, want: &Want, from: Option<&Location>, to: Option<(i64, u32)>) -> Result<()> {
         self.write(|tx| {
-            tx.execute("DELETE FROM locations WHERE mailbox_id = ?1 AND uid = ?2", params![from.mailbox_id, from.uid])?;
-            if let Some((mailbox, uid)) = to {
+            if let Some(from) = from {
                 tx.execute(
-                    "INSERT OR REPLACE INTO locations (mailbox_id, uid, message_id, seen) VALUES (?1, ?2, ?3, ?4)",
-                    params![mailbox, uid, want.message_id, from.seen],
+                    "DELETE FROM locations WHERE mailbox_id = ?1 AND uid = ?2",
+                    params![from.mailbox_id, from.uid],
                 )?;
             }
-            done(tx, want)
+            if let Some(to) = to {
+                keep_location(tx, &want.message_id, to, want.locations.iter().any(|l| l.seen))?;
+            }
+            if !done(tx, want)? {
+                // The user thought again while the server was at it.
+                let place = one(
+                    tx,
+                    "SELECT t.place FROM threads t JOIN messages m ON m.thread_id = t.id WHERE m.id = ?",
+                    [&want.message_id],
+                    |r| r.get(0),
+                )?;
+                if let Some(change) = place.map(|place| ServerChange::Move(role_of(place))) {
+                    note(tx, &want.message_id, change, change == want.change)?;
+                }
+            }
+            Ok(())
         })
     }
 
     /// Lets a wish go: the message is no longer there to change.
     pub fn drop_want(&mut self, want: &Want) -> Result<()> {
-        done(&self.db, want)
+        done(&self.db, want)?;
+        Ok(())
     }
 
     pub fn want_failed(&mut self, want: &Want, error: &str) -> Result<()> {
@@ -377,12 +441,12 @@ impl Store {
     }
 }
 
-/// Removes a wish, unless the user has changed their mind in the meantime.
-fn done(db: &Connection, want: &Want) -> Result<()> {
+/// Removes a wish. False when it is no longer what the user wants.
+fn done(db: &Connection, want: &Want) -> Result<bool> {
     let (what, value) = want.change.columns();
-    db.execute(
+    let removed = db.execute(
         "DELETE FROM wants WHERE message_id = ?1 AND what = ?2 AND value = ?3",
         [&*want.message_id, what, value],
     )?;
-    Ok(())
+    Ok(removed == 1)
 }
