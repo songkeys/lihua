@@ -28,7 +28,7 @@ use crate::{Account, Counts, Error, Level, Result, Server, Settings, ids};
 const SCHEMA: i64 = 1;
 
 pub struct Store {
-    db: Connection,
+    pub(crate) db: Connection,
     dir: PathBuf,
 }
 

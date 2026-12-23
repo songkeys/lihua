@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" width="1200" height="800">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f3d9b8"/><stop offset=".55" stop-color="#eebf97"/><stop offset="1" stop-color="#d99c7c"/>
+    </linearGradient>
+    <linearGradient id="wall" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8d8f93"/><stop offset="1" stop-color="#6f7277"/>
+    </linearGradient>
+    <linearGradient id="fur" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#b08d63"/><stop offset="1" stop-color="#8d6d4a"/>
+    </linearGradient>
+    <clipPath id="body"><path d="M352 560c-10-120 60-206 190-214 60-4 122 2 178 26 92 38 142 104 146 188z"/></clipPath>
+    <clipPath id="head"><path d="M300 300c-6-34-10-78-2-104 26 6 60 30 78 52 26-8 62-8 88 0 18-22 52-46 78-52 8 26 4 70-2 104 14 24 20 48 18 72-6 66-64 104-138 104s-132-38-138-104c-2-24 4-48 18-72z"/></clipPath>
+  </defs>
+  <rect width="1200" height="800" fill="url(#sky)"/>
+  <circle cx="930" cy="250" r="74" fill="#f8e7cd"/>
+  <!-- roofs far away -->
+  <path d="M-20 560v-62c40 4 78-8 104-40 8-10 16-22 22-22h196c6 0 14 12 22 22 26 32 64 44 104 40v62z" fill="#bd8468" opacity=".6"/>
+  <path d="M716 560v-54c44 6 84-8 112-42 8-10 16-24 24-24h206c8 0 16 14 24 24 28 34 68 48 118 42v54z" fill="#a86f5d" opacity=".62"/>
+  <path d="M106 436h196M852 440h206" stroke="#8a5a4a" stroke-width="7" stroke-linecap="round" opacity=".6"/>
+  <!-- persimmon branch -->
+  <g stroke="#5c4336" fill="none" stroke-linecap="round">
+    <path d="M1210 58c-120 20-230 24-300 60" stroke-width="13"/><path d="M910 118c-28 14-50 34-62 62" stroke-width="7"/>
+    <path d="M1040 86c-26 34-34 64-36 104" stroke-width="7"/>
+  </g>
+  <g fill="#e07b39"><circle cx="1004" cy="214" r="30"/><circle cx="848" cy="200" r="27"/><circle cx="1120" cy="104" r="31"/></g>
+  <g fill="#c8622a"><path d="M986 192l18 8 18-8-8 14h-20zM832 180l16 8 16-8-7 13h-18zM1100 80l20 9 20-9-9 15h-22z"/></g>
+  <!-- wall -->
+  <path d="M0 560h1200v240H0z" fill="url(#wall)"/>
+  <path d="M0 548h1200v26H0z" fill="#5e6166"/>
+  <g stroke="#63666b" stroke-width="4" opacity=".7">
+    <path d="M0 630h1200M0 690h1200M0 750h1200"/>
+    <path d="M90 574v56M270 574v56M450 574v56M630 574v56M810 574v56M990 574v56M1170 574v56M0 630v60M180 630v60M360 630v60M540 630v60M720 630v60M900 630v60M1080 630v60M90 690v60M270 690v60M450 690v60M630 690v60M810 690v60M990 690v60M1170 690v60"/>
+  </g>
+  <!-- tail hanging over the wall -->
+  <path d="M846 520c60 6 74 60 58 118-10 36 4 60 30 62" fill="none" stroke="#9a7850" stroke-width="42" stroke-linecap="round"/>
+  <path d="M884 566l44-14M892 612l42 0M888 652l40 14" stroke="#4d3926" stroke-width="13" stroke-linecap="round"/>
+  <!-- body -->
+  <path d="M352 560c-10-120 60-206 190-214 60-4 122 2 178 26 92 38 142 104 146 188z" fill="url(#fur)"/>
+  <g clip-path="url(#body)" fill="none" stroke="#4d3926" stroke-linecap="round" stroke-width="17">
+    <path d="M590 336c14 34 14 70 2 104M660 344c22 38 26 84 12 126M730 366c26 40 32 88 20 134M796 404c24 36 32 80 24 120"/>
+    <path d="M622 500c30 14 66 16 96 6M600 548c44 14 96 14 134 0"/>
+  </g>
+  <!-- paws -->
+  <path d="M392 560c0-26 22-40 48-40s48 14 48 40zM500 560c0-26 20-38 44-38s44 12 44 38z" fill="#c9a77c"/>
+  <!-- head -->
+  <path d="M300 300c-6-34-10-78-2-104 26 6 60 30 78 52 26-8 62-8 88 0 18-22 52-46 78-52 8 26 4 70-2 104 14 24 20 48 18 72-6 66-64 104-138 104s-132-38-138-104c-2-24 4-48 18-72z" fill="#b08d63"/>
+  <path d="M312 268c-4-20-4-36-1-50 14 6 28 18 38 30zM528 268c4-20 4-36 1-50-14 6-28 18-38 30z" fill="#d9a58c"/>
+  <g clip-path="url(#head)">
+    <path d="M420 366c-44 0-74 26-74 62 0 34 34 60 74 60s74-26 74-60c0-36-30-62-74-62z" fill="#ead7ba"/>
+    <g fill="none" stroke="#4d3926" stroke-linecap="round" stroke-width="13">
+      <path d="M372 252l14 46 34-32 34 32 14-46"/>
+      <path d="M420 236v22M286 340c18 4 32 10 44 18M280 382c18-2 34 0 50 6M554 340c-18 4-32 10-44 18M560 382c-18-2-34 0-50 6"/>
+    </g>
+  </g>
+  <g fill="none" stroke="#2f241a" stroke-width="9" stroke-linecap="round">
+    <path d="M350 350c10-10 32-10 42 2M448 352c10-12 32-12 42-2"/>
+    <path d="M420 402v14M420 416c-8 12-24 12-30 2M420 416c8 12 24 12 30 2" stroke-width="7"/>
+  </g>
+  <path d="M407 388h26l-13 15z" fill="#a4574b"/>
+  <g stroke="#f4e9d6" stroke-width="4" stroke-linecap="round" opacity=".85">
+    <path d="M340 408l-70-12M342 420l-68 8M500 408l70-12M498 420l68 8"/>
+  </g>
+</svg>
