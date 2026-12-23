@@ -1,0 +1,507 @@
+use std::str::FromStr;
+
+use rusqlite::{Connection, Row, params};
+use serde::{Deserialize, Serialize};
+
+use super::{Actor, Item, Outcome, Store, activity::Batch, all, json, json_or_none, one, people, server, to_json};
+use crate::{Attachment, DraftState, Error, Kind, Level, Message, Note, Person, Place, Result, Thread, Verb};
+
+/// The most conversations an agent may change with one command.
+const BATCH_LIMIT: usize = 100;
+
+/// A conversation, and how many of its messages were seen by whoever names
+/// it. Written `thr_x.4`; a change that would put away mail nobody has seen
+/// is refused.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ThreadRef {
+    pub id: String,
+    pub seen: Option<u32>,
+}
+
+impl FromStr for ThreadRef {
+    type Err = std::convert::Infallible;
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        Ok(match text.split_once('.') {
+            Some((id, seen)) => ThreadRef { id: id.to_owned(), seen: seen.parse().ok() },
+            None => ThreadRef { id: text.to_owned(), seen: None },
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum View {
+    #[default]
+    Inbox,
+    Later,
+    Done,
+    Screener,
+    Sent,
+    Spam,
+    Trash,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Filter {
+    pub view: View,
+    pub account_id: Option<String>,
+    /// Only mail from machines, or only mail from people.
+    pub machines: Option<bool>,
+    pub unread: bool,
+    pub limit: u32,
+    pub offset: u32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Change {
+    Done,
+    Inbox,
+    /// Out of the way until then, or until someone answers.
+    Later(Option<i64>),
+    Spam,
+    Trash,
+    Read,
+    Unread,
+    Pin,
+    Unpin,
+    /// New messages in it go straight to Done.
+    Mute,
+    Unmute,
+    /// An empty note takes the note away.
+    Note(String),
+}
+
+impl Change {
+    fn verb(&self) -> Verb {
+        match self {
+            Change::Done => Verb::Done,
+            Change::Inbox => Verb::Inbox,
+            Change::Later(_) => Verb::Later,
+            Change::Spam => Verb::Spam,
+            Change::Trash => Verb::Trash,
+            Change::Read => Verb::Read,
+            Change::Unread => Verb::Unread,
+            Change::Pin => Verb::Pin,
+            Change::Unpin => Verb::Unpin,
+            Change::Mute => Verb::Mute,
+            Change::Unmute => Verb::Unmute,
+            Change::Note(_) => Verb::Note,
+        }
+    }
+
+    /// Whether it takes the conversation out of the user's sight.
+    fn puts_away(&self) -> bool {
+        matches!(self, Change::Done | Change::Later(_) | Change::Spam | Change::Trash | Change::Mute)
+    }
+}
+
+/// What the user, an agent or the server decides about a conversation. The
+/// activity log keeps it from before and after each change.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(super) struct State {
+    pub place: Place,
+    pub later_until: Option<i64>,
+    /// The ids of its unread messages.
+    pub unread: Vec<String>,
+    pub pinned: bool,
+    pub muted: bool,
+    pub note: Option<Note>,
+}
+
+pub(super) fn state(db: &Connection, id: &str) -> Result<State> {
+    let unread = all(db, "SELECT id FROM messages WHERE thread_id = ? AND unread ORDER BY date", [id], |r| r.get(0))?;
+    one(db, "SELECT * FROM threads WHERE id = ?", [id], |r| {
+        Ok(State {
+            place: r.get("place")?,
+            later_until: r.get("later_until")?,
+            unread,
+            pinned: r.get("pinned")?,
+            muted: r.get("muted")?,
+            note: json_or_none(r, "note")?,
+        })
+    })?
+    .ok_or_else(|| Error::NotFound(id.to_owned()))
+}
+
+pub(super) fn set_state(db: &Connection, id: &str, state: &State) -> Result<()> {
+    db.prepare_cached(
+        "UPDATE threads SET woken_at = CASE WHEN place = ?2 THEN woken_at END,
+           place = ?2, later_until = ?3, pinned = ?4, muted = ?5, note = ?6 WHERE id = ?1",
+    )?
+    .execute(params![
+        id,
+        state.place,
+        state.later_until,
+        state.pinned,
+        state.muted,
+        state.note.as_ref().map(to_json).transpose()?
+    ])?;
+    db.prepare_cached("UPDATE messages SET unread = id IN (SELECT value FROM json_each(?2)) WHERE thread_id = ?1")?
+        .execute(params![id, to_json(&state.unread)?])?;
+    server::want(db, id, state.place)?;
+    refresh(db, id)
+}
+
+/// Changes one conversation and logs it, unless that changes nothing.
+pub(super) fn change(
+    db: &Connection,
+    batch: &Batch,
+    verb: Verb,
+    id: &str,
+    edit: impl FnOnce(&mut State),
+) -> Result<()> {
+    let before = state(db, id)?;
+    let mut after = before.clone();
+    edit(&mut after);
+    if after != before {
+        set_state(db, id, &after)?;
+        batch.log_thread(db, verb, id, &before, &after)?;
+    }
+    Ok(())
+}
+
+/// Works out what lists show about a conversation from its messages.
+pub(super) fn refresh(db: &Connection, id: &str) -> Result<()> {
+    struct Line {
+        from: Person,
+        recipients: Recipients,
+        date: i64,
+        kind: Kind,
+        code: Option<String>,
+        subject: String,
+        snippet: String,
+        unread: bool,
+        outgoing: bool,
+    }
+    let lines = all(
+        db,
+        "SELECT m.*, coalesce(p.kind, m.kind) AS sorted, coalesce(nullif(m.from_name, ''), p.name, '') AS called
+         FROM messages m LEFT JOIN people p ON p.address = m.from_address WHERE thread_id = ? ORDER BY date",
+        [id],
+        |r| {
+            Ok(Line {
+                from: Person::new(r.get::<_, String>("called")?, r.get::<_, String>("from_address")?),
+                recipients: json(r, "recipients")?,
+                date: r.get("date")?,
+                kind: r.get("sorted")?,
+                code: r.get("code")?,
+                subject: r.get("subject")?,
+                snippet: r.get("snippet")?,
+                unread: r.get("unread")?,
+                outgoing: r.get("outgoing")?,
+            })
+        },
+    )?;
+    let Some(last) = lines.last() else {
+        db.execute("DELETE FROM threads WHERE id = ?", [id])?;
+        return Ok(());
+    };
+    let received = lines.iter().rfind(|l| !l.outgoing);
+    let mut senders: Vec<&str> = vec![];
+    for line in &lines {
+        let name = if line.outgoing { "" } else { line.from.display() };
+        if !senders.contains(&name) {
+            senders.push(name);
+        }
+    }
+    let recipients: Vec<&str> = match received {
+        Some(_) => vec![],
+        None => last.recipients.to.iter().map(Person::display).collect(),
+    };
+    let kind = if lines.iter().any(|l| l.kind == Kind::Person) { Kind::Person } else { received.unwrap_or(last).kind };
+    let attachments: bool = db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM attachments a JOIN messages m ON m.id = a.message_id WHERE m.thread_id = ? AND NOT a.inline)",
+        [id],
+        |r| r.get(0),
+    )?;
+    db.prepare_cached(
+        "UPDATE threads SET kind = ?2, senders = ?3, recipients = ?4, address = ?5, subject = ?6, snippet = ?7, date = ?8,
+           sort_at = max(?8, ifnull(woken_at, 0)), sent_at = ?9, count = ?10, unread = ?11, has_attachments = ?12, code = ?13
+         WHERE id = ?1",
+    )?
+    .execute(params![
+        id,
+        kind,
+        to_json(&senders)?,
+        to_json(&recipients)?,
+        received.map_or("", |l| &l.from.address),
+        lines[0].subject,
+        last.snippet,
+        last.date,
+        lines.iter().rfind(|l| l.outgoing).map(|l| l.date),
+        lines.len(),
+        lines.iter().any(|l| l.unread),
+        attachments,
+        received.and_then(|l| l.code.as_ref()),
+    ])?;
+    Ok(())
+}
+
+pub(super) fn refresh_from(db: &Connection, address: &str) -> Result<()> {
+    let ids: Vec<String> =
+        all(db, "SELECT DISTINCT thread_id FROM messages WHERE from_address = ?", [address], |r| r.get(0))?;
+    ids.iter().try_for_each(|id| refresh(db, id))
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub(super) struct Recipients {
+    pub to: Vec<Person>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub cc: Vec<Person>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub bcc: Vec<Person>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub reply_to: Vec<Person>,
+}
+
+/// The columns [`read`] needs.
+pub(super) const COLUMNS: &str = "t.*, (SELECT state FROM drafts d WHERE d.thread_id = t.id AND d.state <> 'sent'
+    ORDER BY updated_at DESC LIMIT 1) AS draft";
+
+pub(super) fn read(row: &Row) -> rusqlite::Result<Thread> {
+    Ok(Thread {
+        id: row.get("id")?,
+        account_id: row.get("account_id")?,
+        place: row.get("place")?,
+        kind: row.get("kind")?,
+        senders: json(row, "senders")?,
+        recipients: json(row, "recipients")?,
+        address: row.get("address")?,
+        subject: row.get("subject")?,
+        snippet: row.get("snippet")?,
+        date: row.get("date")?,
+        unread: row.get("unread")?,
+        pinned: row.get("pinned")?,
+        muted: row.get("muted")?,
+        count: row.get("count")?,
+        has_attachments: row.get("has_attachments")?,
+        later_until: row.get("later_until")?,
+        woken: row.get::<_, Option<i64>>("woken_at")?.is_some(),
+        code: row.get("code")?,
+        note: json_or_none(row, "note")?,
+        draft: row.get::<_, Option<DraftState>>("draft")?,
+    })
+}
+
+impl Store {
+    pub fn threads(&self, filter: &Filter) -> Result<Vec<Thread>> {
+        let (condition, order) = match filter.view {
+            View::Inbox => ("t.place = 'inbox'", "t.pinned DESC, t.sort_at DESC"),
+            View::Later => ("t.place = 'later'", "t.later_until IS NULL, t.later_until, t.sort_at DESC"),
+            View::Done => ("t.place = 'done'", "t.sort_at DESC"),
+            View::Screener => ("t.place = 'screener'", "t.sort_at DESC"),
+            View::Sent => ("t.sent_at IS NOT NULL AND t.place NOT IN ('spam', 'trash')", "t.sent_at DESC"),
+            View::Spam => ("t.place = 'spam'", "t.sort_at DESC"),
+            View::Trash => ("t.place = 'trash'", "t.sort_at DESC"),
+        };
+        all(
+            &self.db,
+            &format!(
+                "SELECT {COLUMNS} FROM threads t WHERE {condition} AND t.account_id = ifnull(?1, t.account_id)
+                   AND (?2 IS NULL OR (t.kind <> 'person') = ?2) AND (NOT ?3 OR t.unread)
+                 ORDER BY {order} LIMIT ?4 OFFSET ?5"
+            ),
+            params![filter.account_id, filter.machines, filter.unread, filter.limit, filter.offset],
+            read,
+        )
+    }
+
+    pub fn thread(&self, id: &str) -> Result<Thread> {
+        one(&self.db, &format!("SELECT {COLUMNS} FROM threads t WHERE id = ?"), [id], read)?
+            .ok_or_else(|| Error::NotFound(id.to_owned()))
+    }
+
+    /// Its messages, oldest first.
+    pub fn messages(&self, thread_id: &str) -> Result<Vec<Message>> {
+        self.read_messages("SELECT * FROM messages WHERE thread_id = ? ORDER BY date, row", thread_id)
+    }
+
+    pub fn message(&self, id: &str) -> Result<Message> {
+        self.read_messages("SELECT * FROM messages WHERE id = ?", id)?
+            .pop()
+            .ok_or_else(|| Error::NotFound(id.to_owned()))
+    }
+
+    fn read_messages(&self, sql: &str, id: &str) -> Result<Vec<Message>> {
+        let mut messages = all(&self.db, sql, [id], |r| {
+            let recipients: Recipients = json(r, "recipients")?;
+            Ok(Message {
+                id: r.get("id")?,
+                thread_id: r.get("thread_id")?,
+                account_id: r.get("account_id")?,
+                from: Person::new(r.get::<_, String>("from_name")?, r.get::<_, String>("from_address")?),
+                to: recipients.to,
+                cc: recipients.cc,
+                bcc: recipients.bcc,
+                reply_to: recipients.reply_to,
+                subject: r.get("subject")?,
+                date: r.get("date")?,
+                kind: r.get("kind")?,
+                code: r.get("code")?,
+                snippet: r.get("snippet")?,
+                text: r.get("text")?,
+                html: r.get("html")?,
+                unread: r.get("unread")?,
+                outgoing: r.get("outgoing")?,
+                partial: r.get("partial")?,
+                attachments: vec![],
+                unsubscribe: json_or_none(r, "unsubscribe")?,
+                rfc_id: r.get("rfc_id")?,
+                references: json(r, "refs")?,
+            })
+        })?;
+        for message in &mut messages {
+            message.attachments = self.attachments(&message.id)?;
+        }
+        Ok(messages)
+    }
+
+    fn attachments(&self, message_id: &str) -> Result<Vec<Attachment>> {
+        all(&self.db, "SELECT * FROM attachments WHERE message_id = ? ORDER BY position", [message_id], |r| {
+            Ok(Attachment {
+                id: r.get("id")?,
+                message_id: r.get("message_id")?,
+                name: r.get("name")?,
+                mime: r.get("mime")?,
+                size: r.get("size")?,
+                inline: r.get("inline")?,
+                content_id: r.get("content_id")?,
+                path: r.get("path")?,
+            })
+        })
+    }
+
+    /// Changes conversations, each on its own: one that cannot be changed
+    /// says why and the others still are.
+    pub fn act(
+        &mut self,
+        actor: &Actor,
+        change: &Change,
+        threads: &[ThreadRef],
+        reason: Option<&str>,
+    ) -> Result<Outcome> {
+        if matches!(actor, Actor::Agent(_)) && threads.len() > BATCH_LIMIT {
+            return Err(Error::Refused(format!(
+                "that is {} conversations; an agent may change {BATCH_LIMIT} at a time, so the user can follow",
+                threads.len()
+            )));
+        }
+        self.check(actor, Level::Triage, None)?;
+        self.write(|tx| {
+            let mut batch = Batch::new(actor, reason);
+            for wanted in threads {
+                let subject =
+                    one(tx, "SELECT subject, count, account_id FROM threads WHERE id = ?", [&wanted.id], |r| {
+                        Ok((r.get::<_, String>(0)?, r.get::<_, u32>(1)?, r.get::<_, String>(2)?))
+                    })?;
+                let error = match &subject {
+                    None => Some("no such conversation".to_owned()),
+                    Some((_, count, _)) if change.puts_away() && wanted.seen.is_some_and(|seen| seen < *count) => {
+                        Some("new messages arrived since you looked; read it again first".to_owned())
+                    }
+                    Some((_, _, account)) => {
+                        super::agents::check(tx, actor, Level::Triage, Some(account)).err().map(|e| e.to_string())
+                    }
+                };
+                if error.is_none() {
+                    self::change(tx, &batch, change.verb(), &wanted.id, |state| apply(change, state, actor))?;
+                    if *change == Change::Unread {
+                        mark_unread(tx, &batch, &wanted.id)?;
+                    }
+                }
+                batch.items.push(Item {
+                    id: wanted.id.clone(),
+                    subject: subject.map(|s| s.0).unwrap_or_default(),
+                    error,
+                });
+            }
+            Ok(batch.outcome())
+        })
+    }
+
+    /// Everything in the inbox that nothing was added to since `before`, done
+    /// at once: how an old inbox becomes an empty one.
+    pub fn finish_older(&mut self, before: i64, account_id: Option<&str>) -> Result<Outcome> {
+        self.write(|tx| {
+            let mut batch = Batch::new(&Actor::User, None);
+            let threads: Vec<(String, String)> = all(
+                tx,
+                "SELECT id, subject FROM threads WHERE place = 'inbox' AND NOT pinned AND sort_at < ?1 AND account_id = ifnull(?2, account_id)",
+                params![before, account_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
+            for (id, subject) in threads {
+                change(tx, &batch, Verb::Done, &id, |state| apply(&Change::Done, state, &Actor::User))?;
+                batch.items.push(Item { id, subject, error: None });
+            }
+            Ok(batch.outcome())
+        })
+    }
+
+    /// Brings back what was put off until now.
+    pub fn wake(&mut self, now: i64) -> Result<Vec<String>> {
+        self.write(|tx| {
+            let due: Vec<String> =
+                all(tx, "SELECT id FROM threads WHERE place = 'later' AND later_until <= ?", [now], |r| r.get(0))?;
+            for id in &due {
+                tx.execute(
+                    "UPDATE threads SET place = 'inbox', later_until = NULL, woken_at = ?2, sort_at = max(sort_at, ?2) WHERE id = ?1",
+                    params![id, now],
+                )?;
+            }
+            Ok(due)
+        })
+    }
+}
+
+fn apply(change: &Change, state: &mut State, actor: &Actor) {
+    let mut go = |place, later_until| (state.place, state.later_until) = (place, later_until);
+    match change {
+        Change::Done => go(Place::Done, None),
+        Change::Inbox => go(Place::Inbox, None),
+        Change::Later(until) => go(Place::Later, *until),
+        Change::Spam => go(Place::Spam, None),
+        Change::Trash => go(Place::Trash, None),
+        Change::Pin => state.pinned = true,
+        Change::Unpin => state.pinned = false,
+        Change::Unmute => state.muted = false,
+        Change::Mute => {
+            state.muted = true;
+            go(Place::Done, None);
+        }
+        Change::Note(text) => {
+            let text = text.trim();
+            state.note = (!text.is_empty()).then(|| Note {
+                text: text.to_owned(),
+                agent: actor.agent().map(str::to_owned),
+                at: crate::now(),
+            });
+        }
+        Change::Read | Change::Unread => {}
+    }
+    if matches!(change, Change::Read | Change::Done | Change::Mute | Change::Spam | Change::Trash) {
+        state.unread.clear();
+    }
+}
+
+/// Marks its last received message unread, as if it had just come.
+fn mark_unread(db: &Connection, batch: &Batch, id: &str) -> Result<()> {
+    let last: Option<String> = one(
+        db,
+        "SELECT id FROM messages WHERE thread_id = ? AND NOT outgoing ORDER BY date DESC LIMIT 1",
+        [id],
+        |r| r.get(0),
+    )?;
+    change(db, batch, Verb::Unread, id, |state| {
+        if state.unread.is_empty() {
+            state.unread.extend(last);
+        }
+    })
+}
+
+/// Whether anyone in the conversation is someone the user has turned away or
+/// never met is for the arrival to decide; this only names who last wrote.
+pub(super) fn standing(db: &Connection, address: &str) -> Result<people::Standing> {
+    Ok(people::find(db, address)?.map_or(people::Standing::New, |p| p.standing))
+}

@@ -1,0 +1,316 @@
+//! What the store promises, tried the way the app, an agent and sync use it.
+
+use lihua_core::{
+    DraftKind, DraftState, Kind, Level, Person, Place, Role, Store, mime,
+    store::{Actor, Change, Filter, Sending, ServerChange, Standing, ThreadRef, Write},
+};
+
+const DAY: i64 = 24 * 3_600_000;
+
+struct Mail {
+    store: Store,
+    account: String,
+    clock: i64,
+    _dir: tempfile::TempDir,
+}
+
+fn mail() -> Mail {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(dir.path()).unwrap();
+    let account = store.add_account("hua@lihua.example", "Li Hua", "Letters", None).unwrap().id;
+    Mail { store, account, clock: lihua_core::now() - DAY, _dir: dir }
+}
+
+impl Mail {
+    /// A message comes in; `id` is its Message-ID, `re` the one it answers.
+    fn receive(&mut self, id: &str, from: &str, re: &str, body: &str) -> String {
+        self.receive_in(Role::Inbox, None, id, from, re, body)
+    }
+
+    fn receive_in(&mut self, role: Role, at: Option<(i64, u32)>, id: &str, from: &str, re: &str, body: &str) -> String {
+        self.clock += 60_000;
+        let reference = if re.is_empty() { String::new() } else { format!("References: <{re}>\r\n") };
+        let raw = format!(
+            "From: {from}\r\nTo: hua@lihua.example\r\nMessage-ID: <{id}>\r\n{reference}Subject: About {id}\r\n\r\n{body}\r\n"
+        );
+        let mail = mime::read(raw.as_bytes(), self.clock, false).unwrap();
+        self.store.arrive(&self.account, role, at, false, false, &mail).unwrap().thread_id
+    }
+
+    fn know(&mut self, address: &str) {
+        self.receive(&format!("hello-{address}"), address, "", "hi");
+        self.store.welcome(&Actor::User, address).unwrap();
+    }
+
+    fn place(&self, id: &str) -> Place {
+        self.store.thread(id).unwrap().place
+    }
+
+    fn act(&mut self, actor: &Actor, change: Change, id: &str) -> Result<String, String> {
+        let outcome =
+            self.store.act(actor, &change, &[id.parse::<ThreadRef>().unwrap()], None).map_err(|e| e.to_string())?;
+        match outcome.items[0].error.clone() {
+            Some(error) => Err(error),
+            None => Ok(outcome.batch.unwrap_or_default()),
+        }
+    }
+
+    fn draft(&mut self, actor: &Actor, to: &str) -> String {
+        let write = Write {
+            account_id: self.account.clone(),
+            kind: DraftKind::New,
+            message_id: None,
+            to: vec![Person::new("", to)],
+            cc: vec![],
+            bcc: vec![],
+            subject: "Hello".into(),
+            body: "Hi **there**".into(),
+            files: vec![],
+        };
+        self.store.write_draft(actor, None, &write).unwrap().id
+    }
+}
+
+fn agent() -> Actor {
+    Actor::Agent("claude-code".into())
+}
+
+#[test]
+fn a_reply_brings_a_finished_conversation_back() {
+    let mut mail = mail();
+    mail.know("mei@pens.example");
+    let thread = mail.receive("1", "Mei <mei@pens.example>", "", "Lunch on Friday?");
+    assert_eq!(mail.place(&thread), Place::Inbox);
+    mail.act(&Actor::User, Change::Done, &thread).unwrap();
+    assert_eq!((mail.place(&thread), mail.store.thread(&thread).unwrap().unread), (Place::Done, false));
+
+    // It mentions the first message, which is all that ties them together.
+    assert_eq!(mail.receive("2", "mei@pens.example", "1", "Or Saturday?"), thread);
+    let shown = mail.store.thread(&thread).unwrap();
+    assert_eq!((shown.place, shown.count, shown.unread), (Place::Inbox, 2, true));
+    assert_eq!((shown.subject.as_str(), shown.snippet.as_str()), ("About 1", "Or Saturday?"));
+    // One sender, once, however she signs.
+    assert_eq!(shown.senders, ["Mei"]);
+}
+
+#[test]
+fn messages_find_their_conversation_in_any_order() {
+    let mut mail = mail();
+    mail.know("mei@pens.example");
+    let third = mail.receive("3", "mei@pens.example", "2", "third");
+    let first = mail.receive("1", "mei@pens.example", "", "first");
+    assert_ne!(first, third);
+    // The missing one arrives and shows that they were one all along.
+    let second = mail.receive("2", "mei@pens.example", "1", "second");
+    let all = mail.store.threads(&Filter { limit: 10, ..Filter::default() }).unwrap();
+    assert_eq!(all.iter().filter(|t| t.count == 3 && t.id == second).count(), 1);
+}
+
+#[test]
+fn done_never_hides_mail_nobody_saw() {
+    let mut mail = mail();
+    mail.know("mei@pens.example");
+    let thread = mail.receive("1", "mei@pens.example", "", "one");
+    mail.receive("2", "mei@pens.example", "1", "two");
+    let error = mail.act(&agent(), Change::Done, &format!("{thread}.1")).unwrap_err();
+    assert!(error.contains("new messages"), "{error}");
+    assert_eq!(mail.place(&thread), Place::Inbox);
+    mail.act(&agent(), Change::Done, &format!("{thread}.2")).unwrap();
+}
+
+#[test]
+fn undo_takes_back_only_what_still_holds() {
+    let mut mail = mail();
+    mail.know("mei@pens.example");
+    let (one, two) =
+        (mail.receive("1", "mei@pens.example", "", "one"), mail.receive("2", "mei@pens.example", "", "two"));
+    let refs = [one.parse().unwrap(), two.parse().unwrap()];
+    let batch = mail.store.act(&agent(), &Change::Done, &refs, Some("both answered")).unwrap().batch.unwrap();
+    // The user has since put one of them off.
+    mail.act(&Actor::User, Change::Later(None), &two).unwrap();
+
+    let undone = mail.store.undo(&Actor::User, &batch).unwrap();
+    assert_eq!(undone.failed(), 0);
+    assert_eq!((mail.place(&one), mail.place(&two)), (Place::Inbox, Place::Later));
+    assert!(mail.store.thread(&two).unwrap().unread, "reading it is taken back too");
+    assert_eq!(mail.store.undo(&Actor::User, &batch).unwrap().failed(), 2, "only once");
+    assert_eq!(mail.store.activity(true, 10).unwrap()[0].reason.as_deref(), Some("both answered"));
+}
+
+#[test]
+fn later_comes_back_when_it_is_time_or_when_someone_answers() {
+    let mut mail = mail();
+    mail.know("mei@pens.example");
+    let (one, two) =
+        (mail.receive("1", "mei@pens.example", "", "one"), mail.receive("2", "mei@pens.example", "", "two"));
+    let now = lihua_core::now();
+    mail.act(&Actor::User, Change::Later(Some(now + DAY)), &one).unwrap();
+    mail.act(&Actor::User, Change::Later(None), &two).unwrap();
+    assert!(mail.store.wake(now).unwrap().is_empty());
+    assert_eq!(mail.store.wake(now + DAY).unwrap(), std::slice::from_ref(&one));
+    let back = mail.store.thread(&one).unwrap();
+    assert!(back.woken && back.place == Place::Inbox && back.later_until.is_none());
+    // It stands on top of newer mail.
+    mail.receive("3", "mei@pens.example", "", "three");
+    assert_eq!(mail.store.threads(&Filter { limit: 1, ..Filter::default() }).unwrap()[0].id, one);
+    mail.receive("4", "mei@pens.example", "2", "well?");
+    assert_eq!(mail.place(&two), Place::Inbox);
+}
+
+#[test]
+fn strangers_wait_and_blocked_senders_vanish() {
+    let mut mail = mail();
+    let pitch = mail.receive("1", "Rex <rex@pitch.example>", "", "Quick call?");
+    let code = mail.receive("2", "noreply@bank.example", "", "Your verification code is 482913");
+    assert_eq!((mail.place(&pitch), mail.place(&code)), (Place::Screener, Place::Inbox));
+    assert_eq!(mail.store.thread(&code).unwrap().code.as_deref(), Some("482913"));
+
+    let batch = mail.store.block(&Actor::User, "rex@pitch.example").unwrap().batch.unwrap();
+    let again = mail.receive("3", "rex@pitch.example", "", "Did you see my mail?");
+    assert_eq!((mail.place(&pitch), mail.place(&again)), (Place::Done, Place::Done));
+    mail.store.undo(&Actor::User, &batch).unwrap();
+    assert_eq!(mail.place(&pitch), Place::Screener);
+    assert_eq!(mail.store.contact("rex@pitch.example").unwrap().unwrap().standing, Standing::New);
+}
+
+#[test]
+fn the_user_says_what_a_sender_is() {
+    let mut mail = mail();
+    mail.know("orders@bakery.example");
+    let thread = mail.receive("1", "orders@bakery.example", "", "It is me, Ada, from the bakery");
+    assert_eq!(mail.store.thread(&thread).unwrap().kind, Kind::Notice);
+    mail.store.sort_sender(&Actor::User, "orders@bakery.example", Kind::Person).unwrap();
+    assert_eq!(mail.store.thread(&thread).unwrap().kind, Kind::Person);
+}
+
+#[test]
+fn agents_do_what_their_level_allows() {
+    let mut mail = mail();
+    mail.know("mei@pens.example");
+    let thread = mail.receive("1", "mei@pens.example", "", "one");
+    mail.store.meet("claude-code").unwrap();
+    mail.store.set_agent_level("claude-code", Level::Read).unwrap();
+    assert!(mail.act(&agent(), Change::Done, &thread).unwrap_err().contains("takes \"triage\""));
+
+    mail.store.set_agent_level("claude-code", Level::Send).unwrap();
+    let mut account = mail.store.account("Letters").unwrap();
+    account.agent_level = Level::Read;
+    mail.store.update_account(&account).unwrap();
+    assert!(mail.act(&agent(), Change::Done, &thread).unwrap_err().contains("in Letters"));
+    assert_eq!(mail.place(&thread), Place::Inbox);
+
+    let many = vec![ThreadRef { id: thread, seen: None }; 101];
+    assert!(mail.store.act(&agent(), &Change::Done, &many, None).is_err());
+    let settings = lihua_core::Settings { agents: false, ..mail.store.settings().unwrap() };
+    mail.store.set_settings(&settings).unwrap();
+    assert!(mail.store.check(&agent(), Level::Read, None).unwrap_err().to_string().contains("switched agents off"));
+}
+
+#[test]
+fn an_agent_asks_before_it_sends() {
+    let mut mail = mail();
+    let draft = mail.draft(&agent(), "tom@pens.example");
+    let sending = mail.store.send_draft(&agent(), &draft, None, Some("You asked me to thank Tom")).unwrap();
+    assert!(matches!(sending, Sending::Waiting { .. }));
+    assert_eq!(mail.store.counts(None).unwrap().waiting, 1);
+
+    mail.store.decline_draft(&draft, "Warmer, please").unwrap();
+    assert_eq!(mail.store.draft(&draft).unwrap().feedback.as_deref(), Some("Warmer, please"));
+    mail.store.send_draft(&agent(), &draft, None, None).unwrap();
+
+    // The user approves it by sending it, and may still take it back.
+    let Sending::Queued { at } = mail.store.send_draft(&Actor::User, &draft, None, None).unwrap() else { panic!() };
+    assert!(mail.store.due_drafts(at - 1).unwrap().is_empty());
+    assert_eq!(mail.store.due_drafts(at).unwrap().len(), 1);
+    mail.store.unsend_draft(&Actor::User, &draft).unwrap();
+    assert!(!mail.store.take_draft(&draft).unwrap());
+
+    // Even an agent that may send asks about people the user never wrote to.
+    mail.store.meet("claude-code").unwrap();
+    mail.store.set_agent_level("claude-code", Level::Send).unwrap();
+    assert!(matches!(mail.store.send_draft(&agent(), &draft, None, None).unwrap(), Sending::Waiting { .. }));
+    let users = mail.draft(&Actor::User, "mei@pens.example");
+    assert!(mail.store.send_draft(&agent(), &users, None, None).is_err(), "the user's drafts are the user's");
+}
+
+#[test]
+fn what_is_sent_joins_its_conversation() {
+    let mut mail = mail();
+    mail.know("mei@pens.example");
+    let thread = mail.receive("1", "Mei <mei@pens.example>", "", "Lunch?");
+    let question = mail.store.messages(&thread).unwrap().remove(0);
+    let own = ["hua@lihua.example".to_owned()];
+    let write = Write { body: "Yes!\nAt *noon*".into(), ..Write::reply(&question, true, &own) };
+    assert_eq!((write.subject.as_str(), write.to[0].address.as_str()), ("Re: About 1", "mei@pens.example"));
+    let draft = mail.store.write_draft(&Actor::User, None, &write).unwrap().id;
+    mail.store.send_draft(&Actor::User, &draft, None, None).unwrap();
+    assert!(mail.store.take_draft(&draft).unwrap());
+    let outgoing = mail.store.compose(&draft).unwrap();
+    assert_eq!(outgoing.recipients, ["mei@pens.example"]);
+    let sent = mail.store.draft_sent(&draft, &outgoing.raw).unwrap();
+    assert_eq!(sent.thread_id, thread);
+
+    let messages = mail.store.messages(&thread).unwrap();
+    assert_eq!(messages.len(), 2);
+    assert!(messages[1].outgoing && !messages[1].unread);
+    assert_eq!(messages[1].text, "Yes!\nAt noon", "the quoted part is not repeated");
+    assert_eq!(mail.store.draft(&draft).unwrap().state, DraftState::Sent);
+    // The copy the server files under Sent is the same message.
+    let copy = mime::read(&outgoing.raw, lihua_core::now(), false).unwrap();
+    assert!(!mail.store.arrive(&mail.account, Role::Sent, None, true, false, &copy).unwrap().fresh);
+    assert_eq!(mail.store.contacts("me", 5).unwrap()[0].sent, 1);
+}
+
+#[test]
+fn search_reads_operators_and_chinese() {
+    let mut mail = mail();
+    mail.know("mei@pens.example");
+    mail.know("tom@pens.example");
+    let trip = mail.receive("1", "林梅 <mei@pens.example>", "", "我们明天去看胡同里的猫");
+    let news = mail.receive("2", "Tom <tom@pens.example>", "", "The harbour museum opens on Friday");
+    let found = |query: &str| mail.store.search(query, None, 10).unwrap().into_iter().map(|t| t.id).collect::<Vec<_>>();
+    assert_eq!(found("胡同"), std::slice::from_ref(&trip));
+    assert_eq!(found("明天看"), Vec::<String>::new());
+    assert_eq!(found("harb fri"), std::slice::from_ref(&news));
+    assert_eq!(found("from:tom museum newer_than:3d in:inbox"), std::slice::from_ref(&news));
+    assert_eq!(found("subject:about -museum from:mei -hi"), std::slice::from_ref(&trip));
+    assert_eq!(found("\"museum opens\""), [news]);
+    assert!(found("in:done museum").is_empty());
+}
+
+#[test]
+fn the_server_hears_only_what_still_needs_doing() {
+    let mut mail = mail();
+    mail.know("mei@pens.example");
+    let boxes = mail
+        .store
+        .set_mailboxes(&mail.account, &[("INBOX".into(), Role::Inbox), ("Archive".into(), Role::Archive)])
+        .unwrap();
+    let (inbox, archive) = (boxes[0].id, boxes[1].id);
+    let thread = mail.receive_in(Role::Inbox, Some((inbox, 7)), "1", "mei@pens.example", "", "one");
+
+    // Done and undone before the server was asked: nothing to do.
+    let batch = mail.act(&Actor::User, Change::Done, &thread).unwrap();
+    assert_eq!(mail.store.wants(&mail.account).unwrap().len(), 2);
+    mail.store.undo(&Actor::User, &batch).unwrap();
+    assert!(mail.store.wants(&mail.account).unwrap().is_empty());
+
+    mail.act(&Actor::User, Change::Done, &thread).unwrap();
+    let wants = mail.store.wants(&mail.account).unwrap();
+    assert_eq!(
+        wants.iter().map(|w| w.change).collect::<Vec<_>>(),
+        [ServerChange::Move(Role::Archive), ServerChange::Seen(true)]
+    );
+    mail.store.server_marked(&wants[1], true).unwrap();
+    mail.store.server_moved(&wants[0], &wants[0].locations[0], Some((archive, 3))).unwrap();
+    assert!(mail.store.wants(&mail.account).unwrap().is_empty());
+    assert_eq!(mail.place(&thread), Place::Done);
+
+    // On the phone it goes back to the inbox, and is then archived there.
+    assert!(mail.store.locate(&mail.account, "1", inbox, 9, true).unwrap());
+    assert_eq!(mail.place(&thread), Place::Inbox);
+    mail.store.server_gone(inbox, &[9]).unwrap();
+    assert_eq!(mail.place(&thread), Place::Inbox, "until every mailbox has been read");
+    mail.store.settle(&mail.account).unwrap();
+    assert_eq!(mail.place(&thread), Place::Done);
+}

@@ -1,0 +1,18 @@
+[package]
+name = "lihua-cli"
+description = "Lihua on the command line and over MCP, for people and their agents"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "lihua"
+path = "src/main.rs"
+
+[dependencies]
+lihua-core = { path = "../lihua-core" }
+
+[lints]
+workspace = true

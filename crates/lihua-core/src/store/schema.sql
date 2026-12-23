@@ -1,0 +1,196 @@
+CREATE TABLE accounts (
+  id TEXT PRIMARY KEY,
+  position INTEGER NOT NULL,
+  email TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  label TEXT NOT NULL,
+  color INTEGER NOT NULL,
+  signature TEXT NOT NULL DEFAULT '',
+  agent_level TEXT NOT NULL DEFAULT 'send',
+  server TEXT,
+  synced_at INTEGER,
+  error TEXT
+) STRICT;
+
+-- A mailbox on the server. `uid_validity` and `uid_next` say how far it has
+-- been read (RFC 4549).
+CREATE TABLE mailboxes (
+  id INTEGER PRIMARY KEY,
+  account_id TEXT NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  role TEXT NOT NULL,
+  uid_validity INTEGER,
+  uid_next INTEGER,
+  mod_seq INTEGER,
+  UNIQUE (account_id, name)
+) STRICT;
+
+CREATE TABLE threads (
+  id TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  -- decided by the user, an agent or the server
+  place TEXT NOT NULL,
+  later_until INTEGER,
+  woken_at INTEGER,
+  -- something in it was moved on the server and it has not been placed since
+  unsettled INTEGER NOT NULL DEFAULT 0,
+  pinned INTEGER NOT NULL DEFAULT 0,
+  muted INTEGER NOT NULL DEFAULT 0,
+  note TEXT,
+  -- worked out from its messages, for lists
+  kind TEXT NOT NULL DEFAULT 'person',
+  senders TEXT NOT NULL DEFAULT '[]',
+  recipients TEXT NOT NULL DEFAULT '[]',
+  address TEXT NOT NULL DEFAULT '',
+  subject TEXT NOT NULL DEFAULT '',
+  snippet TEXT NOT NULL DEFAULT '',
+  date INTEGER NOT NULL DEFAULT 0,
+  sort_at INTEGER NOT NULL DEFAULT 0,
+  sent_at INTEGER,
+  count INTEGER NOT NULL DEFAULT 0,
+  unread INTEGER NOT NULL DEFAULT 0,
+  has_attachments INTEGER NOT NULL DEFAULT 0,
+  code TEXT
+) STRICT;
+CREATE INDEX threads_by_place ON threads (place, sort_at DESC);
+CREATE INDEX threads_by_address ON threads (address);
+
+CREATE TABLE messages (
+  row INTEGER PRIMARY KEY,
+  id TEXT NOT NULL UNIQUE,
+  thread_id TEXT NOT NULL REFERENCES threads ON DELETE CASCADE,
+  account_id TEXT NOT NULL,
+  rfc_id TEXT NOT NULL,
+  refs TEXT NOT NULL,
+  from_name TEXT NOT NULL,
+  from_address TEXT NOT NULL,
+  recipients TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  date INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  code TEXT,
+  snippet TEXT NOT NULL,
+  text TEXT NOT NULL,
+  html TEXT,
+  unsubscribe TEXT,
+  unread INTEGER NOT NULL,
+  outgoing INTEGER NOT NULL,
+  partial INTEGER NOT NULL
+) STRICT;
+CREATE INDEX messages_by_thread ON messages (thread_id, date);
+CREATE INDEX messages_by_rfc_id ON messages (account_id, rfc_id);
+
+-- Every Message-ID a conversation contains or mentions, so a message finds
+-- its conversation whichever of them arrives first.
+CREATE TABLE refs (
+  account_id TEXT NOT NULL,
+  rfc_id TEXT NOT NULL,
+  thread_id TEXT NOT NULL REFERENCES threads ON DELETE CASCADE,
+  PRIMARY KEY (account_id, rfc_id)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX refs_by_thread ON refs (thread_id);
+
+-- Where the server keeps each message, and the read flag it has there.
+CREATE TABLE locations (
+  mailbox_id INTEGER NOT NULL REFERENCES mailboxes ON DELETE CASCADE,
+  uid INTEGER NOT NULL,
+  message_id TEXT NOT NULL REFERENCES messages (id) ON DELETE CASCADE,
+  seen INTEGER NOT NULL,
+  PRIMARY KEY (mailbox_id, uid)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX locations_by_message ON locations (message_id);
+
+-- What the server does not know yet: one row for each thing about a message
+-- that should be different there. A later change replaces an earlier one, and
+-- undoing it in time leaves nothing to do.
+CREATE TABLE wants (
+  message_id TEXT NOT NULL REFERENCES messages (id) ON DELETE CASCADE,
+  what TEXT NOT NULL,
+  value TEXT NOT NULL,
+  tries INTEGER NOT NULL DEFAULT 0,
+  error TEXT,
+  PRIMARY KEY (message_id, what)
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE attachments (
+  id TEXT PRIMARY KEY,
+  message_id TEXT NOT NULL REFERENCES messages (id) ON DELETE CASCADE,
+  position INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  inline INTEGER NOT NULL,
+  content_id TEXT,
+  path TEXT
+) STRICT;
+CREATE INDEX attachments_by_message ON attachments (message_id);
+
+CREATE TABLE people (
+  address TEXT PRIMARY KEY,
+  name TEXT NOT NULL DEFAULT '',
+  received INTEGER NOT NULL DEFAULT 0,
+  sent INTEGER NOT NULL DEFAULT 0,
+  last_at INTEGER NOT NULL DEFAULT 0,
+  standing TEXT NOT NULL DEFAULT 'new',
+  -- set when the user says what this sender is
+  kind TEXT
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE drafts (
+  id TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  thread_id TEXT REFERENCES threads ON DELETE SET NULL,
+  message_id TEXT REFERENCES messages (id) ON DELETE SET NULL,
+  recipients TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  body TEXT NOT NULL,
+  files TEXT NOT NULL,
+  state TEXT NOT NULL,
+  send_at INTEGER,
+  agent TEXT,
+  reason TEXT,
+  feedback TEXT,
+  error TEXT,
+  rfc_id TEXT,
+  updated_at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX drafts_by_thread ON drafts (thread_id);
+
+CREATE TABLE activity (
+  row INTEGER PRIMARY KEY,
+  id TEXT NOT NULL UNIQUE,
+  batch TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  agent TEXT,
+  verb TEXT NOT NULL,
+  thread_id TEXT,
+  draft_id TEXT,
+  address TEXT,
+  subject TEXT NOT NULL,
+  who TEXT NOT NULL,
+  reason TEXT,
+  before TEXT,
+  after TEXT,
+  undone INTEGER NOT NULL DEFAULT 0
+) STRICT;
+CREATE INDEX activity_by_batch ON activity (batch);
+CREATE INDEX activity_by_thread ON activity (thread_id);
+
+CREATE TABLE agents (
+  name TEXT PRIMARY KEY,
+  level TEXT NOT NULL,
+  first_seen INTEGER NOT NULL,
+  last_seen INTEGER NOT NULL
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+) STRICT, WITHOUT ROWID;
+
+-- Its rowids are the messages'.
+CREATE VIRTUAL TABLE search USING fts5 (
+  subject, who, body,
+  content = '', contentless_delete = 1, tokenize = 'unicode61 remove_diacritics 2'
+);

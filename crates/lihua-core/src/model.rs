@@ -1,0 +1,440 @@
+use rusqlite::types::{Assign, FromSql, FromSqlError, FromSqlResult, ToSql, ValueRef};
+use serde::{Deserialize, Serialize};
+
+use crate::Error;
+
+/// An enum whose variants have one name everywhere: in the database, in JSON
+/// and on the command line.
+macro_rules! named {
+    ($(#[$meta:meta])* $name:ident { $($(#[$about:meta])* $variant:ident = $text:literal),* $(,)? }) => {
+        $(#[$meta])*
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+        pub enum $name { $($(#[$about])* #[serde(rename = $text)] $variant),* }
+
+        impl $name {
+            pub const ALL: &'static [$name] = &[$($name::$variant),*];
+
+            pub fn as_str(self) -> &'static str {
+                match self { $($name::$variant => $text),* }
+            }
+        }
+
+        impl std::fmt::Display for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.pad(self.as_str())
+            }
+        }
+
+        impl std::str::FromStr for $name {
+            type Err = Error;
+            fn from_str(text: &str) -> crate::Result<Self> {
+                match text {
+                    $($text => Ok($name::$variant),)*
+                    _ => {
+                        let names: Vec<_> = Self::ALL.iter().map(|n| n.as_str()).collect();
+                        Err(Error::Refused(format!("{text:?} is not one of {}", names.join(", "))))
+                    }
+                }
+            }
+        }
+
+        impl ToSql for $name {
+            fn to_sql(&self, column: Assign) -> rusqlite::Result<()> {
+                self.as_str().to_sql(column)
+            }
+        }
+
+        impl FromSql for $name {
+            fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+                value.as_str()?.parse().map_err(|e: Error| FromSqlError::Other(Box::new(e)))
+            }
+        }
+    };
+}
+
+named! {
+    /// Where a conversation is. The first three are the whole system; the
+    /// others are what falls outside it.
+    Place {
+        Inbox = "inbox",
+        Later = "later",
+        Done = "done",
+        /// Someone new wrote. It waits until the user lets them in.
+        Screener = "screener",
+        Spam = "spam",
+        Trash = "trash",
+    }
+}
+
+named! {
+    /// What a mailbox on the server is for (RFC 6154).
+    Role {
+        Inbox = "inbox",
+        /// Where done mail goes. On Gmail this is All Mail.
+        Archive = "archive",
+        Sent = "sent",
+        Drafts = "drafts",
+        Spam = "spam",
+        Trash = "trash",
+        Other = "other",
+    }
+}
+
+named! {
+    /// Who, or what, wrote a message.
+    Kind {
+        Person = "person",
+        /// Carries a one-time code.
+        Code = "code",
+        /// A receipt, an alert, a pull request: a machine telling the user
+        /// about something they did or follow.
+        Notice = "notice",
+        Newsletter = "newsletter",
+    }
+}
+
+named! {
+    /// How far an agent may go. Each level includes the ones before it.
+    Level {
+        Off = "off",
+        /// List, search and read.
+        Read = "read",
+        /// Done, Later, pin, mute, note.
+        Triage = "triage",
+        /// Write drafts and ask for them to be sent.
+        Draft = "draft",
+        /// Send without asking, to people the user has written to.
+        Send = "send",
+    }
+}
+
+named! {
+    /// A draft's way out. It only ever leaves through `Queued`, and `Unsure`
+    /// is never retried by itself: the message may have been delivered.
+    DraftState {
+        Editing = "editing",
+        /// An agent asked to send it; the user has not answered.
+        Waiting = "waiting",
+        Queued = "queued",
+        Sending = "sending",
+        Sent = "sent",
+        Failed = "failed",
+        /// The connection broke while the server was taking it.
+        Unsure = "unsure",
+        /// The user said no, with `feedback` saying why.
+        Declined = "declined",
+    }
+}
+
+named! {
+    DraftKind {
+        New = "new",
+        Reply = "reply",
+        Forward = "forward",
+    }
+}
+
+named! {
+    /// What was done, in the activity log.
+    Verb {
+        Done = "done",
+        Inbox = "inbox",
+        Later = "later",
+        Spam = "spam",
+        Trash = "trash",
+        Read = "read",
+        Unread = "unread",
+        Pin = "pin",
+        Unpin = "unpin",
+        Mute = "mute",
+        Unmute = "unmute",
+        Note = "note",
+        /// Wrote or changed a draft.
+        Draft = "draft",
+        /// Asked for a draft to be sent.
+        Ask = "ask",
+        Send = "send",
+        Decline = "decline",
+        /// Let a new sender in.
+        Welcome = "welcome",
+        /// Sends a sender's mail straight to Done.
+        Block = "block",
+        Unsubscribe = "unsubscribe",
+        /// Moved a sender between people and machines.
+        Sort = "sort",
+    }
+}
+
+named! {
+    Security {
+        /// TLS from the first byte.
+        Tls = "tls",
+        StartTls = "starttls",
+        /// No encryption, for a server on this machine.
+        Plain = "plain",
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Person {
+    /// Empty when the mail gives only the address.
+    pub name: String,
+    pub address: String,
+}
+
+impl Person {
+    pub fn new(name: impl Into<String>, address: impl Into<String>) -> Self {
+        Person { name: name.into(), address: address.into() }
+    }
+
+    /// The name, or the address's local part without one.
+    pub fn display(&self) -> &str {
+        if self.name.is_empty() { self.address.split('@').next().unwrap_or_default() } else { &self.name }
+    }
+}
+
+/// `Name <address>`, or the address alone.
+impl std::fmt::Display for Person {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        if self.name.is_empty() { f.write_str(&self.address) } else { write!(f, "{} <{}>", self.name, self.address) }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Endpoint {
+    pub host: String,
+    pub port: u16,
+    pub security: Security,
+}
+
+/// How to reach an account's mail. The password is in the system's keychain.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Server {
+    pub username: String,
+    pub imap: Endpoint,
+    pub smtp: Endpoint,
+    /// The server files sent mail by itself (Gmail, Outlook).
+    pub keeps_sent: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Account {
+    pub id: String,
+    pub email: String,
+    /// The user's name on the mail they send.
+    pub name: String,
+    /// What the app calls the account: Personal, Work.
+    pub label: String,
+    /// Which of the theme's account colors marks it.
+    pub color: u32,
+    pub signature: String,
+    /// The most any agent may do with this account.
+    pub agent_level: Level,
+    /// `None` for an account of the sample mailbox: nothing leaves the machine.
+    pub server: Option<Server>,
+    pub synced_at: Option<i64>,
+    /// Why the last sync failed.
+    pub error: Option<String>,
+}
+
+/// What there is to know about a conversation, in one line.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Note {
+    pub text: String,
+    /// Who wrote it, if not the user.
+    pub agent: Option<String>,
+    pub at: i64,
+}
+
+/// A conversation as a list shows it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Thread {
+    pub id: String,
+    pub account_id: String,
+    pub place: Place,
+    pub kind: Kind,
+    /// Who wrote, oldest first, each once. An empty name is the user.
+    pub senders: Vec<String>,
+    /// Who the user wrote to, when nobody has answered.
+    pub recipients: Vec<String>,
+    /// The address of the last person who wrote other than the user.
+    pub address: String,
+    pub subject: String,
+    pub snippet: String,
+    pub date: i64,
+    pub unread: bool,
+    pub pinned: bool,
+    pub muted: bool,
+    /// How many messages it holds.
+    pub count: u32,
+    pub has_attachments: bool,
+    pub later_until: Option<i64>,
+    /// Back from Later, and not touched since.
+    pub woken: bool,
+    pub code: Option<String>,
+    pub note: Option<Note>,
+    /// The state of the newest draft that has not gone out.
+    pub draft: Option<DraftState>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Attachment {
+    pub id: String,
+    pub message_id: String,
+    pub name: String,
+    pub mime: String,
+    pub size: u64,
+    /// Shown inside the message (a `cid:` image) rather than under it.
+    pub inline: bool,
+    pub content_id: Option<String>,
+    /// Where the file is on this machine, once downloaded.
+    pub path: Option<String>,
+}
+
+/// How a newsletter lets go (RFC 2369, RFC 8058).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Unsubscribe {
+    pub url: Option<String>,
+    pub mailto: Option<String>,
+    /// A POST to `url` does it, with no page to click through.
+    pub one_click: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Message {
+    pub id: String,
+    pub thread_id: String,
+    pub account_id: String,
+    pub from: Person,
+    pub to: Vec<Person>,
+    pub cc: Vec<Person>,
+    pub bcc: Vec<Person>,
+    pub reply_to: Vec<Person>,
+    pub subject: String,
+    pub date: i64,
+    pub kind: Kind,
+    pub code: Option<String>,
+    pub snippet: String,
+    /// The message as plain text.
+    pub text: String,
+    /// The sender's HTML, as it came. Never show it as it is: see `body`.
+    #[serde(skip)]
+    pub html: Option<String>,
+    pub unread: bool,
+    /// The user wrote it.
+    pub outgoing: bool,
+    /// Only its beginning has been downloaded.
+    pub partial: bool,
+    pub attachments: Vec<Attachment>,
+    pub unsubscribe: Option<Unsubscribe>,
+    /// Its Message-ID and the ids it refers to, oldest first.
+    #[serde(skip)]
+    pub rfc_id: String,
+    #[serde(skip)]
+    pub references: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct DraftFile {
+    pub name: String,
+    pub path: String,
+    pub size: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Draft {
+    pub id: String,
+    pub account_id: String,
+    pub kind: DraftKind,
+    /// The conversation it belongs to, unless it starts one.
+    pub thread_id: Option<String>,
+    /// The message it answers or forwards.
+    pub message_id: Option<String>,
+    pub to: Vec<Person>,
+    pub cc: Vec<Person>,
+    pub bcc: Vec<Person>,
+    pub subject: String,
+    /// Markdown. It goes out as it is and as HTML.
+    pub body: String,
+    pub files: Vec<DraftFile>,
+    pub state: DraftState,
+    /// When it goes out, once queued.
+    pub send_at: Option<i64>,
+    /// The agent that wrote it, if one did.
+    pub agent: Option<String>,
+    /// Why the agent wants to send it.
+    pub reason: Option<String>,
+    /// What the user said when they declined it.
+    pub feedback: Option<String>,
+    pub error: Option<String>,
+    pub updated_at: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Activity {
+    pub id: String,
+    /// The command it was part of; undoing the batch undoes them all.
+    pub batch: String,
+    pub at: i64,
+    /// `None` is the user.
+    pub agent: Option<String>,
+    pub verb: Verb,
+    pub thread_id: Option<String>,
+    pub draft_id: Option<String>,
+    /// What it was done to, as it was called then.
+    pub subject: String,
+    pub who: String,
+    pub reason: Option<String>,
+    pub undoable: bool,
+    pub undone: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Agent {
+    pub name: String,
+    pub level: Level,
+    pub last_seen: i64,
+    /// How many things it did in the last seven days.
+    pub recent: u32,
+}
+
+/// The numbers beside the sidebar's items.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Counts {
+    pub inbox: u32,
+    pub unread: u32,
+    pub later: u32,
+    pub screener: u32,
+    pub drafts: u32,
+    /// Drafts agents wait for the user to approve.
+    pub waiting: u32,
+    /// Queued, sending, failed and unsure drafts.
+    pub outbox: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    /// Off stops every agent at once.
+    pub agents: bool,
+    /// What an agent seen for the first time may do.
+    pub agent_level: Level,
+    /// How long a sent message can be taken back.
+    pub undo_send_seconds: u32,
+    /// New senders wait in the screener.
+    pub screener: bool,
+    /// Load remote images, which tells the sender the mail was opened.
+    pub remote_images: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            agents: true,
+            agent_level: Level::Draft,
+            undo_send_seconds: 10,
+            screener: true,
+            remote_images: false,
+        }
+    }
+}

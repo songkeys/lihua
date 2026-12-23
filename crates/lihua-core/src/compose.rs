@@ -1,0 +1,164 @@
+//! Turns a draft into the message that goes out: its Markdown as plain text
+//! and as HTML, with what it answers quoted under it.
+
+use jiff::{Timestamp, tz::TimeZone};
+use mail_builder::{MessageBuilder, headers::address::Address};
+use pulldown_cmark::{Event, Options, Parser};
+
+use crate::{
+    Account, Draft, DraftKind, Error, Message, Person, Result,
+    body::{self, Document},
+    ids,
+};
+
+pub struct Outgoing {
+    pub raw: Vec<u8>,
+    pub from: String,
+    /// Everyone it goes to, the hidden ones too.
+    pub recipients: Vec<String>,
+}
+
+pub fn compose(draft: &Draft, account: &Account, original: Option<&Message>) -> Result<Outgoing> {
+    let mut text = draft.body.trim_end().to_owned();
+    let mut html = markdown(&draft.body);
+    let signature = account.signature.trim();
+    if !signature.is_empty() {
+        text.push_str(&format!("\n\n-- \n{signature}"));
+        html.push_str(&format!("<p class=\"lihua_signature\" style=\"color:#777\">{}</p>", lines(signature)));
+    }
+    if let Some(message) = original {
+        let document = match &message.html {
+            Some(html) => Document::from_html(html),
+            None => Document::from_text(&message.text),
+        };
+        let (intro, quote_text) = match draft.kind {
+            DraftKind::Forward => (forward_intro(message), document.text()),
+            _ => {
+                let quoted: Vec<_> = document.text().lines().map(|l| format!("> {l}").trim_end().to_owned()).collect();
+                (format!("On {}, {} wrote:", date(message.date), message.from), quoted.join("\n"))
+            }
+        };
+        text.push_str(&format!("\n\n{intro}\n{quote_text}"));
+        let quote_html = document.html();
+        // The class is what makes other clients fold it away.
+        html.push_str(&match draft.kind {
+            DraftKind::Forward => format!("<br><div class=\"gmail_quote\">{}<br><br>{quote_html}</div>", lines(&intro)),
+            _ => format!(
+                "<br><div class=\"gmail_quote\"><div class=\"gmail_attr\">{}</div><blockquote type=\"cite\" \
+                 style=\"margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex\">{quote_html}</blockquote></div>",
+                lines(&intro)
+            ),
+        });
+    }
+
+    let domain = account.email.split_once('@').map_or("localhost", |(_, domain)| domain);
+    let mut message = MessageBuilder::new()
+        // A resend of the same draft carries the same id, so servers and
+        // clients can tell it is the same message.
+        .message_id(format!("{}@{domain}", ids::derived("lihua", &[&draft.id])))
+        .date(crate::now() / 1000)
+        .from((account.name.as_str(), account.email.as_str()))
+        .to(addresses(&draft.to))
+        .subject(draft.subject.as_str())
+        .text_body(text)
+        .html_body(html);
+    if !draft.cc.is_empty() {
+        message = message.cc(addresses(&draft.cc));
+    }
+    if let Some(original) = original.filter(|_| draft.kind == DraftKind::Reply) {
+        let mut references = original.references.clone();
+        references.push(original.rfc_id.clone());
+        message = message.in_reply_to(original.rfc_id.as_str()).references(references);
+    }
+    for file in &draft.files {
+        let data = std::fs::read(&file.path)
+            .map_err(|e| Error::Refused(format!("cannot read the file {}: {e}", file.path)))?;
+        message = message.attachment(mime_of(&file.name), file.name.as_str(), data);
+    }
+    Ok(Outgoing {
+        raw: message.write_to_vec()?,
+        from: account.email.clone(),
+        recipients: draft.to.iter().chain(&draft.cc).chain(&draft.bcc).map(|p| p.address.clone()).collect(),
+    })
+}
+
+/// Markdown as mail HTML. A line break in it is a line break, as in a letter,
+/// and HTML in it is text.
+pub fn markdown(source: &str) -> String {
+    let options = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS;
+    let events = Parser::new_ext(source, options).map(|event| match event {
+        Event::SoftBreak => Event::HardBreak,
+        Event::Html(html) | Event::InlineHtml(html) => Event::Text(html),
+        event => event,
+    });
+    let mut html = String::new();
+    pulldown_cmark::html::push_html(&mut html, events);
+    html
+}
+
+fn lines(text: &str) -> String {
+    text.lines().map(body::escape).collect::<Vec<_>>().join("<br>")
+}
+
+fn addresses(people: &[Person]) -> Address<'_> {
+    Address::new_list(people.iter().map(|p| Address::from((p.name.as_str(), p.address.as_str()))).collect())
+}
+
+fn date(at: i64) -> String {
+    let at = Timestamp::from_millisecond(at).unwrap_or_default().to_zoned_datetime(TimeZone::system());
+    at.strftime("%a, %b %-d, %Y at %H:%M").to_string()
+}
+
+fn forward_intro(message: &Message) -> String {
+    let to = message.to.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
+    format!(
+        "---------- Forwarded message ---------\nFrom: {}\nDate: {}\nSubject: {}\nTo: {to}",
+        message.from,
+        date(message.date),
+        message.subject
+    )
+}
+
+/// The type of a file, by its name. Everything else is just bytes.
+pub fn mime_of(name: &str) -> &'static str {
+    match name.rsplit('.').next().unwrap_or_default().to_lowercase().as_str() {
+        "pdf" => "application/pdf",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "heic" => "image/heic",
+        "svg" => "image/svg+xml",
+        "txt" | "log" => "text/plain",
+        "md" => "text/markdown",
+        "csv" => "text/csv",
+        "html" | "htm" => "text/html",
+        "ics" => "text/calendar",
+        "json" => "application/json",
+        "zip" => "application/zip",
+        "mp3" => "audio/mpeg",
+        "m4a" => "audio/mp4",
+        "mp4" => "video/mp4",
+        "mov" => "video/quicktime",
+        "doc" => "application/msword",
+        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "xls" => "application/vnd.ms-excel",
+        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "ppt" => "application/vnd.ms-powerpoint",
+        "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        _ => "application/octet-stream",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn markdown_keeps_line_breaks_and_shows_tags() {
+        assert_eq!(
+            markdown("Hi **Mei**,\nsee <b>this</b>"),
+            "<p>Hi <strong>Mei</strong>,<br />\nsee &lt;b&gt;this&lt;/b&gt;</p>\n"
+        );
+    }
+}
