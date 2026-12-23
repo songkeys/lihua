@@ -4,6 +4,7 @@ import type { RichEditorPastedFiles } from "nsh/base";
 import { FileDialog, type MenuItem, openPath, revealPath } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { exists, mkdir, stat, writeFile } from "fs/promises";
+import { fileURLToPath } from "url";
 import { complain, toast } from "../ui/Toast";
 import { type Attachment, type DraftFile, engine } from "./native";
 
@@ -56,7 +57,7 @@ export const attach = async (files: Signal<DraftFile[]>) => add(files, await Fil
 export const attachDropped = (files: Signal<DraftFile[]>, drop: { uris: string[] }) =>
   add(
     files,
-    drop.uris.filter((uri) => uri.startsWith("file://")).map((uri) => decodeURIComponent(uri.slice(7))),
+    drop.uris.filter((uri) => uri.startsWith("file://")).map((uri) => fileURLToPath(uri)),
   );
 
 /** Files copied elsewhere, and pictures that are only on the clipboard. */

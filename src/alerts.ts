@@ -5,7 +5,7 @@ import { Notifications } from "nsh";
 import { Window } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { copyCode } from "./files";
-import { counts, mailbox, onHappened, reveal } from "./mail";
+import { mailbox, onHappened, reveal, unread } from "./mail";
 import { engine } from "./native";
 import { mainOpen, showMain } from "./windows";
 
@@ -13,7 +13,7 @@ export function alerts() {
   effect(() => {
     if (mailbox() === "own") void Notifications.requestPermission();
   });
-  effect(() => void Notifications.setBadge(counts().unread));
+  effect(() => void Notifications.setBadge(unread()));
 
   onHappened((event) => {
     // Someone looking at the inbox sees it come in.

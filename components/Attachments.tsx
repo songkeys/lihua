@@ -1,6 +1,7 @@
 import { Image, Text, View } from "nsh";
 import { Menu } from "nsh/desktop";
 import { t } from "nsh/i18n";
+import { pathToFileURL } from "url";
 import type { Attachment } from "../src/native";
 import { attachmentItems, openAttachment } from "../src/files";
 import { size } from "../src/text";
@@ -30,7 +31,7 @@ export function Attachments(props: { files: Attachment[] }) {
               onContextMenu={() => void Menu.popup(attachmentItems(file()))}
               class="overflow-hidden rounded-[10px] ring-1 ring-border active:opacity-85"
             >
-              <Image src={`file://${file().path}`} class="h-44 w-64 object-cover" />
+              <Image src={pathToFileURL(file().path!).href} class="h-44 w-64 object-cover" />
             </View>
           )}
         </Each>

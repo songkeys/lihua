@@ -15,7 +15,12 @@ export function Welcome() {
       <View class="w-[560px] rounded-[6px] bg-background px-14 pt-12 pb-12 shadow-2xl ring-1 ring-border">
         <View class="absolute top-9 right-10">
           <BrandStamp />
-          <Postmark at={Date.now()} label="2026" ink="primary" class="absolute top-8 -left-9 opacity-45" />
+          <Postmark
+            at={Date.now()}
+            label={String(new Date().getFullYear())}
+            ink="primary"
+            class="absolute top-8 -left-9 opacity-45"
+          />
         </View>
         <Text class="font-letter text-[17px]/[30px] text-foreground">{t("letter.greeting")}</Text>
         <Text class="mt-3 pr-24 font-letter text-[17px]/[30px] text-foreground">{t("letter.first")}</Text>

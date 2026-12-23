@@ -79,6 +79,8 @@ export const counts = stored<Counts>({
   waiting: 0,
   outbox: 0,
 });
+/** Letters from people that were not read yet, in all accounts, whichever one is shown. */
+export const unread = signal(0);
 /** How far the first look at each new account is. */
 export const fetching = signal<Record<string, { done: number; total: number }>>({});
 const threads = signal<Thread[]>([]);
@@ -167,6 +169,7 @@ export function load() {
     settings.set(engine.settings());
     agents.set(engine.agents());
     counts.set(engine.counts(account()));
+    unread.set(account() ? engine.counts(null).unread : counts().unread);
     drafts.set(
       keep(
         drafts(),
