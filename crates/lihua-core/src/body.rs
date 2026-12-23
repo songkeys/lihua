@@ -176,6 +176,8 @@ struct Reader {
     breaks: u8,
     /// Nothing has been written since the last break.
     fresh: bool,
+    /// Text here is too small for anyone to read.
+    unseen: bool,
     remote_images: bool,
     /// Where the quoted history starts and ends in `blocks`.
     history: Option<(usize, usize)>,
@@ -190,7 +192,7 @@ impl Reader {
 
     /// Reads `node` on its own, as a list item or a quote is.
     fn inside(&mut self, node: &NodeRef) -> Vec<Block> {
-        let mut inner = Reader { marks: self.marks, link: self.link.clone(), ..Reader::default() };
+        let mut inner = Reader { marks: self.marks, link: self.link.clone(), unseen: self.unseen, ..Reader::default() };
         inner.children(node);
         inner.end_paragraph();
         self.remote_images |= inner.remote_images;
@@ -199,18 +201,28 @@ impl Reader {
 
     fn node(&mut self, node: &NodeRef) {
         if node.is_text() {
-            return self.text(&node.text());
+            if !self.unseen {
+                self.text(&node.text());
+            }
+            return;
         }
         let Some(name) = node.node_name() else { return };
         let style = node.attr("style").map(|s| s.to_lowercase().replace(' ', "")).unwrap_or_default();
         if is_hidden(node, &style) {
             return;
         }
+        let around = self.unseen;
+        self.unseen = is_unseen(node, &style).unwrap_or(around);
+        self.visible(node, &name, &style);
+        self.unseen = around;
+    }
+
+    fn visible(&mut self, node: &NodeRef, name: &str, style: &str) {
         if self.history.is_none() && starts_history(node) {
             self.end_paragraph();
             let start = self.blocks.len();
             self.history = Some((start, usize::MAX));
-            self.element(node, &name, &style);
+            self.element(node, name, style);
             self.end_paragraph();
             // Outlook marks only the header; the rest of the page follows it.
             let to_the_end = matches!(node.id_attr().as_deref(), Some("divRplyFwdMsg" | "appendonsend"));
@@ -218,7 +230,7 @@ impl Reader {
             self.history = Some((start, end));
             return;
         }
-        self.element(node, &name, &style);
+        self.element(node, name, style);
     }
 
     fn element(&mut self, node: &NodeRef, name: &str, style: &str) {
@@ -447,11 +459,29 @@ fn is_filler(c: char) -> bool {
 /// previews, and some is written for whatever reads the source.
 fn is_hidden(node: &NodeRef, style: &str) -> bool {
     node.has_attr("hidden")
-        || ["display:none", "visibility:hidden", "mso-hide:all", "font-size:0", "opacity:0"].iter().any(|hidden| {
+        || ["display:none", "visibility:hidden", "opacity:0"].iter().any(|hidden| {
             // Not `opacity:0.8`.
             style.split(hidden).skip(1).any(|rest| !rest.starts_with(|c: char| c == '.' || c.is_ascii_digit()))
         })
         || (style.contains("max-height:0") && style.contains("overflow:hidden"))
+}
+
+/// Whether an element's text is too small to read, or `None` when that is as it
+/// is around it. Layouts give a box no size, to have no gaps in it, and the
+/// words inside one of their own.
+fn is_unseen(node: &NodeRef, style: &str) -> Option<bool> {
+    let Some((_, size)) = style.rsplit_once("font-size:") else {
+        return node.has_attr("size").then_some(false);
+    };
+    let end = size.find(|c: char| c != '.' && !c.is_ascii_digit()).unwrap_or(size.len());
+    let (number, unit) = size.split_at(end);
+    match number.parse::<f32>() {
+        Ok(0.0) => Some(true),
+        Ok(_) if unit.starts_with(['%', 'e']) => None,
+        Ok(number) => Some(number <= 2.0 && unit.starts_with('p')),
+        Err(_) if ["inherit", "smaller", "larger"].iter().any(|word| unit.starts_with(word)) => None,
+        Err(_) => Some(false),
+    }
 }
 
 /// An image of a pixel or two is there to be fetched, not seen.
@@ -829,6 +859,17 @@ mod tests {
         assert_eq!(document.html(), "<p>Hello</p>");
         assert_eq!(document.text(), "Hello");
         assert!(!document.remote_images);
+    }
+
+    #[test]
+    fn a_box_without_a_size_is_not_hidden() {
+        assert_eq!(
+            html(
+                "<div style='font-size:0px'>gap<div style='font-size: 14px'>Hello</div><b style='font-size:1px'>tiny</b>\
+                 <img src='https://a.example/i.png' alt='A cat'><a style='mso-hide:all;font-size:1rem' href='https://a.example'>Go</a></div>"
+            ),
+            "<p>Hello<br>A cat<a href=\"https://a.example\">Go</a></p>"
+        );
     }
 
     #[test]
