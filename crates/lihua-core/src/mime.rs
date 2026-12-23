@@ -175,7 +175,7 @@ fn named(part: &MessagePart, index: usize) -> (String, String) {
         // A name is one path component on this machine, and never a hidden one.
         let name: String =
             one_line(name).chars().map(|c| if matches!(c, '/' | '\\' | ':' | '\0') { '-' } else { c }).collect();
-        name.trim_start_matches('.').to_owned()
+        shortened(name.trim_start_matches('.'))
     });
     let name = name.filter(|name| !name.is_empty()).unwrap_or_else(|| {
         let extension = match &*mime {
@@ -189,6 +189,18 @@ fn named(part: &MessagePart, index: usize) -> (String, String) {
         format!("attachment-{}.{extension}", index + 1)
     });
     (name, mime)
+}
+
+/// Disks take names of up to 255 bytes, which is 85 Chinese characters. The
+/// extension stays: it says what opens the file.
+fn shortened(name: &str) -> String {
+    const LONGEST: usize = 200;
+    if name.len() <= LONGEST {
+        return name.to_owned();
+    }
+    let dot = name.rfind('.').filter(|dot| name.len() - dot <= 16).unwrap_or(name.len());
+    let (stem, extension) = name.split_at(dot);
+    format!("{}{extension}", &stem[..stem.floor_char_boundary(LONGEST - extension.len())])
 }
 
 fn people(list: Option<AddressList>) -> Vec<Person> {
@@ -286,6 +298,16 @@ mod tests {
         );
         let files: Vec<_> = mail.files.iter().map(|f| (&*f.name, f.inline, f.data.len())).collect();
         assert_eq!(files, [("cat.png", true, 8), ("-..-notes.pdf", false, 5)]);
+    }
+
+    #[test]
+    fn a_long_file_name_fits_on_the_disk() {
+        let name = format!("{}.pdf", "梨花院落溶溶月".repeat(20));
+        let mail = read(&format!(
+            "From: a@b.example\nContent-Type: application/pdf\nContent-Disposition: attachment; filename=\"{name}\"\n\nx"
+        ));
+        let kept = &mail.files[0].name;
+        assert!(kept.len() <= 200 && kept.starts_with("梨花院落") && kept.ends_with(".pdf"), "{kept}");
     }
 
     #[test]
