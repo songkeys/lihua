@@ -4,10 +4,16 @@ use mail_parser::{AddressList, HeaderName, Message as Parsed, MessageParser, Mes
 
 use crate::{Attachment, Kind, Person, Unsubscribe, body::Document, classify, ids};
 
+/// The header fields that tell a message from all others.
+pub const IDENTITY: &str = "MESSAGE-ID X-OQ-MSGID FROM SENDER DATE";
+
 /// A message on its way into the store.
 #[derive(Clone, Debug)]
 pub struct Incoming {
+    /// Its Message-ID, by which answers mention it.
     pub rfc_id: String,
+    /// The one it was sent with, where a server has put its own in the place.
+    pub sent_as: Option<String>,
     /// The ids it answers, oldest first.
     pub references: Vec<String>,
     pub from: Person,
@@ -73,6 +79,7 @@ pub fn read(raw: &[u8], received: i64, partial: bool) -> Option<Incoming> {
 
     Some(Incoming {
         rfc_id,
+        sent_as: sent_as(&message),
         references,
         to: people(message.to()),
         cc: people(message.cc()),
@@ -97,15 +104,26 @@ pub fn read(raw: &[u8], received: i64, partial: bool) -> Option<Incoming> {
 impl Incoming {
     /// Its id in the store of an account.
     pub fn id(&self, account_id: &str) -> String {
-        id(account_id, &self.rfc_id, &self.from, self.written)
+        id(account_id, self.sent_as.as_ref().unwrap_or(&self.rfc_id), &self.from, self.written)
     }
 }
 
-/// The id [`Incoming::id`] gives a message, from its header alone. `None` when
-/// it has no Message-ID: its id is then made from everything in it.
-pub fn identify(account_id: &str, header: &[u8]) -> Option<String> {
+/// The id [`Incoming::id`] gives a message, and its Message-ID, from its header
+/// alone. `None` when it has no Message-ID: its id is then made from everything
+/// in it.
+pub(crate) fn identify(account_id: &str, header: &[u8]) -> Option<(String, String)> {
     let message = MessageParser::default().parse_headers(header)?;
-    Some(id(account_id, message.message_id()?, &author(&message), written(&message)))
+    let rfc_id = message.message_id()?.to_owned();
+    let sent_as = sent_as(&message);
+    let id = id(account_id, sent_as.as_ref().unwrap_or(&rfc_id), &author(&message), written(&message));
+    Some((id, rfc_id))
+}
+
+/// Tencent (QQ Mail) gives what it sends a Message-ID of its own, also in the
+/// sender's copy, and keeps the first one here.
+fn sent_as(message: &Parsed) -> Option<String> {
+    let id = message.headers().value("X-OQ-MSGID")?.as_text()?;
+    Some(id.trim().trim_matches(['<', '>']).to_owned())
 }
 
 /// Some senders give everything they send one Message-ID, so that alone does
@@ -283,9 +301,10 @@ mod tests {
         };
         let (monday, tuesday) = ("Mon, 21 Dec 2026 10:00:00 +0800", "Tue, 22 Dec 2026 10:00:00 +0800");
         let mail = read(&format!("Subject: Your statement\n{}Hello\n", header("1@bank.example", monday)));
-        assert_eq!(identify("acc", header("1@bank.example", monday).as_bytes()), Some(mail.id("acc")));
-        assert_ne!(identify("acc", header("1@bank.example", tuesday).as_bytes()), Some(mail.id("acc")));
-        assert_eq!(identify("acc", b"From: a@b.example\r\n\r\n"), None);
+        let id = |header: &str| identify("acc", header.as_bytes()).map(|(id, _)| id);
+        assert_eq!(id(&header("1@bank.example", monday)), Some(mail.id("acc")));
+        assert_ne!(id(&header("1@bank.example", tuesday)), Some(mail.id("acc")));
+        assert_eq!(id("From: a@b.example\r\n\r\n"), None);
     }
 
     #[test]

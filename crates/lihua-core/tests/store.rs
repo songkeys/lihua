@@ -37,6 +37,12 @@ impl Mail {
         self.store.arrive(&self.account, role, at, false, false, &mail).unwrap().thread_id
     }
 
+    /// Sync sees a message it may know, by its Message-ID.
+    fn locate(&mut self, id: &str, from: &str, at: (i64, u32), seen: bool) -> bool {
+        let header = format!("From: {from}\r\nMessage-ID: <{id}>\r\n\r\n");
+        self.store.locate(&self.account, header.as_bytes(), at, seen).unwrap()
+    }
+
     fn know(&mut self, address: &str) {
         self.receive(&format!("hello-{address}"), address, "", "hi");
         self.store.welcome(&Actor::User, address).unwrap();
@@ -364,8 +370,7 @@ fn the_server_hears_only_what_still_needs_doing() {
     assert_eq!(mail.place(&thread), Place::Done);
 
     // On the phone it goes back to the inbox, and is then archived there.
-    let message = &wants[0].message_id;
-    assert!(mail.store.locate(message, inbox, 9, true).unwrap());
+    assert!(mail.locate("1", "mei@pens.example", (inbox, 9), true));
     assert_eq!(mail.place(&thread), Place::Inbox);
     mail.store.server_gone(inbox, &[9]).unwrap();
     assert_eq!(mail.place(&thread), Place::Inbox, "until every mailbox has been read");
@@ -374,8 +379,23 @@ fn the_server_hears_only_what_still_needs_doing() {
     // Its read flag comes along when it turns up somewhere.
     assert!(!mail.store.thread(&thread).unwrap().unread);
     mail.store.server_gone(archive, &[3]).unwrap();
-    assert!(mail.store.locate(message, inbox, 10, false).unwrap());
+    assert!(mail.locate("1", "mei@pens.example", (inbox, 10), false));
     assert!(mail.store.thread(&thread).unwrap().unread);
+    assert!(!mail.locate("2", "mei@pens.example", (inbox, 11), false), "it has to be downloaded");
+}
+
+#[test]
+fn a_letter_that_got_another_message_id_is_still_known() {
+    let mut mail = mail();
+    mail.know("mei@pens.example");
+    let sent = mail.store.set_mailboxes(&mail.account, &[("Sent".into(), Role::Sent)]).unwrap()[0].id;
+    let thread = mail.receive_in(Role::Sent, None, "mine", "hua@lihua.example", "", "Lunch on Friday?");
+    // As QQ Mail files it, and sends it out.
+    let header = b"Message-ID: <theirs@qq.com>\r\nX-OQ-MSGID: <mine>\r\nFrom: hua@lihua.example\r\n\r\n";
+    assert!(mail.store.locate(&mail.account, header, (sent, 1), true).unwrap());
+    assert_eq!(mail.receive("2", "mei@pens.example", "theirs@qq.com", "Yes"), thread);
+    let messages = mail.store.messages(&thread).unwrap();
+    assert_eq!((messages.len(), &*messages[0].rfc_id), (2, "theirs@qq.com"), "what the next answer mentions");
 }
 
 /// What the server still has to move.
@@ -401,9 +421,8 @@ fn only_what_a_change_is_about_moves_on_the_server() {
     let thread = mail.receive_in(Role::Archive, Some((archive, 1)), "1", "mei@pens.example", "", "done long ago");
     mail.receive_in(Role::Inbox, Some((inbox, 1)), "2", "mei@pens.example", "1", "deleted on the phone");
     mail.receive_in(Role::Inbox, Some((inbox, 2)), "3", "mei@pens.example", "1", "new");
-    let second = mail.store.messages(&thread).unwrap()[1].id.clone();
     mail.store.server_gone(inbox, &[1]).unwrap();
-    mail.store.locate(&second, trash, 1, false).unwrap();
+    assert!(mail.locate("2", "mei@pens.example", (trash, 1), false));
     mail.store.settle(&mail.account).unwrap();
 
     // Reading it moves nothing, and Done moves only what is in the inbox.

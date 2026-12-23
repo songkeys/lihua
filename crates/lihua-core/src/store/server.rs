@@ -4,7 +4,7 @@
 use rusqlite::{Connection, Row, params};
 
 use super::{Store, all, one, threads};
-use crate::{Place, Result, Role};
+use crate::{Place, Result, Role, mime};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Mailbox {
@@ -271,15 +271,25 @@ impl Store {
     }
 
     /// Notes that a message is also at this place on the server, without
-    /// downloading it again: `mime::identify` tells its id. False when the
-    /// store has no such message.
-    pub fn locate(&mut self, message_id: &str, mailbox_id: i64, uid: u32, seen: bool) -> Result<bool> {
+    /// downloading it again: its header needs only the fields of
+    /// [`mime::IDENTITY`]. False when the store has no such message.
+    pub fn locate(&mut self, account_id: &str, header: &[u8], at: (i64, u32), seen: bool) -> Result<bool> {
+        let Some((id, rfc_id)) = mime::identify(account_id, header) else { return Ok(false) };
         self.write(|tx| {
-            let known = one(tx, "SELECT 1 FROM messages WHERE id = ?", [message_id], |_| Ok(()))?.is_some();
-            if known {
-                found(tx, message_id, (mailbox_id, uid), seen)?;
+            let known = one(tx, "SELECT thread_id, rfc_id <> ?2 FROM messages WHERE id = ?1", [&id, &rfc_id], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?))
+            })?;
+            let Some((thread_id, renamed)) = known else { return Ok(false) };
+            if renamed {
+                // Everyone else knows it by this one.
+                tx.execute("UPDATE messages SET rfc_id = ?2 WHERE id = ?1", [&id, &rfc_id])?;
+                tx.execute(
+                    "INSERT OR IGNORE INTO refs (account_id, rfc_id, thread_id) VALUES (?1, ?2, ?3)",
+                    [account_id, &rfc_id, &thread_id],
+                )?;
             }
-            Ok(known)
+            found(tx, &id, at, seen)?;
+            Ok(true)
         })
     }
 
