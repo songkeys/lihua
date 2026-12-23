@@ -27,6 +27,14 @@ use crate::{Account, Counts, Error, Level, Result, Server, Settings, ids};
 
 const SCHEMA: i64 = 1;
 
+/// Whose mail a store holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Whose {
+    Own,
+    Sample,
+}
+
 pub struct Store {
     pub(crate) db: Connection,
     dir: PathBuf,
@@ -41,6 +49,18 @@ pub fn data_dir() -> Result<PathBuf> {
     directories::BaseDirs::new()
         .map(|dirs| dirs.data_dir().join("Lihua"))
         .ok_or_else(|| Error::Refused("this user has no home folder; set LIHUA_DATA_DIR".into()))
+}
+
+/// Where the user's own mail is on this machine, or the sample they are
+/// looking at. `None` when there is neither yet.
+pub fn find() -> Result<Option<(Whose, PathBuf)>> {
+    let dir = data_dir()?;
+    let made = |dir: &Path| dir.join("lihua.db").exists();
+    if made(&dir) && !Store::open(&dir)?.accounts()?.is_empty() {
+        return Ok(Some((Whose::Own, dir)));
+    }
+    let sample = dir.join("sample");
+    Ok(made(&sample).then_some((Whose::Sample, sample)))
 }
 
 impl Store {
@@ -161,22 +181,27 @@ impl Store {
     /// Forgets an account and its mail on this machine. The mail on the
     /// server stays as it is.
     pub fn remove_account(&mut self, id: &str) -> Result<()> {
-        let files: Vec<String> = all(&self.db, "SELECT id FROM messages WHERE account_id = ?", [id], |r| r.get(0))?;
+        let files: Vec<String> = all(
+            &self.db,
+            "SELECT id FROM messages WHERE account_id = ?1 UNION ALL SELECT id FROM drafts WHERE account_id = ?1",
+            [id],
+            |r| r.get(0),
+        )?;
         self.write(|tx| {
             tx.execute("DELETE FROM search WHERE rowid IN (SELECT row FROM messages WHERE account_id = ?)", [id])?;
             tx.execute("DELETE FROM activity WHERE thread_id IN (SELECT id FROM threads WHERE account_id = ?)", [id])?;
             tx.execute("DELETE FROM accounts WHERE id = ?", [id])?;
             Ok(())
         })?;
-        for message in files {
-            let _ = std::fs::remove_dir_all(self.files_of(&message));
+        for owner in files {
+            let _ = std::fs::remove_dir_all(self.files_of(&owner));
         }
         Ok(())
     }
 
-    /// Where the files a message carries are kept.
-    pub fn files_of(&self, message_id: &str) -> PathBuf {
-        self.dir.join("files").join(message_id)
+    /// Where the files of a message or a draft are kept.
+    pub fn files_of(&self, id: &str) -> PathBuf {
+        self.dir.join("files").join(id)
     }
 
     /// The numbers for one account, or for all of them.

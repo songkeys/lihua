@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::{collections::HashSet, fs, path::Path};
 
 use rusqlite::{Connection, Row, params};
 use serde::{Deserialize, Serialize};
@@ -181,18 +181,17 @@ impl Store {
         let thread_id = write.message_id.as_deref().map(|id| self.message(id)).transpose()?.map(|m| m.thread_id);
         let recipients =
             Recipients { to: write.to.clone(), cc: write.cc.clone(), bcc: write.bcc.clone(), reply_to: vec![] };
+        let known = id.is_some();
+        let id = id.map_or_else(|| ids::fresh("drf"), str::to_owned);
+        let files = self.keep_draft_files(&id, &write.files)?;
         self.write(|tx| {
-            let id = match id {
-                Some(id) => {
-                    let draft = find(tx, id)?;
-                    owned(actor, &draft)?;
-                    if matches!(draft.state, DraftState::Queued | DraftState::Sending | DraftState::Sent | DraftState::Unsure) {
-                        return Err(Error::Refused(format!("this draft is {}", draft.state)));
-                    }
-                    id.to_owned()
+            if known {
+                let draft = find(tx, &id)?;
+                owned(actor, &draft)?;
+                if matches!(draft.state, DraftState::Queued | DraftState::Sending | DraftState::Sent | DraftState::Unsure) {
+                    return Err(Error::Refused(format!("this draft is {}", draft.state)));
                 }
-                None => ids::fresh("drf"),
-            };
+            }
             tx.execute(
                 "INSERT INTO drafts (id, account_id, kind, thread_id, message_id, recipients, subject, body, files, state, agent, updated_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'editing', ?10, ?11)
@@ -207,7 +206,7 @@ impl Store {
                     to_json(&recipients)?,
                     write.subject.trim(),
                     write.body,
-                    to_json(&write.files)?,
+                    to_json(&files)?,
                     actor.agent(),
                     crate::now()
                 ],
@@ -218,6 +217,25 @@ impl Store {
             }
             Ok(draft)
         })
+    }
+
+    /// Copies the files a draft goes out with. What was attached is what is
+    /// sent, whatever becomes of the file before the user says yes.
+    fn keep_draft_files(&self, id: &str, files: &[DraftFile]) -> Result<Vec<DraftFile>> {
+        let keep = |file: &DraftFile| {
+            let from = Path::new(&file.path);
+            if from.starts_with(self.dir.join("files")) {
+                return Ok(file.clone());
+            }
+            let refuse = |why: &dyn std::fmt::Display| Error::Refused(format!("cannot attach {}: {why}", file.path));
+            let name = from.file_name().ok_or_else(|| refuse(&"it is no file"))?;
+            let folder = self.files_of(id).join(ids::fresh("att"));
+            fs::create_dir_all(&folder)?;
+            let kept = folder.join(name);
+            let size = fs::copy(from, &kept).map_err(|e| refuse(&e))?;
+            Ok(DraftFile { path: kept.to_string_lossy().into_owned(), size, ..file.clone() })
+        };
+        files.iter().map(keep).collect()
     }
 
     /// Sends a draft, now or at `at`. It waits out the time the user has to
@@ -235,7 +253,7 @@ impl Store {
         if draft.body.trim().is_empty() && draft.files.is_empty() && draft.kind != DraftKind::Forward {
             return Err(Error::Refused("this draft is empty".into()));
         }
-        if let Some(file) = draft.files.iter().find(|f| !std::path::Path::new(&f.path).is_file()) {
+        if let Some(file) = draft.files.iter().find(|f| !Path::new(&f.path).is_file()) {
             return Err(Error::Refused(format!("the file {} is gone", file.path)));
         }
         self.write(|tx| {
@@ -307,6 +325,7 @@ impl Store {
             return Err(Error::Refused("this draft is on its way".into()));
         }
         self.db.execute("DELETE FROM drafts WHERE id = ?", [id])?;
+        let _ = fs::remove_dir_all(self.files_of(id));
         Ok(())
     }
 
@@ -331,6 +350,7 @@ impl Store {
             "UPDATE drafts SET state = 'sent', rfc_id = ?2, thread_id = ?3, error = NULL, updated_at = ?4 WHERE id = ?1",
             params![id, mail.rfc_id, arrived.thread_id, crate::now()],
         )?;
+        let _ = fs::remove_dir_all(self.files_of(id));
         Ok(arrived)
     }
 

@@ -4,11 +4,12 @@ use rusqlite::{Connection, params};
 use serde::Serialize;
 
 use super::{Store, all, from_json, one, people, threads, to_json};
-use crate::{Activity, Draft, Error, Level, Result, Verb, ids};
+use crate::{Activity, Draft, Error, Level, Message, Result, Verb, ids};
 
 /// Who is doing something.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Actor {
+    #[default]
     User,
     Agent(String),
 }
@@ -165,6 +166,21 @@ impl Batch {
         )
     }
 
+    /// Something that happened outside the store and cannot be taken back.
+    pub fn log_message(&self, db: &Connection, verb: Verb, message: &Message) -> Result<()> {
+        self.log(
+            db,
+            verb,
+            Entry {
+                thread_id: Some(&message.thread_id),
+                address: Some(&message.from.address),
+                subject: &message.subject,
+                who: message.from.display(),
+                ..Entry::default()
+            },
+        )
+    }
+
     pub fn outcome(self) -> Outcome {
         Outcome { batch: self.logged.into_inner().then_some(self.id), items: self.items }
     }
@@ -270,12 +286,12 @@ impl Store {
         })
     }
 
-    /// The last thing the user did here that can still be undone.
-    pub fn last_batch(&self) -> Result<Option<String>> {
+    /// The last thing `actor` did that can still be undone.
+    pub fn last_batch(&self, actor: &Actor) -> Result<Option<String>> {
         one(
             &self.db,
-            "SELECT batch FROM activity WHERE agent IS NULL AND before IS NOT NULL AND NOT undone ORDER BY row DESC LIMIT 1",
-            [],
+            "SELECT batch FROM activity WHERE agent IS ? AND before IS NOT NULL AND NOT undone ORDER BY row DESC LIMIT 1",
+            [actor.agent()],
             |r| r.get(0),
         )
     }

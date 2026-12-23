@@ -5,12 +5,14 @@
 //! The letters go in the way real mail does, as raw messages through
 //! [`mime::read`] and [`Store::arrive`].
 
+use std::path::PathBuf;
+
 use jiff::{Timestamp, tz::TimeZone};
 use mail_builder::{MessageBuilder, headers::raw::Raw};
 
 use crate::{
     DraftKind, Error, Level, Message, Person, Result, Role, Store, compose, mime,
-    store::{Actor, Change, ThreadRef, Write},
+    store::{Actor, Change, ThreadRef, Write, data_dir},
 };
 
 const MINUTE: i64 = 60_000;
@@ -25,6 +27,16 @@ const CAT: &[u8] = include_bytes!("../sample/cat.png");
 const SIGNS: &[u8] = include_bytes!("../sample/signs.png");
 const SIGNS_PDF: &[u8] = include_bytes!("../sample/signs.pdf");
 const LETTERS: &[u8] = include_bytes!("../sample/letters.png");
+
+/// Where the sample is, made if it is not there.
+pub fn open(zh: bool) -> Result<PathBuf> {
+    let dir = data_dir()?.join("sample");
+    let mut store = Store::open(&dir)?;
+    if store.accounts()?.is_empty() {
+        fill(&mut store, zh)?;
+    }
+    Ok(dir)
+}
 
 /// Fills an empty store with the sample mailbox. What agents say in it is in
 /// the user's language: Chinese for `zh`, otherwise English.

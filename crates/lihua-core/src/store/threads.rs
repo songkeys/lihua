@@ -43,6 +43,8 @@ pub enum View {
 
 #[derive(Clone, Debug, Default)]
 pub struct Filter {
+    /// Who is looking. An agent does not see accounts that are closed to it.
+    pub actor: Actor,
     pub view: View,
     pub account_id: Option<String>,
     /// Only mail from machines, or only mail from people.
@@ -286,8 +288,12 @@ pub(super) fn read(row: &Row) -> rusqlite::Result<Thread> {
     })
 }
 
+/// Leaves out the accounts that are closed to agents, where one is looking.
+pub(super) const OPEN_TO_AGENTS: &str = "t.account_id NOT IN (SELECT id FROM accounts WHERE agent_level = 'off')";
+
 impl Store {
     pub fn threads(&self, filter: &Filter) -> Result<Vec<Thread>> {
+        self.check(&filter.actor, Level::Read, filter.account_id.as_deref())?;
         let (condition, order) = match filter.view {
             View::Inbox => ("t.place = 'inbox'", "t.pinned DESC, t.sort_at DESC"),
             View::Later => ("t.place = 'later'", "t.later_until IS NULL, t.later_until, t.sort_at DESC"),
@@ -304,9 +310,17 @@ impl Store {
             &format!(
                 "SELECT {COLUMNS} FROM threads t WHERE {condition} AND t.account_id = ifnull(?1, t.account_id)
                    AND (?2 IS NULL OR (t.kind <> 'person') = ?2) AND (NOT ?3 OR t.unread)
+                   AND (NOT ?6 OR {OPEN_TO_AGENTS})
                  ORDER BY {order} LIMIT ?4 OFFSET ?5"
             ),
-            params![filter.account_id, filter.machines, filter.unread, filter.limit, filter.offset],
+            params![
+                filter.account_id,
+                filter.machines,
+                filter.unread,
+                filter.limit,
+                filter.offset,
+                filter.actor.agent().is_some()
+            ],
             |row| Ok(Thread { date: row.get(dated)?, ..read(row)? }),
         )
     }
@@ -361,19 +375,36 @@ impl Store {
         Ok(messages)
     }
 
+    /// The newest message there is, to ask later what came after it.
+    pub fn last_row(&self) -> Result<i64> {
+        Ok(self.db.query_row("SELECT ifnull(max(row), 0) FROM messages", [], |r| r.get(0))?)
+    }
+
+    /// Unread messages from others that came in after `row`, each with its
+    /// own row, oldest first. Mail an agent may not read is left out for one.
+    pub fn arrived_after(&self, actor: &Actor, row: i64) -> Result<Vec<(i64, Message)>> {
+        let rows: Vec<(i64, String)> = all(
+            &self.db,
+            &format!(
+                "SELECT m.row, m.id FROM messages m JOIN threads t ON t.id = m.thread_id
+                 WHERE m.row > ?1 AND m.unread AND NOT m.outgoing AND t.place IN ('inbox', 'screener')
+                   AND (NOT ?2 OR {OPEN_TO_AGENTS})
+                 ORDER BY m.row"
+            ),
+            params![row, actor.agent().is_some()],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        rows.into_iter().map(|(row, id)| Ok((row, self.message(&id)?))).collect()
+    }
+
+    pub fn attachment(&self, id: &str) -> Result<Attachment> {
+        one(&self.db, "SELECT * FROM attachments WHERE id = ?", [id], attachment)?
+            .ok_or_else(|| Error::NotFound(id.to_owned()))
+    }
+
     fn attachments(&self, message_id: &str) -> Result<Vec<Attachment>> {
-        all(&self.db, "SELECT * FROM attachments WHERE message_id = ? ORDER BY position", [message_id], |r| {
-            Ok(Attachment {
-                id: r.get("id")?,
-                message_id: r.get("message_id")?,
-                name: r.get("name")?,
-                mime: r.get("mime")?,
-                size: r.get("size")?,
-                inline: r.get("inline")?,
-                content_id: r.get("content_id")?,
-                path: r.get("path")?,
-            })
-        })
+        let sql = "SELECT * FROM attachments WHERE message_id = ? ORDER BY position";
+        all(&self.db, sql, [message_id], attachment)
     }
 
     /// Changes conversations, each on its own: one that cannot be changed
@@ -457,6 +488,19 @@ impl Store {
             Ok(due)
         })
     }
+}
+
+fn attachment(r: &Row) -> rusqlite::Result<Attachment> {
+    Ok(Attachment {
+        id: r.get("id")?,
+        message_id: r.get("message_id")?,
+        name: r.get("name")?,
+        mime: r.get("mime")?,
+        size: r.get("size")?,
+        inline: r.get("inline")?,
+        content_id: r.get("content_id")?,
+        path: r.get("path")?,
+    })
 }
 
 fn apply(change: &Change, state: &mut State, actor: &Actor) {

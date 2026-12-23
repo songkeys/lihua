@@ -4,8 +4,8 @@
 use jiff::{Timestamp, ToSpan, civil::Date, tz::TimeZone};
 use rusqlite::{params_from_iter, types::Value};
 
-use super::{Store, all, threads};
-use crate::{Error, Result, Thread};
+use super::{Actor, Store, all, threads};
+use crate::{Error, Level, Result, Thread};
 
 /// Puts Chinese, Japanese and Korean characters each on their own, since
 /// nothing marks where their words end. A query is spaced the same way and
@@ -164,7 +164,8 @@ fn ago(span: &str) -> Result<i64> {
 impl Store {
     /// Conversations with a message that matches, newest first. Spam and
     /// trash are left out unless asked for with `in:`.
-    pub fn search(&self, text: &str, account_id: Option<&str>, limit: u32) -> Result<Vec<Thread>> {
+    pub fn search(&self, actor: &Actor, text: &str, account_id: Option<&str>, limit: u32) -> Result<Vec<Thread>> {
+        self.check(actor, Level::Read, account_id)?;
         let mut query = Query::parse(text)?;
         if query.words.is_empty() && query.conditions.is_empty() {
             return Ok(vec![]);
@@ -174,6 +175,9 @@ impl Store {
         }
         if let Some(id) = account_id {
             query.require("", "t.account_id = ?", [Value::Text(id.into())]);
+        }
+        if actor.agent().is_some() {
+            query.require("", threads::OPEN_TO_AGENTS, []);
         }
         // FTS5 has no query of only negatives.
         let (without, with): (Vec<_>, Vec<_>) = query.words.into_iter().partition(|w| w.starts_with("NOT "));

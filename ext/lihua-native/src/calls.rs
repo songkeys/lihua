@@ -1,11 +1,9 @@
-use std::path::PathBuf;
-
 use base64::Engine as _;
 use lihua_core::{
     Account, Attachment, Kind, Level, Message, Settings, Store,
     body::{self, Document},
     sample,
-    store::{Actor, Change, Filter, ThreadRef, View, Write, data_dir},
+    store::{self, Actor, Change, Filter, ThreadRef, View, Whose, Write},
     when,
 };
 use serde::{Deserialize, Serialize};
@@ -143,38 +141,23 @@ pub fn request(request: &str) -> Result<String, String> {
     Err("not yet".into())
 }
 
-fn sample_dir() -> Result<PathBuf, String> {
-    Ok(data_dir().map_err(text)?.join("sample"))
-}
-
 fn open() -> Answer {
-    let dir = data_dir().map_err(text)?;
-    if dir.join("lihua.db").exists() && !Store::open(&dir).and_then(|s| s.accounts()).map_err(text)?.is_empty() {
-        crate::open(dir).map_err(text)?;
-        return Ok(json!({ "mailbox": "own" }));
-    }
-    let sample = sample_dir()?;
-    if sample.join("lihua.db").exists() {
-        crate::open(sample).map_err(text)?;
-        return Ok(json!({ "mailbox": "sample" }));
-    }
-    Ok(json!({ "mailbox": null }))
+    let Some((mailbox, dir)) = store::find().map_err(text)? else {
+        return Ok(json!({ "mailbox": null }));
+    };
+    crate::open(dir).map_err(text)?;
+    Ok(json!({ "mailbox": mailbox }))
 }
 
 fn open_sample(chinese: bool) -> Answer {
-    let dir = sample_dir()?;
-    let mut store = Store::open(&dir).map_err(text)?;
-    if store.accounts().map_err(text)?.is_empty() {
-        sample::fill(&mut store, chinese).map_err(text)?;
-    }
-    drop(store);
-    crate::open(dir).map_err(text)?;
-    Ok(json!({ "mailbox": "sample" }))
+    crate::open(sample::open(chinese).map_err(text)?).map_err(text)?;
+    Ok(json!({ "mailbox": Whose::Sample }))
 }
 
+/// Puts the sample away for good, and opens what there is without it.
 fn close_sample() -> Answer {
     *OPEN.lock().unwrap() = None;
-    let dir = sample_dir()?;
+    let dir = store::data_dir().map_err(text)?.join("sample");
     if dir.exists() {
         std::fs::remove_dir_all(dir).map_err(text)?;
     }
@@ -194,8 +177,9 @@ fn answer(store: &mut Store, call: Call) -> Answer {
             unread: page.unread,
             limit: page.limit,
             offset: page.offset,
+            ..Filter::default()
         })),
-        Call::Search { text, account, limit } => json(store.search(&text, account.as_deref(), limit)),
+        Call::Search { text, account, limit } => json(store.search(me, &text, account.as_deref(), limit)),
         Call::Thread { id } => thread(store, &id),
         Call::Original { message, images } => original(store, &message, images),
         Call::Act { change, threads } => {

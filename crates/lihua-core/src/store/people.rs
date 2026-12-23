@@ -2,7 +2,7 @@ use rusqlite::{Connection, Row, params};
 use serde::{Deserialize, Serialize};
 
 use super::{Actor, Outcome, Store, activity, all, one, threads};
-use crate::{Error, Kind, Level, Person, Place, Result, Verb};
+use crate::{Error, Kind, Level, Message, Person, Place, Result, Verb};
 
 /// How the user stands with a sender.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -156,6 +156,11 @@ impl Store {
             }
             Ok(batch.outcome())
         })
+    }
+
+    /// Writes down that a mailing list was asked to stop.
+    pub fn unsubscribed(&mut self, actor: &Actor, message: &Message, reason: Option<&str>) -> Result<()> {
+        activity::Batch::new(actor, reason).log_message(&self.db, Verb::Unsubscribe, message)
     }
 
     /// Says what a sender is, for the mail they have sent and will send.

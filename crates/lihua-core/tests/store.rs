@@ -1,7 +1,7 @@
 //! What the store promises, tried the way the app, an agent and sync use it.
 
 use lihua_core::{
-    DraftKind, DraftState, Kind, Level, Person, Place, Role, Store, mime,
+    DraftFile, DraftKind, DraftState, Kind, Level, Person, Place, Role, Store, mime,
     store::{Actor, Change, Filter, Sending, ServerChange, Standing, ThreadRef, Want, Write},
 };
 
@@ -207,6 +207,61 @@ fn agents_do_what_their_level_allows() {
 }
 
 #[test]
+fn an_account_closed_to_agents_is_not_there_for_them() {
+    let mut mail = mail();
+    let agent = Actor::Agent("codex".into());
+    mail.know("tom@x.example");
+    let row = mail.store.last_row().unwrap();
+    mail.receive("trip", "tom@x.example", "", "I land in March");
+    let seen = |mail: &Mail, actor: &Actor| {
+        let listed =
+            mail.store.threads(&Filter { actor: actor.clone(), limit: 10, ..Filter::default() }).unwrap().len();
+        let found = mail.store.search(actor, "march", None, 10).unwrap().len();
+        (listed, found, mail.store.arrived_after(actor, row).unwrap().len())
+    };
+    assert_eq!(seen(&mail, &agent), (2, 1, 1));
+    let mut account = mail.store.account("Letters").unwrap();
+    account.agent_level = Level::Off;
+    mail.store.update_account(&account).unwrap();
+    assert_eq!(seen(&mail, &agent), (0, 0, 0));
+    assert_eq!(seen(&mail, &Actor::User), (2, 1, 1));
+    let closed = Filter { actor: agent, account_id: Some(account.id), limit: 10, ..Filter::default() };
+    assert!(mail.store.threads(&closed).is_err());
+}
+
+#[test]
+fn what_was_attached_is_what_is_sent() {
+    let mut mail = mail();
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("offer.txt");
+    std::fs::write(&path, "one").unwrap();
+    let agent = Actor::Agent("codex".into());
+    let write = |files| Write {
+        account_id: mail.account.clone(),
+        kind: DraftKind::New,
+        message_id: None,
+        to: vec![Person::new("", "tom@x.example")],
+        cc: vec![],
+        bcc: vec![],
+        subject: "Offer".into(),
+        body: "Here it is".into(),
+        files,
+    };
+    let file = DraftFile { name: "offer.txt".into(), path: path.to_string_lossy().into_owned(), size: 0 };
+    let (first, missing) = (write(vec![file.clone()]), write(vec![DraftFile { path: "/nowhere".into(), ..file }]));
+    let draft = mail.store.write_draft(&agent, None, &first).unwrap();
+    std::fs::write(&path, "another").unwrap();
+    assert_eq!((std::fs::read_to_string(&draft.files[0].path).unwrap(), draft.files[0].size), ("one".into(), 3));
+    // Written again with the file it has, it keeps that one.
+    let again =
+        mail.store.write_draft(&agent, Some(&draft.id), &Write { files: draft.files.clone(), ..first }).unwrap();
+    assert_eq!(again.files, draft.files);
+    assert!(mail.store.write_draft(&agent, Some(&draft.id), &missing).is_err());
+    mail.store.discard_draft(&agent, &draft.id).unwrap();
+    assert!(!mail.store.files_of(&draft.id).exists());
+}
+
+#[test]
 fn an_agent_asks_before_it_sends() {
     let mut mail = mail();
     let draft = mail.draft(&agent(), "tom@pens.example");
@@ -268,7 +323,9 @@ fn search_reads_operators_and_chinese() {
     mail.know("tom@pens.example");
     let trip = mail.receive("1", "林梅 <mei@pens.example>", "", "我们明天去看胡同里的猫");
     let news = mail.receive("2", "Tom <tom@pens.example>", "", "The harbour museum opens on Friday");
-    let found = |query: &str| mail.store.search(query, None, 10).unwrap().into_iter().map(|t| t.id).collect::<Vec<_>>();
+    let found = |query: &str| {
+        mail.store.search(&Actor::User, query, None, 10).unwrap().into_iter().map(|t| t.id).collect::<Vec<_>>()
+    };
     assert_eq!(found("胡同"), std::slice::from_ref(&trip));
     assert_eq!(found("明天看"), Vec::<String>::new());
     assert_eq!(found("harb fri"), std::slice::from_ref(&news));
