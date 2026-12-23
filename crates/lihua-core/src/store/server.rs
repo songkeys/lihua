@@ -92,8 +92,9 @@ fn out_of_sight(db: &Connection, thread_id: &str) -> Result<bool> {
 }
 
 /// Compares a conversation that was changed here with how the server last had
-/// it, and notes the difference. `was` is the place it has left.
-pub(super) fn want(db: &Connection, thread_id: &str, was: Place, place: Place) -> Result<()> {
+/// it, and notes the difference. `was` is the place it has left. Of one that
+/// comes back to the inbox, `inbox` are the messages to put there, if known.
+pub(super) fn want(db: &Connection, thread_id: &str, was: Place, place: Place, inbox: &[String]) -> Result<()> {
     struct Line {
         id: String,
         outgoing: bool,
@@ -133,6 +134,7 @@ pub(super) fn want(db: &Connection, thread_id: &str, was: Place, place: Place) -
                 // Deleted by itself on another device, it stays deleted. With
                 // its conversation it comes back.
                 _ if thrown(line) => !line.moving && !matches!(was, Place::Spam | Place::Trash),
+                Role::Inbox if !inbox.is_empty() => !inbox.contains(&line.id),
                 Role::Inbox => shown || newest != Some(i),
                 _ => true,
             };

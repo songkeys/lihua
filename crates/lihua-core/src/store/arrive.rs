@@ -75,7 +75,7 @@ impl Store {
             if fresh {
                 if role == Role::Inbox && state.place == Place::Done {
                     // Muted or blocked: it leaves the server's inbox as well.
-                    server::want(tx, &thread_id, Place::Inbox, Place::Done)?;
+                    server::want(tx, &thread_id, Place::Inbox, Place::Done, &[])?;
                 }
                 threads::refresh(tx, &thread_id)?;
             }

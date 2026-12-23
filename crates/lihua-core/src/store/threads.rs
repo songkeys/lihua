@@ -125,6 +125,8 @@ impl Change {
 pub(super) struct State {
     pub place: Place,
     pub later_until: Option<i64>,
+    /// The ids of its messages in the server's inbox, for Undo to put back.
+    pub inbox: Vec<String>,
     /// The ids of its unread messages.
     pub unread: Vec<String>,
     pub pinned: bool,
@@ -133,11 +135,19 @@ pub(super) struct State {
 }
 
 pub(super) fn state(db: &Connection, id: &str) -> Result<State> {
+    let inbox = all(
+        db,
+        "SELECT DISTINCT m.id FROM messages m JOIN locations l ON l.message_id = m.id
+           JOIN mailboxes b ON b.id = l.mailbox_id WHERE m.thread_id = ? AND b.role = 'inbox'",
+        [id],
+        |r| r.get(0),
+    )?;
     let unread = all(db, "SELECT id FROM messages WHERE thread_id = ? AND unread ORDER BY date", [id], |r| r.get(0))?;
     one(db, "SELECT * FROM threads WHERE id = ?", [id], |r| {
         Ok(State {
             place: r.get("place")?,
             later_until: r.get("later_until")?,
+            inbox,
             unread,
             pinned: r.get("pinned")?,
             muted: r.get("muted")?,
@@ -163,7 +173,7 @@ pub(super) fn set_state(db: &Connection, id: &str, state: &State) -> Result<()> 
     ])?;
     db.prepare_cached("UPDATE messages SET unread = id IN (SELECT value FROM json_each(?2)) WHERE thread_id = ?1")?
         .execute(params![id, to_json(&state.unread)?])?;
-    server::want(db, id, was, state.place)?;
+    server::want(db, id, was, state.place, &state.inbox)?;
     refresh(db, id)
 }
 

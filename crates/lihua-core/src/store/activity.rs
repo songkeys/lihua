@@ -302,6 +302,9 @@ fn restore(before: &threads::State, after: &threads::State, now: &threads::State
     let mut back = now.clone();
     if (now.place, now.later_until) == (after.place, after.later_until) {
         (back.place, back.later_until) = (before.place, before.later_until);
+        if back.place != now.place {
+            back.inbox = before.inbox.clone();
+        }
     }
     if now.pinned == after.pinned {
         back.pinned = before.pinned;

@@ -512,3 +512,29 @@ fn only_what_a_change_is_about_moves_on_the_server() {
     mail.store.undo(&Actor::User, &binned).unwrap();
     assert_eq!(moving(&mail).len(), 3);
 }
+
+#[test]
+fn undo_puts_back_what_was_in_the_servers_inbox() {
+    use ServerChange::Move;
+    let mut mail = mail();
+    mail.know("mei@pens.example");
+    let names = [Role::Inbox, Role::Archive].map(|role| (role.to_string(), role));
+    let boxes = mail.store.set_mailboxes(&mail.account, &names).unwrap();
+    let (inbox, archive) = (boxes[0].id, boxes[1].id);
+    let thread = mail.receive_in(Role::Archive, Some((archive, 1)), "1", "mei@pens.example", "", "done long ago");
+    mail.receive_in(Role::Inbox, Some((inbox, 1)), "2", "mei@pens.example", "1", "new");
+    mail.receive_in(Role::Inbox, Some((inbox, 2)), "3", "mei@pens.example", "1", "newer");
+
+    let done = mail.act(&Actor::User, Change::Done, &thread).unwrap();
+    for (want, uid) in moves(&mail).iter().zip(2..) {
+        mail.store.server_moved(want, Some(&want.locations[0]), Some((archive, uid))).unwrap();
+    }
+    // By hand it takes one message to bring the conversation back.
+    let back = mail.act(&Actor::User, Change::Inbox, &thread).unwrap();
+    assert_eq!(moving(&mail), [("3".to_owned(), Move(Role::Inbox))]);
+    mail.store.undo(&Actor::User, &back).unwrap();
+    assert_eq!(moving(&mail), []);
+
+    mail.store.undo(&Actor::User, &done).unwrap();
+    assert_eq!(moving(&mail), [("2".to_owned(), Move(Role::Inbox)), ("3".to_owned(), Move(Role::Inbox))]);
+}
