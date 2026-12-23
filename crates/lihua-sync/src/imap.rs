@@ -1,0 +1,530 @@
+//! One IMAP connection: the commands sync needs, each with its answer.
+//!
+//! `async-imap` is here to frame and parse what the server says. Its own
+//! commands hide refusals: a search the server refused would look like an
+//! empty mailbox, and sync would conclude that all mail is gone.
+
+use std::{borrow::Cow, collections::HashSet, future::Future, time::Duration};
+
+use async_imap::{Client, imap_proto};
+use imap_proto::{
+    AttributeValue, Capability, MailboxDatum, NameAttribute, Outcome, RequestId, Response, ResponseCode, Status,
+    rfc4315::UidSetMember,
+};
+use lihua_core::{Endpoint, Security, Server, mime::IDENTITY};
+use tokio::{
+    io::AsyncWriteExt,
+    time::{sleep, timeout},
+};
+
+use crate::net::{self, Error, Result, Stream, answer, greeting, takes_no_password};
+
+/// How long a server that waited with us may take to say it stopped.
+const GOODBYE: Duration = Duration::from_secs(15);
+
+pub struct Imap {
+    client: Client<Stream>,
+    pub host: String,
+    /// How many commands have been sent. Each answer names its command.
+    sent: u32,
+    capabilities: HashSet<String>,
+    /// This is Tencent's server (QQ Mail, Exmail), which has ways of its own.
+    tencent: bool,
+    /// The mailbox that is open.
+    pub opened: Option<String>,
+}
+
+/// What the server says about a mailbox when it is opened.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Opened {
+    pub uid_validity: u32,
+    pub uid_next: u32,
+    pub exists: u32,
+    pub mod_seq: Option<i64>,
+}
+
+#[derive(Debug)]
+pub struct Listed {
+    pub name: String,
+    pub delimiter: Option<String>,
+    pub attributes: Vec<NameAttribute<'static>>,
+}
+
+/// What the server says about a message, as far as it was asked.
+#[derive(Debug, Default)]
+pub struct Fetched {
+    pub uid: u32,
+    /// Its place in the mailbox, counted from 1.
+    pub number: u32,
+    pub flags: Flags,
+    /// When the server got it.
+    pub received: Option<i64>,
+    pub size: u32,
+    /// On Gmail, the labels it has.
+    pub labels: Vec<String>,
+    /// Its header or all of it, or a part.
+    pub text: Option<Vec<u8>>,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Flags {
+    pub seen: bool,
+    pub deleted: bool,
+    pub draft: bool,
+}
+
+impl Flags {
+    fn read(flags: &[Cow<str>]) -> Flags {
+        let has = |flag: &str| flags.iter().any(|f| f.eq_ignore_ascii_case(flag));
+        Flags { seen: has("\\Seen"), deleted: has("\\Deleted"), draft: has("\\Draft") }
+    }
+}
+
+fn said(outcome: &Outcome) -> String {
+    outcome.information.as_deref().unwrap_or("no").to_owned()
+}
+
+/// Whether an IMAP server answers here, without logging in.
+pub async fn answers(at: &Endpoint) -> Result<()> {
+    Imap::greet(at).await.map(drop)
+}
+
+impl Imap {
+    pub async fn connect(server: &Server, password: &str) -> Result<Imap> {
+        let mut imap = Imap::greet(&server.imap).await?;
+        if imap.has("LOGINDISABLED") {
+            return Err(takes_no_password(&server.imap));
+        }
+        let quoted = |text: &str| quoted(&text.replace('\\', r"\\").replace('"', r#"\""#));
+        match imap.run(&format!("LOGIN {} {}", quoted(&server.username), quoted(password)), |_| {}).await {
+            Err(Error::Refused(host, said)) => {
+                // These say that the server is in trouble, not the password.
+                let busy = ["[UNAVAILABLE]", "[INUSE]", "[LIMIT]", "[SERVERBUG]"].iter().any(|c| said.contains(c));
+                return Err(if busy { Error::Refused(host, said) } else { Error::Password { host, said } });
+            }
+            other => other?,
+        }
+        // It may offer more to a user it knows.
+        imap.learn().await?;
+        if imap.has("ID") {
+            // NetEase (163, 126, yeah.net) opens no mailbox for a client that
+            // does not say who it is.
+            let version = env!("CARGO_PKG_VERSION");
+            imap.run(&format!(r#"ID ("name" "Lihua" "version" "{version}" "vendor" "Lihua")"#), |_| {}).await?;
+        }
+        Ok(imap)
+    }
+
+    /// Connects as far as knowing what the server offers.
+    async fn greet(at: &Endpoint) -> Result<Imap> {
+        let tcp = net::connect(at).await?;
+        let stream: Stream = if at.security == Security::Tls { net::secure(tcp, at).await? } else { Box::new(tcp) };
+        let (client, host) = (Client::new(stream), at.host.clone());
+        let mut imap = Imap { client, host, sent: 0, capabilities: HashSet::new(), tencent: false, opened: None };
+        imap.welcome(at).await?;
+        if at.security == Security::StartTls {
+            imap.run("STARTTLS", |_| {})
+                .await
+                .map_err(|e| Error::Insecure(at.host.clone(), format!("it offers no STARTTLS ({e})")))?;
+            imap.client = Client::new(net::secure(imap.client.into_inner(), at).await?);
+        }
+        imap.learn().await?;
+        Ok(imap)
+    }
+
+    async fn welcome(&mut self, at: &Endpoint) -> Result<()> {
+        let greeting = greeting(at, self.client.read_response()).await?;
+        let why = match greeting.as_ref().map(|greeting| greeting.as_ref().map(|greeting| greeting.parsed())) {
+            Ok(Some(Response::Data { status: Status::Ok | Status::PreAuth, outcome })) => {
+                self.tencent = said(outcome).contains("QQMail");
+                return Ok(());
+            }
+            // Too many connections, or closed for the night.
+            Ok(Some(Response::Data { outcome, .. })) => return Err(Error::Refused(self.host.clone(), said(outcome))),
+            Ok(None) => "it hung up at once".to_owned(),
+            _ => format!("what is on port {} does not speak IMAP", at.port),
+        };
+        Err(Error::Lost(self.host.clone(), why))
+    }
+
+    /// Asks what the server offers.
+    async fn learn(&mut self) -> Result<()> {
+        let mut capabilities = HashSet::new();
+        self.run("CAPABILITY", |response| {
+            if let Response::Capabilities(all) = response {
+                capabilities.extend(all.iter().filter_map(|c| match c {
+                    Capability::Atom(name) => Some(name.to_uppercase()),
+                    _ => None,
+                }));
+            }
+        })
+        .await?;
+        self.capabilities = capabilities;
+        Ok(())
+    }
+
+    /// Whether the server offers an extension.
+    pub fn has(&self, capability: &str) -> bool {
+        self.capabilities.contains(capability)
+    }
+
+    /// Gmail shows labels as mailboxes, so one message is in several.
+    pub fn is_gmail(&self) -> bool {
+        self.has("X-GM-EXT-1")
+    }
+
+    /// Whether the server tells by itself when mail comes. Tencent's tells only
+    /// the client that was the last to open the inbox, which may be a phone.
+    pub fn can_idle(&self) -> bool {
+        self.has("IDLE") && !self.tencent
+    }
+
+    /// Reads the next response.
+    async fn next<T>(&mut self, read: impl FnOnce(&Response) -> T) -> Result<T> {
+        let why = match answer(&self.host, self.client.read_response()).await? {
+            Ok(Some(response)) => return Ok(read(response.parsed())),
+            Ok(None) => "the server closed it".to_owned(),
+            Err(error) => error.to_string().chars().take(300).collect(),
+        };
+        Err(Error::Lost(self.host.clone(), why))
+    }
+
+    async fn write(&mut self, bytes: &[u8]) -> Result<()> {
+        let stream = self.client.get_mut();
+        let written = async {
+            stream.write_all(bytes).await?;
+            stream.flush().await
+        };
+        written.await.map_err(|e| Error::Lost(self.host.clone(), e.to_string()))
+    }
+
+    async fn send(&mut self, command: &str) -> Result<RequestId> {
+        self.sent += 1;
+        let id = format!("L{}", self.sent);
+        self.write(format!("{id} {command}\r\n").as_bytes()).await?;
+        Ok(RequestId(id))
+    }
+
+    /// Sends a command and shows every response to `each`, up to and with the
+    /// last. A command the server refuses is an error.
+    async fn run(&mut self, command: &str, each: impl FnMut(&Response)) -> Result<()> {
+        let id = self.send(command).await?;
+        self.finish(&id, each).await
+    }
+
+    async fn finish(&mut self, id: &RequestId, mut each: impl FnMut(&Response)) -> Result<()> {
+        let host = self.host.clone();
+        loop {
+            let end = self.next(|response| {
+                each(response);
+                match response {
+                    Response::Done { tag, status: Status::Ok, .. } if tag == id => Some(Ok(())),
+                    Response::Done { tag, outcome, .. } if tag == id => {
+                        Some(Err(Error::Refused(host.clone(), said(outcome))))
+                    }
+                    Response::Data { status: Status::Bye, outcome } => {
+                        Some(Err(Error::Lost(host.clone(), said(outcome))))
+                    }
+                    _ => None,
+                }
+            });
+            if let Some(end) = end.await? {
+                return end;
+            }
+        }
+    }
+
+    pub async fn list(&mut self) -> Result<Vec<Listed>> {
+        let mut found = vec![];
+        // Gmail and most others say what a mailbox is for without being asked.
+        let asked = self.has("SPECIAL-USE") && self.has("LIST-EXTENDED") && !self.is_gmail();
+        let command = if asked { r#"LIST "" "*" RETURN (SPECIAL-USE)"# } else { r#"LIST "" "*""# };
+        self.run(command, |response| {
+            if let Response::MailboxData(MailboxDatum::List(data)) = response {
+                found.push(Listed {
+                    name: data.name.to_string(),
+                    delimiter: data.delimiter.as_ref().map(ToString::to_string),
+                    attributes: data.name_attributes.iter().map(|a| a.clone().into_owned()).collect(),
+                });
+            }
+        })
+        .await?;
+        Ok(found)
+    }
+
+    /// Makes a mailbox, and says what it is for where the server listens.
+    pub async fn create(&mut self, name: &str, attribute: &str) -> Result<()> {
+        let mut command = format!("CREATE {}", quoted(name));
+        if self.has("CREATE-SPECIAL-USE") {
+            command.push_str(&format!(" (USE ({attribute}))"));
+        }
+        self.run(&command, |_| {}).await?;
+        // Other clients list the mailboxes the user is subscribed to.
+        match self.run(&format!("SUBSCRIBE {}", quoted(name)), |_| {}).await {
+            Err(Error::Refused(..)) => Ok(()),
+            other => other,
+        }
+    }
+
+    /// Opens a mailbox, or opens it anew to hear what has changed.
+    pub async fn open(&mut self, name: &str) -> Result<Opened> {
+        self.opened = None;
+        let mut opened = Opened::default();
+        let condstore = if self.has("CONDSTORE") { " (CONDSTORE)" } else { "" };
+        self.run(&format!("SELECT {}{condstore}", quoted(name)), |response| match response {
+            Response::MailboxData(MailboxDatum::Exists(count)) => opened.exists = *count,
+            Response::Data { outcome, .. } | Response::Done { outcome, .. } => match outcome.code {
+                Some(ResponseCode::UidValidity(validity)) => opened.uid_validity = validity,
+                Some(ResponseCode::UidNext(next)) => opened.uid_next = next,
+                Some(ResponseCode::HighestModSeq(seq)) if seq > 0 => opened.mod_seq = Some(seq as i64),
+                _ => {}
+            },
+            _ => {}
+        })
+        .await?;
+        self.opened = Some(name.to_owned());
+        Ok(opened)
+    }
+
+    /// The messages from this number on, with their flags and dates.
+    pub async fn latest(&mut self, from: u32) -> Result<Vec<Fetched>> {
+        self.fetch(&format!("FETCH {from}:* (UID FLAGS INTERNALDATE)")).await
+    }
+
+    /// The messages from this uid on, with their flags: all of them, or only
+    /// those that are new or have changed `since` (CONDSTORE). Whatever the
+    /// uid, all of them include the last message of the mailbox.
+    pub async fn flags(&mut self, from: u32, since: Option<i64>) -> Result<Vec<Fetched>> {
+        let since = since.map(|mod_seq| format!(" (CHANGEDSINCE {mod_seq})")).unwrap_or_default();
+        self.fetch(&format!("UID FETCH {from}:* (UID FLAGS){since}")).await
+    }
+
+    /// What there is to know about messages before they are downloaded.
+    pub async fn summaries(&mut self, uids: &[u32]) -> Result<Vec<Fetched>> {
+        let labels = if self.is_gmail() { " X-GM-LABELS" } else { "" };
+        let what = format!("UID FLAGS INTERNALDATE RFC822.SIZE{labels} BODY.PEEK[HEADER.FIELDS ({IDENTITY})]");
+        self.texts(uids, &what).await
+    }
+
+    /// Downloads messages without marking them read: all of them, or the
+    /// `length` bytes from `start` on.
+    pub async fn bodies(&mut self, uids: &[u32], part: Option<(u32, u32)>) -> Result<Vec<Fetched>> {
+        let part = part.map(|(start, length)| format!("<{start}.{length}>")).unwrap_or_default();
+        self.texts(uids, &format!("UID BODY.PEEK[]{part}")).await
+    }
+
+    async fn texts(&mut self, uids: &[u32], what: &str) -> Result<Vec<Fetched>> {
+        let mut found = vec![];
+        for set in self.sets(uids) {
+            found.extend(self.fetch(&format!("UID FETCH {set} ({what})")).await?);
+        }
+        // News about other messages looks much the same, but has no text.
+        found.retain(|mail| mail.text.is_some());
+        Ok(found)
+    }
+
+    /// Runs a command that asks about messages. Lowest uid first.
+    async fn fetch(&mut self, command: &str) -> Result<Vec<Fetched>> {
+        let mut found = vec![];
+        self.run(command, |response| {
+            let Response::Fetch(number, values) = response else { return };
+            let mut mail = Fetched { number: *number, ..Fetched::default() };
+            for value in values {
+                match value {
+                    AttributeValue::Uid(uid) => mail.uid = *uid,
+                    AttributeValue::Flags(flags) => mail.flags = Flags::read(flags),
+                    AttributeValue::InternalDate(date) => mail.received = timestamp(date),
+                    AttributeValue::Rfc822Size(size) => mail.size = *size,
+                    // In quotes, a backslash comes as two.
+                    AttributeValue::GmailLabels(labels) => {
+                        mail.labels = labels.iter().map(|label| label.replace(r"\\", r"\")).collect();
+                    }
+                    AttributeValue::BodySection { data, .. } => {
+                        mail.text = Some(data.as_deref().unwrap_or_default().to_vec());
+                    }
+                    _ => {}
+                }
+            }
+            if mail.uid > 0 {
+                found.push(mail);
+            }
+        })
+        .await?;
+        // A flag that changes meanwhile makes the server mention a message twice.
+        found.sort_by_key(|mail| (mail.uid, mail.text.is_none()));
+        found.dedup_by_key(|mail| mail.uid);
+        Ok(found)
+    }
+
+    /// Uids as sets for a command. Tencent reads a set only up to its first
+    /// comma, so there each range needs a command of its own.
+    fn sets(&self, uids: &[u32]) -> Vec<String> {
+        let ranges = ranges(uids);
+        if self.tencent { ranges } else { vec![ranges.join(",")] }
+    }
+
+    pub async fn mark(&mut self, uids: &[u32], seen: bool) -> Result<()> {
+        let sign = if seen { '+' } else { '-' };
+        for set in self.sets(uids) {
+            self.run(&format!("UID STORE {set} {sign}FLAGS.SILENT (\\Seen)"), |_| {}).await?;
+        }
+        Ok(())
+    }
+
+    /// Copies messages, and says which uid each has got, as far as the server
+    /// tells.
+    pub async fn copy(&mut self, uids: &[u32], to: &str) -> Result<Vec<(u32, u32)>> {
+        self.transfer("COPY", uids, to).await
+    }
+
+    /// Moves messages, and says which uid each has got, as far as the server
+    /// tells.
+    pub async fn relocate(&mut self, uids: &[u32], to: &str) -> Result<Vec<(u32, u32)>> {
+        if self.has("MOVE") {
+            return self.transfer("MOVE", uids, to).await;
+        }
+        let new = self.transfer("COPY", uids, to).await?;
+        for set in self.sets(uids) {
+            self.run(&format!("UID STORE {set} +FLAGS.SILENT (\\Deleted)"), |_| {}).await?;
+            // Without UIDPLUS they stay behind, marked as deleted: a bare
+            // EXPUNGE would also remove what others have marked.
+            if self.has("UIDPLUS") {
+                self.run(&format!("UID EXPUNGE {set}"), |_| {}).await?;
+            }
+        }
+        Ok(new)
+    }
+
+    async fn transfer(&mut self, how: &str, uids: &[u32], to: &str) -> Result<Vec<(u32, u32)>> {
+        let mut new = vec![];
+        for set in self.sets(uids) {
+            self.run(&format!("UID {how} {set} {}", quoted(to)), |response| {
+                if let Response::Data { outcome, .. } | Response::Done { outcome, .. } = response
+                    && let Some(ResponseCode::CopyUid(_, from, to)) = &outcome.code
+                {
+                    new.extend(spread(from).zip(spread(to)));
+                }
+            })
+            .await?;
+        }
+        Ok(new)
+    }
+
+    /// Puts a message into a mailbox, as read.
+    pub async fn append(&mut self, mailbox: &str, raw: &[u8]) -> Result<()> {
+        let id = self.send(&format!("APPEND {} (\\Seen) {{{}}}", quoted(mailbox), raw.len())).await?;
+        self.go_ahead(&id).await?;
+        self.write(raw).await?;
+        self.write(b"\r\n").await?;
+        self.finish(&id, |_| {}).await
+    }
+
+    /// Waits until the server is ready for the rest of a command.
+    async fn go_ahead(&mut self, id: &RequestId) -> Result<()> {
+        loop {
+            let answer = self.next(|response| match response {
+                Response::Continue(_) => Some(None),
+                Response::Done { tag, outcome, .. } if tag == id => Some(Some(said(outcome))),
+                _ => None,
+            });
+            match answer.await? {
+                Some(None) => return Ok(()),
+                Some(Some(said)) => return Err(Error::Refused(self.host.clone(), said)),
+                None => {}
+            }
+        }
+    }
+
+    /// Waits until something happens in the mailbox that is open, or `until`
+    /// is over. True when something happened.
+    pub async fn idle(&mut self, until: impl Future<Output = ()>) -> Result<bool> {
+        let id = self.send("IDLE").await?;
+        self.go_ahead(&id).await?;
+        tokio::pin!(until);
+        let lost = |why: &str| Error::Lost(self.host.clone(), why.to_owned());
+        let news = loop {
+            // Nothing comes for minutes here, and that is as it should be.
+            let response = tokio::select! {
+                response = self.client.read_response() => response,
+                () = &mut until => break false,
+            };
+            let response = response.map_err(|e| lost(&e.to_string()))?.ok_or_else(|| lost("the server closed it"))?;
+            match response.parsed() {
+                Response::MailboxData(MailboxDatum::Exists(_)) | Response::Expunge(_) | Response::Fetch(..) => {
+                    break true;
+                }
+                Response::Data { status: Status::Bye, outcome } => return Err(lost(&said(outcome))),
+                // Some servers end it themselves after a while.
+                Response::Done { tag, .. } if *tag == id => return Ok(false),
+                _ => {}
+            }
+        };
+        let end = async {
+            self.write(b"DONE\r\n").await?;
+            self.finish(&id, |_| {}).await
+        };
+        match timeout(GOODBYE, end).await {
+            Ok(end) => end.map(|()| news),
+            Err(_) => Err(Error::Lost(self.host.clone(), "it stopped answering".into())),
+        }
+    }
+
+    /// Says goodbye, without waiting long for an answer.
+    pub async fn logout(mut self) {
+        tokio::select! {
+            _ = self.run("LOGOUT", |_| {}) => {}
+            () = sleep(Duration::from_secs(2)) => {}
+        }
+    }
+}
+
+/// Text as an argument. Mailboxes are kept as the server wrote them, so what
+/// needs a backslash there has one.
+fn quoted(name: &str) -> String {
+    format!("\"{name}\"")
+}
+
+/// Uids as ranges without gaps: `4:7` and `9`.
+fn ranges(uids: &[u32]) -> Vec<String> {
+    let mut uids = uids.to_vec();
+    uids.sort_unstable();
+    let mut ranges: Vec<(u32, u32)> = vec![];
+    for uid in uids {
+        match ranges.last_mut() {
+            Some((_, last)) if uid <= *last + 1 => *last = uid,
+            _ => ranges.push((uid, uid)),
+        }
+    }
+    let text = |(first, last)| if first == last { format!("{first}") } else { format!("{first}:{last}") };
+    ranges.into_iter().map(text).collect()
+}
+
+fn spread(set: &[UidSetMember]) -> impl Iterator<Item = u32> {
+    set.iter().flat_map(|member| match member {
+        UidSetMember::UidRange(range) => range.clone(),
+        UidSetMember::Uid(uid) => *uid..=*uid,
+    })
+}
+
+/// `17-Jul-2026 02:44:25 -0700`, in milliseconds since 1970.
+fn timestamp(date: &str) -> Option<i64> {
+    let time = jiff::fmt::strtime::parse("%d-%b-%Y %H:%M:%S %z", date.trim()).ok()?.to_timestamp().ok()?;
+    Some(time.as_millisecond())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn uids_are_named_in_ranges() {
+        assert_eq!(ranges(&[9, 4, 5, 7, 6]), ["4:7", "9"]);
+        assert_eq!(ranges(&[3]), ["3"]);
+    }
+
+    #[test]
+    fn reads_the_dates_servers_write() {
+        assert_eq!(timestamp("17-Jul-1996 02:44:25 -0700"), Some(837_596_665_000));
+        assert_eq!(timestamp(" 7-Jul-1996 02:44:25 +0000"), Some(836_707_465_000));
+    }
+}

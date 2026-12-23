@@ -1,0 +1,158 @@
+//! Connections to mail servers, and what to tell the user when one fails.
+
+use std::{
+    error::Error as StdError,
+    fmt::Debug,
+    future::Future,
+    io,
+    sync::{Arc, LazyLock},
+    time::Duration,
+};
+
+use lihua_core::{Endpoint, Security};
+use rustls::{
+    ClientConfig,
+    crypto::{CryptoProvider, ring},
+    pki_types::ServerName,
+};
+use rustls_platform_verifier::BuilderVerifierExt;
+use socket2::{SockRef, TcpKeepalive};
+use tokio::{
+    io::{AsyncRead, AsyncWrite},
+    net::{TcpStream, lookup_host},
+    time::timeout,
+};
+use tokio_rustls::TlsConnector;
+
+/// How long an address may take to answer at all.
+pub const CONNECT: Duration = Duration::from_secs(10);
+/// How long a server may take to say hello.
+const HELLO: Duration = Duration::from_secs(30);
+/// How long a server may take over one answer.
+const ANSWER: Duration = Duration::from_secs(120);
+
+/// Why a server could not be used, in words the user can act on.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("cannot find {0}: check its name, and whether this machine is online")]
+    Unknown(String),
+    #[error("{0} does not answer on port {1}")]
+    Unreachable(String, u16),
+    #[error("the certificate of {0} cannot be trusted: {1}")]
+    Certificate(String, String),
+    #[error("no secure connection to {0}: {1}")]
+    Insecure(String, String),
+    #[error(
+        "{host} refused the user name or password. Many services want an app password, made in the account's settings, instead of the account's own. The server said: {said}"
+    )]
+    Password { host: String, said: String },
+    #[error("{0} lets apps in only through a sign-in page of its own, which Lihua cannot do yet")]
+    NoPasswords(String),
+    #[error("no password for this account is in the keychain; enter it again")]
+    NoPassword,
+    #[error("the keychain did not work: {0}")]
+    Keychain(String),
+    /// The server is there and said no.
+    #[error("{0} said: {1}")]
+    Refused(String, String),
+    #[error("the connection to {0} broke: {1}")]
+    Lost(String, String),
+    #[error(transparent)]
+    Store(#[from] lihua_core::Error),
+}
+
+pub type Result<T, E = Error> = std::result::Result<T, E>;
+
+impl From<Error> for lihua_core::Error {
+    fn from(error: Error) -> Self {
+        match error {
+            Error::Store(error) => error,
+            error => lihua_core::Error::Refused(error.to_string()),
+        }
+    }
+}
+
+/// A connection, with TLS around it or without.
+pub trait Transport: AsyncRead + AsyncWrite + Unpin + Send + Debug {}
+impl<T: AsyncRead + AsyncWrite + Unpin + Send + Debug> Transport for T {}
+pub type Stream = Box<dyn Transport>;
+
+pub async fn connect(at: &Endpoint) -> Result<TcpStream> {
+    let addresses = timeout(CONNECT, lookup_host((&*at.host, at.port))).await;
+    let Ok(Ok(addresses)) = addresses else { return Err(Error::Unknown(at.host.clone())) };
+    for address in addresses {
+        if let Ok(Ok(stream)) = timeout(CONNECT, TcpStream::connect(address)).await {
+            // Without it a connection that waits for mail does not notice
+            // that the network has changed under it.
+            let probe = TcpKeepalive::new().with_time(Duration::from_secs(60)).with_interval(Duration::from_secs(15));
+            let _ = SockRef::from(&stream).set_tcp_keepalive(&probe);
+            let _ = stream.set_nodelay(true);
+            return Ok(stream);
+        }
+    }
+    Err(Error::Unreachable(at.host.clone(), at.port))
+}
+
+/// What encrypts every connection.
+#[expect(deprecated, reason = "it lacks post-quantum key exchange; the one that has it needs a C library built")]
+pub fn crypto() -> Arc<CryptoProvider> {
+    Arc::new(ring::default_provider())
+}
+
+pub async fn secure(stream: impl Transport + 'static, at: &Endpoint) -> Result<Stream> {
+    static CONFIG: LazyLock<Result<Arc<ClientConfig>, rustls::Error>> = LazyLock::new(|| {
+        let config = ClientConfig::builder_with_provider(crypto())
+            .with_safe_default_protocol_versions()?
+            .with_platform_verifier()?
+            .with_no_client_auth();
+        Ok(Arc::new(config))
+    });
+    let insecure = |why: String| Error::Insecure(at.host.clone(), why);
+    let config = CONFIG.as_ref().map_err(|e| insecure(e.to_string()))?;
+    let name = ServerName::try_from(at.host.clone()).map_err(|e| insecure(e.to_string()))?;
+    match greeting(at, TlsConnector::from(config.clone()).connect(name, stream)).await? {
+        Ok(stream) => Ok(Box::new(stream)),
+        Err(error) => Err(tls(at, &error).unwrap_or_else(|| insecure(error.to_string()))),
+    }
+}
+
+/// The TLS failure in an error, however deep a library has wrapped it.
+pub fn tls(at: &Endpoint, error: &(dyn StdError + 'static)) -> Option<Error> {
+    let mut error = error;
+    loop {
+        match error.downcast_ref::<rustls::Error>() {
+            Some(rustls::Error::InvalidCertificate(why)) => {
+                return Some(Error::Certificate(at.host.clone(), why.to_string()));
+            }
+            Some(rustls::Error::InvalidMessage(_)) if at.security == Security::Tls => {
+                return Some(Error::Insecure(at.host.clone(), format!("port {} does not begin with TLS", at.port)));
+            }
+            Some(why) => return Some(Error::Insecure(at.host.clone(), why.to_string())),
+            None => {}
+        }
+        let inside = error.downcast_ref::<io::Error>().and_then(io::Error::get_ref);
+        error = match inside {
+            Some(inside) => inside,
+            None => error.source()?,
+        };
+    }
+}
+
+/// What is wrong when a server says beforehand that it takes no password.
+pub fn takes_no_password(at: &Endpoint) -> Error {
+    match at.security {
+        Security::Plain => Error::Insecure(at.host.clone(), "it takes no password without encryption".into()),
+        _ => Error::NoPasswords(at.host.clone()),
+    }
+}
+
+/// Waits for a server to say hello. One that waits for TLS to begin never
+/// does.
+pub async fn greeting<T>(at: &Endpoint, work: impl Future<Output = T>) -> Result<T> {
+    timeout(HELLO, work).await.map_err(|_| Error::Unreachable(at.host.clone(), at.port))
+}
+
+/// Waits for `work` as long as a server may take.
+pub async fn answer<T>(host: &str, work: impl Future<Output = T>) -> Result<T> {
+    timeout(ANSWER, work).await.map_err(|_| Error::Lost(host.to_owned(), "it stopped answering".into()))
+}
