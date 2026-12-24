@@ -223,12 +223,14 @@ impl Sample<'_> {
              regards\nJonas Weber") })?;
 
         // A few people talking.
-        let group = vec![("Li Hua", HOME), TOM, LESLIE, PETER];
-        self.put(Letter { to: group.clone(), read: true, ..Letter::new("club-1", LESLIE, HOME, "Reading group: what next?", 3 * DAY,
+        let all_but = |writer| -> Vec<_> {
+            [("Li Hua", HOME), TOM, LESLIE, PETER].into_iter().filter(|one| *one != writer).collect()
+        };
+        self.put(Letter { to: all_but(LESLIE), read: true, ..Letter::new("club-1", LESLIE, HOME, "Reading group: what next?", 3 * DAY,
             "We finished *The Pillow Book* and I refuse to go another month without homework. Suggestions?\n\nLeslie") })?;
         self.put(Letter {
             re: &["club-1"],
-            to: group.clone(),
+            to: all_but(PETER),
             read: true,
             ..Letter::new(
                 "club-2",
@@ -241,7 +243,7 @@ impl Sample<'_> {
         })?;
         self.put(Letter {
             re: &["club-1", "club-2"],
-            to: vec![LESLIE, TOM, PETER],
+            to: all_but(("Li Hua", HOME)),
             ..Letter::new(
                 "club-3",
                 ("Li Hua", HOME),
@@ -251,7 +253,7 @@ impl Sample<'_> {
                 "Lu Xun’s short stories? Three pages each, and you will argue about them for a week.\n\nLi Hua",
             )
         })?;
-        self.put(Letter { re: &["club-1", "club-2", "club-3"], to: group, ..Letter::new("club-4", LESLIE, HOME,
+        self.put(Letter { re: &["club-1", "club-2", "club-3"], to: all_but(LESLIE), ..Letter::new("club-4", LESLIE, HOME,
             "Re: Reading group: what next?", 26 * HOUR,
             "Lu Xun it is. First Sunday of January, my kitchen, seven o’clock. Peter brings the dumplings he keeps talking about.\n\n\
              Leslie") })?;
