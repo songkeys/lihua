@@ -2,13 +2,13 @@ use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
 use lihua_core::{
-    Attachment, Message, Problem, Server, Store,
+    Attachment, Message, Problem, Store,
     body::{self, Document},
     sample,
     store::{self, Actor, Change, Command, Filter, Sweep, View, Whose},
     when,
 };
-use lihua_sync::{Unsubscribed, providers, secrets};
+use lihua_sync::{Machine, SignIn, Unsubscribed, providers};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -116,16 +116,6 @@ enum Request {
     Finish,
 }
 
-#[derive(Deserialize)]
-struct SignIn {
-    /// The account to sign in to again, or none for a new one.
-    id: Option<String>,
-    email: String,
-    name: String,
-    password: String,
-    server: Server,
-}
-
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct Page {
@@ -183,11 +173,13 @@ pub fn request(request: &str) -> Result<String, String> {
     let here = || OPEN.lock().unwrap().as_ref().map(|open| open.store.dir().to_owned()).ok_or("no mailbox is open");
     let answer = match serde_json::from_str(request).map_err(|e| format!("bad request: {e}"))? {
         Request::FindServer { email } => Ok(json!(providers::guess(&email))),
-        Request::SignIn { account } => sign_in(account),
+        Request::SignIn { account } => sign_in(&account),
         Request::Attach { path } => {
             Store::open(here()?).and_then(|store| store.attach(&path)).map(|file| json!(file)).map_err(problem)
         }
-        Request::Download { message } => lihua_sync::download(here()?, &message).map(Value::from).map_err(problem),
+        Request::Download { message } => {
+            lihua_sync::download(here()?, &Machine::Own, &message).map(Value::from).map_err(problem)
+        }
         Request::Unsubscribe { message } => unsubscribe(here()?, &message).map_err(problem),
         Request::Finish => Ok(finish()),
     };
@@ -196,24 +188,9 @@ pub fn request(request: &str) -> Result<String, String> {
 }
 
 /// Tries the password, and keeps the account when both servers take it.
-fn sign_in(new: SignIn) -> Result<Value, Problem> {
-    lihua_sync::check(&new.server, &new.password)?;
+fn sign_in(new: &SignIn) -> Result<Value, Problem> {
     let dir = store::data_dir().map_err(problem)?;
-    let (mut store, me) = (Store::open(&dir).map_err(problem)?, &Actor::User);
-    let id = match &new.id {
-        Some(id) => {
-            let change = serde_json::Map::from_iter([("server".to_owned(), json!(new.server))]);
-            store.order::<()>(me, Command::UpdateAccount { id: id.clone(), change }).map_err(problem)?;
-            id.clone()
-        }
-        None => store.add_account(&new.email, &new.name, &new.email, Some(new.server)).map_err(problem)?.id,
-    };
-    if let Err(error) = secrets::set(&id, &new.password) {
-        if new.id.is_none() {
-            store.order::<()>(me, Command::RemoveAccount { id }).map_err(problem)?;
-        }
-        return Err(problem(error));
-    }
+    lihua_sync::sign_in(&mut Store::open(&dir).map_err(problem)?, &Machine::Own, new)?;
     let open = OPEN.lock().unwrap().as_ref().filter(|open| open.store.dir() == dir).map(|open| open.engine.refresh());
     if open.is_none() {
         crate::open(&dir).map_err(problem)?;
@@ -226,7 +203,7 @@ fn sign_in(new: SignIn) -> Result<Value, Problem> {
 fn unsubscribe(dir: PathBuf, id: &str) -> lihua_sync::Result<Value> {
     let mut store = Store::open(dir)?;
     let message = store.message(id)?;
-    let page = match lihua_sync::unsubscribe(&mut store, &Actor::User, &message, None)? {
+    let page = match lihua_sync::unsubscribe(&mut store, &Machine::Own, &Actor::User, &message, None)? {
         Unsubscribed::Done => None,
         Unsubscribed::Page(url) | Unsubscribed::Mail(url) => Some(url),
     };
@@ -309,11 +286,8 @@ fn answer(store: &mut Store, call: Call) -> Answer {
 
 /// Does what the user wants done.
 fn order(store: &mut Store, command: Command) -> Answer {
-    // An account without a server, as in the sample, has no password.
-    if let Command::RemoveAccount { id } = &command
-        && store.account(id).map_err(text)?.server.is_some()
-    {
-        secrets::delete(id).map_err(text)?;
+    if let Command::RemoveAccount { id } = &command {
+        return lihua_sync::remove_account(store, &Machine::Own, id).map(Value::from).map_err(text);
     }
     json(store.order::<Value>(&Actor::User, command))
 }

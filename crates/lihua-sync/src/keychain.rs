@@ -24,13 +24,10 @@ pub fn get(account_id: &str) -> Result<Option<String>> {
     }
 }
 
-/// Keeps an account's password. An engine that is waiting because the server
-/// refused the old one tries again on [`crate::Engine::refresh`].
 pub fn set(account_id: &str, password: &str) -> Result<()> {
     entry(account_id)?.set_password(password).map_err(|e| Error::Keychain(e.to_string()))
 }
 
-/// Forgets an account's password, if there is one.
 pub fn delete(account_id: &str) -> Result<()> {
     match entry(account_id)?.delete_credential() {
         Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),

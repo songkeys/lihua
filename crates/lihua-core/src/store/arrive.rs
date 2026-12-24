@@ -1,9 +1,11 @@
-use std::{fs, path::Path};
+use std::fs;
 
 use rusqlite::{Connection, params};
 
 use super::{
-    Store, all, json, one, people, search, server, settings, threads, to_json,
+    Store, all,
+    files::mark_received,
+    json, one, people, search, server, settings, threads, to_json,
     words::{self, Words},
 };
 use crate::{Attachment, Held, Kind, Level, Person, Place, Result, Role, ids, mime::Incoming};
@@ -106,13 +108,10 @@ impl Store {
 
     /// Writes the files a message carries to disk.
     fn keep_files(&self, message_id: &str, mail: &Incoming) -> Result<Vec<Attachment>> {
-        let folder = self.files_of(message_id);
         let mut kept: Vec<Attachment> = vec![];
         for (i, file) in mail.files.iter().enumerate() {
-            // Each has a folder of its own: two may have one name.
-            let folder = folder.join(i.to_string());
-            fs::create_dir_all(&folder)?;
-            let path = folder.join(&file.name);
+            let path = self.place(message_id, i, &file.name);
+            path.parent().map_or(Ok(()), fs::create_dir_all)?;
             fs::write(&path, &file.data)?;
             mark_received(&path);
             // The end of a cut message is missing, and so is the end of its last file.
@@ -121,17 +120,6 @@ impl Store {
         }
         Ok(kept)
     }
-}
-
-/// Tells the system where the file came from, so that it asks before running a
-/// program that came by mail, as it does with a download.
-fn mark_received(path: &Path) {
-    #[cfg(target_os = "macos")]
-    let _ = xattr::set(path, "com.apple.quarantine", format!("0081;{:x};Lihua;", crate::now() / 1000).as_bytes());
-    #[cfg(windows)]
-    let _ = fs::write(format!("{}:Zone.Identifier", path.display()), "[ZoneTransfer]\r\nZoneId=3\r\n");
-    #[cfg(not(any(windows, target_os = "macos")))]
-    let _ = path;
 }
 
 fn write_message(

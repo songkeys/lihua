@@ -1,5 +1,5 @@
 use rusqlite::types::{Assign, FromSql, FromSqlError, FromSqlResult, ToSql, ValueRef};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::Error;
 
@@ -218,7 +218,7 @@ pub struct Endpoint {
     pub security: Security,
 }
 
-/// How to reach an account's mail. The password is in the system's keychain.
+/// How to reach an account's mail. The password is kept somewhere else.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Server {
@@ -234,12 +234,18 @@ pub struct Server {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Problem {
+    #[serde(deserialize_with = "known_or_other")]
     pub kind: ProblemKind,
     pub host: Option<String>,
     /// The server's own words, or the keychain's.
     pub said: Option<String>,
     /// The same as an English sentence, for the command line.
     pub text: String,
+}
+
+/// A newer server may tell of a kind that this version has no words for.
+fn known_or_other<'de, D: Deserializer<'de>>(from: D) -> Result<ProblemKind, D::Error> {
+    Ok(String::deserialize(from)?.parse().unwrap_or(ProblemKind::Other))
 }
 
 named! {
@@ -251,6 +257,8 @@ named! {
         Certificate = "certificate",
         /// There is no secure connection to it for another reason.
         Insecure = "insecure",
+        /// It is in a private network, where a server does not go for anyone.
+        Private = "private",
         /// It refused the user name or the password.
         Password = "password",
         /// It lets apps in only through a sign-in page of its own.
@@ -270,6 +278,35 @@ named! {
         Interrupted = "interrupted",
         Other = "other",
     }
+}
+
+/// What happens to the mail by itself, for the app to tell the user.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum Event {
+    /// The store changed.
+    Changed,
+    /// Mail came that the user should hear about.
+    Arrived {
+        thread_id: String,
+        message_id: String,
+    },
+    /// How far the first sync of an account is.
+    Progress {
+        account_id: String,
+        done: u32,
+        total: u32,
+    },
+    Sent {
+        draft_id: String,
+        thread_id: String,
+    },
+    /// A draft did not go out, or nobody can say whether it did. Nothing is
+    /// said of one that only waits for a connection.
+    NotSent {
+        draft_id: String,
+        error: Problem,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -4,21 +4,22 @@
 use std::{cell::Cell, collections::HashMap, fs, mem, rc::Rc, time::Duration};
 
 use lihua_core::{
-    Account, Problem, Role, Server, mime,
+    Account, Event, Problem, Role, Server, mime,
     store::{Location, Mailbox, ServerChange, Want},
 };
 use tokio::{
     sync::Notify,
-    task::{spawn_blocking, yield_now},
+    task::yield_now,
     time::{Instant, sleep, sleep_until},
 };
+use tracing::{error, warn};
 
 use crate::{
-    Event, Shared,
+    Shared,
     imap::{Fetched, Imap, Listed, Opened},
     mailboxes,
     net::{Error, Result},
-    outbox, secrets,
+    outbox,
 };
 
 /// How often to look at every mailbox. The inbox tells by itself.
@@ -92,7 +93,7 @@ pub async fn keep(shared: Rc<Shared>, account: Account, server: Server, signal: 
             matches!(error, Error::Password { .. } | Error::NoPasswords(_) | Error::NoPassword | Error::Keychain(_));
         if lasting || failures > 1 {
             if let Err(error) = shared.store().synced(&account.id, Some(&Problem::from(&error))) {
-                eprintln!("lihua-sync: {error}");
+                error!("{error}");
             }
             shared.tell(Event::Changed);
         }
@@ -123,14 +124,6 @@ pub async fn visit(shared: &Shared, account: &Account, server: &Server) -> Resul
     session.catch_up().await?;
     session.imap.logout().await;
     Ok(())
-}
-
-/// Reads a password away from the engine's thread: the system may ask the
-/// user first, and other accounts do not wait for the answer.
-pub async fn password(account_id: &str) -> Result<String> {
-    let id = account_id.to_owned();
-    let found = spawn_blocking(move || secrets::get(&id)).await.map_err(|e| Error::Keychain(e.to_string()))?;
-    found?.ok_or(Error::NoPassword)
 }
 
 /// A mailbox that is kept in step.
@@ -222,7 +215,7 @@ impl<'a> Session<'a> {
         server: &Server,
         signal: &'a Signal,
     ) -> Result<Session<'a>> {
-        let imap = Imap::connect(server, &password(&account.id).await?).await?;
+        let imap = Imap::connect(server, &shared.password(account).await?, &shared.machine).await?;
         shared.store().reached(&account.id)?;
         // There is a connection again.
         shared.store().retry_drafts(&account.id)?;
@@ -352,7 +345,7 @@ impl<'a> Session<'a> {
                     Ok(false) => break,
                     // What was sent stays here for the next time.
                     Err(error @ (Error::Refused(..) | Error::Hidden(..))) => {
-                        eprintln!("lihua-sync: sent mail is not filed: {error}");
+                        warn!(account = self.account.id, "sent mail is not filed: {error}");
                         break;
                     }
                     Err(error) => return Err(error),

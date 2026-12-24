@@ -1,23 +1,24 @@
 //! Fetches a message of which not everything is here.
 
-use lihua_core::{Message, Store, mime};
+use lihua_core::{Message, mime};
 
 use crate::{
-    account::password,
+    Shared,
     imap::Imap,
     net::{Error, Result},
 };
 
 const PART: u32 = 1 << 20;
 
-pub async fn download(store: &mut Store, message: Message) -> Result<()> {
+pub async fn download(shared: &Shared, message: Message) -> Result<()> {
     let gone = || lihua_core::Error::Refused("this message is no longer on the server".into());
-    let account = store.account(&message.account_id)?;
-    let at = store.locations(&message.id)?.into_iter().next().ok_or_else(gone)?;
-    let mailbox = store.mailboxes(&account.id)?.into_iter().find(|m| m.id == at.mailbox_id).ok_or_else(gone)?;
-    let server = account.server.ok_or_else(gone)?;
+    let account = shared.store().account(&message.account_id)?;
+    let at = shared.store().locations(&message.id)?.into_iter().next().ok_or_else(gone)?;
+    let mut mailboxes = shared.store().mailboxes(&account.id)?.into_iter();
+    let mailbox = mailboxes.find(|m| m.id == at.mailbox_id).ok_or_else(gone)?;
+    let server = account.server.as_ref().ok_or_else(gone)?;
 
-    let mut imap = Imap::connect(&server, &password(&account.id).await?).await?;
+    let mut imap = Imap::connect(server, &shared.password(&account).await?, &shared.machine).await?;
     let opened = imap.open(&mailbox.name).await?;
     let mut raw = vec![];
     while mailbox.uid_validity == Some(opened.uid_validity) {
@@ -33,6 +34,6 @@ pub async fn download(store: &mut Store, message: Message) -> Result<()> {
     let mail = mail.as_mut().ok_or_else(gone)?;
     // One without a Message-ID was given one made from the part that is here.
     mail.rfc_id = message.rfc_id;
-    store.arrive(&account.id, at.role, None, !message.unread, false, mail).map_err(Error::Store)?;
+    shared.store().arrive(&account.id, at.role, None, !message.unread, false, mail).map_err(Error::Store)?;
     Ok(())
 }

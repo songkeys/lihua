@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{
-    Actor, By, Command, Store, all, attempt,
+    Actor, By, Command, Store, agents, all, attempt,
     command::carry_out,
     mirror::{self, KINDS, Kind, Row},
     one, to_json,
@@ -344,6 +344,9 @@ fn carry_one(db: &Connection, order: &Order) -> Result<Answer> {
         return Ok(Answer::Refused("this server cannot do that; it may be an older version".into()));
     };
     let actor = order.agent.clone().map_or(Actor::User, Actor::Agent);
+    if let Some(name) = actor.agent() {
+        agents::meet(db, name)?;
+    }
     let by = By { id: order.id.clone(), actor, at: now() - order.age.max(0) };
     match attempt(db, || carry_out(db, &by, &command)) {
         Ok(answer) => {

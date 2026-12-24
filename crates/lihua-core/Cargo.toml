@@ -19,16 +19,15 @@ mail-parser = { version = "1", features = ["full_encoding"] }
 miniz_oxide = "0.9"
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 rusqlite = { version = "0.44", features = ["bundled", "fallible_uint"] }
+sanitize-filename = "0.6.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
+tempfile = "3.27.0"
 thiserror = "2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 xattr = "1.7.0"
-
-[dev-dependencies]
-tempfile = "3"
 
 [lints]
 workspace = true

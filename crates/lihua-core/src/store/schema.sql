@@ -11,7 +11,10 @@ CREATE TABLE accounts (
   agent_level TEXT NOT NULL DEFAULT 'send',
   server TEXT,
   synced_at INTEGER,
-  error TEXT
+  error TEXT,
+  -- its password, where there is no keychain: only readable with a key that is
+  -- kept somewhere else
+  sealed BLOB
 ) STRICT;
 
 -- Every address that is the user's own.

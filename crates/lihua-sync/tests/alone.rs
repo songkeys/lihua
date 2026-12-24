@@ -14,10 +14,10 @@ use std::{
 };
 
 use lihua_core::{
-    DraftState, Message, Place, Role, Server, Store, Verb, mime,
+    DraftState, Event, Message, Place, Role, Server, Store, Verb, mime,
     store::{Actor, Change, Command, Outcome},
 };
-use lihua_sync::{Engine, Event, Unsubscribed, flush, unsubscribe};
+use lihua_sync::{Engine, Key, Machine, Unsubscribed, flush, unsubscribe};
 use support::{MEI, change, letter, order, plain, post, send, undo_send, unsend};
 
 /// A mailbox with one letter in it: the store, the account and the conversation.
@@ -50,7 +50,7 @@ fn engine(dir: &Path) -> (Engine, Arc<AtomicUsize>) {
     let on_event = move |_: Event| {
         count.fetch_add(1, Ordering::Relaxed);
     };
-    (Engine::start(dir, on_event).unwrap(), said)
+    (Engine::start(dir, Machine::Own, on_event).unwrap(), said)
 }
 
 #[test]
@@ -81,6 +81,10 @@ fn a_letter_that_could_be_taken_back_leaves_before_the_engine_stops() {
     };
     let now = send("Saturday", None);
     let tomorrow = send("Sunday", Some(lihua_core::now() + 86_400_000));
+    // A server is back in a moment, and leaves the letters their time.
+    let key = Arc::new(Key::at(&dir.path().join("key")).unwrap());
+    drop(Engine::start(dir.path(), Machine::Serving { key, anywhere: false }, |_| {}).unwrap());
+    assert_eq!(store.draft(&now).unwrap().state, DraftState::Queued);
     drop(engine(dir.path()));
     assert_eq!(store.draft(&now).unwrap().state, DraftState::Sent);
     assert_eq!(store.draft(&tomorrow).unwrap().state, DraftState::Queued);
@@ -100,12 +104,12 @@ fn a_letter_that_went_out_is_sent_even_if_it_cannot_be_filed() {
     // There is no room for the files of the message it becomes.
     fs::create_dir(&files).unwrap();
     fs::set_permissions(&files, fs::Permissions::from_mode(0o500)).unwrap();
-    flush(dir.path()).unwrap();
+    flush(dir.path(), &Machine::Own).unwrap();
     let sent = store.draft(&draft).unwrap();
     assert_eq!((sent.state, sent.error, sent.thread_id), (DraftState::Sent, None, None));
     fs::set_permissions(&files, fs::Permissions::from_mode(0o700)).unwrap();
-    flush(dir.path()).unwrap();
-    flush(dir.path()).unwrap();
+    flush(dir.path(), &Machine::Own).unwrap();
+    flush(dir.path(), &Machine::Own).unwrap();
     let sent = store.draft(&draft).unwrap();
     let messages = store.messages(&sent.thread_id.unwrap()).unwrap();
     assert_eq!((sent.state, messages.len(), messages[0].attachments.len()), (DraftState::Sent, 1, 1));
@@ -116,7 +120,7 @@ fn one_engine_at_a_time_looks_after_a_store() {
     let dir = tempfile::tempdir().unwrap();
     let (mut store, _, thread) = mailbox(dir.path());
     let (first, said_first) = engine(dir.path());
-    until("the first has the store", || !flush(dir.path()).unwrap());
+    until("the first has the store", || !flush(dir.path(), &Machine::Own).unwrap());
     let (_second, said_second) = engine(dir.path());
     later(&mut store, &thread);
     until("it is back in the inbox", || store.thread(&thread).unwrap().place == Place::Inbox);
@@ -146,7 +150,7 @@ fn only_a_real_mailbox_asks_to_be_taken_off_a_list() {
     let server = Server { username: "hua".into(), imap: nowhere.clone(), smtp: nowhere, keeps_sent: false };
     let (sample, real) = (newsletter("sample@lihua.example", None), newsletter("hua@lihua.example", Some(server)));
 
-    let mut leave = |actor: &Actor, message| unsubscribe(&mut store, actor, message, Some("too many"));
+    let mut leave = |actor: &Actor, message| unsubscribe(&mut store, &Machine::Own, actor, message, Some("too many"));
     assert_eq!(leave(&Actor::User, &sample).unwrap(), Unsubscribed::Done);
     assert_eq!(leave(&Actor::User, &real).unwrap(), Unsubscribed::Page(page.into()));
     let log = store.activity(false, 5).unwrap();
@@ -154,5 +158,5 @@ fn only_a_real_mailbox_asks_to_be_taken_off_a_list() {
     assert_eq!(log[0].reason.as_deref(), Some("too many"));
 
     change(&mut store, &real.account_id, "agentLevel", "read");
-    assert!(unsubscribe(&mut store, &Actor::Agent("codex".into()), &real, None).is_err());
+    assert!(unsubscribe(&mut store, &Machine::Own, &Actor::Agent("codex".into()), &real, None).is_err());
 }

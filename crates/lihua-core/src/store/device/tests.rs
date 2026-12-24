@@ -1,6 +1,6 @@
 //! A server and its devices, with everything that may come between them.
 
-use std::fs;
+use std::{fs, io::Write as _, path::PathBuf};
 
 use serde::de::DeserializeOwned;
 use serde_json::json;
@@ -8,8 +8,8 @@ use tempfile::TempDir;
 
 use super::*;
 use crate::{
-    Draft, DraftKind, DraftState, Kind as What, Person, Place, ProblemKind, Role, mime,
-    store::{Change, Filter, Outcome, Sending, ThreadRef, View, Write},
+    Draft, DraftKind, DraftState, Held, Kind as What, Person, Place, Problem, ProblemKind, Role, mime,
+    store::{Change, Filter, Outcome, Sending, ThreadRef, View, Words, Write},
 };
 
 const ME: &str = "hua@lihua.example";
@@ -84,7 +84,7 @@ fn device() -> Device {
     let dir = tempfile::tempdir().unwrap();
     let [store, idle] = ["used", "idle"].map(|name| {
         let mut store = Store::open(dir.path().join(name)).unwrap();
-        store.follow("https://mail.lihua.example").unwrap();
+        store.follow(&Link { server: "https://mail.lihua.example".into(), token: "lhd_x".into() }).unwrap();
         store
     });
     Device { store, idle, dir }
@@ -103,7 +103,7 @@ impl Device {
     }
 
     /// Hears one page of what is new, and whether there is more.
-    fn listen(&mut self, server: &Server, size: usize) -> (bool, Vec<News>) {
+    fn listen(&mut self, server: &Server, size: usize) -> (bool, Vec<Event>) {
         let page = match server.store.page(self.store.cursor().unwrap().as_deref(), size).unwrap() {
             Some(page) => page,
             None => {
@@ -122,7 +122,7 @@ impl Device {
         (page.more, news)
     }
 
-    fn listen_to_all(&mut self, server: &Server) -> Vec<News> {
+    fn listen_to_all(&mut self, server: &Server) -> Vec<Event> {
         let mut news = vec![];
         loop {
             let (more, new) = self.listen(server, 7);
@@ -207,6 +207,7 @@ fn problem() -> Problem {
 #[test]
 fn a_column_is_mirrored_or_known_to_stay_where_it_is() {
     let stays = [
+        ("accounts", "sealed"),
         ("threads", "unsettled"),
         ("messages", "row"),
         ("messages", "rfc_id"),
@@ -293,15 +294,65 @@ fn the_server_asks_for_the_files_it_lacks() {
     assert_eq!(device.store.queued().unwrap().len(), 2);
     assert!(server.store.drafts().unwrap().is_empty());
 
-    let folder = server.dir.path().join("drafts").join(&file.id);
-    fs::create_dir(&folder).unwrap();
-    fs::copy(device.store.file(&file.id).unwrap(), folder.join("menu.txt")).unwrap();
+    let kept = bring(&server.store, &file.id, "menu.txt", "tea, cake");
     let handed_over = device.store.queued().unwrap();
     device.hand_over(&mut server);
     assert_eq!(server.send().unwrap().files, [file]);
     // It is not asked for again when the answer was lost and the letter is gone.
-    fs::remove_dir_all(folder).unwrap();
+    fs::remove_file(kept).unwrap();
     assert!(matches!(server.store.carry(&handed_over).unwrap().0[..], [Answer::Done(_), Answer::Done(_)]));
+}
+
+/// A file comes from another machine.
+fn bring(store: &Store, id: &str, name: &str, content: &str) -> PathBuf {
+    let mut file = store.blank_file().unwrap();
+    file.write_all(content.as_bytes()).unwrap();
+    store.keep_file(id, name, file.into_temp_path()).unwrap()
+}
+
+#[test]
+fn words_and_files_come_when_they_are_asked_for() {
+    let mut server = server();
+    server.receive("mei@pens.example", None, Role::Inbox);
+    server.receive("tom@pens.example", None, Role::Inbox);
+    let raw =
+        "From: <rex@pitch.example>\r\nMessage-ID: <deck@test>\r\nContent-Type: text/csv; name=plan.csv\r\n\r\na,b\r\n";
+    let deck = mime::read(raw.as_bytes(), now(), false).unwrap();
+    let deck = server.store.arrive(&server.account, Role::Inbox, None, false, false, &deck).unwrap().message_id;
+    server.store.db.execute("UPDATE messages SET date = row", []).unwrap();
+    let mut device = device_of(&server);
+
+    let newest = device.store.without_words(2).unwrap();
+    assert_eq!(newest[0], deck);
+    let said = |id: &String| (id.clone(), server.store.words(id).unwrap().unwrap());
+    device.store.keep_words(&newest.iter().map(said).collect()).unwrap();
+    assert_eq!(device.store.message(&newest[1]).unwrap().text, "Hello 2");
+    let found = |device: &Device, words| device.store.search(&Actor::User, words, None, 9).unwrap().len();
+    assert_eq!((found(&device, "hello"), device.store.without_words(9).unwrap().len()), (1, 1));
+    // Somebody has fetched more of it already.
+    let less = Words { held: Held::Beginning, text: "Hel".into(), history: String::new(), html: None };
+    device.store.keep_words(&[(newest[1].clone(), less)].into()).unwrap();
+    assert_eq!(device.store.message(&newest[1]).unwrap().text, "Hello 2");
+
+    let plan = device.store.message(&deck).unwrap().attachments.remove(0);
+    assert_eq!((&*plan.name, plan.path), ("plan.csv", None));
+    assert_eq!(fs::read_to_string(bring(&device.store, &plan.id, "", "a,b")).unwrap(), "a,b");
+    assert_eq!(device.store.file(&plan.id).unwrap(), device.store.place(&deck, 0, "plan.csv"));
+    // A server has no say in where on this machine a file goes.
+    server.store.db.execute("UPDATE attachments SET name = '../../../plan.csv'", []).unwrap();
+    device.listen_to_all(&server);
+    assert_eq!(device.store.attachment(&plan.id).unwrap().name, "plan.csv");
+    let kept = bring(&device.store, "fil_x", "../../.profile", "");
+    assert_eq!(kept, device.store.dir().join("drafts/fil_x/-..-.profile"));
+}
+
+#[test]
+fn an_agent_is_known_from_its_first_order() {
+    let mut server = server();
+    let order =
+        Order { id: crate::ids::fresh("cmd"), agent: Some("codex".into()), age: 0, command: json!({ "do": "meet" }) };
+    assert!(matches!(server.store.carry(&[order]).unwrap().0[..], [Answer::Done(_)]));
+    assert!(server.store.met("codex").unwrap().is_some());
 }
 
 #[test]
@@ -342,13 +393,13 @@ fn a_device_tells_the_user_what_is_new() {
     server.receive("rex@pitch.example", None, Role::Inbox);
     assert_eq!(device.listen_to_all(&server), [], "a stranger waits in the screener");
     server.receive("mei@pens.example", Some(1), Role::Inbox);
-    let News::Arrived { thread_id, message_id } = device.listen_to_all(&server).remove(0) else { panic!() };
+    let Event::Arrived { thread_id, message_id } = device.listen_to_all(&server).remove(0) else { panic!() };
     assert_eq!((thread_id, device.store.message(&message_id).unwrap().subject), (known, "Letter 3".to_owned()));
 
     // Even when the conversation is on the next page.
     server.receive("mei@pens.example", None, Role::Inbox);
     server.store.db.execute("UPDATE threads SET pinned = 1 WHERE subject = 'Letter 4'", []).unwrap();
-    while !matches!(device.listen(&server, 1).1[..], [News::Arrived { .. }]) {}
+    while !matches!(device.listen(&server, 1).1[..], [Event::Arrived { .. }]) {}
     assert_eq!(device.listen_to_all(&server), []);
 
     let [sent, stuck] = ["Sent", "Stuck"].map(|body| {
@@ -360,8 +411,8 @@ fn a_device_tells_the_user_what_is_new() {
     server.store.take_draft(&server.account, now() + 60_000).unwrap();
     server.store.draft_failed(&stuck, &problem()).unwrap();
     let news = device.listen_to_all(&server);
-    assert!(news.iter().any(|news| matches!(news, News::Sent { draft_id, .. } if *draft_id == sent)), "{news:?}");
-    assert!(news.contains(&News::NotSent { draft_id: stuck, error: problem() }), "{news:?}");
+    assert!(news.iter().any(|news| matches!(news, Event::Sent { draft_id, .. } if *draft_id == sent)), "{news:?}");
+    assert!(news.contains(&Event::NotSent { draft_id: stuck, error: problem() }), "{news:?}");
     assert_eq!(news.len(), 2);
 }
 
@@ -450,7 +501,7 @@ fn happen(dice: &mut Dice, server: &mut Server) {
         }
         4 => {
             let agent = Actor::Agent("codex".into());
-            server.store.meet("codex").unwrap();
+            server.store.order::<()>(&agent, Command::Meet).unwrap();
             let over = server.store.drafts().unwrap().into_iter().find(|draft| draft.agent.is_some());
             let write = letter(&server.account, &format!("by an agent {}", dice.roll(1000)));
             let write = Command::Write { over: over.map(|draft| draft.version), write };

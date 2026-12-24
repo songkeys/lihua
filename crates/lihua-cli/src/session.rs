@@ -6,10 +6,12 @@ use lihua_core::{
     Account, Draft, Error, Level, Message, Result, Store, Thread, sample,
     store::{self, Actor, Command, ThreadRef, Whose},
 };
+use lihua_sync::Machine;
 use serde::de::DeserializeOwned;
 
 pub struct Session {
     pub store: Store,
+    pub machine: Machine,
     pub actor: Actor,
     pub whose: Whose,
 }
@@ -51,11 +53,11 @@ impl Session {
                 Error::Refused("there is no mail here yet; add an account in Lihua, or look around with --demo".into())
             })?
         };
-        let mut store = Store::open(dir)?;
-        if let Actor::Agent(name) = &actor {
-            store.meet(name)?;
+        let mut session = Session { store: Store::open(dir)?, machine: Machine::Own, actor, whose };
+        if session.actor != Actor::User {
+            session.order::<()>(Command::Meet)?;
         }
-        Ok(Session { store, actor, whose })
+        Ok(session)
     }
 
     /// Has something done for whoever is asking.

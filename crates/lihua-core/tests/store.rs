@@ -84,7 +84,7 @@ impl Mail {
 
     /// The user lets the agent go so far.
     fn allow(&mut self, level: Level) {
-        self.store.meet("claude-code").unwrap();
+        self.order::<()>(&agent(), Command::Meet);
         self.order::<()>(&Actor::User, Command::AgentLevel { name: "claude-code".into(), level });
     }
 
@@ -414,10 +414,10 @@ fn what_was_attached_is_what_is_sent() {
     let kept = mail.store.file(&file.id).unwrap();
     let hours_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(7200);
     std::fs::set_times(kept.parent().unwrap(), std::fs::FileTimes::new().set_modified(hours_ago)).unwrap();
-    mail.store.clear_files().unwrap();
+    mail.store.tidy().unwrap();
     assert!(kept.exists());
     mail.order::<()>(&Actor::User, Command::Discard { draft: draft.version });
-    mail.store.clear_files().unwrap();
+    mail.store.tidy().unwrap();
     assert!(!kept.exists());
 }
 

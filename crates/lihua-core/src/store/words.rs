@@ -1,18 +1,58 @@
 //! What messages say, apart from the facts about them: a message can be here
 //! without its words, or with the first of them only.
 
+use std::collections::BTreeMap;
+
 use miniz_oxide::{deflate::compress_to_vec_zlib, inflate::decompress_to_vec_zlib};
 use rusqlite::{Connection, Row, params, types::Type};
+use serde::{Deserialize, Serialize};
 
+use super::{Store, all, one, search};
 use crate::{Held, Result};
 
 /// The words of one message.
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct Words {
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Words {
     pub held: Held,
     pub text: String,
+    /// The earlier mail quoted under it.
     pub history: String,
+    /// The same as its sender laid it out.
     pub html: Option<String>,
+}
+
+impl Store {
+    /// What is here of a message's words, if there is anything.
+    pub fn words(&self, message_id: &str) -> Result<Option<Words>> {
+        let sql = "SELECT b.* FROM messages m JOIN bodies b ON b.row = m.row WHERE m.id = ?";
+        one(&self.db, sql, [message_id], read)
+    }
+
+    /// The newest messages whose words are not here. One of which there are
+    /// none to be had is not among them, once that was noted.
+    pub fn without_words(&self, limit: usize) -> Result<Vec<String>> {
+        let sql = "SELECT id FROM messages m WHERE NOT EXISTS (SELECT 1 FROM bodies WHERE row = m.row)
+            ORDER BY date DESC LIMIT ?";
+        all(&self.db, sql, [limit], |r| r.get(0))
+    }
+
+    /// Keeps the words that a server had of these messages, for them to be read
+    /// and found here.
+    pub fn keep_words(&mut self, words: &BTreeMap<String, Words>) -> Result<()> {
+        self.write(|tx| {
+            for (id, words) in words {
+                let sql = "SELECT m.row, b.held FROM messages m LEFT JOIN bodies b ON b.row = m.row WHERE m.id = ?";
+                let known = one(tx, sql, [id], |r| Ok((r.get(0)?, r.get::<_, Option<Held>>(1)?)))?;
+                // It may be gone meanwhile, or somebody has fetched more of it.
+                let Some((row, held)) = known else { continue };
+                if held < Some(words.held) {
+                    keep(tx, row, words)?;
+                    search::index(tx, row)?;
+                }
+            }
+            Ok(())
+        })
+    }
 }
 
 /// Reads the words that were joined to a message, if there were any.

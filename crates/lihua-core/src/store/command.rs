@@ -13,6 +13,8 @@ use crate::{Error, Kind, Level, Result, ids, now};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "do", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Command {
+    /// An agent says that it is here, for the user to know of it.
+    Meet,
     /// Changes conversations, each on its own: one that cannot be changed
     /// says why and the others still are.
     Act {
@@ -127,6 +129,7 @@ pub(super) fn carry_out(db: &Connection, by: &By, command: &Command) -> Result<V
         return Err(Error::Refused("only the user can do this".into()));
     }
     match command {
+        C::Meet => json(by.actor.agent().map_or(Ok(()), |name| agents::meet(db, name))?),
         C::Act { change, threads, reason } => json(threads::act(db, by, change, threads, reason.as_deref())?),
         C::Undo { id } => json(activity::undo(db, by, id)?),
         C::Welcome { address } => json(people::welcome(db, by, address)?),

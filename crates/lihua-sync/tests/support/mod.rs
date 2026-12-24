@@ -18,11 +18,11 @@ use std::{
 };
 
 use lihua_core::{
-    Account, Draft, DraftFile, DraftKind, DraftState, Endpoint, Person, Place, ProblemKind, Security, Server, Store,
-    Thread,
+    Account, Draft, DraftFile, DraftKind, DraftState, Endpoint, Event, Person, Place, ProblemKind, Security, Server,
+    Store, Thread,
     store::{Actor, Change, Command, Filter, Outcome, Sending, View, Write as Letter},
 };
-use lihua_sync::{Engine, Event, secrets};
+use lihua_sync::{Engine, Machine};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -75,9 +75,15 @@ impl Desk {
         let mut store = Store::open(dir.path()).unwrap();
         let server = Server { username: email.clone(), imap: plain(lihua), smtp: plain(smtp.at), keeps_sent: false };
         let account = store.add_account(&email, "Li Hua", "Letters", Some(server)).unwrap();
-        secrets::set(&account.id, PASSWORD).unwrap();
         let other = Client::login(other, &email);
-        Desk { store, account, other, smtp, events: Arc::default(), engine: None, dir }
+        let mut desk = Desk { store, account, other, smtp, events: Arc::default(), engine: None, dir };
+        desk.password(PASSWORD);
+        desk
+    }
+
+    /// The user enters the password of the account.
+    pub fn password(&mut self, password: &str) {
+        Machine::Own.keep_password(&mut self.store, &self.account, password).unwrap();
     }
 
     pub fn dir(&self) -> &std::path::Path {
@@ -86,7 +92,8 @@ impl Desk {
 
     pub fn start(&mut self) {
         let events = self.events.clone();
-        self.engine = Some(Engine::start(self.dir.path(), move |event| events.lock().unwrap().push(event)).unwrap());
+        let on_event = move |event| events.lock().unwrap().push(event);
+        self.engine = Some(Engine::start(self.dir.path(), Machine::Own, on_event).unwrap());
     }
 
     pub fn stop(&mut self) {

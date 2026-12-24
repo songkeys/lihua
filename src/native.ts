@@ -50,6 +50,7 @@ export type Problem = {
   kind:
     | "unknown"
     | "unreachable"
+    | "private"
     | "lost"
     | "certificate"
     | "insecure"

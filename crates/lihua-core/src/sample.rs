@@ -560,7 +560,7 @@ impl Sample<'_> {
     fn agents(&mut self) -> Result<()> {
         let zh = self.zh;
         for name in ["claude-code", "codex"] {
-            self.store.meet(name)?;
+            self.store.order::<()>(&Actor::Agent(name.into()), Command::Meet)?;
         }
         self.store.order::<()>(&Actor::User, Command::AgentLevel { name: "codex".into(), level: Level::Draft })?;
 

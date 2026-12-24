@@ -9,11 +9,13 @@
 mod account;
 mod download;
 mod imap;
+mod keychain;
+mod machine;
 mod mailboxes;
 mod net;
 mod outbox;
 pub mod providers;
-pub mod secrets;
+mod sign_in;
 mod smtp;
 mod unsubscribe;
 
@@ -30,45 +32,20 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-use lihua_core::{Draft, DraftState, Held, Problem, Server, Store};
+use lihua_core::{Draft, DraftState, Event, Held, Problem, Server, Store};
 use tokio::{
     runtime::{Builder, LocalOptions},
     sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
     task::{JoinHandle, spawn_local},
     time::{sleep, timeout},
 };
+use tracing::{Span, error};
 
 use account::Signal;
+pub use machine::{Key, Machine};
 pub use net::{Error, Result};
+pub use sign_in::{SignIn, check, keep_account, remove_account, sign_in};
 pub use unsubscribe::{Unsubscribed, unsubscribe};
-
-/// What the engine tells the app.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Event {
-    /// The store changed.
-    Changed,
-    /// Mail came that the user should hear about.
-    Arrived {
-        thread_id: String,
-        message_id: String,
-    },
-    /// How far the first sync of an account is.
-    Progress {
-        account_id: String,
-        done: u32,
-        total: u32,
-    },
-    Sent {
-        draft_id: String,
-        thread_id: String,
-    },
-    /// A draft did not go out, or nobody can say whether it did. Nothing is
-    /// said of one that only waits for a connection.
-    NotSent {
-        draft_id: String,
-        error: Problem,
-    },
-}
 
 enum Call {
     Poke,
@@ -85,13 +62,17 @@ pub struct Engine {
 impl Engine {
     pub fn start(
         dir: impl Into<PathBuf>,
-        on_event: impl Fn(Event) + Send + Sync + 'static,
+        machine: Machine,
+        on_event: impl Fn(Event) + Send + 'static,
     ) -> lihua_core::Result<Engine> {
         let store = Store::open(dir)?;
         let (calls, received) = unbounded_channel();
+        // On a server the messages of many engines come together.
+        let span = Span::current();
         let thread = thread::Builder::new().name("lihua-sync".into()).spawn(move || {
-            if let Err(error) = block_on(run(Shared::new(store, on_event), received)) {
-                eprintln!("lihua-sync: {error}");
+            let _span = span.enter();
+            if let Err(error) = block_on(run(Shared::new(store, machine, on_event), received)) {
+                error!("the engine has stopped: {error}");
             }
         })?;
         Ok(Engine { calls, thread: Some(thread) })
@@ -107,8 +88,8 @@ impl Engine {
         let _ = self.calls.send(Call::Refresh);
     }
 
-    /// Sends what the user could still take back, and stops. The thread ends
-    /// when that is done.
+    /// Stops the engine. The thread ends when that is done. On the user's own
+    /// computer it sends first what they could still take back.
     pub fn stop(&mut self) -> Option<thread::JoinHandle<()>> {
         let _ = self.calls.send(Call::Stop);
         self.thread.take()
@@ -123,26 +104,16 @@ impl Drop for Engine {
     }
 }
 
-/// Logs in to both servers to see whether these settings work.
-pub fn check(server: &Server, password: &str) -> Result<(), Problem> {
-    let on = |side, error| Problem { text: format!("{side} mail: {error}"), ..Problem::from(&error) };
-    block_on(async {
-        imap::Imap::connect(server, password).await.map_err(|e| on("incoming", e))?.logout().await;
-        smtp::Smtp::connect(server, password).await.map_err(|e| on("outgoing", e))?.quit().await;
-        Ok(())
-    })
-}
-
 /// Does what the engine does, once: sends what is due, tells the servers what
 /// was changed here and fetches new mail. False when another process looks
 /// after this store, and will do it.
 ///
 /// An account that fails does not keep the others from their turn. The error
 /// is the first there was, and each account has its own noted.
-pub fn flush(dir: impl Into<PathBuf>) -> Result<bool> {
+pub fn flush(dir: impl Into<PathBuf>, machine: &Machine) -> Result<bool> {
     let store = Store::open(dir)?;
     let Some(_lock) = own(store.dir())? else { return Ok(false) };
-    let shared = Shared::new(store, |_| {});
+    let shared = Shared::new(store, machine.clone(), |_| {});
     block_on(async {
         outbox::recover(&shared)?;
         shared.store().wake(lihua_core::now())?;
@@ -174,10 +145,13 @@ pub fn flush(dir: impl Into<PathBuf>) -> Result<bool> {
 }
 
 /// Fetches a message again of which not everything is here.
-pub fn download(dir: impl Into<PathBuf>, message_id: &str) -> Result<()> {
-    let mut store = Store::open(dir)?;
+pub fn download(dir: impl Into<PathBuf>, machine: &Machine, message_id: &str) -> Result<()> {
+    let store = Store::open(dir)?;
     let message = store.message(message_id)?;
-    if message.held == Held::Whole { Ok(()) } else { block_on(download::download(&mut store, message)) }
+    if message.held == Held::Whole {
+        return Ok(());
+    }
+    block_on(download::download(&Shared::new(store, machine.clone(), |_| {}), message))
 }
 
 /// Runs `work` to its end on this thread.
@@ -205,12 +179,13 @@ fn own(dir: &Path) -> lihua_core::Result<Option<File>> {
 /// What all tasks of an engine work with.
 struct Shared {
     store: RefCell<Store>,
+    machine: Machine,
     on_event: Box<dyn Fn(Event)>,
 }
 
 impl Shared {
-    fn new(store: Store, on_event: impl Fn(Event) + 'static) -> Rc<Shared> {
-        Rc::new(Shared { store: RefCell::new(store), on_event: Box::new(on_event) })
+    fn new(store: Store, machine: Machine, on_event: impl Fn(Event) + 'static) -> Rc<Shared> {
+        Rc::new(Shared { store: RefCell::new(store), machine, on_event: Box::new(on_event) })
     }
 
     /// The store, for one call: a task that waits must not hold it.
@@ -239,7 +214,7 @@ async fn run(shared: Rc<Shared>, mut calls: UnboundedReceiver<Call>) -> lihua_co
     let mut work = Work::new(shared);
     loop {
         if let Err(error) = work.tick() {
-            eprintln!("lihua-sync: {error}");
+            error!("{error}");
         }
         match timeout(TICK, calls.recv()).await {
             Ok(Some(Call::Refresh)) => work.refresh(),
@@ -257,8 +232,10 @@ struct Work {
     shared: Rc<Shared>,
     accounts: HashMap<String, Worker>,
     sending: HashMap<String, JoinHandle<()>>,
-    /// The store as it was at the last tick.
+    /// The store as others left it before the last tick.
     version: Option<i64>,
+    /// The same with what was done here, when the app was last told.
+    told: Option<(i64, u64)>,
     ticked: (SystemTime, Instant),
     /// When the files that nothing needs any more were deleted.
     cleared: Option<Instant>,
@@ -274,7 +251,7 @@ impl Work {
     fn new(shared: Rc<Shared>) -> Work {
         let (accounts, sending) = (HashMap::new(), HashMap::new());
         let ticked = (SystemTime::now(), Instant::now());
-        Work { shared, accounts, sending, version: None, ticked, cleared: None }
+        Work { shared, accounts, sending, version: None, told: None, ticked, cleared: None }
     }
 
     fn tick(&mut self) -> lihua_core::Result<()> {
@@ -287,10 +264,13 @@ impl Work {
             self.version = None;
         }
         let now = lihua_core::now();
-        if !self.shared.store().wake(now)?.is_empty() {
+        self.shared.store().wake(now)?;
+        let version = self.shared.store().version()?;
+        let changes = (version, self.shared.store().total_changes());
+        if self.told != Some(changes) {
+            self.told = Some(changes);
             self.shared.tell(Event::Changed);
         }
-        let version = self.shared.store().version()?;
         if self.version != Some(version) {
             self.follow_accounts()?;
             self.accounts.values().for_each(|worker| worker.signal.changed());
@@ -298,7 +278,7 @@ impl Work {
         }
         if self.cleared.is_none_or(|at| at.elapsed() > Duration::from_secs(3600)) {
             self.cleared = Some(Instant::now());
-            self.shared.store().clear_files()?;
+            self.shared.store().tidy()?;
         }
         self.send_due(now)
     }
@@ -347,7 +327,7 @@ impl Work {
                         });
                     }
                     Ok(false) => {}
-                    Err(error) => eprintln!("lihua-sync: {error}"),
+                    Err(error) => error!("{error}"),
                 }
             });
             self.sending.insert(draft.account_id, task);
@@ -359,13 +339,17 @@ impl Work {
         self.accounts.values().for_each(|worker| worker.signal.refresh());
     }
 
-    /// Nobody takes a letter back any more, so what waits for that goes now.
-    /// Without a connection it stays in the queue. One that is half way gets
-    /// more time: cut short, nobody could say whether it arrived.
+    /// When the user closes the app, nobody takes a letter back any more, so
+    /// what waits for that goes now. Without a connection it stays in the
+    /// queue. A server is back in a moment, and leaves the letters their time.
+    /// One that is half way gets more of it: cut short, nobody could say
+    /// whether it arrived.
     async fn stop(mut self) {
-        let hurried = self.shared.store().hurry_drafts();
-        if let Err(error) = hurried.and_then(|()| self.send_due(lihua_core::now())) {
-            eprintln!("lihua-sync: {error}");
+        if let Machine::Own = self.shared.machine {
+            let hurried = self.shared.store().hurry_drafts();
+            if let Err(error) = hurried.and_then(|()| self.send_due(lihua_core::now())) {
+                error!("{error}");
+            }
         }
         let mut sending = pin!(async {
             for task in self.sending.into_values() {

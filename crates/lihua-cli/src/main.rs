@@ -14,6 +14,9 @@ use serde_json::json;
 use session::Session;
 
 fn main() -> ExitCode {
+    // What goes wrong while nobody waits for the answer.
+    let warnings = tracing_subscriber::fmt().with_max_level(tracing::Level::WARN).with_writer(std::io::stderr);
+    warnings.without_time().with_target(false).init();
     let cli = Cli::parse();
     let json = cli.json;
     let Reply { text, json: value, done } = match answer(cli) {

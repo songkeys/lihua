@@ -3,7 +3,7 @@
 mod support;
 
 use lihua_core::{DraftState, Endpoint, Place, ProblemKind, Server, store::Change};
-use lihua_sync::check;
+use lihua_sync::{Machine, check};
 use support::{
     Desk, MEI, PASSWORD, id_of, letter, plain, reply,
     services::{ALL_MAIL, Imap, Service, TRASH},
@@ -298,7 +298,7 @@ fn only_this_machine_is_spoken_to_without_encryption() {
     let away = Endpoint { host: "mail.example".into(), ..here.clone() };
     for (imap, smtp, side) in [(&away, &here, "incoming mail"), (&here, &away, "outgoing mail")] {
         let server = Server { username: "hua".into(), imap: imap.clone(), smtp: smtp.clone(), keeps_sent: false };
-        let problem = check(&server, PASSWORD).unwrap_err();
+        let problem = check(&server, PASSWORD, &Machine::Own).unwrap_err();
         assert!(problem.kind == ProblemKind::Insecure && problem.text.starts_with(side), "{problem:?}");
     }
 }

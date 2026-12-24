@@ -8,11 +8,18 @@ use std::{
     time::Duration,
 };
 
-use super::Store;
-use crate::{DraftFile, Error, Result, ids};
+use rusqlite::Row;
+use serde_json::Value;
+use tempfile::{NamedTempFile, TempPath};
+
+use super::{Store, mirror, one};
+use crate::{DraftFile, Error, Result, ids, mime, now};
 
 /// How long a file that belongs to no draft may still be on its way into one.
 const ON_ITS_WAY: Duration = Duration::from_secs(3600);
+/// How long a device may be away and still hear what its commands were
+/// answered: 30 days, in milliseconds.
+const REMEMBERED: i64 = 30 * 24 * 3_600_000;
 
 impl Store {
     /// Copies a file into the store, for a draft to take along. What was
@@ -40,8 +47,42 @@ impl Store {
             .ok_or_else(|| Error::Refused(format!("the file {id} is not on this machine")))
     }
 
-    /// Where the files of a message are kept, each in a folder with its position.
-    pub fn files_of(&self, message_id: &str) -> PathBuf {
+    /// An empty file, for what comes from another machine on its way to
+    /// [`Store::keep_file`]. It is gone when nobody keeps it.
+    pub fn blank_file(&self) -> Result<NamedTempFile> {
+        Ok(NamedTempFile::new_in(self.dir.join("drafts"))?)
+    }
+
+    /// Keeps what came from another machine as the file with this id: one of a
+    /// letter, whose name is known here, or one that goes out with a draft,
+    /// which is called `name`.
+    pub fn keep_file(&self, id: &str, name: &str, content: TempPath) -> Result<PathBuf> {
+        let goes_out = id.starts_with("fil_") && ids::is_id(id);
+        let path = if goes_out {
+            let name = Some(mime::file_name(name)).filter(|name| !name.is_empty());
+            self.dir.join("drafts").join(id).join(name.as_deref().unwrap_or("attachment"))
+        } else {
+            let sql = "SELECT message_id, position, name FROM attachments WHERE id = ?";
+            let place = |r: &Row| Ok(self.place(&r.get::<_, String>(0)?, r.get(1)?, &r.get::<_, String>(2)?));
+            one(&self.db, sql, [id], place)?.ok_or_else(|| Error::NotFound(id.to_owned()))?
+        };
+        path.parent().map_or(Ok(()), fs::create_dir_all)?;
+        content.persist(&path).map_err(|failed| failed.error)?;
+        if !goes_out {
+            mark_received(&path);
+            self.db.execute("UPDATE attachments SET here = 1 WHERE id = ?", [id])?;
+        }
+        Ok(path)
+    }
+
+    /// Where the file of a letter is, or would be if it were here. Each has a
+    /// folder of its own: two may have one name.
+    pub(super) fn place(&self, message_id: &str, position: usize, name: &str) -> PathBuf {
+        self.files_of(message_id).join(position.to_string()).join(name)
+    }
+
+    /// Where the files of a message are kept.
+    fn files_of(&self, message_id: &str) -> PathBuf {
         self.dir.join("files").join(message_id)
     }
 
@@ -50,8 +91,16 @@ impl Store {
         self.dir.join("drafts").join(format!("{draft_id}.eml"))
     }
 
-    /// Deletes what no letter and no draft has any more.
-    pub fn clear_files(&self) -> Result<()> {
+    /// Deletes what nobody needs any more.
+    pub fn tidy(&self) -> Result<()> {
+        if self.db.table_exists(None, "carried")? {
+            self.db.execute("DELETE FROM carried WHERE at < ?", [now() - REMEMBERED])?;
+        }
+        self.clear_files()
+    }
+
+    /// Deletes the files that no letter and no draft has any more.
+    pub(super) fn clear_files(&self) -> Result<()> {
         let mut letters = self.db.prepare("SELECT 1 FROM messages WHERE id = ?")?;
         for folder in fs::read_dir(self.dir.join("files")).into_iter().flatten().flatten() {
             if !letters.exists([folder.file_name().to_string_lossy()])? {
@@ -72,4 +121,22 @@ impl Store {
         }
         Ok(())
     }
+}
+
+/// Whether a file that a server tells of stays among the files here. A server
+/// may be anybody's, and its word is no way to the rest of this machine.
+pub(super) fn stays_inside(attachment: &mirror::Row) -> bool {
+    let text = |field: &str| attachment.get(field).and_then(Value::as_str);
+    text("message_id").is_some_and(ids::is_id) && text("name").is_some_and(|name| mime::file_name(name) == name)
+}
+
+/// Tells the system where the file came from, so that it asks before running a
+/// program that came by mail, as it does with a download.
+pub(super) fn mark_received(path: &Path) {
+    #[cfg(target_os = "macos")]
+    let _ = xattr::set(path, "com.apple.quarantine", format!("0081;{:x};Lihua;", now() / 1000).as_bytes());
+    #[cfg(windows)]
+    let _ = fs::write(format!("{}:Zone.Identifier", path.display()), "[ZoneTransfer]\r\nZoneId=3\r\n");
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let _ = path;
 }

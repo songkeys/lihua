@@ -1,6 +1,7 @@
 //! Reads a message as it comes from the server.
 
 use mail_parser::{AddressList, HeaderName, Message as Parsed, MessageParser, MessagePart, PartKind};
+use sanitize_filename::Options;
 
 use crate::{Attachment, Held, Kind, Person, Unsubscribe, body::Document, classify, ids};
 
@@ -197,12 +198,7 @@ fn named(part: &MessagePart, index: usize) -> (String, String) {
         Some(t) => format!("{}/{}", t.ctype(), t.subtype().unwrap_or("octet-stream")).to_lowercase(),
         None => "application/octet-stream".to_owned(),
     };
-    let name = part.attachment_name().map(|name| {
-        // A name is one path component on this machine, and never a hidden one.
-        let name: String =
-            one_line(name).chars().map(|c| if matches!(c, '/' | '\\' | ':' | '\0') { '-' } else { c }).collect();
-        shortened(name.trim_start_matches('.'))
-    });
+    let name = part.attachment_name().map(file_name);
     let name = name.filter(|name| !name.is_empty()).unwrap_or_else(|| {
         let extension = match &*mime {
             "message/rfc822" => "eml",
@@ -215,6 +211,13 @@ fn named(part: &MessagePart, index: usize) -> (String, String) {
         format!("attachment-{}.{extension}", index + 1)
     });
     (name, mime)
+}
+
+/// A file name as it can be on any machine: one path component, and never a
+/// hidden one.
+pub(crate) fn file_name(name: &str) -> String {
+    let name = shortened(one_line(name).trim_start_matches('.'));
+    sanitize_filename::sanitize_with_options(name, Options { windows: true, truncate: false, replacement: "-" })
 }
 
 /// Disks take names of up to 255 bytes, which is 85 Chinese characters. The
@@ -321,10 +324,10 @@ mod tests {
             "From: a@b.example\nMIME-Version: 1.0\nContent-Type: multipart/mixed; boundary=x\n\n\
              --x\nContent-Type: text/html; charset=utf-8\n\n<p>Look: <img src=\"cid:cat@b\"></p>\n\
              --x\nContent-Type: image/png; name=cat.png\nContent-ID: <cat@b>\nContent-Transfer-Encoding: base64\n\niVBORw0KGgo=\n\
-             --x\nContent-Type: application/pdf\nContent-Disposition: attachment; filename=\"../../notes.pdf\"\nContent-Transfer-Encoding: base64\n\nJVBERi0=\n--x--\n",
+             --x\nContent-Type: application/pdf\nContent-Disposition: attachment; filename=\"../../notes?.pdf\"\nContent-Transfer-Encoding: base64\n\nJVBERi0=\n--x--\n",
         );
         let files: Vec<_> = mail.files.iter().map(|f| (&*f.name, f.inline, f.data.len())).collect();
-        assert_eq!(files, [("cat.png", true, 8), ("-..-notes.pdf", false, 5)]);
+        assert_eq!(files, [("cat.png", true, 8), ("-..-notes-.pdf", false, 5)]);
     }
 
     #[test]

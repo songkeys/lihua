@@ -38,15 +38,9 @@ impl Store {
         check(&self.db, actor, need, account_id)
     }
 
-    /// Notes that an agent is here, meeting it if it is new.
-    pub fn meet(&mut self, name: &str) -> Result<()> {
-        let level = self.settings()?.agent_level;
-        self.db.execute(
-            "INSERT INTO agents (name, level, first_seen, last_seen) VALUES (?1, ?2, ?3, ?3)
-             ON CONFLICT DO UPDATE SET last_seen = ?3 WHERE last_seen < ?3 - 60000",
-            params![name, level, crate::now()],
-        )?;
-        Ok(())
+    /// When an agent was last seen here, if it ever was.
+    pub fn met(&self, name: &str) -> Result<Option<i64>> {
+        one(&self.db, "SELECT last_seen FROM agents WHERE name = ?", [name], |r| r.get(0))
     }
 
     pub fn agents(&self) -> Result<Vec<Agent>> {
@@ -65,6 +59,16 @@ impl Store {
             },
         )
     }
+}
+
+/// Notes that an agent is here, meeting it if it is new.
+pub(super) fn meet(db: &Connection, name: &str) -> Result<()> {
+    db.execute(
+        "INSERT INTO agents (name, level, first_seen, last_seen) VALUES (?1, ?2, ?3, ?3)
+         ON CONFLICT DO UPDATE SET last_seen = ?3 WHERE last_seen < ?3 - 60000",
+        params![name, settings(db)?.agent_level, crate::now()],
+    )?;
+    Ok(())
 }
 
 pub(super) fn set_level(db: &Connection, name: &str, level: Level) -> Result<()> {

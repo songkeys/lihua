@@ -480,8 +480,7 @@ impl Store {
 
     fn read_attachment(&self, r: &Row) -> rusqlite::Result<Attachment> {
         let (message_id, name): (String, String) = (r.get("message_id")?, r.get("name")?);
-        let position: u32 = r.get("position")?;
-        let path = self.files_of(&message_id).join(position.to_string()).join(&name);
+        let path = self.place(&message_id, r.get("position")?, &name);
         Ok(Attachment {
             id: r.get("id")?,
             message_id,

@@ -21,8 +21,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use lihua_core::{DraftState, Held, Place, ProblemKind, Role, store::Change};
-use lihua_sync::{Error, Event, check, download, flush, secrets};
+use lihua_core::{DraftState, Event, Held, Place, ProblemKind, Role, store::Change};
+use lihua_sync::{Error, Machine, check, download, flush};
 use support::{Client, Desk, MEI, Manner, Wire, id_of, imap_server, letter, reply};
 
 /// A user with one conversation in the inbox, from someone they know.
@@ -325,29 +325,29 @@ fn a_broken_connection_is_made_again() {
 fn a_wrong_password_is_said_and_corrected() {
     let Some(mut desk) = desk_with("password", "Friday") else { return };
     let server = desk.account.server.clone().unwrap();
-    check(&server, support::PASSWORD).unwrap();
+    check(&server, support::PASSWORD, &Machine::Own).unwrap();
     desk.smtp.is(Manner::LetsNobodyIn);
-    let refused = check(&server, support::PASSWORD).unwrap_err();
+    let refused = check(&server, support::PASSWORD, &Machine::Own).unwrap_err();
     assert!(refused.kind == ProblemKind::Password && refused.text.starts_with("outgoing"), "{refused:?}");
     // It is tried once, however many letters are to leave.
     let logins = desk.smtp.logins();
     let letters = ["Saturday", "Sunday"].map(|day| desk.send("mei@pens.example", day, "Hello"));
-    assert!(flush(desk.dir()).unwrap());
+    assert!(flush(desk.dir(), &Machine::Own).unwrap());
     assert_eq!(letters.map(|it| desk.sending(&it)), [(DraftState::Failed, Some(ProblemKind::Password)); 2]);
     assert_eq!(desk.smtp.logins(), logins + 1);
     desk.smtp.is(Manner::Takes);
-    if check(&server, "wrong").is_ok() {
+    if check(&server, "wrong", &Machine::Own).is_ok() {
         eprintln!("skipped: this server takes any password");
         return;
     }
-    let refused = check(&server, "wrong").unwrap_err();
+    let refused = check(&server, "wrong", &Machine::Own).unwrap_err();
     assert!(refused.kind == ProblemKind::Password && refused.text.starts_with("incoming"), "{refused:?}");
     eprintln!("{}", refused.text);
 
-    secrets::set(&desk.account.id, "wrong").unwrap();
+    desk.password("wrong");
     desk.start();
     desk.until("the user is told", |desk| desk.trouble() == Some(ProblemKind::Password));
-    secrets::set(&desk.account.id, support::PASSWORD).unwrap();
+    desk.password(support::PASSWORD);
     desk.refresh();
     desk.until("mail comes", |desk| desk.about("Friday").is_some() && desk.account().error.is_none());
 }
@@ -371,7 +371,7 @@ fn a_large_message_comes_in_two_parts() {
         let message = desk.store.messages(&thread).unwrap().remove(0);
         assert!(message.held == Held::Beginning && message.text.contains("Look"));
         assert_eq!(message.attachments[0].path, None);
-        download(desk.dir(), &message.id).unwrap();
+        download(desk.dir(), &Machine::Own, &message.id).unwrap();
         let messages = desk.store.messages(&thread).unwrap();
         assert_eq!((messages.len(), messages[0].held), (1, Held::Whole));
         let path = messages[0].attachments[0].path.clone().unwrap();
@@ -473,10 +473,10 @@ fn a_letter_waits_until_there_is_a_connection() {
     desk.stop();
     wires.iter().for_each(|wire| wire.cut());
     let third = desk.send("mei@pens.example", "Monday", "Or Monday?");
-    assert!(matches!(flush(desk.dir()), Err(Error::Lost(..))));
+    assert!(matches!(flush(desk.dir(), &Machine::Own), Err(Error::Lost(..))));
     assert_eq!(desk.sending(&third), waits);
     wires.iter().for_each(|wire| wire.mend());
-    assert!(flush(desk.dir()).unwrap());
+    assert!(flush(desk.dir(), &Machine::Own).unwrap());
     assert_eq!(desk.sending(&third), sent);
     assert_eq!((desk.smtp.taken().len(), desk.sending(&second)), (2, (DraftState::Editing, None)));
 }
@@ -485,14 +485,14 @@ fn a_letter_waits_until_there_is_a_connection() {
 fn the_command_line_does_it_all_at_once() {
     let Some(mut desk) = desk_with("flush", "Friday") else { return };
     desk.start_and_sync();
-    assert!(!flush(desk.dir()).unwrap(), "the app looks after it");
+    assert!(!flush(desk.dir(), &Machine::Own).unwrap(), "the app looks after it");
     desk.stop();
 
     desk.other.append("INBOX", "", &letter("2@pens.example", MEI, "Saturday", "Or Saturday?"));
     desk.act(Change::Done, "Friday");
     let draft = desk.send("mei@pens.example", "Sunday", "Or Sunday");
     let start = Instant::now();
-    assert!(flush(desk.dir()).unwrap());
+    assert!(flush(desk.dir(), &Machine::Own).unwrap());
     eprintln!("the command line took {:?}", start.elapsed());
     assert_eq!(desk.other.count("INBOX", "Friday"), 0);
     assert_eq!(desk.about("Saturday"), Some((Place::Inbox, true, 1)));
@@ -500,8 +500,8 @@ fn the_command_line_does_it_all_at_once() {
     let sent = desk.other.mailbox("Sent").unwrap();
     assert_eq!(desk.other.count(&sent, "Sunday"), 1);
 
-    secrets::delete(&desk.account.id).unwrap();
-    assert!(matches!(flush(desk.dir()), Err(Error::NoPassword)));
+    Machine::Own.forget_password(&desk.account).unwrap();
+    assert!(matches!(flush(desk.dir(), &Machine::Own), Err(Error::NoPassword)));
     assert!(desk.account().error.is_some());
 }
 
@@ -512,7 +512,7 @@ fn a_real_server_takes_and_delivers_it() {
     let mut desk = desk_with("deliver", "Friday").unwrap();
     let post = std::net::ToSocketAddrs::to_socket_addrs(&std::env::var("LIHUA_TEST_SMTP").unwrap()).unwrap().next();
     desk.reconnect(|server| server.smtp = support::plain(post.unwrap()));
-    check(&desk.account().server.unwrap(), support::PASSWORD).unwrap();
+    check(&desk.account().server.unwrap(), support::PASSWORD, &Machine::Own).unwrap();
     let mei = format!("mei-{}@pens.example", lihua_core::now());
     let mut her = Client::login(server, &mei);
     desk.start_and_sync();

@@ -339,12 +339,13 @@ signin.done: { en: "%{email} is here", zh: "%{email} 已添加" }
 
 problem.unknown: { en: "There is no server called %{host}. Check its name, and whether you are online.", zh: "找不到 %{host} 这台服务器。检查一下名字，也看看网络是否正常。" }
 problem.unreachable: { en: "%{host} does not answer. Check whether you are online, and the port and security of the server.", zh: "%{host} 没有回应。检查一下网络，也看看端口和加密方式对不对。" }
+problem.private: { en: "%{host} is not on the open internet, so your Lihua server cannot reach it.", zh: "%{host} 不在公网上，你的 Lihua 服务器连不到它。" }
 problem.lost: { en: "The connection to %{host} broke.", zh: "和 %{host} 的连接断了。" }
 problem.certificate: { en: "%{host} could not prove that it is who it says it is, so nothing was sent to it.", zh: "%{host} 的证书不可信，所以什么都没有发给它。" }
 problem.insecure: { en: "%{host} offers no secure connection, so nothing was sent to it.", zh: "%{host} 没有提供加密连接，所以什么都没有发给它。" }
 problem.password: { en: "%{host} did not take this user name and password. It said: %{said}", zh: "%{host} 没有接受这个用户名和密码。它的回复：%{said}" }
 problem.noPasswords: { en: "%{host} lets apps in only through a sign-in page of its own. Lihua cannot do that yet.", zh: "%{host} 只允许通过它自己的登录页授权，Lihua 暂时还不支持。" }
-problem.noPassword: { en: The password for this account is no longer in the keychain. Enter it again., zh: 钥匙串里没有这个账户的密码了，请重新输入。 }
+problem.noPassword: { en: The password for this account is gone. Enter it again., zh: 这个账户的密码不在了，请重新输入。 }
 problem.keychain: { en: "The keychain did not work: %{said}", zh: "钥匙串出了问题：%{said}" }
 problem.refused: { en: "%{host} said no: %{said}", zh: "%{host} 没有同意：%{said}" }
 problem.hidden: { en: "%{host} hides your own folders from apps, so mail cannot be archived there. With QQ Mail, turn on 收取“我的文件夹” in its settings on the web.", zh: "%{host} 没有对应用开放你的文件夹，处理完的信归不了档。如果是 QQ 邮箱，到网页版设置里打开收取“我的文件夹”。" }

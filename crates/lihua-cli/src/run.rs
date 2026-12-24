@@ -220,7 +220,7 @@ pub fn show(session: &Session, ids: &[String], quotes: bool) -> Result {
         let mut messages = session.messages(id)?;
         let mut cut = None;
         for message in messages.iter_mut().filter(|message| message.held != Held::Whole) {
-            match lihua_sync::download(session.store.dir(), &message.id) {
+            match lihua_sync::download(session.store.dir(), &session.machine, &message.id) {
                 Ok(()) => *message = session.store.message(&message.id)?,
                 Err(error) => cut = Some(error.to_string()),
             }
@@ -246,7 +246,7 @@ pub fn attachments(session: &Session, ids: &[String], to: Option<&Path>) -> Resu
         let mut file = session.store.attachment(id)?;
         let message = session.message(&file.message_id)?;
         if file.path.is_none() {
-            lihua_sync::download(session.store.dir(), &message.id)?;
+            lihua_sync::download(session.store.dir(), &session.machine, &message.id)?;
             file = session.store.attachment(id)?;
         }
         let Some(here) = file.path.clone() else {
@@ -355,11 +355,12 @@ pub fn unsubscribe(session: &mut Session, id: &str, reason: Option<&str>) -> Res
         return refuse("this mail does not say how to unsubscribe; `lihua block` keeps it out of the inbox");
     };
     let who = message.from.display();
-    let (text, open) = match lihua_sync::unsubscribe(&mut session.store, &session.actor, message, reason)? {
-        Unsubscribed::Done => (format!("{who} was asked to stop writing"), None),
-        Unsubscribed::Page(url) => (format!("{who} wants it done on this page: {url}"), Some(url)),
-        Unsubscribed::Mail(url) => (format!("{who} wants a letter to this address: {url}"), Some(url)),
-    };
+    let (text, open) =
+        match lihua_sync::unsubscribe(&mut session.store, &session.machine, &session.actor, message, reason)? {
+            Unsubscribed::Done => (format!("{who} was asked to stop writing"), None),
+            Unsubscribed::Page(url) => (format!("{who} wants it done on this page: {url}"), Some(url)),
+            Unsubscribed::Mail(url) => (format!("{who} wants a letter to this address: {url}"), Some(url)),
+        };
     reply(text, json!({ "done": open.is_none(), "open": open }))
 }
 
@@ -413,7 +414,7 @@ pub fn answer(session: &mut Session, to: &str, all: bool, letter: Letter) -> Res
 pub fn forward(session: &mut Session, id: &str, letter: Letter) -> Result {
     let mut message = session.message(id)?;
     if message.held != Held::Whole {
-        lihua_sync::download(session.store.dir(), &message.id)?;
+        lihua_sync::download(session.store.dir(), &session.machine, &message.id)?;
         message = session.store.message(&message.id)?;
     }
     let start = session.store.forward(&message)?;
@@ -529,7 +530,7 @@ fn leave(session: &Session, id: &str, at: i64) -> Result {
         Ok(())
     };
     waits_until(at)?;
-    let flushed = lihua_sync::flush(session.store.dir());
+    let flushed = lihua_sync::flush(session.store.dir(), &session.machine);
     if let Ok(false) = flushed {
         // The app is open and does it.
         waits_until(at + 15_000)?;
@@ -563,7 +564,7 @@ fn unsend(session: &mut Session, id: &str) -> Result {
 fn sync(session: &Session) -> Result {
     session.store.check(&session.actor, Level::Read, None)?;
     let last = session.store.last_row()?;
-    if !lihua_sync::flush(session.store.dir())? {
+    if !lihua_sync::flush(session.store.dir(), &session.machine)? {
         return reply("Lihua is open and keeps this mailbox in step.", json!({ "arrived": [] }));
     }
     let arrived: Vec<_> = session.store.arrived_after(&session.actor, last)?.into_iter().map(|(_, m)| m).collect();
@@ -575,7 +576,7 @@ fn sync(session: &Session) -> Result {
 /// Says every new letter as it comes, until nobody listens any more.
 pub fn watch(session: &Session, json: bool) -> Result<()> {
     session.store.check(&session.actor, Level::Read, None)?;
-    let _engine = Engine::start(session.store.dir(), |_| {})?;
+    let _engine = Engine::start(session.store.dir(), session.machine.clone(), |_| {})?;
     let mut last = session.store.last_row()?;
     let mut version = None;
     let mut out = anstream::stdout();

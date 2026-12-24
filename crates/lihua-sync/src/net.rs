@@ -5,7 +5,7 @@ use std::{
     fmt::Debug,
     future::Future,
     io,
-    net::IpAddr,
+    net::{IpAddr, SocketAddr},
     sync::{Arc, LazyLock},
     time::Duration,
 };
@@ -25,6 +25,8 @@ use tokio::{
 };
 use tokio_rustls::TlsConnector;
 
+use crate::Machine;
+
 /// How long an address may take to answer at all.
 pub const CONNECT: Duration = Duration::from_secs(10);
 /// How long a server may take to say hello.
@@ -39,6 +41,9 @@ pub enum Error {
     Unknown(String),
     #[error("{0} does not answer on port {1}")]
     Unreachable(String, u16),
+    /// This is a server, and that is on its own network.
+    #[error("{0} is not on the open internet, and this server connects to nothing else")]
+    Private(String),
     #[error("the certificate of {0} cannot be trusted: {1}")]
     Certificate(String, String),
     #[error("no secure connection to {0}: {1}")]
@@ -49,7 +54,7 @@ pub enum Error {
     Password { host: String, said: String },
     #[error("{0} lets apps in only through a sign-in page of its own, which Lihua cannot do yet")]
     NoPasswords(String),
-    #[error("no password for this account is in the keychain; enter it again")]
+    #[error("there is no password for this account; enter it again")]
     NoPassword,
     #[error("the keychain did not work: {0}")]
     Keychain(String),
@@ -72,6 +77,7 @@ impl From<&Error> for Problem {
         let (kind, host, said) = match error {
             Error::Unknown(host) => (ProblemKind::Unknown, Some(host), None),
             Error::Unreachable(host, _) => (ProblemKind::Unreachable, Some(host), None),
+            Error::Private(host) => (ProblemKind::Private, Some(host), None),
             Error::Certificate(host, _) => (ProblemKind::Certificate, Some(host), None),
             Error::Insecure(host, _) => (ProblemKind::Insecure, Some(host), None),
             Error::Password { host, said } => (ProblemKind::Password, Some(host), Some(said)),
@@ -101,15 +107,13 @@ pub trait Transport: AsyncRead + AsyncWrite + Unpin + Send + Debug {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send + Debug> Transport for T {}
 pub type Stream = Box<dyn Transport>;
 
-pub async fn connect(at: &Endpoint) -> Result<TcpStream> {
+pub async fn connect(at: &Endpoint, machine: &Machine) -> Result<TcpStream> {
     let is_here = || at.host == "localhost" || at.host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback());
     if at.security == Security::Plain && !is_here() {
         let why = "only a server on this machine may do without encryption".into();
         return Err(Error::Insecure(at.host.clone(), why));
     }
-    let addresses = timeout(CONNECT, lookup_host((&*at.host, at.port))).await;
-    let Ok(Ok(addresses)) = addresses else { return Err(Error::Unknown(at.host.clone())) };
-    for address in addresses {
+    for address in look_up(&at.host, at.port, machine).await? {
         if let Ok(Ok(stream)) = timeout(CONNECT, TcpStream::connect(address)).await {
             // Without it a connection that waits for mail does not notice
             // that the network has changed under it.
@@ -122,13 +126,23 @@ pub async fn connect(at: &Endpoint) -> Result<TcpStream> {
     Err(Error::Unreachable(at.host.clone(), at.port))
 }
 
+/// The addresses of a host that this machine may connect to.
+pub async fn look_up(host: &str, port: u16, machine: &Machine) -> Result<Vec<SocketAddr>> {
+    let found = timeout(CONNECT, lookup_host((host, port))).await;
+    let Ok(Ok(found)) = found else { return Err(Error::Unknown(host.to_owned())) };
+    let mut found: Vec<_> = found.collect();
+    found.retain(|address| machine.may_reach(address.ip()));
+    if found.is_empty() { Err(Error::Private(host.to_owned())) } else { Ok(found) }
+}
+
 /// What encrypts every connection.
 #[expect(deprecated, reason = "it lacks post-quantum key exchange; the one that has it needs a C library built")]
 pub fn crypto() -> Arc<CryptoProvider> {
     Arc::new(ring::default_provider())
 }
 
-pub async fn secure(stream: impl Transport + 'static, at: &Endpoint) -> Result<Stream> {
+/// How. A certificate counts when the system trusts it.
+fn encryption() -> Result<Arc<ClientConfig>, rustls::Error> {
     static CONFIG: LazyLock<Result<Arc<ClientConfig>, rustls::Error>> = LazyLock::new(|| {
         let config = ClientConfig::builder_with_provider(crypto())
             .with_safe_default_protocol_versions()?
@@ -136,13 +150,41 @@ pub async fn secure(stream: impl Transport + 'static, at: &Endpoint) -> Result<S
             .with_no_client_auth();
         Ok(Arc::new(config))
     });
+    CONFIG.clone()
+}
+
+/// A client for HTTP, to be told where it may go.
+pub fn http() -> Result<reqwest::ClientBuilder> {
+    let config = encryption().map_err(|e| Error::Insecure("this machine".into(), e.to_string()))?;
+    Ok(reqwest::Client::builder().tls_backend_preconfigured((*config).clone()).connect_timeout(CONNECT))
+}
+
+pub async fn secure(stream: impl Transport + 'static, at: &Endpoint) -> Result<Stream> {
     let insecure = |why: String| Error::Insecure(at.host.clone(), why);
-    let config = CONFIG.as_ref().map_err(|e| insecure(e.to_string()))?;
+    let config = encryption().map_err(|e| insecure(e.to_string()))?;
     let name = ServerName::try_from(at.host.clone()).map_err(|e| insecure(e.to_string()))?;
-    match greeting(at, TlsConnector::from(config.clone()).connect(name, stream)).await? {
+    match greeting(at, TlsConnector::from(config).connect(name, stream)).await? {
         Ok(stream) => Ok(Box::new(stream)),
         Err(error) => Err(tls(at, &error).unwrap_or_else(|| Error::Lost(at.host.clone(), error.to_string()))),
     }
+}
+
+/// Why a request over HTTP did not get an answer.
+pub fn failed(at: &Endpoint, error: &reqwest::Error) -> Error {
+    if let Some(error) = tls(at, error) {
+        return error;
+    }
+    if error.is_connect() {
+        return Error::Unreachable(at.host.clone(), at.port);
+    }
+    if error.is_timeout() {
+        return Error::Lost(at.host.clone(), "it stopped answering".into());
+    }
+    let mut why: &dyn StdError = error;
+    while let Some(cause) = why.source() {
+        why = cause;
+    }
+    Error::Lost(at.host.clone(), why.to_string())
 }
 
 /// The TLS failure in an error, however deep a library has wrapped it.

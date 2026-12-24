@@ -26,16 +26,17 @@ use serde_json::{Map, Value};
 pub use activity::{Actor, Item, Outcome};
 pub use arrive::Arrived;
 pub use command::{By, Command};
-pub use device::News;
+pub use device::Link;
 pub use drafts::{Sending, Write};
 pub use feed::{Answer, Changed, Order, Page};
 pub use people::{Contact, Standing};
 pub use server::{Location, Mailbox, ServerChange, Want};
 pub use threads::{Change, Filter, Sweep, ThreadRef, View};
+pub use words::Words;
 
 use crate::{Account, Counts, Error, Level, Result, Server, Settings, ids};
 
-const SCHEMA: i64 = 4;
+const SCHEMA: i64 = 5;
 
 /// Whose mail a store holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -68,8 +69,11 @@ pub fn data_dir() -> Result<PathBuf> {
 pub fn find() -> Result<Option<(Whose, PathBuf)>> {
     let dir = data_dir()?;
     let made = |dir: &Path| dir.join("lihua.db").exists();
-    if made(&dir) && !Store::open(&dir)?.accounts()?.is_empty() {
-        return Ok(Some((Whose::Own, dir)));
+    if made(&dir) {
+        let store = Store::open(&dir)?;
+        if store.follows || !store.accounts()?.is_empty() {
+            return Ok(Some((Whose::Own, dir)));
+        }
     }
     let sample = dir.join("sample");
     Ok((made(&sample) && Store::open(&sample).is_ok()).then_some((Whose::Sample, sample)))
@@ -176,6 +180,16 @@ impl Store {
             Ok(())
         })?;
         self.account(&id)
+    }
+
+    /// Keeps an account's password, which the caller has sealed.
+    pub fn keep_sealed(&mut self, account_id: &str, password: &[u8]) -> Result<()> {
+        self.db.execute("UPDATE accounts SET sealed = ?2 WHERE id = ?1", params![account_id, password])?;
+        Ok(())
+    }
+
+    pub fn sealed(&self, account_id: &str) -> Result<Option<Vec<u8>>> {
+        Ok(one(&self.db, "SELECT sealed FROM accounts WHERE id = ?", [account_id], |r| r.get(0))?.flatten())
     }
 
     /// The numbers for one account, or for all of them.

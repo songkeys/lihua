@@ -12,14 +12,16 @@ use super::{
     Actor, By, Command, Store, all, attempt,
     command::carry_out,
     feed::{Answer, Changed, Order, Page},
+    files::stays_inside,
     mirror::{self, KINDS, Kind, Row},
     one, search, to_json,
 };
-use crate::{Error, Problem, Result, now};
+use crate::{Error, Event, Result, now};
 
 const TABLES: &str = "
 CREATE TABLE link (
   server TEXT NOT NULL,
+  token TEXT NOT NULL,
   -- how far its feed was read, and once that was to the end, the last change
   -- there was then
   cursor TEXT,
@@ -32,7 +34,6 @@ CREATE TABLE link (
 CREATE TABLE queue (
   n INTEGER PRIMARY KEY,
   id TEXT NOT NULL UNIQUE,
-  agent TEXT,
   at INTEGER NOT NULL,
   command TEXT NOT NULL,
   -- the last change on the server once it had done this
@@ -54,46 +55,46 @@ CREATE TABLE stale (
   id TEXT NOT NULL,
   PRIMARY KEY (kind, id)
 ) STRICT, WITHOUT ROWID;
+
+-- Words are asked for in this order.
+CREATE INDEX messages_by_date ON messages (date);
 ";
 
-/// Something the server told that the user should hear about.
+/// The server that a store is a copy of, and what lets a device in there.
 #[derive(Clone, Debug, PartialEq)]
-pub enum News {
-    /// Someone wrote, or a code came.
-    Arrived {
-        thread_id: String,
-        message_id: String,
-    },
-    Sent {
-        draft_id: String,
-        thread_id: String,
-    },
-    NotSent {
-        draft_id: String,
-        error: Problem,
-    },
+pub struct Link {
+    pub server: String,
+    pub token: String,
 }
 
 impl Store {
     /// Makes this empty store the copy of what a server has.
-    pub fn follow(&mut self, server: &str) -> Result<()> {
+    pub fn follow(&mut self, Link { server, token }: &Link) -> Result<()> {
         self.write(|tx| {
             tx.execute_batch(TABLES)?;
-            tx.execute("INSERT INTO link (server) VALUES (?)", [server])?;
+            tx.execute("INSERT INTO link (server, token) VALUES (?1, ?2)", [server, token])?;
             KINDS.iter().try_for_each(|kind| Ok(tx.execute_batch(&triggers(kind))?))
         })?;
         self.follows = true;
         self.expect_foreign_keys()
     }
 
-    /// The address of the server this is a copy of, if it is one.
-    pub fn followed(&self) -> Result<Option<String>> {
-        if self.follows { one(&self.db, "SELECT server FROM link", [], |r| r.get(0)) } else { Ok(None) }
+    /// The server this is a copy of, if it is one.
+    pub fn followed(&self) -> Result<Option<Link>> {
+        if !self.follows {
+            return Ok(None);
+        }
+        one(&self.db, "SELECT server, token FROM link", [], |r| Ok(Link { server: r.get(0)?, token: r.get(1)? }))
     }
 
     /// What to ask the server with. `None` as long as it has told nothing.
     pub fn cursor(&self) -> Result<Option<String>> {
         Ok(self.db.query_row("SELECT cursor FROM link", [], |r| r.get(0))?)
+    }
+
+    /// Whether this copy has every change there was up to the number `at`.
+    pub fn has_reached(&self, at: i64) -> Result<bool> {
+        Ok(self.db.query_row("SELECT ifnull(at >= ?, 0) FROM link", [at], |r| r.get(0))?)
     }
 
     /// The feed is another one now. What is here stays until the new one has
@@ -113,7 +114,7 @@ impl Store {
 
     /// Takes what the server tells, and lays what the user has done meanwhile
     /// on top again. Gives what the user should hear about.
-    pub fn take(&mut self, page: &Page) -> Result<Vec<News>> {
+    pub fn take(&mut self, page: &Page) -> Result<Vec<Event>> {
         let known = "SELECT 1 FROM link WHERE cursor = ?1 AND at = ?2";
         if one(&self.db, known, params![page.next, page.at], |_| Ok(()))?.is_some() {
             return Ok(vec![]);
@@ -125,6 +126,9 @@ impl Store {
             for changed in &page.changes {
                 // A newer server may tell of what this version does not know.
                 let Some(kind) = mirror::kind(&changed.kind) else { continue };
+                if kind.name == "attachment" && !changed.now.as_ref().is_none_or(stays_inside) {
+                    continue;
+                }
                 let was = mirror::find(tx, kind, &changed.id)?;
                 if !page.first {
                     news.extend(what_is_new(was.as_ref(), changed));
@@ -162,11 +166,12 @@ impl Store {
             lay(tx)?;
             // A letter may have been dealt with elsewhere already.
             let mut place = tx.prepare("SELECT 1 FROM threads WHERE id = ? AND place <> 'inbox'")?;
-            let mut gone = |news: &News| match news {
-                News::Arrived { thread_id, .. } => place.exists([thread_id]),
+            let mut gone = |event: &Event| match event {
+                Event::Arrived { thread_id, .. } => place.exists([thread_id]),
                 _ => Ok(false),
             };
-            let news = news.into_iter().filter_map(|news| gone(&news).map(|gone| (!gone).then_some(news)).transpose());
+            let news =
+                news.into_iter().filter_map(|event| gone(&event).map(|gone| (!gone).then_some(event)).transpose());
             Ok(news.collect::<rusqlite::Result<_>>()?)
         })
     }
@@ -175,12 +180,8 @@ impl Store {
     pub fn queued(&self) -> Result<Vec<Order>> {
         let now = now();
         all(&self.db, "SELECT * FROM queue WHERE done_at IS NULL ORDER BY n", [], |r| {
-            Ok(Order {
-                id: r.get("id")?,
-                agent: r.get("agent")?,
-                age: now - r.get::<_, i64>("at")?,
-                command: super::json(r, "command")?,
-            })
+            let (id, at, command) = (r.get("id")?, r.get::<_, i64>("at")?, super::json(r, "command")?);
+            Ok(Order { id, agent: None, age: now - at, command })
         })
     }
 
@@ -204,6 +205,7 @@ impl Store {
 
 /// Does what the user orders on this copy, and keeps the order for the server.
 pub(super) fn preview(db: &Connection, by: &By, command: &Command) -> Result<Value> {
+    // What an agent may do is for the server to say.
     if by.actor != Actor::User || matches!(command, Command::RemoveAccount { .. }) {
         return Err(Error::Refused("only the server can do this".into()));
     }
@@ -214,7 +216,7 @@ pub(super) fn preview(db: &Connection, by: &By, command: &Command) -> Result<Val
 
 /// Runs what the user ordered on top of what the server told last.
 fn lay(db: &Connection) -> Result<()> {
-    let queued = all(db, "SELECT id, at, command FROM queue WHERE agent IS NULL ORDER BY n", [], |r| {
+    let queued = all(db, "SELECT id, at, command FROM queue ORDER BY n", [], |r| {
         Ok((By { id: r.get(0)?, actor: Actor::User, at: r.get(1)? }, r.get::<_, String>(2)?))
     })?;
     if queued.is_empty() {
@@ -244,7 +246,7 @@ fn take_back(db: &Connection) -> Result<()> {
 
 /// Lets go of the orders that show in what the server told.
 fn settle(db: &Connection) -> Result<()> {
-    db.execute("DELETE FROM queue WHERE agent IS NULL AND done_at <= (SELECT at FROM link)", [])?;
+    db.execute("DELETE FROM queue WHERE done_at <= (SELECT at FROM link)", [])?;
     Ok(())
 }
 
@@ -272,7 +274,7 @@ fn triggers(kind: &Kind) -> String {
 }
 
 /// What the user should hear about a row that has changed.
-fn what_is_new(was: Option<&Row>, Changed { kind, id, now }: &Changed) -> Option<News> {
+fn what_is_new(was: Option<&Row>, Changed { kind, id, now }: &Changed) -> Option<Event> {
     fn get<'a>(row: &'a Row, field: &str) -> &'a Value {
         row.get(field).unwrap_or(&Value::Null)
     }
@@ -280,20 +282,20 @@ fn what_is_new(was: Option<&Row>, Changed { kind, id, now }: &Changed) -> Option
     let thread_id = || get(now, "thread_id").as_str().map(str::to_owned);
     match &**kind {
         "message" if was.is_none() && get(now, "announce") == 1 && get(now, "unread") == 1 => {
-            Some(News::Arrived { thread_id: thread_id()?, message_id: id.clone() })
+            Some(Event::Arrived { thread_id: thread_id()?, message_id: id.clone() })
         }
         "draft" => {
             // One that starts a conversation is in it a moment after it is sent.
             let filed = |row: &Row| get(row, "state") == "sent" && get(row, "thread_id").is_string();
             let stuck = |row: &Row| matches!(get(row, "state").as_str(), Some("failed" | "unsure"));
             if filed(now) && !was.is_some_and(filed) {
-                return Some(News::Sent { draft_id: id.clone(), thread_id: thread_id()? });
+                return Some(Event::Sent { draft_id: id.clone(), thread_id: thread_id()? });
             }
             if !stuck(now) || was.is_some_and(|was| get(was, "state") == get(now, "state")) {
                 return None;
             }
             let error = serde_json::from_value(get(now, "error").clone()).ok()?;
-            Some(News::NotSent { draft_id: id.clone(), error })
+            Some(Event::NotSent { draft_id: id.clone(), error })
         }
         _ => None,
     }

@@ -17,7 +17,10 @@ use tokio::{
     time::{sleep, timeout},
 };
 
-use crate::net::{self, Error, Result, Stream, answer, greeting, takes_no_password};
+use crate::{
+    Machine,
+    net::{self, Error, Result, Stream, answer, greeting, takes_no_password},
+};
 
 /// How long a server that waited with us may take to say it stopped.
 const GOODBYE: Duration = Duration::from_secs(15);
@@ -93,12 +96,12 @@ fn said(outcome: &Outcome) -> String {
 
 /// Whether an IMAP server answers here, without logging in.
 pub async fn answers(at: &Endpoint) -> Result<()> {
-    Imap::greet(at).await.map(drop)
+    Imap::greet(at, &Machine::Own).await.map(drop)
 }
 
 impl Imap {
-    pub async fn connect(server: &Server, password: &str) -> Result<Imap> {
-        let mut imap = Imap::greet(&server.imap).await?;
+    pub async fn connect(server: &Server, password: &str, machine: &Machine) -> Result<Imap> {
+        let mut imap = Imap::greet(&server.imap, machine).await?;
         if imap.has("LOGINDISABLED") {
             return Err(takes_no_password(&server.imap));
         }
@@ -123,8 +126,8 @@ impl Imap {
     }
 
     /// Connects as far as knowing what the server offers.
-    async fn greet(at: &Endpoint) -> Result<Imap> {
-        let tcp = net::connect(at).await?;
+    async fn greet(at: &Endpoint, machine: &Machine) -> Result<Imap> {
+        let tcp = net::connect(at, machine).await?;
         let stream: Stream = if at.security == Security::Tls { net::secure(tcp, at).await? } else { Box::new(tcp) };
         let (client, host) = (Client::new(stream), at.host.clone());
         let mut imap = Imap { client, host, sent: 0, capabilities: HashSet::new(), tencent: false, opened: None };

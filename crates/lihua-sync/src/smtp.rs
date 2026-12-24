@@ -14,7 +14,10 @@ use lettre::{
 use lihua_core::{Endpoint, Security, Server, compose::Outgoing};
 use tokio::time::timeout;
 
-use crate::net::{CONNECT, Error, Result, answer, connect, greeting, takes_no_password, tls};
+use crate::{
+    Machine,
+    net::{CONNECT, Error, Result, answer, connect, greeting, takes_no_password, tls},
+};
 
 pub struct Smtp {
     connection: AsyncSmtpConnection,
@@ -44,14 +47,16 @@ impl From<Error> for Failure {
 }
 
 /// Connects as far as the server's first answers.
-async fn greet(at: &Endpoint) -> Result<AsyncSmtpConnection> {
+async fn greet(at: &Endpoint, machine: &Machine) -> Result<AsyncSmtpConnection> {
     let hello = ClientId::default();
     let parameters =
         || TlsParameters::new(at.host.clone()).map_err(|e| Error::Insecure(at.host.clone(), e.to_string()));
     let implicit = if at.security == Security::Tls { Some(parameters()?) } else { None };
-    // lettre does not say whether a host is unknown, or not there.
-    drop(connect(at).await?);
-    let connecting = AsyncSmtpConnection::connect_tokio1((&*at.host, at.port), Some(CONNECT), &hello, implicit, None);
+    // lettre does not say whether a host is unknown, or not there. It goes to
+    // the address that answered, and looks up no other.
+    let lost = |e: std::io::Error| Error::Lost(at.host.clone(), e.to_string());
+    let address = connect(at, machine).await?.peer_addr().map_err(lost)?;
+    let connecting = AsyncSmtpConnection::connect_tokio1(address, Some(CONNECT), &hello, implicit, None);
     let mut connection = greeting(at, connecting).await?.map_err(|e| failed(at, &e))?;
     if at.security == Security::StartTls {
         answer(&at.host, connection.starttls(parameters()?, &hello)).await?.map_err(|e| failed(at, &e))?;
@@ -78,15 +83,15 @@ fn said(error: &lettre::transport::smtp::Error) -> String {
 
 /// Whether an SMTP server answers here, without logging in.
 pub async fn answers(at: &Endpoint) -> Result<()> {
-    let mut connection = greet(at).await?;
+    let mut connection = greet(at, &Machine::Own).await?;
     let _ = timeout(CONNECT, connection.quit()).await;
     Ok(())
 }
 
 impl Smtp {
-    pub async fn connect(server: &Server, password: &str) -> Result<Smtp> {
+    pub async fn connect(server: &Server, password: &str, machine: &Machine) -> Result<Smtp> {
         let at = &server.smtp;
-        let mut connection = greet(at).await?;
+        let mut connection = greet(at, machine).await?;
         let credentials = Credentials::new(server.username.clone(), password.to_owned());
         let login = connection.auth(&[Mechanism::Plain, Mechanism::Login], &credentials);
         answer(&at.host, login).await?.map_err(|e| match e.status().map(u16::from) {

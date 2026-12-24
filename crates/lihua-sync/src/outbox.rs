@@ -6,11 +6,11 @@ use std::{
     time::Duration,
 };
 
-use lihua_core::{Account, Problem, mime};
+use lihua_core::{Account, Event, Problem, mime};
+use tracing::error;
 
 use crate::{
-    Event, Shared,
-    account::password,
+    Shared,
     net::{Error, Result},
     smtp::{Failure, Smtp},
 };
@@ -42,7 +42,7 @@ pub async fn send_due(shared: &Shared, account: &Account) -> Result<bool> {
     while is_due()? {
         // Until there is a connection they stay in the queue, where the user
         // can take them back.
-        let mut smtp = match connect(account).await {
+        let mut smtp = match connect(shared, account).await {
             Ok(smtp) => smtp,
             Err(error) => {
                 // What keeps one from leaving keeps them all. A server may
@@ -72,9 +72,9 @@ pub async fn send_due(shared: &Shared, account: &Account) -> Result<bool> {
 
 /// The connection for one letter. An account without a server is part of the
 /// sample mailbox: its mail goes no further than this machine.
-async fn connect(account: &Account) -> Result<Option<Smtp>> {
+async fn connect(shared: &Shared, account: &Account) -> Result<Option<Smtp>> {
     let Some(server) = &account.server else { return Ok(None) };
-    Ok(Some(Smtp::connect(server, &password(&account.id).await?).await?))
+    Ok(Some(Smtp::connect(server, &shared.password(account).await?, &shared.machine).await?))
 }
 
 async fn send(shared: &Shared, smtp: Option<&mut Smtp>, draft_id: &str) -> Result<(), Failure> {
@@ -103,7 +103,7 @@ fn file(shared: &Shared, account: &Account, draft_id: String) -> bool {
     };
     match filed() {
         Ok(thread_id) => shared.tell(Event::Sent { draft_id, thread_id }),
-        Err(error) => eprintln!("lihua-sync: a letter that was sent is not filed: {error}"),
+        Err(error) => error!(draft = draft_id, "a letter that was sent is not filed: {error}"),
     }
     shared.tell(Event::Changed);
     ours
