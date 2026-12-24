@@ -144,17 +144,23 @@ impl Document {
     /// passes on is the point of it and stays.
     pub fn fold(mut self, subject: &str) -> Document {
         let (prefix, subject) = subject::read(subject);
+        let (mut start, mut below) = match self.quoted {
+            Some((start, end)) => (Some(start), self.blocks.len().saturating_sub(end)),
+            None => (None, 0),
+        };
         if prefix.is_some()
             && let Some((at, line)) = find_head(&self.blocks, subject)
-            && self.quoted.is_none_or(|(start, _)| at < start)
         {
-            self.quoted = Some((self.part(at, line), OPEN));
+            let head = self.part(at, line);
+            self.blocks[head].shrink();
+            if start.is_none_or(|start| head < start) {
+                (start, below) = (Some(head), 0);
+            }
         }
-        let Some((start, end)) = self.quoted else {
+        let Some(start) = start else {
             shrink_signature(&mut self.blocks, 0..0);
             return self;
         };
-        let below = self.blocks.len().saturating_sub(end);
         let start = self.introduced(start);
         let quoted = start..self.blocks.len() - below;
         shrink_signature(&mut self.blocks, quoted.clone());
@@ -1595,10 +1601,10 @@ mod tests {
         }
         assert_eq!(Document::from_html("<div id=Signature>Mei</div>").fold("").html(), "<p>Mei</p>");
 
-        // What is passed on under it is no part of it.
-        let forward =
-            "<p>See below.</p><div id=Signature>Hua</div><p>From: Mei<br>To: Hua<br>Subject: Lunch</p><p>Where?</p>";
-        assert!(Document::from_html(forward).fold("Fwd: Lunch").html().ends_with("Subject: Lunch</p><p>Where?</p>"));
+        // What is passed on under it is no part of it, but for the head.
+        let head = "<p>From: Mei<br>To: Hua<br>Subject: Lunch</p>";
+        let forward = Document::from_html(&format!("See below.<div id=Signature>Hua</div>{head}<p>Where?</p>"));
+        assert!(forward.fold("Fwd: Lunch").html().ends_with("Subject: Lunch</font></p><p>Where?</p>"));
     }
 
     #[test]
@@ -1619,6 +1625,9 @@ mod tests {
             snippet("<p><a href='https://a.example/song'>https://a.example/song</a></p>"),
             "https://a.example/song"
         );
+
+        let forward = "<p>From: Mei<br>To: Hua<br>Subject: Lunch</p><p>Where?</p>";
+        assert_eq!(Document::from_html(forward).fold("FW: Lunch").snippet(), "Where?");
 
         let snippet = |text| Document::from_text(text).snippet();
         assert_eq!(snippet("On 3 May 2026, Mei wrote:\n> Lunch?\n\nYes!\n\n> Where?\n\nAt Tom's."), "Yes! At Tom's.");
