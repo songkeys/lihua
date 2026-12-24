@@ -21,6 +21,7 @@ socket2 = "0.6.7"
 thiserror = "2.0.24"
 tokio = { version = "1.55.0", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
+# Not 3.6: nsh-testing, which the app is built with, wants 3.5.
 ureq = { version = "3.5.2", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
 
 [lints]
