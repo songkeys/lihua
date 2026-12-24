@@ -14,7 +14,7 @@ use std::{
 };
 
 use lihua_core::{
-    DraftFile, DraftState, Level, Message, Place, Role, Server, Store, Verb, mime,
+    DraftState, Level, Message, Place, Role, Server, Store, Verb, mime,
     store::{Actor, Change},
 };
 use lihua_sync::{Engine, Event, Unsubscribed, flush, unsubscribe};
@@ -71,6 +71,7 @@ fn letters_come_back_and_go_out_without_a_server() {
 #[test]
 #[cfg(unix)]
 fn a_letter_that_went_out_is_sent_even_if_it_cannot_be_filed() {
+    use lihua_core::DraftFile;
     use std::{fs, os::unix::fs::PermissionsExt};
     let dir = tempfile::tempdir().unwrap();
     let (mut store, account, _) = mailbox(dir.path());

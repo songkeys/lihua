@@ -1626,6 +1626,7 @@ dependencies = [
  "async-imap",
  "jiff",
  "keyring",
+ "keyring-core",
  "lettre",
  "lihua-core",
  "rustls",

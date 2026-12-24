@@ -30,11 +30,7 @@ pub const MEI: &str = "Mei <mei@pens.example>";
 /// Puts the passwords of this process into memory instead of the keychain.
 pub fn use_memory_for_secrets() {
     static ONCE: Once = Once::new();
-    ONCE.call_once(|| {
-        // The first use would set up the system's keychain over it.
-        let _ = keyring::Entry::store_status();
-        keyring_core::set_default_store(keyring_core::mock::Store::new().unwrap());
-    });
+    ONCE.call_once(|| keyring_core::set_default_store(keyring_core::mock::Store::new().unwrap()));
 }
 
 /// The IMAP server to test against, or `None` to skip the test.
