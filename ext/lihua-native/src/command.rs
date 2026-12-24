@@ -1,6 +1,10 @@
 //! The `lihua` command that comes with the app, and the link by which a shell
 //! finds it.
 
+#[cfg(unix)]
+use std::os::unix::fs::symlink;
+#[cfg(windows)]
+use std::os::windows::fs::symlink_file as symlink;
 use std::{env, fs, io, path::PathBuf};
 
 /// Where the command is in the app. One run from its source has none.
@@ -29,7 +33,5 @@ pub fn install() -> io::Result<()> {
     if link.is_symlink() {
         fs::remove_file(&link)?;
     }
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(command, link)?;
-    Ok(())
+    symlink(command, link)
 }
