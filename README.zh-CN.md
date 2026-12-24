@@ -89,3 +89,7 @@ LIHUA_DATA_DIR=$(mktemp -d) nsh test       # App 和引擎一起测
 - `App.tsx`、`src`、`components`、`windows`、`ui`：App 本身
 
 [架构](docs/ARCHITECTURE.md)讲各部分怎么配合，[设计](docs/DESIGN.md)讲它为什么长这样（都是英文）。
+
+## 许可证
+
+Lihua 使用 [Apache License 2.0](LICENSE)。`assets/icons` 里的图标来自 [Lucide](https://lucide.dev)，沿用[它的许可证](assets/icons/LICENSE)。

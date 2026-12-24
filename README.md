@@ -89,3 +89,7 @@ LIHUA_DATA_DIR=$(mktemp -d) nsh test       # the app together with its engine
 - `App.tsx`, `src`, `components`, `windows`, `ui`: the app
 
 [Architecture](docs/ARCHITECTURE.md) says how the parts work together, and [Design](docs/DESIGN.md) why it looks the way it does.
+
+## License
+
+Lihua is under the [Apache License 2.0](LICENSE). The icons in `assets/icons` come from [Lucide](https://lucide.dev) and keep [its license](assets/icons/LICENSE).

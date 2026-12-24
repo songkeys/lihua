@@ -4,6 +4,7 @@ description = "Lihua on the command line and over MCP, for people and their agen
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 repository.workspace = true
 publish = false
 
