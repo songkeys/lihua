@@ -156,7 +156,10 @@ CREATE TABLE drafts (
   body TEXT NOT NULL,
   files TEXT NOT NULL,
   state TEXT NOT NULL,
+  -- when the user wants it to leave, and, once there was no connection then,
+  -- when to look for one again
   send_at INTEGER,
+  try_at INTEGER,
   agent TEXT,
   reason TEXT,
   feedback TEXT,

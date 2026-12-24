@@ -464,10 +464,12 @@ fn a_letter_waits_in_the_queue_for_a_connection() {
     let due = |mail: &Mail| mail.store.due_drafts(lihua_core::now() + 30_000).unwrap().len();
     let draft = mail.draft(&Actor::User, "mei@pens.example");
     mail.send_and_take(&draft);
+    let planned = mail.store.draft(&draft).unwrap().send_at;
     let offline = problem(ProblemKind::Unknown, "cannot find mail.lihua.example");
     mail.store.draft_waits(&draft, &offline).unwrap();
     let waiting = mail.store.draft(&draft).unwrap();
     assert_eq!((waiting.state, waiting.error, due(&mail)), (DraftState::Queued, Some(offline), 0));
+    assert_eq!(waiting.send_at, planned, "when it was to leave is still known");
     mail.store.retry_drafts(&mail.account).unwrap();
     assert_eq!(due(&mail), 1);
 

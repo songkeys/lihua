@@ -25,7 +25,7 @@ pub use threads::{Change, Filter, Sweep, ThreadRef, View};
 
 use crate::{Account, Counts, Error, Level, Result, Server, Settings, ids};
 
-const SCHEMA: i64 = 1;
+const SCHEMA: i64 = 2;
 
 /// Whose mail a store holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -60,7 +60,7 @@ pub fn find() -> Result<Option<(Whose, PathBuf)>> {
         return Ok(Some((Whose::Own, dir)));
     }
     let sample = dir.join("sample");
-    Ok(made(&sample).then_some((Whose::Sample, sample)))
+    Ok((made(&sample) && Store::open(&sample).is_ok()).then_some((Whose::Sample, sample)))
 }
 
 impl Store {

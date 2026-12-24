@@ -29,10 +29,14 @@ const SIGNS: &[u8] = include_bytes!("../sample/signs.png");
 const SIGNS_PDF: &[u8] = include_bytes!("../sample/signs.pdf");
 const LETTERS: &[u8] = include_bytes!("../sample/letters.png");
 
-/// Where the sample is, made if it is not there.
+/// Where the sample is, made if it is not there or cannot be read: another
+/// version of Lihua may have made it.
 pub fn open(zh: bool) -> Result<PathBuf> {
     let dir = data_dir()?.join("sample");
-    let mut store = Store::open(&dir)?;
+    let mut store = Store::open(&dir).or_else(|_| {
+        std::fs::remove_dir_all(&dir)?;
+        Store::open(&dir)
+    })?;
     if store.accounts()?.is_empty() {
         fill(&mut store, zh)?;
     }

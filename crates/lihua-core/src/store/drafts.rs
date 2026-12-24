@@ -368,7 +368,7 @@ impl Store {
         owned(actor, &draft)?;
         self.write(|tx| {
             step(tx, id, &[DraftState::Queued], DraftState::Editing)?;
-            tx.execute("UPDATE drafts SET send_at = NULL, error = NULL WHERE id = ?", [id])?;
+            tx.execute("UPDATE drafts SET send_at = NULL, try_at = NULL, error = NULL WHERE id = ?", [id])?;
             find(tx, id)
         })
     }
@@ -389,7 +389,8 @@ impl Store {
 
     /// Queued drafts whose time has come.
     pub fn due_drafts(&self, now: i64) -> Result<Vec<Draft>> {
-        all(&self.db, "SELECT * FROM drafts WHERE state = 'queued' AND send_at <= ? ORDER BY send_at", [now], read)
+        let due = "SELECT * FROM drafts WHERE state = 'queued' AND ifnull(try_at, send_at) <= ? ORDER BY send_at";
+        all(&self.db, due, [now], read)
     }
 
     /// Has what leaves within the time to take a letter back leave now.
@@ -409,8 +410,8 @@ impl Store {
         self.write(|tx| {
             one(
                 tx,
-                "UPDATE drafts SET state = 'sending' WHERE id =
-                   (SELECT id FROM drafts WHERE account_id = ?1 AND state = 'queued' AND send_at <= ?2
+                "UPDATE drafts SET state = 'sending', try_at = NULL WHERE id =
+                   (SELECT id FROM drafts WHERE account_id = ?1 AND state = 'queued' AND ifnull(try_at, send_at) <= ?2
                     ORDER BY send_at LIMIT 1)
                  RETURNING *",
                 params![account_id, now],
@@ -450,7 +451,7 @@ impl Store {
     /// queue, with the reason why it is still there.
     pub fn draft_waits(&mut self, id: &str, error: &Problem) -> Result<()> {
         self.db.execute(
-            "UPDATE drafts SET state = 'queued', error = ?2, send_at = ?3 WHERE id = ?1",
+            "UPDATE drafts SET state = 'queued', error = ?2, try_at = ?3 WHERE id = ?1",
             params![id, to_json(error)?, crate::now() + RETRY],
         )?;
         Ok(())
@@ -458,10 +459,7 @@ impl Store {
 
     /// Lets an account's letters that wait for a connection try again now.
     pub fn retry_drafts(&mut self, account_id: &str) -> Result<()> {
-        self.db.execute(
-            "UPDATE drafts SET send_at = ?2 WHERE account_id = ?1 AND state = 'queued' AND error IS NOT NULL",
-            params![account_id, crate::now()],
-        )?;
+        self.db.execute("UPDATE drafts SET try_at = NULL WHERE account_id = ? AND try_at IS NOT NULL", [account_id])?;
         Ok(())
     }
 
