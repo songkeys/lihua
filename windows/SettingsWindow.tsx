@@ -17,7 +17,7 @@ import {
   setAtLogin,
   setLanguage,
 } from "../src/prefs";
-import { ago, hostOf, lastUsed, trouble } from "../src/text";
+import { ago, fullDay, hostOf, lastUsed, trouble } from "../src/text";
 import { inSettings, type Section, section, settingsOpen, signingIn } from "../src/windows";
 import { Button, IconButton } from "../ui/Button";
 import { confirm } from "../ui/confirm";
@@ -210,6 +210,11 @@ function Accounts() {
 /** One account: a line where there are several, until it is pressed. */
 function AccountCard(props: { account: Account }) {
   const account = () => props.account;
+  const about = () => {
+    const { server, reaches } = account();
+    if (!server) return t("account.local");
+    return reaches === null ? undefined : t("account.reaches", { day: fullDay(reaches) });
+  };
   const open = signal(accounts().length === 1);
   const edit = (what: Partial<Account>) => attempt(() => engine.updateAccount(account().id, what));
   const colors = [0, 1, 2, 3, 4, 5];
@@ -223,7 +228,7 @@ function AccountCard(props: { account: Account }) {
       >
         <Setting
           label={account().email}
-          note={account().server ? undefined : t("account.local")}
+          note={about()}
           lead={<View class={`size-2.5 rounded-full bg-account-${account().color + 1}`} />}
         >
           <Icon name={open() ? "chevron-down" : "chevron-right"} class="size-3.5 tint-faint" />

@@ -27,6 +27,7 @@ mod unsubscribe;
 
 use std::{
     cell::{RefCell, RefMut},
+    collections::BTreeSet,
     fs::{File, TryLockError},
     future::Future,
     io, mem,
@@ -117,11 +118,12 @@ impl Drop for Engine {
 
 /// Does what the engine does, once: sends what is due, tells the servers what
 /// was changed here and fetches new mail. False when another process looks
-/// after this store, and will do it.
+/// after this store, and will do it. Old mail comes for so long, once all else is
+/// done.
 ///
 /// An account that fails does not keep the others from their turn. The error
 /// is the first there was, and each account has its own noted.
-pub fn flush(dir: impl Into<PathBuf>, machine: &Machine) -> Result<bool> {
+pub fn flush(dir: impl Into<PathBuf>, machine: &Machine, patience: Duration) -> Result<bool> {
     let store = Store::open(dir)?;
     let Some(_lock) = own(store.dir())? else { return Ok(false) };
     let shared = Shared::new(store, machine.clone(), |_| {});
@@ -143,7 +145,7 @@ pub fn flush(dir: impl Into<PathBuf>, machine: &Machine) -> Result<bool> {
                 if matches!(sent, Ok(true)) {
                     sleep(outbox::FILING).await;
                 }
-                let visit = account::visit(&shared, &account, server).await;
+                let visit = account::visit(&shared, &account, server, patience).await;
                 if let Err(error) = &visit {
                     shared.store().synced(&account.id, Some(&Problem::from(error)))?;
                 }
@@ -229,52 +231,53 @@ pub fn order<T: DeserializeOwned>(store: &mut Store, actor: &Actor, command: Com
     Ok(answer)
 }
 
-/// Fetches a message again of which not everything is here.
-pub fn download(dir: impl Into<PathBuf>, machine: &Machine, message_id: &str) -> Result<()> {
+/// Fetches those of these messages of which not everything is here.
+pub fn download(dir: impl Into<PathBuf>, machine: &Machine, ids: &[String]) -> Result<()> {
     let store = Store::open(dir)?;
-    let message = store.message(message_id)?;
-    if message.held == Held::Whole {
+    let messages = ids.iter().map(|id| store.message(id)).collect::<lihua_core::Result<Vec<_>>>()?;
+    let messages: Vec<_> = messages.into_iter().filter(|message| message.held != Held::Whole).collect();
+    if messages.is_empty() {
         return Ok(());
     }
     let shared = Shared::new(store, machine.clone(), |_| {});
     block_on(async {
-        match Follower::of(&shared)? {
-            Some(follower) => follower.fetch_letter(message_id).await,
-            None => download::download(&shared, message).await,
-        }
+        let Some(follower) = Follower::of(&shared)? else { return download::download(&shared, messages).await };
+        follower.fetch_letters(&messages.into_iter().map(|message| message.id).collect::<Vec<_>>()).await
     })
 }
 
-/// Fetches those of these files that a copy does not have yet, one after the
-/// other. Each can be shown as soon as it is here.
-pub fn fetch_files(dir: impl Into<PathBuf>, ids: &[String]) -> Result<()> {
+/// Fetches those of these files that are not on this machine yet. Each can be
+/// shown as soon as it is here.
+pub fn fetch_files(dir: impl Into<PathBuf>, machine: &Machine, ids: &[String]) -> Result<()> {
     let store = Store::open(dir)?;
-    let fetched = follow::with_server(&store, async |follower| {
-        for id in ids.iter().filter(|id| store.file(id).is_err()) {
-            follower.fetch_file(id).await?;
+    let missing: Vec<_> = ids.iter().filter(|id| store.file(id).is_err()).collect();
+    if missing.is_empty() {
+        return Ok(());
+    }
+    let shared = Shared::new(store, machine.clone(), |_| {});
+    block_on(async {
+        if let Some(follower) = Follower::of(&shared)? {
+            for id in missing {
+                follower.fetch_file(id).await?;
+            }
+            return Ok(());
         }
-        Ok(())
-    });
-    fetched.map(|_| ())
+        // They come with their letters.
+        let mut letters = BTreeSet::new();
+        for id in missing {
+            letters.insert(shared.store().attachment(id)?.message_id);
+        }
+        let letters = letters.iter().map(|id| shared.store().message(id)).collect::<lihua_core::Result<_>>()?;
+        download::download(&shared, letters).await
+    })
 }
 
 /// Where the file with this id is on this machine, after fetching it if it was
 /// not here.
 pub fn file(dir: impl Into<PathBuf>, machine: &Machine, id: &str) -> Result<PathBuf> {
     let store = Store::open(dir)?;
-    if let Ok(path) = store.file(id) {
-        return Ok(path);
-    }
-    let shared = Shared::new(store, machine.clone(), |_| {});
-    block_on(async {
-        if let Some(follower) = Follower::of(&shared)? {
-            return follower.fetch_file(id).await;
-        }
-        let file = shared.store().attachment(id)?;
-        let message = shared.store().message(&file.message_id)?;
-        download::download(&shared, message).await?;
-        Ok(shared.store().file(id)?)
-    })
+    fetch_files(store.dir(), machine, &[id.to_owned()])?;
+    Ok(store.file(id)?)
 }
 
 /// Runs `work` to its end on this thread.

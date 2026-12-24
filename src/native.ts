@@ -114,6 +114,8 @@ export type Account = {
   server: Server | null;
   syncedAt: number | null;
   error: Problem | null;
+  /** How far back all of its mail is here, as long as older letters are still to come. */
+  reaches: number | null;
 };
 
 export type Note = { text: string; agent: string | null; at: number };

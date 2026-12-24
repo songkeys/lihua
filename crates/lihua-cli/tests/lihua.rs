@@ -6,8 +6,8 @@ use std::{
 };
 
 use lihua_core::{
-    Problem, ProblemKind, Store,
-    store::{Actor, Command as Order, Sending},
+    Held, Problem, ProblemKind, Role, Store, mime,
+    store::{Actor, Command as Order, Letter, Sending},
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -103,6 +103,24 @@ fn a_letter_that_waits_for_a_connection_says_so() {
     let error = &home.json(&["status"])["drafts"][0]["error"];
     let shape = json!({ "kind": "unknown", "host": "mail.lihua.example", "said": null, "text": offline.text });
     assert_eq!(error, &shape);
+}
+
+#[test]
+fn a_search_says_how_far_back_it_goes() {
+    let home = Home::new();
+    let note = "Mail from before 2020-01-01 is still being fetched.";
+    assert!(!home.text(&["search", "from:parcel"]).contains("still being fetched"));
+    let mut store = Store::open(home.0.path().join("sample")).unwrap();
+    let account = store.accounts().unwrap().remove(0).id;
+    // So far only its header is here.
+    let noon = 1_577_880_000_000;
+    let header = b"From: Ann <ann@old.example>\r\nMessage-ID: <1@old.example>\r\nSubject: Nibs\r\n";
+    let mail = mime::read(header, noon, Held::Nothing).unwrap();
+    store.list(&account, &[Letter { old: true, ..Letter::new(Role::Archive, &mail) }]).unwrap();
+    let found = home.text(&["search", "nibs"]);
+    assert!(found.contains("Ann") && found.trim_end().ends_with(note), "{found}");
+    assert!(home.text(&["status"]).contains(note));
+    assert!(home.json(&["status"])["accounts"].as_array().unwrap().iter().any(|account| account["reaches"] == noon));
 }
 
 #[test]

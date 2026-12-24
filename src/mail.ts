@@ -110,6 +110,11 @@ export const sought = signal<string | null>(null, { equals: false });
 export const conversation = stored<Conversation | null>(null);
 
 export const accountOf = (id: string) => accounts().find((a) => a.id === id);
+/** How far back all mail is here in what is shown, as long as older letters are still to come. */
+export const reaches = computed(() => {
+  const shown = accounts().filter(({ id }) => !account() || id === account());
+  return shown.reduce<number | null>((last, { reaches: at }) => (at === null ? last : Math.max(at, last ?? at)), null);
+});
 /** Drafts agents wrote that wait for the user's word. */
 export const waiting = computed(() => drafts().filter((d) => d.state === "waiting"));
 /** The others: letters the user left unfinished or that leave later. */

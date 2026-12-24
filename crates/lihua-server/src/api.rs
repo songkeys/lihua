@@ -13,7 +13,7 @@ use axum::{
 };
 use futures_util::StreamExt;
 use lihua_core::{
-    Store, ids,
+    Held, Store, ids,
     store::{Actor, Answer as Carried, LARGEST_FILE, Page},
 };
 use lihua_sync::{
@@ -187,12 +187,17 @@ async fn letters(
     if whole {
         let (ids, machine) = (ids.clone(), house.machine.clone());
         let fetch = move |store: &mut Store| {
-            Ok(ids.iter().try_for_each(|id| lihua_sync::download(store.dir(), &machine, id))?)
+            let fetched = lihua_sync::download(store.dir(), &machine, &ids);
+            // What has come is worth an answer without the rest.
+            if !ids.iter().any(|id| store.message(id).is_ok_and(|message| message.held == Held::Whole)) {
+                fetched?;
+            }
+            Ok(())
         };
         home.errand(fetch).await?;
     }
     let read = move |store: &mut Store| {
-        let (mut letters, mut size) = (BTreeMap::new(), 0);
+        let (mut letters, mut coming, mut size) = (BTreeMap::new(), vec![], 0);
         let mut ids = ids.into_iter();
         while size < ANSWER
             && let Some(id) = ids.next()
@@ -200,9 +205,11 @@ async fn letters(
             if let Some(words) = store.words(&id)? {
                 size += words.text.len() + words.history.len() + words.html.as_ref().map_or(0, String::len);
                 letters.insert(id, words);
+            } else if store.is_without_words(&id)? {
+                coming.push(id);
             }
         }
-        Ok(Letters { letters, later: ids.collect() })
+        Ok(Letters { letters, later: ids.collect(), coming })
     };
     Ok(Json(home.store.with(read).await?))
 }

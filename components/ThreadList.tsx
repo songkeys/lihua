@@ -9,12 +9,14 @@ import {
   move,
   page,
   query,
+  reaches,
   type Row,
   rows,
   search,
   selected,
   toggleMachines,
 } from "../src/mail";
+import { fullDay } from "../src/text";
 import { IconButton } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { ActivityList } from "./ActivityList";
@@ -73,6 +75,7 @@ export function ThreadList() {
           class="flex-1"
           header={<Waiting />}
           empty={<Empty />}
+          footer={<Reach />}
           onLoadMore={more}
           accessibilityLabel={t(`page.${page()}`)}
         >
@@ -171,6 +174,13 @@ function Item(props: { row: Row }) {
   };
   return <View>{cell()}</View>;
 }
+
+/** What was looked through may not be all there is yet. */
+const Reach = () => (
+  <If when={query() ? reaches() : null}>
+    {(at) => <Text class="px-6 pt-6 text-center text-xs text-faint">{t("search.reach", { day: fullDay(at()) })}</Text>}
+  </If>
+);
 
 /** A page with nothing on it says so once, quietly. */
 const Empty = () => (

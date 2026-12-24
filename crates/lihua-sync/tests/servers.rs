@@ -60,10 +60,11 @@ fn the_first_sync_brings_what_matters() {
     assert_eq!(desk.about("Letter 0"), Some((Place::Inbox, false, 1)));
     assert_eq!(desk.about("Letter 7"), Some((Place::Inbox, true, 2)), "with the answer from Sent");
     assert_eq!(desk.about("Put away"), Some((Place::Done, false, 1)));
-    for absent in ["A draft", "Long ago", "Thrown away"] {
+    assert_eq!(desk.about("Long ago"), Some((Place::Done, false, 1)));
+    for absent in ["A draft", "Thrown away"] {
         assert_eq!(desk.about(absent), None);
     }
-    assert_eq!(desk.threads().len(), 231);
+    assert_eq!(desk.threads().len(), 232);
 
     let events = desk.events();
     let progress: Vec<(u32, u32)> = events
@@ -288,9 +289,10 @@ fn a_mailbox_that_was_numbered_anew_is_read_anew() {
     }
     desk.other.append(&archive, "", &two);
     desk.other.append(&archive, "\\Seen", &one);
-    let inbox = desk.store.mailboxes(&desk.account.id).unwrap().into_iter().find(|m| m.role == Role::Inbox).unwrap();
-    let stale = inbox.uid_validity.unwrap() - 1;
-    desk.store.mailbox_read(inbox.id, stale, inbox.uid_next, inbox.mod_seq).unwrap();
+    let mailboxes = desk.store.mailboxes(&desk.account.id).unwrap();
+    let mut inbox = mailboxes.into_iter().find(|m| m.role == Role::Inbox).unwrap();
+    inbox.uid_validity = inbox.uid_validity.map(|known| known - 1);
+    desk.store.mailbox_read(&inbox).unwrap();
     // A change that was on its way when it happened finds its message.
     desk.act(Change::Done, "Friday");
 
@@ -332,7 +334,7 @@ fn a_wrong_password_is_said_and_corrected() {
     // It is tried once, however many letters are to leave.
     let logins = desk.smtp.logins();
     let letters = ["Saturday", "Sunday"].map(|day| desk.send("mei@pens.example", day, "Hello"));
-    assert!(flush(desk.dir(), &Machine::Own).unwrap());
+    assert!(flush(desk.dir(), &Machine::Own, Duration::ZERO).unwrap());
     assert_eq!(letters.map(|it| desk.sending(&it)), [(DraftState::Failed, Some(ProblemKind::Password)); 2]);
     assert_eq!(desk.smtp.logins(), logins + 1);
     desk.smtp.is(Manner::Takes);
@@ -371,7 +373,7 @@ fn a_large_message_comes_in_two_parts() {
         let message = desk.store.messages(&thread).unwrap().remove(0);
         assert!(message.held == Held::Beginning && message.text.contains("Look"));
         assert_eq!(message.attachments[0].path, None);
-        download(desk.dir(), &Machine::Own, &message.id).unwrap();
+        download(desk.dir(), &Machine::Own, std::slice::from_ref(&message.id)).unwrap();
         let messages = desk.store.messages(&thread).unwrap();
         assert_eq!((messages.len(), messages[0].held), (1, Held::Whole));
         let path = messages[0].attachments[0].path.clone().unwrap();
@@ -473,10 +475,10 @@ fn a_letter_waits_until_there_is_a_connection() {
     desk.stop();
     wires.iter().for_each(|wire| wire.cut());
     let third = desk.send("mei@pens.example", "Monday", "Or Monday?");
-    assert!(matches!(flush(desk.dir(), &Machine::Own), Err(Error::Lost(..))));
+    assert!(matches!(flush(desk.dir(), &Machine::Own, Duration::ZERO), Err(Error::Lost(..))));
     assert_eq!(desk.sending(&third), waits);
     wires.iter().for_each(|wire| wire.mend());
-    assert!(flush(desk.dir(), &Machine::Own).unwrap());
+    assert!(flush(desk.dir(), &Machine::Own, Duration::ZERO).unwrap());
     assert_eq!(desk.sending(&third), sent);
     assert_eq!((desk.smtp.taken().len(), desk.sending(&second)), (2, (DraftState::Editing, None)));
 }
@@ -485,14 +487,14 @@ fn a_letter_waits_until_there_is_a_connection() {
 fn the_command_line_does_it_all_at_once() {
     let Some(mut desk) = desk_with("flush", "Friday") else { return };
     desk.start_and_sync();
-    assert!(!flush(desk.dir(), &Machine::Own).unwrap(), "the app looks after it");
+    assert!(!flush(desk.dir(), &Machine::Own, Duration::ZERO).unwrap(), "the app looks after it");
     desk.stop();
 
     desk.other.append("INBOX", "", &letter("2@pens.example", MEI, "Saturday", "Or Saturday?"));
     desk.act(Change::Done, "Friday");
     let draft = desk.send("mei@pens.example", "Sunday", "Or Sunday");
     let start = Instant::now();
-    assert!(flush(desk.dir(), &Machine::Own).unwrap());
+    assert!(flush(desk.dir(), &Machine::Own, Duration::ZERO).unwrap());
     eprintln!("the command line took {:?}", start.elapsed());
     assert_eq!(desk.other.count("INBOX", "Friday"), 0);
     assert_eq!(desk.about("Saturday"), Some((Place::Inbox, true, 1)));
@@ -501,7 +503,7 @@ fn the_command_line_does_it_all_at_once() {
     assert_eq!(desk.other.count(&sent, "Sunday"), 1);
 
     Machine::Own.forget_password(&desk.account).unwrap();
-    assert!(matches!(flush(desk.dir(), &Machine::Own), Err(Error::NoPassword)));
+    assert!(matches!(flush(desk.dir(), &Machine::Own, Duration::ZERO), Err(Error::NoPassword)));
     assert!(desk.account().error.is_some());
 }
 

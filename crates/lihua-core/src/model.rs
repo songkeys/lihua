@@ -348,6 +348,9 @@ pub struct Account {
     pub synced_at: Option<i64>,
     /// Why the last sync failed, or why the server does not take a change.
     pub error: Option<Problem>,
+    /// How far back all of its mail is here with what it says. `None` when
+    /// nothing is missing.
+    pub reaches: Option<i64>,
 }
 
 impl Account {

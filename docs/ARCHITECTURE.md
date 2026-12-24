@@ -36,7 +36,13 @@ One SQLite database on the user's machine holds the mail. The app, the `lihua` c
 
 One process looks after a store at a time: the app while it runs, otherwise the `lihua` command for as long as it takes. A lock on `sync.lock` says who.
 
-Each account has one IMAP connection, which goes round in a loop. It tells the server what is in `wants`, looks at the mailboxes that are due, downloads what is new with the newest first, and then waits for the server to speak up (IDLE) or for something to change here. The first time it takes up to 5,000 messages from the inbox, and the last 90 days of Sent and Archive. Of a message over 1 MB only the beginning comes; the rest is fetched when somebody opens it.
+Each account has one IMAP connection, which goes round in a loop. It tells the server what is in `wants`, looks at the mailboxes that are due, downloads what is new with the newest first, goes on with old mail, and then waits for the server to speak up (IDLE) or for something to change here. Of a message over 1 MB only the beginning comes; the rest is fetched when somebody opens it.
+
+**Nobody waits for years of mail.** The first look takes the headers of the newest 500 messages in each mailbox, and with those the app can be used. The rest comes in the background, always the newest first: what the letters of the last month say, then the headers of all others, and then what those say. Headers before words is what [RFC 4549](https://www.rfc-editor.org/rfc/rfc4549.txt) advises. The store knows how far it has got, so a connection that breaks costs little, and a search can tell how far back it reaches.
+
+Of an old letter no more than the first 128 KB are read, and its files come when somebody opens them. Old mail may bring in 1,000 MB a day, and twice that on the first, because [Gmail closes for the day at 2,500](https://support.google.com/a/answer/1071518). It is no news either: nobody is told of it, and whoever wrote it is no stranger.
+
+**A look at a mailbox is mostly one short question.** Where the server numbers its changes (CONDSTORE), Lihua asks for those alone, and the number of messages shows whether any have gone. If that does not add up, it compares the newest 1,000 with what it knows, and only then all of them. Where the server does not, the newest 1,000 are compared every time, and all of them once a day.
 
 Servers differ from the standards and from each other. Lihua asks for little, so that little can go wrong, and what it has to know about Gmail's labels, QQ Mail's late counting or NetEase's demand to be introduced stands next to the code that deals with it. A server that lists a message and then will not hand it over does not keep the others from coming.
 

@@ -40,7 +40,7 @@ pub(super) const KINDS: [Kind; 9] = [
         table: "messages",
         key: "id",
         columns: "id thread_id account_id from_name from_address recipients* subject date kind code snippet \
-                  unsubscribe* unread outgoing announce",
+                  unsubscribe* unread outgoing news",
     },
     Kind {
         name: "attachment",

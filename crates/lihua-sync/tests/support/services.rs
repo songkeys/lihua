@@ -73,6 +73,8 @@ enum Shown {
     LeftOut,
     /// Listed, but it cannot be read.
     Broken,
+    /// The same, but for its header.
+    Cut,
 }
 
 impl Imap {
@@ -148,6 +150,11 @@ impl Imap {
     /// Lists a message in the inbox that nobody can read.
     pub fn put_broken(&self, raw: &str) {
         self.with(|state| state.put(&["INBOX"], raw, Shown::Broken));
+    }
+
+    /// Has no more than the header of a message in the inbox.
+    pub fn put_cut(&self, raw: &str) {
+        self.with(|state| state.put(&["INBOX"], raw, Shown::Cut));
     }
 
     /// Makes whole whatever is hidden or broken.
@@ -351,18 +358,28 @@ impl Connection {
                             end = format!("OK [MESSAGELIMIT {LIMIT} {}] these are the newest", named[0].1);
                         }
                         let since = command.split_once("CHANGEDSINCE ").map(|(_, n)| n.trim_end_matches(')').parse());
-                        for (number, uid, mail) in named {
-                            let (labels, mail) = (state.labels(mail), &state.mails[mail]);
+                        let mut said = String::new();
+                        for (number, uid, at) in named {
+                            let mail = &state.mails[at];
                             if since.as_ref().is_some_and(|since| mail.mod_seq <= *since.as_ref().unwrap()) {
                                 continue;
                             }
-                            if command.contains("BODY") && (state.down || mail.shown == Shown::Broken) {
+                            let lacks = match mail.shown {
+                                Shown::Broken => command.contains("BODY"),
+                                Shown::Cut => command.contains("BODY.PEEK[]"),
+                                _ => command.contains("BODY") && state.down,
+                            };
+                            if lacks {
                                 end = "NO Some messages could not be FETCHed (Failure)".into();
                                 continue;
                             }
-                            let said = fetched(command, &labels, mail);
-                            self.say(&format!("* {number} FETCH (UID {uid}{said})"))?;
+                            said.push_str(&format!("* {number} FETCH (UID {uid}"));
+                            if command.contains("X-GM-LABELS") {
+                                said.push_str(&format!(" X-GM-LABELS ({})", state.labels(at)));
+                            }
+                            said.push_str(&format!("{})\r\n", fetched(command, mail)));
                         }
+                        self.stream.get_mut().write_all(said.as_bytes()).ok()?;
                     }
                     "STORE" => {
                         state.mod_seq += 1;
@@ -381,6 +398,7 @@ impl Connection {
                             for from in state.mailboxes.iter_mut().filter(|m| thrown || m.name == open) {
                                 from.holds.retain(|(_, held)| *held != mail || what == "COPY");
                             }
+                            state.mails[mail].mod_seq = state.mod_seq;
                             old.push(uid.to_string());
                             new.push(state.add(to, mail).to_string());
                             if service == Service::Gmail && !thrown {
@@ -446,21 +464,18 @@ impl State {
     }
 }
 
-/// What a FETCH asks about a message.
-fn fetched(command: &str, labels: &str, mail: &Mail) -> String {
+/// What a FETCH asks about a message. It came to the server when it was written.
+fn fetched(command: &str, mail: &Mail) -> String {
     let mut said = String::new();
     if command.contains("FLAGS") {
         said.push_str(if mail.seen { " FLAGS (\\Seen)" } else { " FLAGS ()" });
     }
     if command.contains("INTERNALDATE") {
-        let now = jiff::Timestamp::now().strftime("%d-%b-%Y %H:%M:%S +0000");
-        said.push_str(&format!(" INTERNALDATE \"{now}\""));
+        let written = jiff::fmt::rfc2822::parse(field(&mail.raw, "Date")).unwrap();
+        said.push_str(&format!(" INTERNALDATE \"{}\"", written.strftime("%d-%b-%Y %H:%M:%S %z")));
     }
     if command.contains("RFC822.SIZE") {
         said.push_str(&format!(" RFC822.SIZE {}", mail.raw.len()));
-    }
-    if command.contains("X-GM-LABELS") {
-        said.push_str(&format!(" X-GM-LABELS ({labels})"));
     }
     if let Some((_, fields)) = command.split_once("HEADER.FIELDS (") {
         let fields = fields.split_once(')').unwrap().0;
@@ -468,8 +483,14 @@ fn fetched(command: &str, labels: &str, mail: &Mail) -> String {
         let header = mail.raw.split_once("\r\n\r\n").unwrap().0;
         let header: String = header.split("\r\n").filter(is_asked).map(|line| format!("{line}\r\n")).collect();
         said.push_str(&format!(" BODY[HEADER.FIELDS ({fields})] {{{}}}\r\n{header}\r\n", header.len() + 2));
-    } else if command.contains("BODY.PEEK[]") {
-        said.push_str(&format!(" BODY[] {{{}}}\r\n{}", mail.raw.len(), mail.raw));
+    } else if let Some((_, part)) = command.split_once("BODY.PEEK[]") {
+        // A part is `<start.length>`.
+        let part = part.strip_prefix('<').and_then(|part| part.split_once('>')?.0.split_once('.'));
+        let (start, length) =
+            part.map_or((0, usize::MAX), |(at, length)| (at.parse().unwrap(), length.parse().unwrap()));
+        let text: String = mail.raw.chars().skip(start).take(length).collect();
+        let at = part.map(|(at, _)| format!("<{at}>")).unwrap_or_default();
+        said.push_str(&format!(" BODY[]{at} {{{}}}\r\n{text}", text.len()));
     }
     said
 }

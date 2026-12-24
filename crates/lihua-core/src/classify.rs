@@ -133,10 +133,10 @@ fn as_code(text: &str, alone: bool) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use crate::{Kind, mime};
+    use crate::{Held, Kind, mime};
 
     fn sort(raw: &str) -> (Kind, Option<String>) {
-        let mail = mime::read(raw.replace('\n', "\r\n").as_bytes(), 0, false).unwrap();
+        let mail = mime::read(raw.replace('\n', "\r\n").as_bytes(), 0, Held::Whole).unwrap();
         (mail.kind, mail.code)
     }
 

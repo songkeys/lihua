@@ -3,17 +3,27 @@
 
 use rusqlite::{Connection, Row, params};
 
-use super::{Store, all, arrive, one, threads, to_json};
-use crate::{Place, Problem, Result, Role, mime};
+use super::{Store, all, one, threads, to_json, words};
+use crate::{Place, Problem, Result, Role};
 
+/// A mailbox on the server, and how far it has been read (RFC 4549).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Mailbox {
     pub id: i64,
     pub name: String,
     pub role: Role,
+    /// The uids known in it are good for as long as the server says the same.
     pub uid_validity: Option<u32>,
+    /// New mail has this uid or a higher one. `None` before the first look.
     pub uid_next: Option<u32>,
+    /// Up to where the flags are known (CONDSTORE).
     pub mod_seq: Option<i64>,
+    /// How many of the oldest messages in it were never listed.
+    pub older: u32,
+    /// How many there were at the last look, if that accounts for all of them.
+    pub count: Option<u32>,
+    /// When it was last listed from the first known message on.
+    pub listed_at: Option<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -59,6 +69,9 @@ fn mailbox(row: &Row) -> rusqlite::Result<Mailbox> {
         uid_validity: row.get("uid_validity")?,
         uid_next: row.get("uid_next")?,
         mod_seq: row.get("mod_seq")?,
+        older: row.get("older")?,
+        count: row.get("count")?,
+        listed_at: row.get("listed_at")?,
     })
 }
 
@@ -89,6 +102,13 @@ fn out_of_sight(db: &Connection, thread_id: &str) -> Result<bool> {
         |r| r.get(0),
     )?;
     Ok(!shows_older)
+}
+
+/// Whether nobody knows where on the server some of what came in is.
+fn is_missed(db: &Connection, thread_id: &str) -> Result<bool> {
+    let sql = "SELECT 1 FROM messages m WHERE thread_id = ? AND NOT outgoing
+        AND NOT EXISTS (SELECT 1 FROM locations l WHERE l.message_id = m.id)";
+    Ok(db.prepare_cached(sql)?.exists([thread_id])?)
 }
 
 /// Compares a conversation that was changed here with how the server last had
@@ -196,6 +216,7 @@ pub(super) fn keep_location(db: &Connection, message_id: &str, (mailbox, uid): (
 /// A message the store knew has turned up somewhere on the server.
 pub(super) fn found(db: &Connection, message_id: &str, at: (i64, u32), seen: bool) -> Result<()> {
     keep_location(db, message_id, at, seen)?;
+    words::look_again(db, message_id)?;
     // Of two copies one may well be unread. Read anywhere is read.
     if seen || locations(db, message_id)?.len() == 1 {
         take_flag(db, message_id, seen)?;
@@ -218,6 +239,17 @@ fn take_flag(db: &Connection, message_id: &str, seen: bool) -> Result<()> {
     thread.map_or(Ok(()), |thread| threads::refresh(db, &thread))
 }
 
+/// Nothing that is known of a mailbox will hold for much longer. Where that
+/// leaves its conversations is for [`Store::settle`].
+fn unsettle(db: &Connection, mailbox_id: i64) -> Result<()> {
+    db.execute(
+        "UPDATE threads SET unsettled = 1 WHERE id IN
+           (SELECT m.thread_id FROM locations l JOIN messages m ON m.id = l.message_id WHERE l.mailbox_id = ?)",
+        [mailbox_id],
+    )?;
+    Ok(())
+}
+
 /// Somebody moved a message to the inbox on another device, unless Lihua is
 /// about to move it away.
 fn back_in_inbox(db: &Connection, message_id: &str) -> Result<()> {
@@ -232,19 +264,20 @@ fn back_in_inbox(db: &Connection, message_id: &str) -> Result<()> {
 
 impl Store {
     /// Takes the server's list of mailboxes, keeping what is known of those
-    /// that are still there.
+    /// that are still there. One that is for something else now is a new one.
     pub fn set_mailboxes(&mut self, account_id: &str, found: &[(String, Role)]) -> Result<Vec<Mailbox>> {
         self.write(|tx| {
-            for (name, role) in found {
-                tx.execute(
-                    "INSERT INTO mailboxes (account_id, name, role) VALUES (?1, ?2, ?3) ON CONFLICT DO UPDATE SET role = ?3",
-                    params![account_id, name, role],
-                )?;
-            }
             for known in all(tx, "SELECT * FROM mailboxes WHERE account_id = ?", [account_id], mailbox)? {
-                if !found.iter().any(|(name, _)| *name == known.name) {
+                if !found.iter().any(|(name, role)| *name == known.name && *role == known.role) {
+                    unsettle(tx, known.id)?;
                     tx.execute("DELETE FROM mailboxes WHERE id = ?", [known.id])?;
                 }
+            }
+            for (name, role) in found {
+                tx.execute(
+                    "INSERT INTO mailboxes (account_id, name, role) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING",
+                    params![account_id, name, role],
+                )?;
             }
             all(tx, "SELECT * FROM mailboxes WHERE account_id = ? ORDER BY id", [account_id], mailbox)
         })
@@ -254,34 +287,37 @@ impl Store {
         all(&self.db, "SELECT * FROM mailboxes WHERE account_id = ? ORDER BY id", [account_id], mailbox)
     }
 
-    /// Notes how far a mailbox has been read. Its uids are good for as long as
-    /// `uid_validity` is; `uid_next` is `None` until its first sync is over.
-    pub fn mailbox_read(
-        &mut self,
-        id: i64,
-        uid_validity: u32,
-        uid_next: Option<u32>,
-        mod_seq: Option<i64>,
-    ) -> Result<()> {
+    /// Notes how far a mailbox has been read.
+    pub fn mailbox_read(&mut self, mailbox: &Mailbox) -> Result<()> {
+        let Mailbox { id, uid_validity, uid_next, mod_seq, older, count, listed_at, .. } = mailbox;
         self.db.execute(
-            "UPDATE mailboxes SET uid_validity = ?2, uid_next = ?3, mod_seq = ?4 WHERE id = ?1",
-            params![id, uid_validity, uid_next, mod_seq],
+            "UPDATE mailboxes SET uid_validity = ?2, uid_next = ?3, mod_seq = ?4, older = ?5, count = ?6, listed_at = ?7
+             WHERE id = ?1",
+            params![id, uid_validity, uid_next, mod_seq, older, count, listed_at],
         )?;
         Ok(())
     }
 
-    /// The server numbered a mailbox anew: every uid known in it is void.
-    pub fn mailbox_renumbered(&mut self, id: i64) -> Result<()> {
+    /// The server numbered a mailbox anew: every uid known in it is void. Gives
+    /// the mailbox as nobody has looked at it.
+    pub fn mailbox_renumbered(&mut self, id: i64) -> Result<Mailbox> {
         self.write(|tx| {
-            tx.execute(
-                "UPDATE threads SET unsettled = 1 WHERE id IN
-                   (SELECT m.thread_id FROM locations l JOIN messages m ON m.id = l.message_id WHERE l.mailbox_id = ?)",
-                [id],
-            )?;
+            unsettle(tx, id)?;
             tx.execute("DELETE FROM locations WHERE mailbox_id = ?", [id])?;
-            tx.execute("UPDATE mailboxes SET uid_validity = NULL, uid_next = NULL, mod_seq = NULL WHERE id = ?", [id])?;
-            Ok(())
+            let sql =
+                "UPDATE mailboxes SET uid_validity = NULL, uid_next = NULL, mod_seq = NULL, older = 0, count = NULL,
+                listed_at = NULL WHERE id = ? RETURNING *";
+            Ok(tx.query_row(sql, [id], mailbox)?)
         })
+    }
+
+    /// The newest message that a mailbox has handed over before: its header, or
+    /// what it says.
+    pub fn handed_over(&self, mailbox_id: i64, words: bool) -> Result<Option<u32>> {
+        let sql = "SELECT l.uid FROM locations l JOIN messages m ON m.id = l.message_id
+            WHERE l.mailbox_id = ?1 AND (NOT ?2 OR EXISTS (SELECT 1 FROM bodies b WHERE b.row = m.row))
+            ORDER BY l.uid DESC LIMIT 1";
+        one(&self.db, sql, params![mailbox_id, words], |r| r.get(0))
     }
 
     /// The uids known in a mailbox with their read flags, lowest first.
@@ -296,30 +332,22 @@ impl Store {
         locations(&self.db, message_id)
     }
 
-    /// Notes that a message is also at this place on the server, without
-    /// downloading it again: its header needs only the fields of
-    /// [`mime::IDENTITY`]. False when the store has no such message.
-    pub fn locate(&mut self, account_id: &str, role: Role, at: (i64, u32), seen: bool, header: &[u8]) -> Result<bool> {
-        let Some((id, rfc_id)) = mime::identify(account_id, header) else { return Ok(false) };
-        self.write(|tx| {
-            let known = one(tx, "SELECT thread_id, rfc_id <> ?2 FROM messages WHERE id = ?1", [&id, &rfc_id], |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?))
-            })?;
-            let Some((thread_id, renamed)) = known else { return Ok(false) };
-            if renamed {
-                // Everyone else knows it by this one.
-                tx.execute("UPDATE messages SET rfc_id = ?2 WHERE id = ?1", [&id, &rfc_id])?;
-                tx.execute(
-                    "INSERT OR IGNORE INTO refs (account_id, rfc_id, thread_id) VALUES (?1, ?2, ?3)",
-                    [account_id, &rfc_id, &thread_id],
-                )?;
-            }
-            if role == Role::Sent {
-                arrive::sent(tx, &id)?;
-            }
-            found(tx, &id, at, seen)?;
-            Ok(true)
-        })
+    /// Where on the server the newest messages of an account are that came since
+    /// then and were only listed: their ids, each with a mailbox and the uid
+    /// there. One that is in two mailboxes is named twice.
+    pub fn to_read(&self, account_id: &str, since: i64, limit: usize) -> Result<Vec<(String, i64, u32)>> {
+        let sql = "SELECT m.id, l.mailbox_id, l.uid FROM messages m JOIN locations l ON l.message_id = m.id
+            WHERE m.account_id = ? AND m.lacking AND m.date >= ? ORDER BY m.date DESC LIMIT ?";
+        all(&self.db, sql, params![account_id, since, limit], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+    }
+
+    /// Notes that something was read from an account's server for which old mail
+    /// would have taken so long, at the pace it comes in. Says until when all
+    /// that was read would have taken.
+    pub fn account_read(&mut self, account_id: &str, takes: i64) -> Result<i64> {
+        let sql = "UPDATE accounts SET read_until = max(read_until, ?2) + ?3 WHERE id = ?1 RETURNING read_until";
+        let until = one(&self.db, sql, params![account_id, crate::now(), takes], |r| r.get(0))?;
+        Ok(until.unwrap_or_default())
     }
 
     /// Takes read flags as the server has them.
@@ -375,13 +403,29 @@ impl Store {
     /// left in the server's inbox is done there, or deleted, and is so here.
     pub fn settle(&mut self, account_id: &str) -> Result<()> {
         self.write(|tx| {
+            // An older one may be in the part of the inbox that is still to be
+            // listed, and waits until then.
+            let since: Option<i64> = one(
+                tx,
+                "SELECT ifnull((SELECT m.date FROM locations l JOIN messages m ON m.id = l.message_id
+                   WHERE l.mailbox_id = b.id ORDER BY l.uid LIMIT 1), ?2)
+                 FROM mailboxes b WHERE b.account_id = ?1 AND b.role = 'inbox' AND b.older > 0",
+                params![account_id, i64::MAX],
+                |r| r.get(0),
+            )?;
             let moved: Vec<String> = all(
                 tx,
-                "UPDATE threads SET unsettled = 0 WHERE unsettled AND account_id = ? RETURNING id",
-                [account_id],
+                "UPDATE threads SET unsettled = 0 WHERE unsettled AND account_id = ?1 AND date >= ?2 RETURNING id",
+                params![account_id, since.unwrap_or(i64::MIN)],
                 |r| r.get(0),
             )?;
             for id in moved {
+                // What is nowhere on the server has no words to be had.
+                tx.prepare_cached(
+                    "UPDATE messages SET lacking = 0 WHERE thread_id = ? AND lacking
+                       AND NOT EXISTS (SELECT 1 FROM locations l WHERE l.message_id = messages.id)",
+                )?
+                .execute([&id])?;
                 let roles: Vec<Role> = all(
                     tx,
                     "SELECT DISTINCT b.role FROM messages m JOIN locations l ON l.message_id = m.id
@@ -394,12 +438,15 @@ impl Store {
                     [&id],
                     |r| r.get(0),
                 )?;
-                let state = threads::state(tx, &id)?;
-                if leaving || roles.contains(&Role::Inbox) || !matches!(state.place, Place::Inbox | Place::Later | Place::Screener) {
+                let was = threads::state(tx, &id)?.place;
+                if leaving || roles.contains(&Role::Inbox) || matches!(was, Place::Spam | Place::Trash) {
                     continue;
                 }
                 let place = match () {
                     _ if roles.contains(&Role::Archive) || roles.contains(&Role::Other) => Place::Done,
+                    // Something of it may be in the part of the archive that is
+                    // still to be listed.
+                    _ if was == Place::Done && is_missed(tx, &id)? => continue,
                     _ if roles.contains(&Role::Trash) => Place::Trash,
                     _ if roles.contains(&Role::Spam) => Place::Spam,
                     _ if out_of_sight(tx, &id)? => continue,

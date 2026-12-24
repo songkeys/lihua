@@ -12,6 +12,9 @@ CREATE TABLE accounts (
   server TEXT,
   synced_at INTEGER,
   error TEXT,
+  -- until when what was read from its server would have taken at the pace that
+  -- old mail comes in
+  read_until INTEGER NOT NULL DEFAULT 0,
   -- its password, where there is no keychain: only readable with a key that is
   -- kept somewhere else
   sealed BLOB
@@ -21,8 +24,7 @@ CREATE TABLE accounts (
 CREATE VIEW own (address) AS
   SELECT email FROM accounts UNION ALL SELECT value FROM accounts, json_each(aliases);
 
--- A mailbox on the server. `uid_validity` and `uid_next` say how far it has
--- been read (RFC 4549).
+-- A mailbox on the server, and how far it has been read (RFC 4549).
 CREATE TABLE mailboxes (
   id INTEGER PRIMARY KEY,
   account_id TEXT NOT NULL REFERENCES accounts ON DELETE CASCADE,
@@ -31,6 +33,12 @@ CREATE TABLE mailboxes (
   uid_validity INTEGER,
   uid_next INTEGER,
   mod_seq INTEGER,
+  -- how many of the oldest messages in it were never listed
+  older INTEGER NOT NULL DEFAULT 0,
+  -- how many there were at the last look, if that accounts for all of them, and
+  -- when that was a look at the whole list
+  count INTEGER,
+  listed_at INTEGER,
   UNIQUE (account_id, name)
 ) STRICT;
 
@@ -67,6 +75,7 @@ CREATE INDEX threads_to_count ON threads (place, pinned DESC, sort_at DESC, kind
 CREATE INDEX threads_by_date ON threads (date DESC);
 CREATE INDEX threads_sent ON threads (sent_at DESC) WHERE sent_at IS NOT NULL;
 CREATE INDEX threads_by_address ON threads (address);
+CREATE INDEX threads_to_settle ON threads (account_id) WHERE unsettled;
 
 CREATE TABLE messages (
   row INTEGER PRIMARY KEY,
@@ -87,11 +96,14 @@ CREATE TABLE messages (
   unsubscribe TEXT,
   unread INTEGER NOT NULL,
   outgoing INTEGER NOT NULL,
-  -- worth telling the user about when it came
-  announce INTEGER NOT NULL DEFAULT 0
+  -- 1 when it came while Lihua was there, 2 when that is worth telling the user
+  news INTEGER NOT NULL DEFAULT 0,
+  -- its words are not here, and may be had
+  lacking INTEGER NOT NULL DEFAULT 1
 ) STRICT;
 CREATE INDEX messages_by_thread ON messages (thread_id, date);
 CREATE INDEX messages_by_rfc_id ON messages (account_id, rfc_id);
+CREATE INDEX messages_to_fill ON messages (account_id, date) WHERE lacking;
 
 -- The words of a message, by its row. They take most of the room, and a
 -- message can be here without them.
@@ -139,11 +151,19 @@ CREATE TABLE wants (
 ) STRICT, WITHOUT ROWID;
 
 -- The accounts, each with what is wrong with it: the last sync failed, or the
--- server refuses a change and did so again when it was asked once more.
+-- server refuses a change and did so again when it was asked once more. And with
+-- how far back all of its mail is here, as long as there is older mail to come.
 CREATE VIEW accounts_now AS
   SELECT id, position, email, name, label, color, signature, aliases, agent_level, server, synced_at,
     coalesce(error, (SELECT w.error FROM wants w WHERE w.tries > 1
-      AND (SELECT account_id FROM messages WHERE id = w.message_id) = accounts.id LIMIT 1)) AS error
+      AND (SELECT account_id FROM messages WHERE id = w.message_id) = accounts.id LIMIT 1)) AS error,
+    (SELECT max(date) FROM (
+      SELECT max(date) AS date FROM messages WHERE account_id = accounts.id AND lacking
+      UNION ALL
+      SELECT (SELECT m.date FROM locations l JOIN messages m ON m.id = l.message_id
+        WHERE l.mailbox_id = b.id ORDER BY l.uid LIMIT 1)
+      FROM mailboxes b WHERE b.account_id = accounts.id AND b.older > 0
+    )) AS reaches
   FROM accounts;
 
 CREATE TABLE attachments (

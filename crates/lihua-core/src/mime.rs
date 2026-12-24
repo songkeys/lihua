@@ -5,8 +5,10 @@ use sanitize_filename::Options;
 
 use crate::{Attachment, Held, Kind, Person, Unsubscribe, body::Document, classify, ids};
 
-/// The header fields that tell a message from all others.
-pub const IDENTITY: &str = "MESSAGE-ID X-OQ-MSGID FROM SENDER DATE";
+/// The header fields that [`read`] goes by. A message is listed with these
+/// alone, and is the same one once all of it is here.
+pub const HEADER: &str = "FROM SENDER TO CC BCC REPLY-TO SUBJECT DATE MESSAGE-ID X-OQ-MSGID IN-REPLY-TO REFERENCES \
+    LIST-UNSUBSCRIBE LIST-UNSUBSCRIBE-POST LIST-ID LIST-POST PRECEDENCE AUTO-SUBMITTED FEEDBACK-ID";
 
 /// A message on its way into the store.
 #[derive(Clone, Debug)]
@@ -35,8 +37,8 @@ pub struct Incoming {
     pub html: Option<String>,
     pub unsubscribe: Option<Unsubscribe>,
     pub files: Vec<File>,
-    /// Only the beginning of the message was downloaded.
-    pub partial: bool,
+    /// How much of the message this was read from. `Nothing` is its header.
+    pub held: Held,
 }
 
 #[derive(Clone, Debug)]
@@ -48,9 +50,9 @@ pub struct File {
     pub data: Vec<u8>,
 }
 
-/// Reads `raw`, which the server got at `received`. `None` when it is no
-/// message at all.
-pub fn read(raw: &[u8], received: i64, partial: bool) -> Option<Incoming> {
+/// Reads `raw`, which is so much of a message that the server got at
+/// `received`. `None` when it is no message at all.
+pub fn read(raw: &[u8], received: i64, held: Held) -> Option<Incoming> {
     let message = MessageParser::default().parse(raw)?;
     let from = author(&message);
     let subject = message.subject().map(one_line).unwrap_or_default();
@@ -64,12 +66,14 @@ pub fn read(raw: &[u8], received: i64, partial: bool) -> Option<Incoming> {
     let files = files(&message, html.as_deref());
     let (kind, code) = classify::sort(&message, &from, &subject, &text);
 
-    // An id the sender left out is made up from the message itself, so the
-    // same message always gets the same one.
-    let rfc_id = message
-        .message_id()
-        .map(str::to_owned)
-        .unwrap_or_else(|| ids::derived("none", &[&from.address, &written.to_string(), &subject, &text]));
+    let [to, cc, bcc] = [message.to(), message.cc(), message.bcc()].map(people);
+    // An id the sender left out is made up from the header, so the same message
+    // always gets the same one.
+    let rfc_id = message.message_id().map(str::to_owned).unwrap_or_else(|| {
+        let when = if written > 0 { written } else { received }.to_string();
+        let to = to.iter().chain(&cc).map(|person| &*person.address);
+        ids::derived("none", &[&*from.address, &when, &subject].into_iter().chain(to).collect::<Vec<_>>())
+    });
     let mut references: Vec<String> = vec![];
     for list in [message.references(), message.in_reply_to()].into_iter().flatten() {
         for id in list.iter().filter(|id| *id != rfc_id) {
@@ -86,9 +90,9 @@ pub fn read(raw: &[u8], received: i64, partial: bool) -> Option<Incoming> {
         rfc_id,
         sent_as: sent_as(&message),
         references,
-        to: people(message.to()),
-        cc: people(message.cc()),
-        bcc: people(message.bcc()),
+        to,
+        cc,
+        bcc,
         reply_to: people(message.reply_to()),
         from,
         subject,
@@ -102,30 +106,20 @@ pub fn read(raw: &[u8], received: i64, partial: bool) -> Option<Incoming> {
         html,
         unsubscribe: unsubscribe(&message),
         files,
-        partial,
+        held,
     })
 }
 
 impl Incoming {
     /// Its id in the store of an account.
+    ///
+    /// Some senders give everything they send one Message-ID, so that alone does
+    /// not tell messages apart. When the server got it does not count: that
+    /// differs between copies of one message.
     pub fn id(&self, account_id: &str) -> String {
-        id(account_id, self.sent_as.as_ref().unwrap_or(&self.rfc_id), &self.from, self.written)
+        let rfc_id = self.sent_as.as_ref().unwrap_or(&self.rfc_id);
+        ids::derived("msg", &[account_id, rfc_id, &self.from.address, &self.written.to_string()])
     }
-
-    pub(crate) fn held(&self) -> Held {
-        if self.partial { Held::Beginning } else { Held::Whole }
-    }
-}
-
-/// The id [`Incoming::id`] gives a message, and its Message-ID, from its header
-/// alone. `None` when it has no Message-ID: its id is then made from everything
-/// in it.
-pub(crate) fn identify(account_id: &str, header: &[u8]) -> Option<(String, String)> {
-    let message = MessageParser::default().parse_headers(header)?;
-    let rfc_id = message.message_id()?.to_owned();
-    let sent_as = sent_as(&message);
-    let id = id(account_id, sent_as.as_ref().unwrap_or(&rfc_id), &author(&message), written(&message));
-    Some((id, rfc_id))
 }
 
 /// Tencent (QQ Mail) gives what it sends a Message-ID of its own, also in the
@@ -133,13 +127,6 @@ pub(crate) fn identify(account_id: &str, header: &[u8]) -> Option<(String, Strin
 fn sent_as(message: &Parsed) -> Option<String> {
     let id = message.headers().value("X-OQ-MSGID")?.as_text()?;
     Some(id.trim().trim_matches(['<', '>']).to_owned())
-}
-
-/// Some senders give everything they send one Message-ID, so that alone does
-/// not tell messages apart. When the server got it does not count: that
-/// differs between copies of one message.
-fn id(account_id: &str, rfc_id: &str, from: &Person, written: i64) -> String {
-    ids::derived("msg", &[account_id, rfc_id, &from.address, &written.to_string()])
 }
 
 fn author(message: &Parsed) -> Person {
@@ -276,12 +263,14 @@ impl File {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use super::*;
 
     const RECEIVED: i64 = 1_800_000_000_000;
 
     fn read(raw: &str) -> Incoming {
-        super::read(raw.replace('\n', "\r\n").as_bytes(), RECEIVED, false).unwrap()
+        super::read(raw.replace('\n', "\r\n").as_bytes(), RECEIVED, Held::Whole).unwrap()
     }
 
     #[test]
@@ -306,16 +295,24 @@ mod tests {
     }
 
     #[test]
-    fn the_header_tells_which_message_it_is() {
-        let header = |id: &str, date: &str| {
-            format!("From: Bank <notice@bank.example>\nDate: {date}\nMessage-ID: <{id}>\n\n").replace('\n', "\r\n")
+    fn a_message_is_the_same_by_its_header_alone() {
+        let id = |header: &str| {
+            let header = format!("From: Bank <notice@bank.example>\n{header}\n\n").replace('\n', "\r\n");
+            let whole = super::read(format!("{header}Hello\r\n").as_bytes(), RECEIVED, Held::Whole).unwrap();
+            let listed = super::read(header.as_bytes(), RECEIVED, Held::Nothing).unwrap();
+            assert_eq!((listed.id("acc"), &*listed.text), (whole.id("acc"), ""));
+            whole.id("acc")
         };
-        let (monday, tuesday) = ("Mon, 21 Dec 2026 10:00:00 +0800", "Tue, 22 Dec 2026 10:00:00 +0800");
-        let mail = read(&format!("Subject: Your statement\n{}Hello\n", header("1@bank.example", monday)));
-        let id = |header: &str| identify("acc", header.as_bytes()).map(|(id, _)| id);
-        assert_eq!(id(&header("1@bank.example", monday)), Some(mail.id("acc")));
-        assert_ne!(id(&header("1@bank.example", tuesday)), Some(mail.id("acc")));
-        assert_eq!(id("From: a@b.example\r\n\r\n"), None);
+        let ids = [
+            "Message-ID: <1@bank.example>\nDate: Mon, 21 Dec 2026 10:00:00 +0800",
+            "Message-ID: <1@bank.example>\nDate: Tue, 22 Dec 2026 10:00:00 +0800",
+            "Date: Tue, 22 Dec 2026 10:00:00 +0800",
+            "To: li@hua.example",
+            "To: mei@letters.example",
+            "Subject: Your statement",
+        ]
+        .map(id);
+        assert_eq!(ids.iter().collect::<HashSet<_>>().len(), ids.len());
     }
 
     #[test]

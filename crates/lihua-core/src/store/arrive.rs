@@ -1,4 +1,7 @@
-use std::fs;
+//! Messages on their way into the store: which conversation each belongs to,
+//! where that goes, and what is kept of it.
+
+use std::{collections::BTreeSet, fs};
 
 use rusqlite::{Connection, params};
 
@@ -9,6 +12,27 @@ use super::{
     words::{self, Words},
 };
 use crate::{Attachment, Held, Kind, Level, Person, Place, Result, Role, ids, mime::Incoming};
+
+/// A message as a mailbox has it.
+#[derive(Clone, Copy, Debug)]
+pub struct Letter<'a> {
+    pub mail: &'a Incoming,
+    /// What the mailbox is for.
+    pub role: Role,
+    /// Where the server keeps it: the mailbox, and its uid there.
+    pub at: Option<(i64, u32)>,
+    pub seen: bool,
+    /// It was there before Lihua. Its sender is no stranger, and nothing
+    /// announces it.
+    pub old: bool,
+}
+
+impl<'a> Letter<'a> {
+    /// One that has just come.
+    pub fn new(role: Role, mail: &'a Incoming) -> Letter<'a> {
+        Letter { mail, role, at: None, seen: false, old: false }
+    }
+}
 
 /// What became of a message that came in.
 #[derive(Clone, Debug, PartialEq)]
@@ -23,86 +47,62 @@ pub struct Arrived {
 
 impl Store {
     /// Files a message under its conversation and decides where that goes.
-    ///
-    /// `at` is where the server keeps it. `first_sync` is mail that was there
-    /// before Lihua: its senders are no strangers and nothing announces it.
-    pub fn arrive(
-        &mut self,
-        account_id: &str,
-        role: Role,
-        at: Option<(i64, u32)>,
-        seen: bool,
-        first_sync: bool,
-        mail: &Incoming,
-    ) -> Result<Arrived> {
-        let id = mail.id(account_id);
-        let attachments = self.keep_files(&id, mail)?;
+    pub fn arrive(&mut self, account_id: &str, letter: &Letter) -> Result<Arrived> {
+        let files = self.keep_files(&letter.mail.id(account_id), letter.mail)?;
         self.write(|tx| {
-            // Anybody can write the user's address over a letter. What comes in
-            // from outside is read like the rest.
-            let own = people::is_user(tx, &mail.from.address)?;
-            let outgoing = role == Role::Sent || own && !matches!(role, Role::Inbox | Role::Spam);
-            let known = one(
-                tx,
-                "SELECT m.thread_id, b.held FROM messages m LEFT JOIN bodies b ON b.row = m.row WHERE m.id = ?",
-                [&id],
-                |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<Held>>(1)?.unwrap_or(Held::Nothing))),
-            )?;
-            let (thread_id, fresh) = match known {
-                Some((thread_id, held)) => {
-                    if held < mail.held() {
-                        write_message(tx, &id, &thread_id, account_id, mail, &attachments, None)?;
-                        threads::refresh(tx, &thread_id)?;
-                    }
-                    if role == Role::Sent {
-                        sent(tx, &id)?;
-                    }
-                    (thread_id, false)
+            let mut changed = BTreeSet::new();
+            let arrived = file(tx, account_id, letter, &files, &mut changed)?;
+            changed.iter().try_for_each(|id| threads::refresh(tx, id))?;
+            Ok(arrived)
+        })
+    }
+
+    /// Files messages of which only the header was read: those that are here
+    /// already, and old ones. Says of each whether it is here now. The others
+    /// are news, and come with what they say.
+    pub fn list(&mut self, account_id: &str, letters: &[Letter]) -> Result<Vec<bool>> {
+        self.write(|tx| {
+            let mut changed = BTreeSet::new();
+            let mut here = vec![];
+            for letter in letters {
+                // From Trash and Spam only mail is wanted that is here.
+                let wanted = letter.old && !matches!(letter.role, Role::Trash | Role::Spam);
+                let is_here = wanted || known(tx, &letter.mail.id(account_id))?.is_some();
+                if is_here {
+                    file(tx, account_id, letter, &[], &mut changed)?;
                 }
-                None => {
-                    let thread_id = thread_for(tx, account_id, &id, mail)?;
-                    write_message(
-                        tx,
-                        &id,
-                        &thread_id,
-                        account_id,
-                        mail,
-                        &attachments,
-                        Some((!seen && !outgoing, outgoing)),
-                    )?;
-                    if role == Role::Sent {
-                        let recipients = mail.to.iter().chain(&mail.cc).chain(&mail.bcc);
-                        people::wrote_to(tx, account_id, recipients, mail.date)?;
-                    } else if !own && !matches!(role, Role::Spam | Role::Trash) {
-                        people::heard_from(tx, &mail.from, mail.date, first_sync)?;
+                here.push(is_here);
+            }
+            changed.iter().try_for_each(|id| threads::refresh(tx, id))?;
+            Ok(here)
+        })
+    }
+
+    /// Keeps what messages say that were only listed, or came in part. `None`
+    /// is one of which no more is to be had. Their files are for when somebody
+    /// wants them, and then this is called `with_files`.
+    pub fn fill(&mut self, letters: &[(String, Option<Incoming>)], with_files: bool) -> Result<()> {
+        let files = letters.iter().map(|(id, mail)| match mail {
+            Some(mail) if with_files => self.keep_files(id, mail),
+            Some(mail) => Ok(mail.files.iter().enumerate().map(|(i, file)| file.describe(id, i, None)).collect()),
+            None => Ok(vec![]),
+        });
+        let files: Vec<Vec<Attachment>> = files.collect::<Result<_>>()?;
+        self.write(|tx| {
+            let mut changed = BTreeSet::new();
+            for ((id, mail), files) in letters.iter().zip(&files) {
+                // It may be gone meanwhile, or somebody has fetched more of it.
+                let Some(Known { row, thread_id, held, .. }) = known(tx, id)? else { continue };
+                match mail {
+                    Some(mail) if held < mail.held || with_files => {
+                        write_words(tx, row, id, mail, files)?;
+                        changed.insert(thread_id);
                     }
-                    place(tx, &thread_id, role, own, first_sync, mail)?;
-                    (thread_id, true)
+                    Some(_) => {}
+                    None => words::keep(tx, row, &Words::default())?,
                 }
-            };
-            match at {
-                Some(at) if fresh => server::keep_location(tx, &id, at, seen)?,
-                Some(at) => server::found(tx, &id, at, seen)?,
-                None => {}
             }
-            let state = threads::state(tx, &thread_id)?;
-            if fresh {
-                if role == Role::Inbox && state.place == Place::Done {
-                    // Muted or blocked: it leaves the server's inbox as well.
-                    server::want(tx, &thread_id, Place::Inbox, Place::Done, &[])?;
-                }
-                threads::refresh(tx, &thread_id)?;
-            }
-            let notify = fresh
-                && !first_sync
-                && !own
-                && state.place == Place::Inbox
-                && state.unread.contains(&id)
-                && matches!(mail.kind, Kind::Person | Kind::Code);
-            if notify {
-                tx.execute("UPDATE messages SET announce = 1 WHERE id = ?", [&id])?;
-            }
-            Ok(Arrived { message_id: id, thread_id, fresh, notify })
+            changed.iter().try_for_each(|id| threads::refresh(tx, id))
         })
     }
 
@@ -115,67 +115,151 @@ impl Store {
             fs::write(&path, &file.data)?;
             mark_received(&path);
             // The end of a cut message is missing, and so is the end of its last file.
-            let whole = !mail.partial || i + 1 < mail.files.len();
+            let whole = mail.held == Held::Whole || i + 1 < mail.files.len();
             kept.push(file.describe(message_id, i, whole.then(|| path.to_string_lossy().into_owned())));
         }
         Ok(kept)
     }
 }
 
+/// What the store has of a message.
+struct Known {
+    row: i64,
+    thread_id: String,
+    rfc_id: String,
+    held: Held,
+}
+
+fn known(db: &Connection, id: &str) -> Result<Option<Known>> {
+    let sql = "SELECT m.row, m.thread_id, m.rfc_id, b.held FROM messages m LEFT JOIN bodies b ON b.row = m.row WHERE m.id = ?";
+    one(db, sql, [id], |r| {
+        let held = r.get::<_, Option<Held>>(3)?.unwrap_or_default();
+        Ok(Known { row: r.get(0)?, thread_id: r.get(1)?, rfc_id: r.get(2)?, held })
+    })
+}
+
+/// Files one message. What lists show of a conversation in `changed` has to be
+/// worked out afterwards.
+fn file(
+    db: &Connection,
+    account_id: &str,
+    letter: &Letter,
+    files: &[Attachment],
+    changed: &mut BTreeSet<String>,
+) -> Result<Arrived> {
+    let Letter { mail, role, at, seen, old } = *letter;
+    let id = mail.id(account_id);
+    if let Some(Known { row, thread_id, rfc_id, held }) = known(db, &id)? {
+        if held < mail.held {
+            write_words(db, row, &id, mail, files)?;
+            changed.insert(thread_id.clone());
+        }
+        if rfc_id != mail.rfc_id {
+            // Everyone else knows it by this one.
+            db.execute("UPDATE messages SET rfc_id = ?2 WHERE id = ?1", [&id, &mail.rfc_id])?;
+            mention(db, account_id, &thread_id, [&mail.rfc_id])?;
+        }
+        if role == Role::Sent && sent(db, &id)? {
+            changed.insert(thread_id.clone());
+        }
+        at.map_or(Ok(()), |at| server::found(db, &id, at, seen))?;
+        return Ok(Arrived { message_id: id, thread_id, fresh: false, notify: false });
+    }
+
+    // Anybody can write the user's address over a letter. What comes in from
+    // outside is read like the rest.
+    let own = people::is_user(db, &mail.from.address)?;
+    let outgoing = role == Role::Sent || own && !matches!(role, Role::Inbox | Role::Spam);
+    let thread_id = thread_for(db, account_id, &id, mail)?;
+    let row = write_message(db, account_id, letter, &id, &thread_id, outgoing)?;
+    if mail.held == Held::Nothing {
+        search::index(db, row)?;
+    } else {
+        write_words(db, row, &id, mail, files)?;
+    }
+    if role == Role::Sent {
+        let recipients = mail.to.iter().chain(&mail.cc).chain(&mail.bcc);
+        people::wrote_to(db, account_id, recipients, mail.date)?;
+    } else if !own && !matches!(role, Role::Spam | Role::Trash) {
+        people::heard_from(db, &mail.from, mail.date, old)?;
+    }
+    at.map_or(Ok(()), |at| server::keep_location(db, &id, at, seen))?;
+    let place = place(db, account_id, &thread_id, letter, own)?;
+    if role == Role::Inbox && !is_open(place) {
+        // Muted, blocked or put away: it leaves the server's inbox as well.
+        server::want(db, &thread_id, Place::Inbox, place, &[])?;
+    }
+    changed.insert(thread_id.clone());
+    let is_news = !old && !seen && !outgoing && !own && place == Place::Inbox;
+    let notify = is_news && matches!(mail.kind, Kind::Person | Kind::Code);
+    if notify {
+        db.execute("UPDATE messages SET news = 2 WHERE id = ?", [&id])?;
+    }
+    Ok(Arrived { message_id: id, thread_id, fresh: true, notify })
+}
+
+/// Writes down a message that is new here, but for what it says.
 fn write_message(
     db: &Connection,
+    account_id: &str,
+    letter: &Letter,
     id: &str,
     thread_id: &str,
-    account_id: &str,
-    mail: &Incoming,
-    attachments: &[Attachment],
-    flags: Option<(bool, bool)>,
-) -> Result<()> {
+    outgoing: bool,
+) -> Result<i64> {
+    let Letter { mail, seen, old, .. } = *letter;
     let recipients = threads::Recipients {
         to: mail.to.clone(),
         cc: mail.cc.clone(),
         bcc: mail.bcc.clone(),
         reply_to: mail.reply_to.clone(),
     };
-    let (unread, outgoing) = flags.unwrap_or_default();
-    let row: i64 = db
-        .prepare_cached(
-            "INSERT INTO messages (id, thread_id, account_id, rfc_id, refs, from_name, from_address, recipients, subject, date,
-               kind, code, snippet, unsubscribe, unread, outgoing)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
-             ON CONFLICT (id) DO UPDATE SET kind = ?11, code = ?12, snippet = ?13
-             RETURNING row",
-        )?
-        .query_row(
-            params![
-                id,
-                thread_id,
-                account_id,
-                mail.rfc_id,
-                to_json(&mail.references)?,
-                mail.from.name,
-                mail.from.address,
-                to_json(&recipients)?,
-                mail.subject,
-                mail.date,
-                mail.kind,
-                mail.code,
-                mail.snippet,
-                mail.unsubscribe.as_ref().map(to_json).transpose()?,
-                unread,
-                outgoing,
-            ],
-            |r| r.get(0),
-        )?;
+    db.prepare_cached(
+        "INSERT INTO messages (id, thread_id, account_id, rfc_id, refs, from_name, from_address, recipients, subject, date,
+           kind, code, snippet, unsubscribe, unread, outgoing, news)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+    )?
+    .execute(params![
+        id,
+        thread_id,
+        account_id,
+        mail.rfc_id,
+        to_json(&mail.references)?,
+        mail.from.name,
+        mail.from.address,
+        to_json(&recipients)?,
+        mail.subject,
+        mail.date,
+        mail.kind,
+        mail.code,
+        mail.snippet,
+        mail.unsubscribe.as_ref().map(to_json).transpose()?,
+        !seen && !outgoing,
+        outgoing,
+        !old,
+    ])?;
+    Ok(db.last_insert_rowid())
+}
+
+/// Writes down what a message says, and what follows from that.
+fn write_words(db: &Connection, row: i64, id: &str, mail: &Incoming, files: &[Attachment]) -> Result<()> {
+    db.prepare_cached("UPDATE messages SET kind = ?2, code = ?3, snippet = ?4 WHERE row = ?1")?.execute(params![
+        row,
+        mail.kind,
+        mail.code,
+        mail.snippet
+    ])?;
     let words =
-        Words { held: mail.held(), text: mail.text.clone(), history: mail.history.clone(), html: mail.html.clone() };
+        Words { held: mail.held, text: mail.text.clone(), history: mail.history.clone(), html: mail.html.clone() };
     words::keep(db, row, &words)?;
 
-    db.execute("DELETE FROM attachments WHERE message_id = ?", [id])?;
-    for (i, file) in attachments.iter().enumerate() {
+    db.prepare_cached("DELETE FROM attachments WHERE message_id = ? AND position >= ?")?
+        .execute(params![id, files.len()])?;
+    for (i, file) in files.iter().enumerate() {
         db.prepare_cached(
             "INSERT INTO attachments (id, message_id, position, name, mime, size, inline, content_id, here)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+             ON CONFLICT (id) DO UPDATE SET name = ?4, mime = ?5, size = ?6, inline = ?7, content_id = ?8, here = ?9",
         )?
         .execute(params![
             file.id,
@@ -217,12 +301,23 @@ fn thread_for(db: &Connection, account_id: &str, message_id: &str, mail: &Incomi
             first.clone()
         }
     };
+    mention(db, account_id, &id, mentions)?;
+    Ok(id)
+}
+
+/// Notes that a conversation has or mentions messages with these Message-IDs.
+fn mention<'a>(
+    db: &Connection,
+    account_id: &str,
+    thread_id: &str,
+    rfc_ids: impl IntoIterator<Item = &'a String>,
+) -> Result<()> {
     let mut add =
         db.prepare_cached("INSERT OR IGNORE INTO refs (account_id, rfc_id, thread_id) VALUES (?1, ?2, ?3)")?;
-    for mention in mentions {
-        add.execute([account_id, mention, &id])?;
+    for rfc_id in rfc_ids {
+        add.execute([account_id, rfc_id, thread_id])?;
     }
-    Ok(id)
+    Ok(())
 }
 
 fn merge(db: &Connection, into: &str, from: &str) -> Result<()> {
@@ -247,32 +342,39 @@ fn merge(db: &Connection, into: &str, from: &str) -> Result<()> {
 }
 
 /// The message is among what the user sent. A copy of it that came in, to
-/// themselves or over a list, may have been here before.
-pub(super) fn sent(db: &Connection, message_id: &str) -> Result<()> {
+/// themselves or over a list, may have been here before: then this is news.
+fn sent(db: &Connection, message_id: &str) -> Result<bool> {
     let sent = one(
         db,
         "UPDATE messages SET outgoing = 1, unread = 0 WHERE id = ? AND NOT outgoing
-         RETURNING thread_id, account_id, recipients, date",
+         RETURNING account_id, recipients, date",
         [message_id],
         |r| {
             let recipients: threads::Recipients = json(r, "recipients")?;
-            Ok((r.get::<_, String>("thread_id")?, r.get::<_, String>("account_id")?, recipients, r.get("date")?))
+            Ok((r.get::<_, String>("account_id")?, recipients, r.get("date")?))
         },
     )?;
-    let Some((thread_id, account_id, people, date)) = sent else { return Ok(()) };
+    let Some((account_id, people, date)) = sent else { return Ok(false) };
     people::wrote_to(db, &account_id, people.to.iter().chain(&people.cc).chain(&people.bcc), date)?;
-    threads::refresh(db, &thread_id)
+    Ok(true)
 }
 
-/// Decides where a conversation goes now that `mail` is in it.
-fn place(db: &Connection, thread_id: &str, role: Role, own: bool, first_sync: bool, mail: &Incoming) -> Result<()> {
-    let (place, muted, others): (Place, bool, bool) = db.query_row(
-        "SELECT place, muted, EXISTS (SELECT 1 FROM messages WHERE thread_id = ?1 AND rfc_id <> ?2) FROM threads WHERE id = ?1",
-        [thread_id, &mail.rfc_id],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-    )?;
+/// Where a conversation goes now that a message is in it.
+fn place(db: &Connection, account_id: &str, thread_id: &str, letter: &Letter, own: bool) -> Result<Place> {
+    let Letter { mail, role, old, .. } = *letter;
+    let (place, muted, others): (Place, bool, bool) = db
+        .prepare_cached(
+            "SELECT place, muted, EXISTS (SELECT 1 FROM messages WHERE thread_id = ?1 AND rfc_id <> ?2)
+             FROM threads WHERE id = ?1",
+        )?
+        .query_row([thread_id, &mail.rfc_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+    // Old mail moves nothing that is before the user or was put away. That the
+    // server has it in the inbox is news for the rest.
+    if others && old && (role != Role::Inbox || is_open(place) || was_placed(db, thread_id)?) {
+        return Ok(place);
+    }
     let person = people::find(db, &mail.from.address)?;
-    let standing = threads::standing(db, &mail.from.address)?;
+    let standing = person.as_ref().map_or(people::Standing::New, |person| person.standing);
     // Codes and notices follow something the user did a moment ago; only
     // people and newsletters can be strangers.
     let kind = person.and_then(|p| p.kind).unwrap_or(mail.kind);
@@ -281,9 +383,9 @@ fn place(db: &Connection, thread_id: &str, role: Role, own: bool, first_sync: bo
     let next = match role {
         Role::Inbox if muted || standing == people::Standing::Blocked => Place::Done,
         Role::Inbox if others && place == Place::Screener => Place::Screener,
-        Role::Inbox if !others && stranger && !first_sync && settings(db)?.screener => Place::Screener,
+        Role::Inbox if !others && stranger && !old && screens(db, account_id)? => Place::Screener,
         Role::Inbox => Place::Inbox,
-        _ if others => return Ok(()),
+        _ if others => return Ok(place),
         Role::Spam => Place::Spam,
         Role::Trash => Place::Trash,
         _ => Place::Done,
@@ -295,7 +397,26 @@ fn place(db: &Connection, thread_id: &str, role: Role, own: bool, first_sync: bo
         "UPDATE threads SET place = ?2, later_until = NULL, woken_at = NULL WHERE id = ?1",
         params![thread_id, next],
     )?;
-    Ok(())
+    Ok(next)
+}
+
+/// Whether the user still has a conversation before them, now or later.
+fn is_open(place: Place) -> bool {
+    matches!(place, Place::Inbox | Place::Later | Place::Screener)
+}
+
+/// Whether somebody has decided here where a conversation is.
+fn was_placed(db: &Connection, thread_id: &str) -> Result<bool> {
+    let sql = "SELECT 1 FROM activity WHERE thread_id = ? AND NOT undone
+        AND verb IN ('done', 'inbox', 'later', 'spam', 'trash', 'mute')";
+    Ok(db.prepare_cached(sql)?.exists([thread_id])?)
+}
+
+/// Whether strangers have to wait. Until all old mail is listed, nobody can
+/// tell who is one.
+fn screens(db: &Connection, account_id: &str) -> Result<bool> {
+    let mut unlisted = db.prepare_cached("SELECT 1 FROM mailboxes WHERE account_id = ? AND older > 0")?;
+    Ok(settings(db)?.screener && !unlisted.exists([account_id])?)
 }
 
 /// The first of `recipients` the user has never written to from this account.

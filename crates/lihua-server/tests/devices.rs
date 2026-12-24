@@ -106,7 +106,7 @@ impl Computer {
 
     /// Whether the app is ready, so that nobody else does its work.
     fn is_looked_after(&self) -> bool {
-        lihua_sync::flush(self.dir(), &Machine::Own).is_ok_and(|flushed| !flushed)
+        lihua_sync::flush(self.dir(), &Machine::Own, Duration::ZERO).is_ok_and(|flushed| !flushed)
     }
 
     /// The user does something in the app.
@@ -237,7 +237,7 @@ fn computers_keep_up_with_their_server() {
     let house = laptop.store.messages(&laptop.thread("The house").unwrap().id).unwrap().remove(0);
     assert_eq!(house.attachments[0].path, None);
     let id = &house.attachments[0].id;
-    lihua_sync::fetch_files(laptop.dir(), std::slice::from_ref(id)).unwrap();
+    lihua_sync::fetch_files(laptop.dir(), &Machine::Own, std::slice::from_ref(id)).unwrap();
     let file = laptop.store.file(id).unwrap();
     assert_eq!(lihua_sync::file(laptop.dir(), &Machine::Own, id).unwrap(), file);
     assert_eq!(fs::read_to_string(file).unwrap().trim_end(), drawing.trim_end());
@@ -300,11 +300,11 @@ fn commands_do_without_the_app() {
     let (user, claude) = (&Actor::User, &Actor::Agent("claude".into()));
     let mut laptop = world.first(wire.at);
     laptop.until("the mail is here", |it| {
-        assert!(lihua_sync::flush(it.dir(), &Machine::Own).unwrap());
+        assert!(lihua_sync::flush(it.dir(), &Machine::Own, Duration::ZERO).unwrap());
         it.says("Friday").is_some()
     });
     let mut desk = world.another(&laptop);
-    lihua_sync::flush(desk.dir(), &Machine::Own).unwrap();
+    lihua_sync::flush(desk.dir(), &Machine::Own, Duration::ZERO).unwrap();
 
     // Who gives a command sees what came of it, wherever that was done.
     let pin = act(&laptop, Change::Pin, "Friday");
@@ -401,7 +401,7 @@ fn a_computer_comes_and_goes() {
     laptop.open();
     laptop.until("the mail is here", |it| it.says("Friday").is_some());
     let mut desk = world.another(&laptop);
-    lihua_sync::flush(desk.dir(), &Machine::Own).unwrap();
+    lihua_sync::flush(desk.dir(), &Machine::Own, Duration::ZERO).unwrap();
 
     // The laptop is lost. What is on it stays there, and goes nowhere.
     let (name, token) = desk.tokens().remove(0);

@@ -2,8 +2,8 @@ use rusqlite::{Connection, Row, params};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    Actor, By, Item, Outcome, Store, activity::Batch, agents::check, all, json, json_or_none, one, people, server,
-    to_json, words,
+    Actor, By, Item, Outcome, Store, activity::Batch, agents::check, all, json, json_or_none, one, server, to_json,
+    words,
 };
 use crate::{Attachment, DraftState, Error, Kind, Level, Message, Note, Person, Place, Result, Thread, Verb, now};
 
@@ -452,13 +452,14 @@ impl Store {
     }
 
     /// Unread messages from others that came in after `row`, each with its
-    /// own row, oldest first. Mail an agent may not read is left out for one.
+    /// own row, oldest first. Mail that was there before Lihua did not come in,
+    /// and mail an agent may not read is left out for one.
     pub fn arrived_after(&self, actor: &Actor, row: i64) -> Result<Vec<(i64, Message)>> {
         let rows: Vec<(i64, String)> = all(
             &self.db,
             &format!(
                 "SELECT m.row, m.id FROM messages m JOIN threads t ON t.id = m.thread_id
-                 WHERE m.row > ?1 AND m.unread AND NOT m.outgoing AND t.place IN ('inbox', 'screener')
+                 WHERE m.row > ?1 AND m.news AND m.unread AND NOT m.outgoing AND t.place IN ('inbox', 'screener')
                    AND (NOT ?2 OR {OPEN_TO_AGENTS})
                  ORDER BY m.row"
             ),
@@ -617,10 +618,4 @@ fn mark_unread(db: &Connection, batch: &Batch, id: &str) -> Result<()> {
             state.unread.extend(last);
         }
     })
-}
-
-/// Whether anyone in the conversation is someone the user has turned away or
-/// never met is for the arrival to decide; this only names who last wrote.
-pub(super) fn standing(db: &Connection, address: &str) -> Result<people::Standing> {
-    Ok(people::find(db, address)?.map_or(people::Standing::New, |p| p.standing))
 }

@@ -14,7 +14,7 @@ use tempfile::TempDir;
 use super::*;
 use crate::{
     Draft, DraftKind, DraftState, Held, Kind as What, Person, Place, Problem, ProblemKind, Role, mime,
-    store::{Change, Filter, LARGEST_FILE, Outcome, Sending, ThreadRef, View, Words, Write},
+    store::{Change, Filter, LARGEST_FILE, Letter, Outcome, Sending, ThreadRef, View, Words, Write},
 };
 
 const ME: &str = "hua@lihua.example";
@@ -48,8 +48,8 @@ impl Server {
         let raw = format!(
             "From: <{from}>\r\nTo: {ME}\r\nSubject: Letter {n}\r\nMessage-ID: <{n}@test>\r\n{answers}{list}\r\nHello {n}\r\n"
         );
-        let mail = mime::read(raw.as_bytes(), now(), false).unwrap();
-        self.store.arrive(&self.account, role, None, false, false, &mail).unwrap().thread_id
+        let mail = mime::read(raw.as_bytes(), now(), Held::Whole).unwrap();
+        self.store.arrive(&self.account, &Letter::new(role, &mail)).unwrap().thread_id
     }
 
     /// Takes the next letter whose time has come and sends it.
@@ -57,7 +57,7 @@ impl Server {
         let draft = self.store.take_draft(&self.account, now() + 60_000).unwrap()?;
         let raw = self.store.compose(&draft.id).unwrap().raw;
         self.store.draft_sent(&draft.id).unwrap();
-        self.store.file_draft(&draft.id, &mime::read(&raw, now(), false).unwrap()).unwrap();
+        self.store.file_draft(&draft.id, &mime::read(&raw, now(), Held::Whole).unwrap()).unwrap();
         Some(draft)
     }
 
@@ -215,10 +215,12 @@ fn problem() -> Problem {
 fn a_column_is_mirrored_or_known_to_stay_where_it_is() {
     let stays = [
         ("accounts", "sealed"),
+        ("accounts", "read_until"),
         ("threads", "unsettled"),
         ("messages", "row"),
         ("messages", "rfc_id"),
         ("messages", "refs"),
+        ("messages", "lacking"),
         ("attachments", "here"),
         ("drafts", "try_at"),
         ("drafts", "rfc_id"),
@@ -352,18 +354,19 @@ fn words_and_files_come_when_they_are_asked_for() {
     server.receive("tom@pens.example", None, Role::Inbox);
     let raw =
         "From: <rex@pitch.example>\r\nMessage-ID: <deck@test>\r\nContent-Type: text/csv; name=plan.csv\r\n\r\na,b\r\n";
-    let deck = mime::read(raw.as_bytes(), now(), false).unwrap();
-    let deck = server.store.arrive(&server.account, Role::Inbox, None, false, false, &deck).unwrap().message_id;
+    let deck = mime::read(raw.as_bytes(), now(), Held::Whole).unwrap();
+    let deck = server.store.arrive(&server.account, &Letter::new(Role::Inbox, &deck)).unwrap().message_id;
     server.store.db.execute("UPDATE messages SET date = row", []).unwrap();
     let mut device = device_of(&server);
 
-    let newest = device.store.without_words(2).unwrap();
+    let without = |device: &Device, limit| device.store.without_words(&server.account, limit).unwrap();
+    let newest = without(&device, 2);
     assert_eq!(newest[0], deck);
     let said = |id: &String| (id.clone(), server.store.words(id).unwrap().unwrap());
     device.store.keep_words(&newest.iter().map(said).collect()).unwrap();
     assert_eq!(device.store.message(&newest[1]).unwrap().text, "Hello 2");
     let found = |device: &Device, words| device.store.search(&Actor::User, words, None, 9).unwrap().len();
-    assert_eq!((found(&device, "hello"), device.store.without_words(9).unwrap().len()), (1, 1));
+    assert_eq!((found(&device, "hello"), without(&device, 9).len()), (1, 1));
     // Somebody has fetched more of it already.
     let less = Words { held: Held::Beginning, text: "Hel".into(), history: String::new(), html: None };
     device.store.keep_words(&[(newest[1].clone(), less)].into()).unwrap();

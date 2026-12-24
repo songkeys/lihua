@@ -3,7 +3,7 @@
 
 use std::{
     cell::RefCell,
-    collections::BTreeSet,
+    collections::{BTreeSet, HashMap},
     fs,
     path::PathBuf,
     rc::Rc,
@@ -34,8 +34,13 @@ use crate::{
 pub const PATIENCE: Duration = Duration::from_secs(5);
 /// How many seconds the server is to wait for something new.
 const WAIT: u64 = 25;
-/// How many letters to ask for at once.
+/// How many letters of an account to ask for at once.
 const LETTERS: usize = 50;
+/// Among how many of the newest to look for these. The server reads the newest
+/// first itself, so while it does not have them it has no older ones either.
+const AHEAD: usize = 4 * LETTERS;
+/// How long to leave the server time with letters that it does not have itself.
+const COMING: Duration = Duration::from_secs(5 * 60);
 /// How soon to ask again after it did not work: after a second first, and
 /// always longer than that up to half a minute. Many devices that have lost the
 /// same server do not all come back at once.
@@ -48,11 +53,13 @@ const LONG: Duration = Duration::from_secs(30 * 60);
 pub struct Follower {
     shared: Rc<Shared>,
     pub remote: Remote,
+    /// The letters that the server does not have itself, and when it said so.
+    coming: RefCell<HashMap<String, Instant>>,
 }
 
 impl Follower {
     fn new(shared: &Rc<Shared>, link: &Link) -> Result<Follower> {
-        Ok(Follower { shared: shared.clone(), remote: Remote::new(link)? })
+        Ok(Follower { shared: shared.clone(), remote: Remote::new(link)?, coming: RefCell::default() })
     }
 
     /// `None` when the store is no copy.
@@ -72,6 +79,8 @@ impl Follower {
             };
             let news = self.shared.store().take(after.as_deref(), &page)?;
             news.into_iter().for_each(|event| self.shared.tell(event));
+            // It may have heard now what they say.
+            page.changes.iter().for_each(|changed| _ = self.coming.borrow_mut().remove(&changed.id));
             return Ok(page);
         }
     }
@@ -139,26 +148,43 @@ impl Follower {
     }
 
     /// Fetches what some letters say, the newest first of those of which nothing
-    /// is here. Says whether there were any.
+    /// is here. Says whether there were any to ask for.
     pub async fn fetch_words(&self) -> Result<bool> {
-        let wanted = Wanted { ids: self.shared.store().without_words(LETTERS)?, whole: false };
+        let mut wanted = Wanted { ids: vec![], whole: false };
+        let accounts = self.shared.store().accounts()?;
+        self.coming.borrow_mut().retain(|_, at| at.elapsed() < COMING);
+        for account in accounts {
+            let lacking = self.shared.store().without_words(&account.id, AHEAD)?;
+            let coming = self.coming.borrow();
+            wanted.ids.extend(lacking.into_iter().filter(|id| !coming.contains_key(id)).take(LETTERS));
+        }
         if wanted.ids.is_empty() {
             return Ok(false);
         }
-        let Letters { mut letters, later } = self.remote.errand("v1/letters", &wanted).await?;
-        for id in wanted.ids.into_iter().filter(|id| !later.contains(id)) {
+        let Letters { mut letters, later, coming } = self.remote.errand("v1/letters", &wanted).await?;
+        for id in wanted.ids.into_iter().filter(|id| !later.contains(id) && !coming.contains(id)) {
             // There are none to be had if they were not told.
             letters.entry(id).or_default();
         }
         self.shared.store().keep_words(&letters)?;
-        Ok(!letters.is_empty())
+        self.coming.borrow_mut().extend(coming.into_iter().map(|id| (id, Instant::now())));
+        Ok(true)
     }
 
-    /// Fetches all that a letter says.
-    pub async fn fetch_letter(&self, id: &str) -> Result<()> {
-        let wanted = Wanted { ids: vec![id.to_owned()], whole: true };
-        let Letters { letters, .. } = self.remote.errand("v1/letters", &wanted).await?;
-        Ok(self.shared.store().keep_words(&letters)?)
+    /// Fetches all that these letters say.
+    pub async fn fetch_letters(&self, ids: &[String]) -> Result<()> {
+        let mut wanted = Wanted { ids: ids.to_vec(), whole: true };
+        while !wanted.ids.is_empty() {
+            let Letters { letters, later, .. } = self.remote.errand("v1/letters", &wanted).await?;
+            self.shared.store().keep_words(&letters)?;
+            wanted.ids = later;
+        }
+        Ok(())
+    }
+
+    /// Whether the server does not have some letters itself that are wanted.
+    fn waits(&self) -> bool {
+        !self.coming.borrow().is_empty()
     }
 
     pub async fn fetch_file(&self, id: &str) -> Result<PathBuf> {
@@ -338,7 +364,17 @@ impl Following {
             }),
             spawn_local({
                 let (tasks, follower) = it();
-                async move { tasks.keep(FETCH, async || follower.fetch_words().await).await }
+                async move {
+                    let fetch = async || {
+                        let more = follower.fetch_words().await?;
+                        if !more && follower.waits() {
+                            let _ = timeout(COMING, tasks.calls[FETCH].notified()).await;
+                            return Ok(true);
+                        }
+                        Ok(more)
+                    };
+                    tasks.keep(FETCH, fetch).await;
+                }
             }),
         ];
         self.follower = Some(follower);

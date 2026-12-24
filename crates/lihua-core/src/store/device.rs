@@ -16,7 +16,7 @@ use super::{
     files::stays_inside,
     json_or_none,
     mirror::{self, KINDS, Kind, Row},
-    one, search, to_json,
+    one, search, to_json, words,
 };
 use crate::{Error, Event, Problem, Result, now};
 
@@ -60,9 +60,6 @@ CREATE TABLE stale (
   id TEXT NOT NULL,
   PRIMARY KEY (kind, id)
 ) STRICT, WITHOUT ROWID;
-
--- Words are asked for in this order.
-CREATE INDEX messages_by_date ON messages (date);
 ";
 
 /// The most of a queue that goes into one request, in bytes.
@@ -200,6 +197,7 @@ impl Store {
                 }
                 match (kind.name, &changed.now) {
                     ("message", Some(_)) if was.is_none() => _ = to_index.insert(changed.id.clone()),
+                    ("message", Some(_)) => words::look_again(tx, &changed.id)?,
                     ("message", None) => forget_words(tx, &changed.id)?,
                     ("attachment", Some(now)) => {
                         to_index.extend(now.get("message_id").and_then(Value::as_str).map(str::to_owned));
@@ -351,7 +349,7 @@ fn what_is_new(was: Option<&Row>, Changed { kind, id, now }: &Changed) -> Option
     let now = now.as_ref()?;
     let thread_id = || get(now, "thread_id").as_str().map(str::to_owned);
     match &**kind {
-        "message" if was.is_none() && get(now, "announce") == 1 && get(now, "unread") == 1 => {
+        "message" if was.is_none() && get(now, "news") == 2 && get(now, "unread") == 1 => {
             Some(Event::Arrived { thread_id: thread_id()?, message_id: id.clone() })
         }
         "draft" => {

@@ -90,6 +90,9 @@ pub struct Letters {
     pub letters: BTreeMap<String, Words>,
     /// Those that did not fit into one answer.
     pub later: Vec<String>,
+    /// Those of which the server has yet to hear itself what they say.
+    #[serde(default)]
+    pub coming: Vec<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]

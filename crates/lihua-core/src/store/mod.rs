@@ -24,7 +24,7 @@ use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
 
 pub use activity::{Actor, Item, Outcome};
-pub use arrive::Arrived;
+pub use arrive::{Arrived, Letter};
 pub use command::{By, Command};
 pub use device::{Following, Link};
 pub use drafts::{Sending, Write};
@@ -37,7 +37,7 @@ pub use words::Words;
 
 use crate::{Account, Counts, Error, Level, Result, Server, Settings, ids};
 
-const SCHEMA: i64 = 6;
+const SCHEMA: i64 = 7;
 
 /// Whose mail a store holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -301,6 +301,7 @@ fn account(row: &Row) -> rusqlite::Result<Account> {
         server: json_or_none(row, "server")?,
         synced_at: row.get("synced_at")?,
         error: json_or_none(row, "error")?,
+        reaches: row.get("reaches")?,
     })
 }
 

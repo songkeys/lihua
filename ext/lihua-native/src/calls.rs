@@ -151,7 +151,7 @@ enum Request {
     Attach {
         path: PathBuf,
     },
-    /// Fetches the rest of a long message.
+    /// Fetches all of a message of which not everything is here.
     Download {
         message: String,
     },
@@ -236,11 +236,11 @@ pub fn request(request: &str) -> Result<String, String> {
         Request::Tokens => told(lihua_sync::tokens(&here()?)),
         Request::LetAgentIn { name } => told(lihua_sync::let_agent_in(&here()?, &name)),
         Request::Revoke { id } => told(lihua_sync::revoke(&here()?, &id)),
-        Request::FetchFiles { ids } => told(lihua_sync::fetch_files(here()?, &ids)),
+        Request::FetchFiles { ids } => told(lihua_sync::fetch_files(here()?, me, &ids)),
         Request::File { id } => told(lihua_sync::file(here()?, me, &id)),
         Request::SaveFile { id, to } => told(save_file(here()?, &id, &to)),
         Request::Attach { path } => told(Store::open(here()?).and_then(|store| store.attach(&path))),
-        Request::Download { message } => told(lihua_sync::download(here()?, me, &message)),
+        Request::Download { message } => told(lihua_sync::download(here()?, me, &[message])),
         Request::Unsubscribe { message } => told(unsubscribe(here()?, &message)),
         Request::Finish => Ok(finish()),
     };

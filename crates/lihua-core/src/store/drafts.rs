@@ -4,8 +4,8 @@ use rusqlite::{Connection, Row, params};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    Actor, Arrived, By, Store, activity::Batch, agents::check, all, arrive, find_account, json, json_or_none, one,
-    settings, threads::Recipients, to_json,
+    Actor, Arrived, By, Letter, Store, activity::Batch, agents::check, all, arrive, find_account, json, json_or_none,
+    one, settings, threads::Recipients, to_json,
 };
 use crate::{
     Draft, DraftFile, DraftKind, DraftState, Error, Level, Message, Person, Problem, ProblemKind, Result, Role, Verb,
@@ -255,7 +255,7 @@ impl Store {
     /// Files a draft that went out as the message it became.
     pub fn file_draft(&mut self, id: &str, mail: &Incoming) -> Result<Arrived> {
         let draft = self.draft(id)?;
-        let arrived = self.arrive(&draft.account_id, Role::Sent, None, true, false, mail)?;
+        let arrived = self.arrive(&draft.account_id, &Letter { seen: true, ..Letter::new(Role::Sent, mail) })?;
         self.db.execute(
             "UPDATE drafts SET rfc_id = ?2, thread_id = ?3 WHERE id = ?1",
             params![id, mail.rfc_id, arrived.thread_id],

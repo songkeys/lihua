@@ -11,7 +11,7 @@ use imap_proto::{
     AttributeValue, Capability, MailboxDatum, NameAttribute, Outcome, RequestId, Response, ResponseCode, Status,
     rfc4315::UidSetMember,
 };
-use lihua_core::{Endpoint, Security, Server, mime::IDENTITY};
+use lihua_core::{Endpoint, Security, Server, mime::HEADER};
 use tokio::{
     io::AsyncWriteExt,
     time::{sleep, timeout},
@@ -35,6 +35,8 @@ pub struct Imap {
     pub tencent: bool,
     /// The mailbox that is open.
     pub opened: Option<String>,
+    /// How many bytes about messages have come, more or less.
+    pub read: u64,
 }
 
 /// What the server says about a mailbox when it is opened.
@@ -80,6 +82,11 @@ impl Flags {
     fn read(flags: &[Cow<str>]) -> Flags {
         let has = |flag: &str| flags.iter().any(|f| f.eq_ignore_ascii_case(flag));
         Flags { seen: has("\\Seen"), deleted: has("\\Deleted"), draft: has("\\Draft") }
+    }
+
+    /// It is no mail: it only waits to be removed, or was never sent.
+    pub fn hidden(self) -> bool {
+        self.deleted || self.draft
     }
 }
 
@@ -130,7 +137,8 @@ impl Imap {
         let tcp = net::connect(at, machine).await?;
         let stream: Stream = if at.security == Security::Tls { net::secure(tcp, at).await? } else { Box::new(tcp) };
         let (client, host) = (Client::new(stream), at.host.clone());
-        let mut imap = Imap { client, host, sent: 0, capabilities: HashSet::new(), tencent: false, opened: None };
+        let capabilities = HashSet::new();
+        let mut imap = Imap { client, host, sent: 0, capabilities, tencent: false, opened: None, read: 0 };
         imap.welcome(at).await?;
         if at.security == Security::StartTls {
             imap.run("STARTTLS", |_| {})
@@ -310,9 +318,9 @@ impl Imap {
         Ok(opened)
     }
 
-    /// The messages from this number on, with their flags and dates.
-    pub async fn latest(&mut self, from: u32) -> Result<Vec<Fetched>> {
-        self.fetch_from("FETCH", from, "(UID FLAGS INTERNALDATE)", |mail| mail.number).await
+    /// The messages with these numbers, with their flags and dates.
+    pub async fn page(&mut self, from: u32, to: u32) -> Result<Vec<Fetched>> {
+        self.fetch_range("FETCH", from, &to.to_string(), "(UID FLAGS INTERNALDATE)", |mail| mail.number).await
     }
 
     /// The messages from this uid on, with their flags: all of them, or only
@@ -320,19 +328,29 @@ impl Imap {
     /// uid, all of them include the last message of the mailbox.
     pub async fn flags(&mut self, from: u32, since: Option<i64>) -> Result<Vec<Fetched>> {
         let since = since.map(|mod_seq| format!(" (CHANGEDSINCE {mod_seq})")).unwrap_or_default();
-        self.fetch_from("UID FETCH", from, &format!("(UID FLAGS){since}"), |mail| mail.uid).await
+        self.fetch_range("UID FETCH", from, "*", &format!("(UID FLAGS){since}"), |mail| mail.uid).await
     }
 
-    /// Asks about every message from some place on. A server with a limit may
+    /// Which of these messages the server lists.
+    pub async fn listed(&mut self, uids: &[u32]) -> Result<Vec<u32>> {
+        let mut found = vec![];
+        for set in self.sets(uids) {
+            found.extend(self.fetch(&format!("UID FETCH {set} (UID FLAGS)")).await?);
+        }
+        Ok(found.into_iter().map(|mail| mail.uid).collect())
+    }
+
+    /// Asks about every message between two places. A server with a limit may
     /// answer for the newest only, and has to be asked again for the others.
-    async fn fetch_from(
+    async fn fetch_range(
         &mut self,
         command: &str,
         from: u32,
+        to: &str,
         what: &str,
         place: fn(&Fetched) -> u32,
     ) -> Result<Vec<Fetched>> {
-        let mut found = self.fetch(&format!("{command} {from}:* {what}")).await?;
+        let mut found = self.fetch(&format!("{command} {from}:{to} {what}")).await?;
         let mut answers = found.len();
         while self.limit().is_some_and(|limit| answers >= limit as usize)
             && let Some(first) = found.first().map(place).filter(|first| *first > from)
@@ -348,7 +366,7 @@ impl Imap {
     /// What there is to know about messages before they are downloaded.
     pub async fn summaries(&mut self, uids: &[u32]) -> Result<Vec<Fetched>> {
         let labels = if self.is_gmail() { " X-GM-LABELS" } else { "" };
-        let what = format!("UID FLAGS INTERNALDATE RFC822.SIZE{labels} BODY.PEEK[HEADER.FIELDS ({IDENTITY})]");
+        let what = format!("UID FLAGS INTERNALDATE RFC822.SIZE{labels} BODY.PEEK[HEADER.FIELDS ({HEADER})]");
         self.texts(uids, &what).await
     }
 
@@ -396,6 +414,8 @@ impl Imap {
             }
         })
         .await?;
+        let texts = found.iter().filter_map(|mail| mail.text.as_ref());
+        self.read += (texts.map(Vec::len).sum::<usize>() + 100 * found.len()) as u64;
         in_order(&mut found);
         Ok(found)
     }

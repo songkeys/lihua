@@ -81,22 +81,24 @@ fn gmail_may_show_new_mail_in_all_mail_first() {
 #[test]
 fn a_message_gmail_cannot_hand_over_is_asked_for_again() {
     let (mut desk, gmail) = desk("damaged", Service::Gmail);
-    gmail.put(&["INBOX"], &letter("1@pens.example", MEI, "Friday", "Hello"));
-    gmail.put_broken(&letter("2@pens.example", MEI, "Saturday", "Hello"));
-    gmail.put(&["INBOX"], &letter("3@pens.example", MEI, "Sunday", "Hello"));
+    gmail.put_broken(&letter("1@pens.example", MEI, "Thursday", "Hello"));
+    gmail.put(&["INBOX"], &letter("2@pens.example", MEI, "Friday", "Hello"));
+    gmail.put_broken(&letter("3@pens.example", MEI, "Saturday", "Hello"));
+    gmail.put(&["INBOX"], &letter("4@pens.example", MEI, "Sunday", "Hello"));
     desk.start_and_sync();
     assert_eq!((desk.threads().len(), desk.account().error), (2, None));
-    // Another connection finds only that one to ask for.
+    // Another connection finds only those two to ask for.
     desk.stop();
     desk.start_and_sync();
     assert_eq!((desk.threads().len(), desk.account().error), (2, None));
     gmail.mend();
     desk.refresh();
-    desk.until("it is here", |desk| desk.about("Saturday") == Some((Place::Inbox, true, 1)));
+    let here = Some((Place::Inbox, true, 1));
+    desk.until("they are here", |desk| ["Thursday", "Saturday"].iter().all(|it| desk.about(it) == here));
 
     // Refusing everything, the server is in trouble, and the user is told.
     gmail.is_down(true);
-    gmail.put(&["INBOX"], &letter("4@pens.example", MEI, "Monday", "Hello"));
+    gmail.put(&["INBOX"], &letter("5@pens.example", MEI, "Monday", "Hello"));
     desk.until("the user is told", |desk| desk.trouble() == Some(ProblemKind::Refused));
     let said = desk.account().error.unwrap().said.unwrap();
     assert!(said.contains("could not be FETCHed"), "{said}");

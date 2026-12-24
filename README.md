@@ -21,7 +21,7 @@ The name: for decades every Chinese student has written letters for a boy called
 - **Later** brings a letter back on the day you choose, or sooner if someone writes.
 - **Letters that read well.** All mail is set in the same type at a comfortable width. The sender's own layout is one click away; it runs no scripts, and loads pictures from the internet only when you ask.
 - **Writing** with formatting and attachments, now or on Friday at three, and a few seconds to take a sent letter back. An answer leaves from the address its letter came to.
-- **Search** through everything: `from:lin has:file newer_than:30d`.
+- **Search** through everything: `from:lin has:file newer_than:30d`. The mail you already have comes in the background, the newest first.
 - **Keys** for all of it, and ⌘K for what you don't use every day. On a touchpad, two fingers push a letter aside: to the right and it's done, to the left and it comes back later.
 - English and Chinese, light and dark.
 
@@ -35,6 +35,7 @@ What is missing:
 - Windows and Linux. All tests pass on both, the app's own included, but nobody has looked at its windows there yet
 - a download; for now you build it yourself
 - phones
+- folders of your own. Lihua shows the inbox, the archive and what you have sent
 - the official server, for those who don't want to run their own. The app lists it as coming soon
 - moving mail you already have in Lihua to a server. For now you remove the accounts and add them again there
 - opening `mailto:` links from other apps, which [Native Shell](https://nsh.dev), the framework it is built with, does not offer yet

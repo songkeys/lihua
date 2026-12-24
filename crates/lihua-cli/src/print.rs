@@ -133,6 +133,12 @@ pub fn threads(threads: &[Thread], accounts: &[Account], place: bool) -> String 
     if out.is_empty() { "Nothing here.".into() } else { out }
 }
 
+/// How far back all mail is here, as long as there is older mail to come.
+pub fn reach(accounts: &[Account]) -> Option<String> {
+    let at = accounts.iter().filter_map(|account| account.reaches).max()?;
+    Some(dim(format!("Mail from before {} is still being fetched.", written(at, "%Y-%m-%d"))))
+}
+
 /// A letter that has just come.
 pub fn arrival(message: &Message) -> String {
     let code = message.code.as_ref().map(|code| amber(format!("  code {code}"))).unwrap_or_default();

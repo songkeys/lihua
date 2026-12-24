@@ -6,11 +6,12 @@ use std::{
     time::Duration,
 };
 
-use lihua_core::{Account, Event, Problem, mime};
+use lihua_core::{Account, Draft, DraftKind, Event, Held, Problem, mime};
 use tracing::error;
 
 use crate::{
     Shared,
+    download::download,
     net::{Error, Result},
     smtp::{Failure, Smtp},
 };
@@ -55,7 +56,7 @@ pub async fn send_due(shared: &Shared, account: &Account) -> Result<bool> {
             }
         };
         let Some(draft) = take()? else { break };
-        match send(shared, smtp.as_mut(), &draft.id).await {
+        match send(shared, smtp.as_mut(), &draft).await {
             Ok(()) => {
                 // That much is certain, whatever becomes of the copy.
                 shared.store().draft_sent(&draft.id)?;
@@ -77,10 +78,31 @@ async fn connect(shared: &Shared, account: &Account) -> Result<Option<Smtp>> {
     Ok(Some(Smtp::connect(server, &shared.password(account).await?, &shared.machine).await?))
 }
 
-async fn send(shared: &Shared, smtp: Option<&mut Smtp>, draft_id: &str) -> Result<(), Failure> {
-    let mail = shared.store().compose(draft_id).map_err(Error::Store)?;
+/// Fetches the letter that this one answers or forwards, as far as it takes
+/// something from it that is not here.
+async fn take_along(shared: &Shared, draft: &Draft) -> Result<(), Failure> {
+    let Some(id) = &draft.message_id else { return Ok(()) };
+    let first = shared.store().message(id).map_err(Error::Store)?;
+    let goes_on = draft.kind == DraftKind::Forward;
+    let is_here = match goes_on {
+        true => first.held == Held::Whole && first.attachments.iter().all(|file| file.path.is_some()),
+        false => first.held != Held::Nothing,
+    };
+    if is_here {
+        return Ok(());
+    }
+    match download(shared, vec![first]).await.map_err(Failure::from) {
+        // An answer can do without what it quotes.
+        Err(Failure::NotSent(_)) if !goes_on => Ok(()),
+        fetched => fetched,
+    }
+}
+
+async fn send(shared: &Shared, smtp: Option<&mut Smtp>, draft: &Draft) -> Result<(), Failure> {
+    take_along(shared, draft).await?;
+    let mail = shared.store().compose(&draft.id).map_err(Error::Store)?;
     // What goes out is what is filed afterwards.
-    fs::write(shared.store().letter_of(draft_id), &mail.raw).map_err(|error| Error::Store(error.into()))?;
+    fs::write(shared.store().letter_of(&draft.id), &mail.raw).map_err(|error| Error::Store(error.into()))?;
     if let Some(smtp) = smtp {
         smtp.send(&mail).await?;
     }
@@ -94,7 +116,7 @@ fn file(shared: &Shared, account: &Account, draft_id: String) -> bool {
     let ours = account.server.as_ref().is_some_and(|server| !server.keeps_sent);
     let filed = || -> lihua_core::Result<String> {
         let raw = fs::read(shared.store().letter_of(&draft_id))?;
-        let mail = mime::read(&raw, lihua_core::now(), false)
+        let mail = mime::read(&raw, lihua_core::now(), Held::Whole)
             .ok_or_else(|| lihua_core::Error::Refused("it cannot be read".into()))?;
         if ours {
             keep(&folder(shared.store().dir(), &account.id), &mail.id(&account.id), &raw)?;

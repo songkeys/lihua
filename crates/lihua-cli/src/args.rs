@@ -180,7 +180,8 @@ pub enum Command {
     /// Take back a letter that has not left yet
     Unsend { draft: String },
 
-    /// Fetch new mail and send what is due. The app does this by itself while it is open
+    /// Fetch new mail, send what is due, and go on for a moment with old mail that is not here yet. The app does this
+    /// by itself while it is open
     Sync,
     /// Print a line for every new letter, until stopped
     Watch,

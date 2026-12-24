@@ -4,6 +4,7 @@ use std::{
     fs,
     io::{IsTerminal, Read, Write as _},
     path::{Path, PathBuf},
+    slice,
     thread::sleep,
     time::Duration,
 };
@@ -21,6 +22,9 @@ use crate::{
     print,
     session::Session,
 };
+
+/// For how long `sync` goes on with old mail.
+const OLD_MAIL: Duration = Duration::from_secs(30);
 
 pub struct Reply {
     pub text: String,
@@ -131,10 +135,11 @@ pub fn status(session: &Session) -> Result {
             }
             (None, None) => {}
         }
+        lines.extend(print::reach(slice::from_ref(account)).map(|reach| format!("  {reach}")));
         counted.push(json!({
             "id": account.id, "email": account.email, "aliases": account.aliases, "name": account.name, "label": account.label,
             "agentLevel": account.agent_level, "syncedAt": account.synced_at, "error": account.error,
-            "counts": counts,
+            "reaches": account.reaches, "counts": counts,
         }));
     }
     let drafts = session.mine(session.store.drafts()?);
@@ -202,7 +207,13 @@ pub fn search(session: &Session, search: Search) -> Result {
     let account = session.account_id(search.show.account.as_deref())?;
     let words = search.words.join(" ");
     let threads = session.store.search(&session.actor, &words, account.as_deref(), search.show.limit)?;
-    listing(session, &threads, &search.show, true)
+    let mut found = listing(session, &threads, &search.show, true)?;
+    let mut accounts = session.accounts()?;
+    accounts.retain(|it| account.as_ref().is_none_or(|id| it.id == *id));
+    if let Some(reach) = print::reach(&accounts).filter(|_| !search.show.ids) {
+        found.text = format!("{}\n\n{reach}", found.text.trim_end());
+    }
+    Ok(found)
 }
 
 fn listing(session: &Session, threads: &[lihua_core::Thread], show: &Listing, place: bool) -> Result {
@@ -230,15 +241,15 @@ pub fn show(session: &Session, ids: &[String], quotes: bool) -> Result {
     for id in ids {
         let thread = session.thread(id)?;
         let mut messages = session.messages(id)?;
-        let mut cut = None;
-        for message in messages.iter_mut().filter(|message| message.held != Held::Whole) {
-            match lihua_sync::download(session.store.dir(), &session.machine, &message.id) {
-                Ok(()) => *message = session.store.message(&message.id)?,
-                Err(error) => cut = Some(error.to_string()),
-            }
+        let cut = messages.iter().filter(|message| message.held != Held::Whole);
+        let cut: Vec<_> = cut.map(|message| message.id.clone()).collect();
+        let mut why = None;
+        if !cut.is_empty() {
+            why = lihua_sync::download(session.store.dir(), &session.machine, &cut).err().map(|e| e.to_string());
+            messages = session.messages(id)?;
         }
         let drafts = session.mine(session.store.thread_drafts(&thread.id)?);
-        let about = print::Shown { thread: &thread, messages: &messages, drafts: &drafts, cut: cut.as_deref() };
+        let about = print::Shown { thread: &thread, messages: &messages, drafts: &drafts, cut: why.as_deref() };
         texts.push(print::conversation(&about, &accounts, &session.actor, quotes));
         let messages = messages.iter().map(|message| {
             let mut value = json!(message);
@@ -427,7 +438,7 @@ pub fn answer(session: &mut Session, to: &str, all: bool, letter: Letter) -> Res
 pub fn forward(session: &mut Session, id: &str, letter: Letter) -> Result {
     let mut message = session.message(id)?;
     if message.held != Held::Whole {
-        lihua_sync::download(session.store.dir(), &session.machine, &message.id)?;
+        lihua_sync::download(session.store.dir(), &session.machine, slice::from_ref(&message.id))?;
         message = session.store.message(&message.id)?;
     }
     let start = session.store.forward(&message)?;
@@ -546,7 +557,7 @@ fn see_off(session: &Session, id: &str, at: i64) -> Result {
         Ok(())
     };
     waits_until(at)?;
-    let flushed = lihua_sync::flush(session.store.dir(), &session.machine);
+    let flushed = lihua_sync::flush(session.store.dir(), &session.machine, Duration::ZERO);
     if let Ok(false) = flushed {
         // The app is open and does it.
         waits_until(at + 15_000)?;
@@ -579,13 +590,14 @@ pub fn unsend(session: &mut Session, id: &str) -> Result {
 
 fn sync(session: &Session) -> Result {
     session.store.check(&session.actor, Level::Read, None)?;
-    if !lihua_sync::flush(session.store.dir(), &session.machine)? {
+    if !lihua_sync::flush(session.store.dir(), &session.machine, OLD_MAIL)? {
         return reply("Lihua is open and keeps this mailbox in step.", json!({ "arrived": [] }));
     }
     let arrived = session.store.arrived_after(&session.actor, session.last)?;
     let arrived: Vec<_> = arrived.into_iter().map(|(_, message)| message).collect();
     let mut text: Vec<_> = arrived.iter().map(print::arrival).collect();
     text.push(if arrived.is_empty() { "Nothing new.".into() } else { format!("{} new.", arrived.len()) });
+    text.extend(print::reach(&session.accounts()?));
     reply(text.join("\n"), json!({ "arrived": arrived }))
 }
 
@@ -594,7 +606,7 @@ pub fn join(server: &str, code: &str) -> Result {
     let dir = store::data_dir()?;
     lihua_sync::join(&dir, server, code)?;
     let _ = writeln!(anstream::stderr(), "This computer is linked. Fetching your mail…");
-    lihua_sync::flush(&dir, &Machine::Own)?;
+    lihua_sync::flush(&dir, &Machine::Own, Duration::ZERO)?;
     let accounts: Vec<_> = Store::open(&dir)?.accounts()?.into_iter().map(|account| account.email).collect();
     reply(format!("Your mail is here: {}", accounts.join(", ")), json!({ "accounts": accounts }))
 }

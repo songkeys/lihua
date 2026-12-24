@@ -144,8 +144,9 @@ async fn a_device_hears_of_mail_and_answers_it() {
     let (message, after) = phone.wait_for(after, |it| it.kind == "message").await;
     assert_eq!(field(&message, "subject"), "Friday");
     let wanted = Wanted { ids: vec![message.id.clone(), "msg_nowhere".into()], whole: false };
-    let Letters { letters, later } = phone.post("/v1/letters", wanted).await;
-    assert_eq!((letters.len(), &*letters[&message.id].text, later.len()), (1, "Does Friday work?", 0));
+    let Letters { letters, later, coming } = phone.post("/v1/letters", wanted).await;
+    assert_eq!((letters.len(), &*letters[&message.id].text), (1, "Does Friday work?"));
+    assert!(later.is_empty() && coming.is_empty(), "there are no others to be had");
 
     // An answer goes out once its file is there, and only once.
     let file = DraftFile { id: "fil_drawing".into(), name: "drawing.txt".into(), size: 7 };

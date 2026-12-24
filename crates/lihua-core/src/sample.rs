@@ -12,8 +12,8 @@ use mail_builder::{MessageBuilder, headers::raw::Raw};
 use serde_json::Map;
 
 use crate::{
-    Draft, DraftKind, Error, Level, Message, Person, Result, Role, Store, compose, mime,
-    store::{Actor, Change, Command, Outcome, Sending, Write, data_dir},
+    Draft, DraftKind, Error, Held, Level, Message, Person, Result, Role, Store, compose, mime,
+    store::{self, Actor, Change, Command, Outcome, Sending, Write, data_dir},
     when,
 };
 
@@ -164,15 +164,15 @@ impl Sample<'_> {
                 .header("List-Unsubscribe-Post", Raw::new("List-Unsubscribe=One-Click"));
         }
         let raw = message.write_to_vec()?;
-        let mail =
-            mime::read(&raw, self.now, false).ok_or_else(|| Error::Refused("a sample letter is no mail".into()))?;
+        let mail = mime::read(&raw, self.now, Held::Whole)
+            .ok_or_else(|| Error::Refused("a sample letter is no mail".into()))?;
         let (account, role) = match letter.from.1 {
             mine @ (HOME | WORK | SIDE) => (mine, Role::Sent),
             _ => (letter.to[0].1, if letter.done { Role::Archive } else { Role::Inbox }),
         };
         let account = self.store.account(account)?.id;
-        let arrived = self.store.arrive(&account, role, None, letter.read, !letter.stranger, &mail)?;
-        Ok(arrived.thread_id)
+        let letter = store::Letter { seen: letter.read, old: !letter.stranger, ..store::Letter::new(role, &mail) };
+        Ok(self.store.arrive(&account, &letter)?.thread_id)
     }
 
     /// A day from now, as a letter would call it.

@@ -14,8 +14,8 @@ use std::{
 };
 
 use lihua_core::{
-    DraftState, Event, Message, Place, Role, Server, Store, Verb, mime,
-    store::{Actor, Change, Command, Outcome},
+    DraftState, Event, Held, Message, Place, Role, Server, Store, Verb, mime,
+    store::{Actor, Change, Command, Letter, Outcome},
 };
 use lihua_sync::{Engine, Key, Machine, Unsubscribed, flush, unsubscribe};
 use support::{MEI, change, letter, order, plain, post, send, undo_send, unsend};
@@ -24,9 +24,10 @@ use support::{MEI, change, letter, order, plain, post, send, undo_send, unsend};
 fn mailbox(dir: &Path) -> (Store, String, String) {
     let mut store = Store::open(dir).unwrap();
     let account = store.add_account("hua@lihua.example", "Li Hua", "Letters", None).unwrap().id;
-    let mail = mime::read(letter("1@pens.example", MEI, "Friday", "Hello").as_bytes(), lihua_core::now(), false);
-    let thread = store.arrive(&account, Role::Inbox, None, false, true, &mail.unwrap()).unwrap().thread_id;
-    (store, account, thread)
+    let friday = letter("1@pens.example", MEI, "Friday", "Hello");
+    let mail = mime::read(friday.as_bytes(), lihua_core::now(), Held::Whole).unwrap();
+    let arrived = store.arrive(&account, &Letter { old: true, ..Letter::new(Role::Inbox, &mail) }).unwrap();
+    (store, account, arrived.thread_id)
 }
 
 fn later(store: &mut Store, thread: &str) {
@@ -104,12 +105,12 @@ fn a_letter_that_went_out_is_sent_even_if_it_cannot_be_filed() {
     // There is no room for the files of the message it becomes.
     fs::create_dir(&files).unwrap();
     fs::set_permissions(&files, fs::Permissions::from_mode(0o500)).unwrap();
-    flush(dir.path(), &Machine::Own).unwrap();
+    flush(dir.path(), &Machine::Own, Duration::ZERO).unwrap();
     let sent = store.draft(&draft).unwrap();
     assert_eq!((sent.state, sent.error, sent.thread_id), (DraftState::Sent, None, None));
     fs::set_permissions(&files, fs::Permissions::from_mode(0o700)).unwrap();
-    flush(dir.path(), &Machine::Own).unwrap();
-    flush(dir.path(), &Machine::Own).unwrap();
+    flush(dir.path(), &Machine::Own, Duration::ZERO).unwrap();
+    flush(dir.path(), &Machine::Own, Duration::ZERO).unwrap();
     let sent = store.draft(&draft).unwrap();
     let messages = store.messages(&sent.thread_id.unwrap()).unwrap();
     assert_eq!((sent.state, messages.len(), messages[0].attachments.len()), (DraftState::Sent, 1, 1));
@@ -120,7 +121,7 @@ fn one_engine_at_a_time_looks_after_a_store() {
     let dir = tempfile::tempdir().unwrap();
     let (mut store, _, thread) = mailbox(dir.path());
     let (first, said_first) = engine(dir.path());
-    until("the first has the store", || !flush(dir.path(), &Machine::Own).unwrap());
+    until("the first has the store", || !flush(dir.path(), &Machine::Own, Duration::ZERO).unwrap());
     let (_second, said_second) = engine(dir.path());
     later(&mut store, &thread);
     until("it is back in the inbox", || store.thread(&thread).unwrap().place == Place::Inbox);
@@ -140,10 +141,10 @@ fn only_a_real_mailbox_asks_to_be_taken_off_a_list() {
     let page = "https://news.example/out";
     let way = format!("List-Unsubscribe: <{page}>\r\nSubject:");
     let news = letter("1@news.example", "News <news@news.example>", "This week", "Hello").replace("Subject:", &way);
-    let news = mime::read(news.as_bytes(), lihua_core::now(), false).unwrap();
+    let news = mime::read(news.as_bytes(), lihua_core::now(), Held::Whole).unwrap();
     let mut newsletter = |name: &str, server: Option<Server>| -> Message {
         let account = store.add_account(name, "Li Hua", name, server).unwrap().id;
-        let arrived = store.arrive(&account, Role::Inbox, None, false, true, &news).unwrap();
+        let arrived = store.arrive(&account, &Letter::new(Role::Inbox, &news)).unwrap();
         store.message(&arrived.message_id).unwrap()
     };
     let nowhere = plain("127.0.0.1:1".parse().unwrap());

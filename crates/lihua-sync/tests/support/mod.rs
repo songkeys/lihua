@@ -108,7 +108,10 @@ impl Desk {
     pub fn start_and_sync(&mut self) {
         let before = self.account().synced_at;
         self.start();
-        self.until("the first look is over", |desk| desk.account().synced_at > before);
+        self.until("everything has been read", |desk| {
+            let Account { synced_at, reaches, .. } = desk.account();
+            synced_at > before && reaches.is_none()
+        });
     }
 
     pub fn account(&self) -> Account {
@@ -171,7 +174,7 @@ impl Desk {
 
     pub fn threads(&self) -> Vec<Thread> {
         let views = [View::Inbox, View::Later, View::Done, View::Screener, View::Spam, View::Trash];
-        let list = |view| self.store.threads(&Filter { view, limit: 1000, ..Filter::default() }).unwrap();
+        let list = |view| self.store.threads(&Filter { view, limit: 10_000, ..Filter::default() }).unwrap();
         views.into_iter().flat_map(list).collect()
     }
 
@@ -293,6 +296,14 @@ pub fn reply(id: &str, to: &str, from: &str, subject: &str, body: &str) -> Strin
     format!(
         "From: {from}\r\nTo: hua@lihua.example\r\nDate: {date}\r\nMessage-ID: <{id}>\r\n{answers}Subject: {subject}\r\n\r\n{body}\r\n"
     )
+}
+
+/// The same letter, written so many days ago.
+pub fn aged(days: i64, letter: &str) -> String {
+    let (start, rest) = letter.split_once("Date: ").unwrap();
+    let date = jiff::Timestamp::now() - jiff::SignedDuration::from_hours(24 * days);
+    let (date, rest) = (date.strftime("%a, %d %b %Y %H:%M:%S +0000"), rest.split_once("\r\n").unwrap().1);
+    format!("{start}Date: {date}\r\n{rest}")
 }
 
 /// The user's other mail client.

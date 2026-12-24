@@ -142,7 +142,7 @@ original.close: { en: Back to the text, zh: 回到正文 }
 blank: { en: This letter is empty., zh: 这封信没有内容。 }
 blank.pictures: { en: This letter is all pictures., zh: 这封信只有图片。 }
 rest.letter: { en: Fetching this letter…, zh: 正在取回这封信… }
-rest.coming: { en: This is a long one. The rest is on its way…, zh: 这封信很长，正在取回剩下的部分… }
+rest.coming: { en: The rest of this letter is on its way…, zh: 正在取回这封信剩下的部分… }
 rest.again: { en: Try Again, zh: 重试 }
 file.fetching: { en: "Fetching %{name}…", zh: "正在下载 %{name}…" }
 file.open: { en: Open, zh: 打开 }
@@ -246,6 +246,7 @@ did.sort: { en: "%{count} sorted", zh: "归类 %{count} 位发件人" }
 search.placeholder: { en: Search all mail, zh: 搜索全部邮件 }
 search.hint: { en: "Words, names, or from:tom has:file is:unread", zh: "关键词、人名，或 from:tom has:file is:unread" }
 empty.search: { en: Nothing found, zh: 没有找到 }
+search.reach: { en: "Older letters are still coming in. Those from before %{day} may not show up yet.", zh: "更早的邮件还在收取，%{day}之前的可能暂时搜不到。" }
 empty.inbox: { en: Nothing waits for you here, zh: 收件箱空了 }
 empty.later: { en: Nothing put off, zh: 没有推迟的信 }
 empty.done: { en: Nothing done yet, zh: 还没有处理过的信 }
@@ -352,6 +353,7 @@ devices.movingOut: { en: Deleting…, zh: 正在删除… }
 
 account.add…: { en: Add Account…, zh: 添加账户… }
 account.local: { en: "A sample: its letters go nowhere", zh: 示例账户，不会真的收发 }
+account.reaches: { en: "All letters since %{day} are here. Older ones are still coming in.", zh: "%{day}以来的邮件都到了，更早的还在收取。" }
 account.remove: { en: Remove Account, zh: 移除账户 }
 account.remove…: { en: Remove Account…, zh: 移除账户… }
 account.remove.title: { en: "Remove %{email}?", zh: "移除 %{email}？" }
