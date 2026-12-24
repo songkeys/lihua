@@ -1,0 +1,61 @@
+name: Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  engine:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+
+  # Without a server the tests that need one do nothing.
+  server:
+    runs-on: ubuntu-latest
+    services:
+      greenmail:
+        image: greenmail/standalone:2.1.18
+        env:
+          GREENMAIL_OPTS: -Dgreenmail.setup.test.smtp -Dgreenmail.setup.test.imap -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.auth.disabled
+        ports: ["3143:3143", "3025:3025"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p lihua-sync
+        env:
+          LIHUA_TEST_IMAP: 127.0.0.1:3143
+          LIHUA_TEST_SMTP: 127.0.0.1:3025
+
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: native-shell/setup-nsh@v1
+        with:
+          version: v0.11.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            ext/lihua-native
+            .nsh/rust -> ../../target
+      - run: nsh check
+      - run: nsh test
+        env:
+          LIHUA_DATA_DIR: ${{ runner.temp }}/lihua
