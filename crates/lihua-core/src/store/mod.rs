@@ -37,7 +37,7 @@ pub use words::Words;
 
 use crate::{Account, Counts, Error, Level, Result, Server, Settings, ids};
 
-const SCHEMA: i64 = 5;
+const SCHEMA: i64 = 6;
 
 /// Whose mail a store holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -209,7 +209,7 @@ impl Store {
                    (SELECT count(*) FROM drafts WHERE state = 'waiting' AND account_id = ifnull(?1, account_id)) AS waiting,
                    (SELECT count(*) FROM drafts WHERE state IN ('queued', 'sending', 'failed', 'unsure')
                       AND account_id = ifnull(?1, account_id)) AS outbox
-                 FROM threads t WHERE account_id = ifnull(?1, account_id)"
+                 FROM threads t WHERE place IN ('inbox', 'later', 'screener') AND account_id = ifnull(?1, account_id)"
             ),
             [account_id],
             |r| {

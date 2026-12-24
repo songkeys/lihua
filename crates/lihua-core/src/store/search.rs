@@ -4,7 +4,7 @@
 use jiff::{Timestamp, ToSpan, civil::Date, tz::TimeZone};
 use rusqlite::{Connection, params, params_from_iter, types::Value};
 
-use super::{Actor, Store, all, json, threads};
+use super::{Actor, Store, all, json, threads, to_json};
 use crate::{Error, Level, Person, Result, Thread};
 
 /// Puts Chinese, Japanese and Korean characters each on their own, since
@@ -52,11 +52,27 @@ pub(super) fn index(db: &Connection, row: i64) -> Result<()> {
     Ok(())
 }
 
+/// What a conversation, or a message in it, has to be.
+#[derive(Default)]
+struct Conditions {
+    sql: Vec<String>,
+    values: Vec<Value>,
+}
+
+impl Conditions {
+    fn require(&mut self, not: &str, condition: &str, values: impl IntoIterator<Item = Value>) {
+        self.sql.push(format!("{not}({condition})"));
+        self.values.extend(values);
+    }
+}
+
 #[derive(Default)]
 struct Query {
-    words: Vec<String>,
-    conditions: Vec<String>,
-    values: Vec<Value>,
+    /// What has to be in a message, and what may not, as FTS5 reads it.
+    with: Vec<String>,
+    without: Vec<String>,
+    thread: Conditions,
+    message: Conditions,
     place_given: bool,
 }
 
@@ -77,40 +93,37 @@ impl Query {
         Ok(query)
     }
 
-    /// A word matches words that start with it; a phrase matches as it is.
+    /// A word matches words that start with it; a phrase or a single letter
+    /// matches as it is.
     fn word(&mut self, not: &str, column: &str, text: &str) {
         let phrase = spaced(&text.replace('"', " "));
         if phrase.trim().is_empty() {
             return;
         }
-        let star = if text.contains(char::is_whitespace) || !text.ends_with(|c: char| c.is_ascii_alphanumeric()) {
-            ""
-        } else {
-            "*"
-        };
-        self.words.push(format!("{not}{column}\"{}\"{star}", phrase.trim()));
-    }
-
-    fn require(&mut self, not: &str, condition: &str, values: impl IntoIterator<Item = Value>) {
-        self.conditions.push(format!("{not}({condition})"));
-        self.values.extend(values);
+        let begins = text.len() > 1
+            && !text.contains(char::is_whitespace)
+            && text.ends_with(|c: char| c.is_ascii_alphanumeric());
+        let words = if not.is_empty() { &mut self.with } else { &mut self.without };
+        words.push(format!("{column}\"{}\"{}", phrase.trim(), if begins { "*" } else { "" }));
     }
 
     /// Whether `operator` is one; anything else is text with a colon in it.
     fn operator(&mut self, not: &str, operator: &str, value: &str) -> Result<bool> {
         let like = |text: &str| Value::Text(format!("%{}%", text.to_lowercase().replace(['%', '_'], "")));
         match (operator, &*value.to_lowercase()) {
-            ("from", "me") => self.require(not, "m.outgoing", []),
-            ("from", who) => self.require(not, "lower(m.from_name || ' ' || m.from_address) LIKE ?", [like(who)]),
-            ("to" | "cc", "me") => self.require(
+            ("from", "me") => self.message.require(not, "m.outgoing", []),
+            ("from", who) => {
+                self.message.require(not, "lower(m.from_name || ' ' || m.from_address) LIKE ?", [like(who)])
+            }
+            ("to" | "cc", "me") => self.message.require(
                 not,
                 "EXISTS (SELECT 1 FROM own WHERE lower(m.recipients) LIKE '%' || own.address || '%')",
                 [],
             ),
-            ("to" | "cc", who) => self.require(not, "lower(m.recipients) LIKE ?", [like(who)]),
+            ("to" | "cc", who) => self.message.require(not, "lower(m.recipients) LIKE ?", [like(who)]),
             ("subject", _) => self.word(not, "subject : ", value),
             ("account", name) => {
-                self.require(
+                self.thread.require(
                     not,
                     "t.account_id IN (SELECT id FROM accounts WHERE email = ?1 OR lower(label) = ?1 OR id = ?1)"
                         .replace("?1", "?")
@@ -118,27 +131,27 @@ impl Query {
                     [Value::Text(name.into()), Value::Text(name.into()), Value::Text(name.into())],
                 );
             }
-            ("has", "attachment" | "attachments" | "file") => self.require(not, "t.has_attachments", []),
-            ("has", "note") => self.require(not, "t.note IS NOT NULL", []),
-            ("has", "code") => self.require(not, "m.code IS NOT NULL", []),
-            ("is", "unread") => self.require(not, "t.unread", []),
-            ("is", "read") => self.require(not, "NOT t.unread", []),
-            ("is", "pinned" | "starred") => self.require(not, "t.pinned", []),
-            ("is", "muted") => self.require(not, "t.muted", []),
-            ("is", "unanswered") => self.require(not, "t.sent_at IS NULL OR t.sent_at < t.date", []),
+            ("has", "attachment" | "attachments" | "file") => self.thread.require(not, "t.has_attachments", []),
+            ("has", "note") => self.thread.require(not, "t.note IS NOT NULL", []),
+            ("has", "code") => self.message.require(not, "m.code IS NOT NULL", []),
+            ("is", "unread") => self.thread.require(not, "t.unread", []),
+            ("is", "read") => self.thread.require(not, "NOT t.unread", []),
+            ("is", "pinned" | "starred") => self.thread.require(not, "t.pinned", []),
+            ("is", "muted") => self.thread.require(not, "t.muted", []),
+            ("is", "unanswered") => self.thread.require(not, "t.sent_at IS NULL OR t.sent_at < t.date", []),
             ("is", kind @ ("person" | "code" | "notice" | "newsletter")) => {
-                self.require(not, "t.kind = ?", [Value::Text(kind.into())]);
+                self.thread.require(not, "t.kind = ?", [Value::Text(kind.into())]);
             }
             ("in" | "is", "inbox" | "later" | "done" | "screener" | "spam" | "trash") => {
                 self.place_given = true;
-                self.require(not, "t.place = ?", [Value::Text(value.to_lowercase())]);
+                self.thread.require(not, "t.place = ?", [Value::Text(value.to_lowercase())]);
             }
-            ("in", "sent") => self.require(not, "m.outgoing", []),
+            ("in", "sent") => self.message.require(not, "m.outgoing", []),
             ("in", "anywhere" | "all") => self.place_given = true,
-            ("before" | "until", day) => self.require(not, "m.date < ?", [Value::Integer(start_of(day)?)]),
-            ("after" | "since", day) => self.require(not, "m.date >= ?", [Value::Integer(start_of(day)?)]),
-            ("older_than", span) => self.require(not, "m.date < ?", [Value::Integer(ago(span)?)]),
-            ("newer_than", span) => self.require(not, "m.date >= ?", [Value::Integer(ago(span)?)]),
+            ("before" | "until", day) => self.message.require(not, "m.date < ?", [Value::Integer(start_of(day)?)]),
+            ("after" | "since", day) => self.message.require(not, "m.date >= ?", [Value::Integer(start_of(day)?)]),
+            ("older_than", span) => self.message.require(not, "m.date < ?", [Value::Integer(ago(span)?)]),
+            ("newer_than", span) => self.message.require(not, "m.date >= ?", [Value::Integer(ago(span)?)]),
             ("in" | "is" | "has", other) => {
                 return Err(Error::Refused(format!("cannot search for {operator}:{other}")));
             }
@@ -188,43 +201,78 @@ fn ago(span: &str) -> Result<i64> {
     Ok(Timestamp::now().checked_sub(hours.hours()).map_err(|_| refuse())?.as_millisecond())
 }
 
+/// With more messages than this to look at, going through the conversations from
+/// the newest finds enough of them sooner than looking at every message would.
+const MANY: usize = 2_000;
+
 impl Store {
     /// Conversations with a message that matches, newest first. Spam and
     /// trash are left out unless asked for with `in:`.
     pub fn search(&self, actor: &Actor, text: &str, account_id: Option<&str>, limit: u32) -> Result<Vec<Thread>> {
         self.check(actor, Level::Read, account_id)?;
-        let mut query = Query::parse(text)?;
-        if query.words.is_empty() && query.conditions.is_empty() {
+        self.find(actor, text, account_id, limit, MANY)
+    }
+
+    fn find(
+        &self,
+        actor: &Actor,
+        text: &str,
+        account_id: Option<&str>,
+        limit: u32,
+        many: usize,
+    ) -> Result<Vec<Thread>> {
+        const WITH_WORDS: &str = "m.row IN (SELECT rowid FROM search WHERE search MATCH ?)";
+        let Query { with, without, mut thread, mut message, place_given } = Query::parse(text)?;
+        if [&with, &without, &thread.sql, &message.sql].iter().all(|asked| asked.is_empty()) {
             return Ok(vec![]);
         }
-        if !query.place_given {
-            query.require("", "t.place NOT IN ('spam', 'trash')", []);
+        if !place_given {
+            thread.require("", "t.place NOT IN ('spam', 'trash')", []);
         }
         if let Some(id) = account_id {
-            query.require("", "t.account_id = ?", [Value::Text(id.into())]);
+            thread.require("", "t.account_id = ?", [Value::Text(id.into())]);
         }
         if actor.agent().is_some() {
-            query.require("", threads::OPEN_TO_AGENTS, []);
+            thread.require("", threads::OPEN_TO_AGENTS, []);
         }
         // FTS5 has no query of only negatives.
-        let (without, with): (Vec<_>, Vec<_>) = query.words.into_iter().partition(|w| w.starts_with("NOT "));
-        for (words, not) in [(with.join(" AND "), ""), (without.join(" OR ").replace("NOT ", ""), "NOT ")] {
-            if !words.is_empty() {
-                query.conditions.push(format!("m.row {not}IN (SELECT rowid FROM search WHERE search MATCH ?)"));
-                query.values.push(Value::Text(words));
+        if !without.is_empty() {
+            message.require("NOT ", WITH_WORDS, [Value::Text(without.join(" OR "))]);
+        }
+        let mut few = false;
+        if !with.is_empty() {
+            let words = with.join(" AND ");
+            let rows: Vec<i64> = all(
+                &self.db,
+                "SELECT rowid FROM search WHERE search MATCH ? LIMIT ?",
+                params![words, many as i64 + 1],
+                |r| r.get(0),
+            )?;
+            few = rows.len() <= many;
+            if few {
+                message.require("", "m.row IN (SELECT value FROM json_each(?))", [Value::Text(to_json(&rows)?)]);
+            } else {
+                message.require("", WITH_WORDS, [Value::Text(words)]);
             }
         }
-        query.values.push(Value::Integer(limit.into()));
+        if !message.sql.is_empty() {
+            let matches = message.sql.join(" AND ");
+            let has_one = if few {
+                format!("t.id IN (SELECT m.thread_id FROM messages m WHERE {matches})")
+            } else {
+                format!("EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = t.id AND {matches})")
+            };
+            thread.require("", &has_one, message.values);
+        }
+        thread.values.push(Value::Integer(limit.into()));
         all(
             &self.db,
             &format!(
-                "SELECT {} FROM threads t WHERE t.id IN
-                   (SELECT m.thread_id FROM messages m JOIN threads t ON t.id = m.thread_id WHERE {})
-                 ORDER BY t.date DESC LIMIT ?",
+                "SELECT {} FROM threads t WHERE {} ORDER BY t.date DESC LIMIT ?",
                 threads::COLUMNS,
-                query.conditions.join(" AND ")
+                thread.sql.join(" AND ")
             ),
-            params_from_iter(query.values),
+            params_from_iter(thread.values),
             threads::read,
         )
     }
@@ -241,8 +289,25 @@ mod tests {
     }
 
     #[test]
+    fn many_matches_are_found_as_few_are() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(dir.path()).unwrap();
+        crate::sample::fill(&mut store, false).unwrap();
+        for text in
+            ["the", "th -friday", "-the", "is:unread", "has:file the", "in:sent the", "newer_than:7d in:anywhere a"]
+        {
+            let found = |many| {
+                let threads = store.find(&Actor::User, text, None, 100, many).unwrap();
+                threads.into_iter().map(|t| t.subject).collect::<Vec<_>>()
+            };
+            assert_eq!(found(0), found(MANY), "{text}");
+            assert!(!found(0).is_empty(), "{text}");
+        }
+    }
+
+    #[test]
     fn unknown_operators_are_text_and_wrong_values_are_errors() {
-        assert_eq!(Query::parse("re: http://a.example").unwrap().words, ["\"re:\"", "\"http://a.example\"*"]);
+        assert_eq!(Query::parse("re: http://a.example").unwrap().with, ["\"re:\"", "\"http://a.example\"*"]);
         assert!(Query::parse("is:sunny").is_err());
         assert!(Query::parse("before:someday").is_err());
     }

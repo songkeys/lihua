@@ -62,6 +62,10 @@ CREATE TABLE threads (
   code TEXT
 ) STRICT;
 CREATE INDEX threads_by_place ON threads (place, sort_at DESC);
+-- The inbox in its order, and all it takes to count it.
+CREATE INDEX threads_to_count ON threads (place, pinned DESC, sort_at DESC, kind, unread, account_id);
+CREATE INDEX threads_by_date ON threads (date DESC);
+CREATE INDEX threads_sent ON threads (sent_at DESC) WHERE sent_at IS NOT NULL;
 CREATE INDEX threads_by_address ON threads (address);
 
 CREATE TABLE messages (
@@ -236,8 +240,9 @@ CREATE TABLE settings (
   value TEXT NOT NULL
 ) STRICT, WITHOUT ROWID;
 
--- Its rowids are the messages'.
+-- Its rowids are the messages'. A word is looked for while it is being typed,
+-- and its first two letters begin a great many.
 CREATE VIRTUAL TABLE search USING fts5 (
   subject, who, body,
-  content = '', contentless_delete = 1, tokenize = 'unicode61 remove_diacritics 2'
+  content = '', contentless_delete = 1, prefix = '2', tokenize = 'unicode61 remove_diacritics 2'
 );

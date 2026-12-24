@@ -28,6 +28,8 @@ One SQLite database on the user's machine holds the mail. The app, the `lihua` c
 
 **Files go by id.** What is attached to a draft is copied into the store first, so what was attached is what is sent.
 
+**Search is meant for years of mail.** [FTS5](https://www.sqlite.org/fts5.html) keeps an index of all words and one of their first two letters, because the search runs while the user is still typing. A rare word is looked up first and then its conversations. With a common one it is faster to go through the conversations from the newest until there are enough, so that is what happens from 2,000 matches on. In a store of 170,000 letters most searches take less than 50 ms on an M1 Pro; listing every match first took up to three seconds.
+
 **The log.** Every change is written down with who made it, why, and how things were before and after. Undo puts back each part that nobody has changed since.
 
 ## In step with the mail server
