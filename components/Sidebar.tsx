@@ -4,7 +4,6 @@ import { stuck } from "../src/letters";
 import {
   account,
   accounts,
-  agents,
   counts,
   go,
   onlyAccount,
@@ -13,6 +12,7 @@ import {
   query,
   settings,
   unfinished,
+  waiting,
 } from "../src/mail";
 import { openSettings } from "../src/windows";
 import { IconButton } from "../ui/Button";
@@ -122,9 +122,11 @@ export function Sidebar() {
         >
           <Icon name="bot" class={settings().agents ? "tint-agent" : "tint-faint"} />
           <Text class="flex-1 text-sm text-foreground/85">{t("agents")}</Text>
-          <Text class="text-xs text-muted-foreground">
-            {settings().agents ? String(agents().length || "") : t("agents.off")}
-          </Text>
+          <If when={settings().agents} else={<Text class="text-xs text-muted-foreground">{t("agents.off")}</Text>}>
+            <If when={waiting().length}>
+              <Text class="text-xs font-medium text-agent">{waiting().length}</Text>
+            </If>
+          </If>
         </View>
         <IconButton icon="settings" label={t("settings")} shortcut="mod+," onPress={() => openSettings()} />
       </View>
