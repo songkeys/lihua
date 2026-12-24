@@ -18,12 +18,8 @@ use lihua_core::{
     Draft, DraftKind, DraftState, Event, Held, Person, Place, ProblemKind, Store, Thread,
     store::{Actor, Change, Command, Filter, Outcome, Sending, View, Write},
 };
-use lihua_sync::{
-    Engine, Error, Machine, SignIn, Unsubscribed,
-    protocol::{Code, Tokens},
-};
-use reqwest::Method;
-use running::{Device, Mailbox, Running};
+use lihua_sync::{Engine, Error, Machine, SignIn, Unsubscribed, protocol::Code};
+use running::{Mailbox, Running};
 use serde::de::DeserializeOwned;
 use serde_json::json;
 use support::{MEI, PASSWORD, Wire, letter, send};
@@ -59,26 +55,8 @@ impl World {
     /// Another one, which comes in with a code from the first.
     fn another(&self, first: &Computer) -> Computer {
         let dir = TempDir::new().unwrap();
-        lihua_sync::join(dir.path(), &self.at.to_string(), &self.code(first)).unwrap();
+        lihua_sync::join(dir.path(), &self.at.to_string(), &first.code()).unwrap();
         Computer::new(dir)
-    }
-
-    fn code(&self, from: &Computer) -> String {
-        self.runtime.block_on(self.device(from).post::<Code>("/v1/codes", ())).code
-    }
-
-    /// The names of the devices that the server lets in, with their tokens' ids.
-    fn devices(&self, one: &Computer) -> Vec<(String, String)> {
-        let Tokens { tokens } = self.runtime.block_on(self.device(one).get("/v1/tokens"));
-        tokens.into_iter().map(|token| (token.name, token.id)).collect()
-    }
-
-    fn revoke(&self, one: &Computer, token: &str) {
-        self.runtime.block_on(self.device(one).status(Method::DELETE, &format!("/v1/tokens/{token}")));
-    }
-
-    fn device(&self, computer: &Computer) -> Device {
-        Device { at: self.at, token: computer.store.followed().unwrap().unwrap().token }
     }
 }
 
@@ -187,6 +165,17 @@ impl Computer {
     fn account(&self) -> String {
         self.store.accounts().unwrap()[0].id.clone()
     }
+
+    /// What lets another device in.
+    fn code(&self) -> String {
+        lihua_sync::new_code(self.dir()).unwrap().code
+    }
+
+    /// The names of the devices and agents that the server lets in, with their
+    /// tokens' ids.
+    fn tokens(&self) -> Vec<(String, String)> {
+        lihua_sync::tokens(self.dir()).unwrap().into_iter().map(|token| (token.name, token.id)).collect()
+    }
 }
 
 fn act(computer: &Computer, change: Change, subject: &str) -> Command {
@@ -247,7 +236,10 @@ fn computers_keep_up_with_their_server() {
     // Files come when somebody wants them.
     let house = laptop.store.messages(&laptop.thread("The house").unwrap().id).unwrap().remove(0);
     assert_eq!(house.attachments[0].path, None);
-    let file = lihua_sync::file(laptop.dir(), &Machine::Own, &house.attachments[0].id).unwrap();
+    let id = &house.attachments[0].id;
+    lihua_sync::fetch_files(laptop.dir(), std::slice::from_ref(id)).unwrap();
+    let file = laptop.store.file(id).unwrap();
+    assert_eq!(lihua_sync::file(laptop.dir(), &Machine::Own, id).unwrap(), file);
     assert_eq!(fs::read_to_string(file).unwrap().trim_end(), drawing.trim_end());
 }
 
@@ -412,23 +404,23 @@ fn a_computer_comes_and_goes() {
     lihua_sync::flush(desk.dir(), &Machine::Own).unwrap();
 
     // The laptop is lost. What is on it stays there, and goes nowhere.
-    let (name, token) = world.devices(&desk).remove(0);
+    let (name, token) = desk.tokens().remove(0);
     assert_eq!(name, "Laptop");
-    world.revoke(&desk, &token);
+    lihua_sync::revoke(desk.dir(), &token).unwrap();
     laptop.app.as_ref().unwrap().refresh();
     laptop.until("it is let in no more", |it| it.trouble() == Some(ProblemKind::SignedOut));
     let done = act(&laptop, Change::Done, "Friday");
     laptop.order::<Outcome>(done);
     // It is found again, and goes on where it was.
-    lihua_sync::join(laptop.dir(), &wire.at.to_string(), &world.code(&desk)).unwrap();
+    lihua_sync::join(laptop.dir(), &wire.at.to_string(), &desk.code()).unwrap();
     laptop.until("all is well", |it| it.trouble().is_none() && it.store.queued().unwrap().is_empty());
     desk.catch_up();
     assert_eq!(desk.place("Friday"), Some(Place::Done));
-    assert_eq!(world.devices(&desk).len(), 2);
+    assert_eq!(desk.tokens().len(), 2);
 
     // One that has mail of its own, or is open, cannot come, and does not use
     // up the code by trying.
-    let code = world.code(&desk);
+    let code = desk.code();
     let join = |dir: &TempDir| lihua_sync::join(dir.path(), &world.at.to_string(), &code).map_err(|e| e.to_string());
     let alone = TempDir::new().unwrap();
     Store::open(alone.path()).unwrap().add_account("hua@work.example", "Li Hua", "Work", None).unwrap();
@@ -441,7 +433,7 @@ fn a_computer_comes_and_goes() {
     join(&tablet).unwrap();
 
     // It leaves for good, but not while something would be lost by that.
-    let leave = |dir: &Path, anyway| lihua_sync::leave(dir, anyway).map_err(|error| error.to_string());
+    let leave = |dir: &Path, anyway| lihua_sync::leave(dir, anyway, || {}).map_err(|error| error.to_string());
     assert!(leave(laptop.dir(), true).unwrap_err().contains("Lihua is open"));
     laptop.close();
     wire.cut();
@@ -451,9 +443,14 @@ fn a_computer_comes_and_goes() {
     leave(laptop.path(), false).unwrap();
     let left: Vec<_> = fs::read_dir(laptop.path()).unwrap().map(|file| file.unwrap().file_name()).collect();
     assert_eq!(left, ["sync.lock"]);
-    let [_, (_, token)] = &world.devices(&desk)[..] else { panic!("{:?}", world.devices(&desk)) };
-    world.revoke(&desk, token);
+    let [_, (_, token)] = &desk.tokens()[..] else { panic!("{:?}", desk.tokens()) };
+    lihua_sync::revoke(desk.dir(), token).unwrap();
     leave(tablet.path(), false).unwrap();
+    // Whoever moves out is not let in any more, and neither are their agents.
+    lihua_sync::let_agent_in(desk.dir(), "Codex").unwrap();
+    assert_eq!(desk.tokens()[1].0, "codex");
+    lihua_sync::move_out(desk.dir()).unwrap();
+    assert!(lihua_sync::tokens(desk.dir()).is_err());
     // A server that is no more keeps nobody.
     drop(world);
     let desk = desk.put_away();

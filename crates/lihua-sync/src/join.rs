@@ -1,4 +1,5 @@
-//! How a computer comes to follow a server, and how it stops.
+//! How a computer comes to follow a server, whom else it can let in there, and
+//! how it stops.
 
 use std::{fs::File, path::Path, rc::Rc};
 
@@ -9,13 +10,14 @@ use crate::{
     Error, Machine, Result, Shared, block_on,
     follow::Follower,
     own,
-    protocol::{About, Enter, Entered, Join},
+    protocol::{About, Code, Enter, Entered, Join, NewAgent, Token, Tokens},
     remote::Remote,
 };
 
-/// What the server at this address says of itself.
-pub fn about(server: &str) -> Result<About> {
-    block_on(async { guest(server)?.get("v1").await })
+/// The address of a server as it is kept, and what the server says of itself.
+pub fn about(server: &str) -> Result<(String, About)> {
+    let server = guest(server)?;
+    Ok((server.address(), block_on(server.get("v1"))?))
 }
 
 /// Makes the store in `dir` the copy of what somebody has on a server, whom the
@@ -56,14 +58,51 @@ fn alone(dir: &Path) -> Result<File> {
     own(dir)?.ok_or_else(|| Refusal::Refused("Lihua is open; close it first".into()).into())
 }
 
+/// Makes a code that lets another device of the same person in.
+pub fn new_code(dir: &Path) -> Result<Code> {
+    ask(dir, async |server| server.post("v1/codes", &()).await)
+}
+
+/// The devices and agents that the server lets in.
+pub fn tokens(dir: &Path) -> Result<Vec<Token>> {
+    ask(dir, async |server| Ok(server.get::<Tokens>("v1/tokens").await?.tokens))
+}
+
+/// Gives an agent a token of its own: it works on the server then, and needs
+/// none of the devices.
+pub fn let_agent_in(dir: &Path, name: &str) -> Result<String> {
+    let agent = NewAgent { name: name.to_owned() };
+    ask(dir, async |server| Ok(server.post::<Entered>("v1/tokens", &agent).await?.token))
+}
+
+/// Takes the token with this id away from a device or an agent.
+pub fn revoke(dir: &Path, id: &str) -> Result<()> {
+    ask(dir, async |server| server.tell(Method::DELETE, &format!("v1/tokens/{id}")).await)
+}
+
+/// Has the server delete everything it has of somebody. Their devices keep
+/// their copies until they [`leave`].
+pub fn move_out(dir: &Path) -> Result<()> {
+    ask(dir, async |server| server.tell(Method::DELETE, "v1/person").await)
+}
+
+fn ask<T>(dir: &Path, what: impl AsyncFnOnce(&Remote) -> Result<T>) -> Result<T> {
+    let link = Store::open(dir)?.followed()?.ok_or_else(unlinked)?;
+    let server = Remote::new(&link)?;
+    block_on(what(&server))
+}
+
+fn unlinked() -> Refusal {
+    Refusal::Refused("this computer is linked to no server".into())
+}
+
 /// Makes a computer forget its server and all that it has from there. The
 /// server hears first of what was done here, and lets go of this device. With
-/// `anyway` it need not: what it has not heard of is lost then.
-pub fn leave(dir: &Path, anyway: bool) -> Result<()> {
+/// `anyway` it need not: what it has not heard of is lost then. Whoever has
+/// the store open only to read lets go of it in `let_go`, before it is deleted.
+pub fn leave(dir: &Path, anyway: bool, let_go: impl FnOnce()) -> Result<()> {
     let shared = Shared::new(Store::open(dir)?, Machine::Own, |_| {});
-    let Some(follower) = Follower::of(&shared)? else {
-        return Err(Refusal::Refused("this computer is linked to no server".into()).into());
-    };
+    let follower = Follower::of(&shared)?.ok_or_else(unlinked)?;
     let _lock = alone(dir)?;
     let left = block_on(async {
         follower.hand_over().await?;
@@ -77,6 +116,7 @@ pub fn leave(dir: &Path, anyway: bool) -> Result<()> {
         left?;
     }
     drop(follower);
+    let_go();
     let shared = Rc::into_inner(shared).expect("nobody else works with it any more");
     Ok(shared.store.into_inner().erase()?)
 }

@@ -102,11 +102,11 @@ impl Session {
     /// What to know about the mail here when the server it comes from is out of
     /// reach.
     pub fn note(&self) -> Result<Option<String>> {
-        let Some(Following { heard_at, trouble: Some(trouble), .. }) = self.store.following()? else {
+        let Some(Following { heard_at, trouble: Some(trouble), waiting, .. }) = self.store.following()? else {
             return Ok(None);
         };
         let since = heard_at.map(|at| format!(" since {}", print::date(at))).unwrap_or_default();
-        let later = if self.store.queued()?.is_empty() { "" } else { " What was done here is handed over later." };
+        let later = if waiting == 0 { "" } else { " What was done here is handed over later." };
         Ok(Some(format!("The mail here is not up to date{since}: {}.{later}", trouble.text)))
     }
 

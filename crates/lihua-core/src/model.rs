@@ -284,6 +284,8 @@ named! {
         SignedOut = "signedOut",
         /// It takes new people only with an invitation.
         Uninvited = "uninvited",
+        /// The code to come in with is wrong, was used, or is too old.
+        WrongCode = "wrongCode",
         /// Somebody has tried too often to sign in to this mailbox.
         TooOften = "tooOften",
         Other = "other",

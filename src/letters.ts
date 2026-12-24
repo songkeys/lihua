@@ -13,14 +13,16 @@ import {
   TableKit,
 } from "nsh/base";
 import { t } from "nsh/i18n";
-import { complain, toast } from "../ui/Toast";
+import { complain, meanwhile } from "../ui/Toast";
 import { type Draft, type DraftFile, engine, type Message, type Person, type Seen, type Write } from "./native";
 import {
   account,
   accounts,
   attempt,
   conversation,
+  cutOff,
   drafts,
+  following,
   glide,
   load,
   offer,
@@ -32,7 +34,7 @@ import {
   sought,
   thrown,
 } from "./mail";
-import { explain, moment } from "./text";
+import { coming, explain, moment } from "./text";
 
 const fields = ["to", "cc", "bcc"] as const;
 export type Field = (typeof fields)[number];
@@ -282,7 +284,9 @@ export function post(draft: Draft, { at, done }: Sending = {}) {
       write(taken);
     });
   if (at) offer(t("said.scheduled", { time: moment(at, true) }), back);
-  else if (settings().undoSendSeconds) offer(t("said.sending"), back, settings().undoSendSeconds * 1000 - 300);
+  else if (settings().undoSendSeconds) {
+    offer(t(cutOff() ? "draft.offline" : "said.sending"), back, settings().undoSendSeconds * 1000 - 300);
+  }
 }
 
 /** Moves the reply out of the conversation into a window. */
@@ -296,23 +300,37 @@ export function popOut(letter: Letter) {
 /** Whether a draft did not get through and waits for the user. */
 export const stuck = (draft: Draft) => draft.state === "failed" || draft.state === "unsure";
 
-/** Whether it is on its way, or about to be. One that waits for its time or for a connection is not. */
-export const sending = (draft: Draft) =>
-  draft.state === "sending" || (draft.state === "queued" && !draft.error && draft.sendAt! - Date.now() < 60_000);
+const due = (draft: Draft) => draft.state === "queued" && draft.sendAt! - Date.now() < 60_000;
+
+/** Whether it would leave if there were a connection: to the mail server, or first to the one that sends it. */
+export const held = (draft: Draft) =>
+  draft.state === "queued" && (draft.error !== null || (due(draft) && cutOff() && following()!.waiting > 0));
+
+/** Whether it is on its way, or about to be. */
+export const sending = (draft: Draft) => draft.state === "sending" || (due(draft) && !held(draft));
 
 /** Whether it is out of the user's hands. */
 export const sentOff = (draft: Draft) => draft.state === "queued" || draft.state === "sending" || stuck(draft);
 
-/** Before the app quits: keeps what is being written, and does what only waited to be taken back. */
-export async function leave() {
+/** Keeps what is being written, and does what only waited to be taken back. */
+export function tidy() {
   for (const letter of [...replies(), ...letters()]) {
     settle(letter);
     save(letter);
   }
   for (const draft of thrown.values()) forGood(draft);
   load();
-  if (drafts().some(sending)) toast(t("said.leaving"), undefined, 60_000);
-  await engine.finish();
+}
+
+/** Lets go of what is being written, once the mailbox it is in is closed. */
+export const forget = () => batch(() => [replies, letters].forEach((open) => open.set([])));
+
+/** Before the app quits. */
+export async function leave() {
+  tidy();
+  // A server sends by itself, once it has heard of the letter.
+  const word = following() ? "said.handing" : drafts().some(sending) ? "said.leaving" : null;
+  await (word ? meanwhile(t(word), engine.finish()) : engine.finish());
 }
 
 /** Sends what was to leave later. */
@@ -348,10 +366,7 @@ export function answer(all: boolean, to: Message | undefined = last()) {
 export async function forward(message: Message | undefined = conversation()?.messages.at(-1)) {
   if (!message) return;
   try {
-    if (message.held !== "whole") {
-      toast(t("rest.coming"));
-      await engine.download(message.id);
-    }
+    if (message.held !== "whole") await meanwhile(coming(message), engine.download(message.id));
     letters.set([...letters(), letter(engine.forward(message.id))]);
   } catch (error) {
     complain((error as Error).message);

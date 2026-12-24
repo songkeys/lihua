@@ -37,10 +37,22 @@ function hide(id: string) {
 /** Says what was done, with a way back. Returns a function that takes it away. */
 export const toast = (text: string, action?: Said["action"], timeout = 6000) => show({ text, action }, timeout);
 
+/** Says what the user waits for, once that takes longer than a moment. */
+export async function meanwhile<T>(text: string, work: Promise<T>) {
+  let hide: (() => void) | undefined;
+  const late = setTimeout(() => (hide = toast(text, undefined, 3_600_000)), 500);
+  try {
+    return await work;
+  } finally {
+    clearTimeout(late);
+    hide?.();
+  }
+}
+
 /** Says what could not be done. */
 export const complain = (text: string) => show({ text, bad: true }, 8000);
 
-/** Where toasts show; a window beside the main one only shows what went wrong. */
+/** Where toasts show; the window of a letter only shows what went wrong. */
 export function Toaster(props: { class: string; onlyBad?: boolean }) {
   const entries = () => shown().filter((entry) => !props.onlyBad || said.get(entry.id)?.bad);
   return (

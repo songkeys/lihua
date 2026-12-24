@@ -34,6 +34,8 @@ What is missing:
 - Outlook.com and Microsoft 365, which let apps in only through a sign-in page of their own
 - Windows and Linux. All tests pass on both, the app's own included, but nobody has looked at its windows there yet
 - a download; for now you build it yourself
+- phones
+- moving mail you already have in Lihua to a server. For now you remove the accounts and add them again there
 - opening `mailto:` links from other apps, which [Native Shell](https://nsh.dev), the framework it is built with, does not offer yet
 
 ## Try it
@@ -70,9 +72,22 @@ Read, sort and draft is where it starts. Each account can have a lower level of 
 
 These levels keep an honest agent within what you allowed, and keep a letter that talks it into something from doing lasting harm through Lihua. They are not a sandbox: a program that runs as you could read the mail on your disk directly.
 
+## A server of your own
+
+On its own, Lihua gets mail and sends letters while it is open. A server does that with your computer off, keeps all your devices the same, and lets agents work there directly. It comes with the `lihua` command:
+
+```sh
+cargo install --path crates/lihua-cli
+lihua server run    # at 127.0.0.1:8420; the first time it prints an invitation
+```
+
+It speaks plain HTTP, so put something in front of it that speaks HTTPS, such as Caddy or `tailscale serve`. Then add your first account in the app, choose "On a server of your own" and type its address. Settings › Devices links the next device.
+
+This part is new. It has been tried with test mailboxes and on one computer, not yet over the internet.
+
 ## Your mail stays yours
 
-Mail is in a SQLite database on your computer and goes straight between it and your mail server. Passwords are in the system keychain. There is no server of ours in between, no sign-up and no telemetry.
+Mail is in a SQLite database on your computer and goes straight between it and your mail server, with the passwords in the system keychain. If you choose a server, it is there as well, and whoever runs that server can read it. Nothing goes through a server of ours, there is no sign-up and no telemetry.
 
 ## Working on it
 
@@ -84,7 +99,7 @@ LIHUA_DATA_DIR=$(mktemp -d) nsh test       # the app together with its engine
 
 - `crates/lihua-core`: the local store, reading and writing mail, search, and the rules agents work under
 - `crates/lihua-sync`: IMAP, SMTP and the keychain, and following a server
-- `crates/lihua-server`: a server that keeps many people's mail while their devices are off. `lihua join` links a computer to one; the app cannot do that yet
+- `crates/lihua-server`: the server, which looks after many people's mail while their devices are off
 - `crates/lihua-cli`: the `lihua` command, and the MCP server
 - `ext/lihua-native`: the engine as a module the app calls
 - `App.tsx`, `src`, `components`, `windows`, `ui`: the app

@@ -1,10 +1,16 @@
-// Signing in to a mail server: what the window asks for, and what comes of it.
+// Signing in: where the mail is to be kept, what the window asks for, and what
+// comes of it.
 import { computed, signal } from "nsh";
 import { t } from "nsh/i18n";
 import { toast } from "../ui/Toast";
-import { accounts, settled } from "./mail";
-import { type Account, engine, type Provider, type Server } from "./native";
+import { accounts, following, mailbox, settled } from "./mail";
+import { type Account, engine, type Lihua, type Mailbox, type Provider, type Server } from "./native";
 import { signingIn } from "./windows";
+
+/** What the window asks for: where the mail is to be kept, a mailbox, or a code from another device. */
+export type Page = "place" | "account" | "code";
+/** Whether this computer looks after the mail itself, or a Lihua server does. */
+export type Place = "here" | "server";
 
 const blank = (email: string): Server => ({
   username: email,
@@ -15,18 +21,85 @@ const blank = (email: string): Server => ({
 
 /** Everything the window shows, for a new account or for one whose password was refused. */
 export function signInForm(account: Account | null) {
+  /** Nobody has mail here yet, so where it is to be kept is still open. */
+  const first = !account && mailbox() !== "own";
+  const page = signal<Page>(first ? "place" : "account");
+  const place = signal<Place>("here");
+  /** The address of a server as the user typed it, or the link that another device gave them. */
+  const typed = signal("");
+  /** The server that the user comes to with their mailbox. Without one, it is added to what is here. */
+  const keeper = signal<Lihua | null>(null);
+  const invitation = signal("");
+  const code = signal("");
+
   const email = signal(account?.email ?? "");
   const name = signal(account?.name ?? "");
   const password = signal("");
   /** What was found out about an address whose service is not known by its name. */
   const found = signal<{ email: string; provider: Provider | null } | null>(null);
-  /** The server as the user set it; before that the provider's own. */
+  /** The mail server as the user set it; before that the provider's own. */
   const chosen = signal<Server | null>(account?.server ?? null);
   const serverOpen = signal(false);
-  const doing = signal<"looking" | "checking" | null>(null);
-  /** The user is done with the form and waits for what comes of it. */
+
+  const doing = signal<"asking" | "linking" | "looking" | "checking" | null>(null);
+  /** The user is done with a page and waits for what comes of it. */
   const working = signal(false);
   const error = signal<string | null>(null);
+
+  async function attempt(work: () => Promise<void>) {
+    if (working()) return;
+    working.set(true);
+    error.set(null);
+    try {
+      await work();
+    } catch (e) {
+      error.set((e as Error).message);
+    } finally {
+      doing.set(null);
+      working.set(false);
+    }
+  }
+
+  const now = account ? null : following();
+  if (now?.trouble?.kind === "signedOut") {
+    // The server has forgotten this computer, which has to come to it again.
+    keeper.set({ server: now.server, open: true });
+    void engine.about(now.server).then(keeper.set, () => {});
+  }
+
+  function show(next: Page) {
+    error.set(null);
+    page.set(next);
+  }
+  const before = (): Page | null =>
+    page() === "code" ? "account" : page() === "account" && first ? "place" : null;
+
+  function done({ mailbox }: Mailbox) {
+    settled(mailbox);
+    signingIn.set(null);
+  }
+
+  /** Goes on from where the mail is to be kept. A link from another device has the code in it. */
+  const goOn = () =>
+    attempt(async () => {
+      if (place() === "here") {
+        keeper.set(null);
+        return show("account");
+      }
+      const [server, code] = typed().trim().split("#");
+      if (!server) return;
+      doing.set(code ? "linking" : "asking");
+      if (code) return done(await engine.join(server, code));
+      keeper.set(await engine.about(server));
+      show("account");
+    });
+
+  /** Links this computer with the code from another one. */
+  const link = () =>
+    attempt(async () => {
+      doing.set("linking");
+      done(await engine.join(keeper()!.server, code()));
+    });
 
   const address = () => email().trim();
   const complete = () => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address());
@@ -51,45 +124,48 @@ export function signInForm(account: Account | null) {
     while (unknown()) await (finding ??= find(address()).finally(() => (finding = null)));
   }
 
-  async function submit() {
-    if (!ready() || working()) return;
-    if (!account && accounts().some(({ email }) => email === address().toLowerCase()))
-      return error.set(t("signin.here"));
-    working.set(true);
-    error.set(null);
-    try {
+  const submit = () =>
+    attempt(async () => {
+      if (!ready()) return;
+      const here = !account && !keeper() && accounts().some(({ email }) => email === address().toLowerCase());
+      if (here) throw new Error(t("signin.here"));
       await look();
       if (ready()) await signIn();
-    } catch (e) {
-      error.set((e as Error).message);
-    } finally {
-      doing.set(null);
-      working.set(false);
-    }
-  }
+    });
 
   async function signIn() {
     if (!server()) chosen.set(blank(address()));
     if (!server()!.imap.host || !server()!.smtp.host) {
       serverOpen.set(true);
-      return error.set(t("signin.noServer"));
+      throw new Error(t("signin.noServer"));
     }
     doing.set("checking");
-    const { mailbox } = await engine.signIn({
+    const who = {
       id: account?.id ?? null,
       email: address(),
       name: name().trim(),
       // Google shows app passwords in groups of four; the spaces are not part of them.
       password: provider()?.passwordPage ? password().replace(/\s/g, "") : password(),
       server: server()!,
-    });
-    settled(mailbox);
-    signingIn.set(null);
-    toast(t("signin.done", { email: address() }));
+    };
+    const to = keeper();
+    done(await (to ? engine.enter(to.server, who, invitation().trim() || null) : engine.signIn(who)));
+    toast(t("signin.done", { email: who.email }));
   }
 
   return {
     account,
+    first,
+    page,
+    show,
+    before,
+    place,
+    typed,
+    keeper,
+    invitation,
+    code,
+    goOn,
+    link,
     email,
     name,
     password,

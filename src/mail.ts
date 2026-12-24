@@ -3,7 +3,7 @@
 import { batch, computed, LayoutAnimation, signal } from "nsh";
 import { locale } from "nsh";
 import { t } from "nsh/i18n";
-import { complain, toast } from "../ui/Toast";
+import { complain, meanwhile, toast } from "../ui/Toast";
 import {
   type Account,
   type Activity,
@@ -13,6 +13,7 @@ import {
   type Counts,
   type Draft,
   engine,
+  type Following,
   type Happened,
   listen,
   type Mailbox,
@@ -55,6 +56,10 @@ function keep<T extends { id: string }>(old: readonly T[], next: T[]) {
 }
 
 export const mailbox = signal<Mailbox["mailbox"]>(null);
+/** The server that looks after this mail, if it is not this computer itself. */
+export const following = stored<Following | null>(null);
+/** Whether that cannot be heard now, so that what is here may be old. */
+export const cutOff = computed(() => Boolean(following()?.trouble));
 export const page = signal<Page>("inbox");
 /** The one account shown, or all of them. */
 export const account = signal<string | null>(null);
@@ -180,6 +185,7 @@ export function load() {
   batch(() => {
     const text = query()?.trim();
     const shown = page();
+    following.set(engine.following());
     accounts.set(engine.accounts());
     settings.set(engine.settings());
     agents.set(engine.agents());
@@ -208,26 +214,27 @@ export function load() {
   if (asked) answered(asked);
 }
 
-/** When the user asked for new mail, and what takes the word about it away. */
-let asked: { at: number; hide: () => void } | null = null;
+/** The accounts as they were when the user asked for new mail, and what takes the word about it away. */
+let asked: { before: Account[]; hide: () => void } | null = null;
 
 /** The accounts that are not in trouble. The others have their own word in the sidebar. */
-const well = () => accounts().filter(({ error }) => !error);
+const well = () => (cutOff() ? [] : accounts().filter(({ error }) => !error));
 
 /** Looks for new mail now. It comes by itself, but some servers are a minute or two late to say so. */
 export function fetchMail() {
   engine.refresh();
   if (!well().length) return;
   asked?.hide();
-  asked = { at: Date.now(), hide: toast(t("said.fetching"), undefined, 30_000) };
+  asked = { before: accounts(), hide: toast(t("said.fetching"), undefined, 30_000) };
 }
 
-/** Says so once every account has been looked at. */
-function answered({ at, hide }: NonNullable<typeof asked>) {
-  if (well().some(({ syncedAt }) => (syncedAt ?? 0) < at)) return;
+/** Says so once every account has been looked at since. When that was is no use: a server goes by its own clock. */
+function answered({ before, hide }: NonNullable<typeof asked>) {
+  const last = new Map(before.map(({ id, syncedAt }) => [id, syncedAt]));
+  if (well().some(({ id, syncedAt }) => syncedAt === last.get(id))) return;
   asked = null;
   hide();
-  if (well().length === accounts().length) toast(t("said.fetched"), undefined, 2500);
+  if (well().length && well().length === accounts().length) toast(t("said.fetched"), undefined, 2500);
 }
 
 /** Loads the open conversation. */
@@ -514,10 +521,16 @@ function decide(change: "welcome" | "block", them = inHand()) {
 export const welcome = (them?: Thread[]) => decide("welcome", them);
 export const block = (them?: Thread[]) => decide("block", them);
 
-/** Removes an account and its mail from this machine. Without any, the app greets as on its first day. */
-export function removeAccount(id: string) {
+/** Removes an account and its mail. Without any, the app greets as on its first day, unless a server looks after it. */
+export async function removeAccount(id: string) {
   if (account() === id) account.set(null);
-  if (attempt(() => engine.removeAccount(id)) && !accounts().length) settled(engine.closeSample().mailbox);
+  try {
+    await meanwhile(t("said.removing"), engine.removeAccount(id));
+  } catch (error) {
+    return complain((error as Error).message);
+  }
+  load();
+  if (!accounts().length && !following()) settled(engine.closeSample().mailbox);
 }
 
 const happened: ((event: Happened) => void)[] = [];
@@ -529,18 +542,40 @@ export function settled(open: Mailbox["mailbox"]) {
   batch(() => {
     mailbox.set(open);
     account.set(null);
+    if (!open) {
+      following.set(null);
+      accounts.set([]);
+      fetching.set({});
+      unread.set(0);
+    }
     go("inbox");
   });
 }
 
+let closing = false;
+
+/** Shows what there is once the mailbox is closed, or the same one if that does not work. */
+export async function closed(work: Promise<Mailbox>) {
+  closing = true;
+  try {
+    settled((await work).mailbox);
+  } finally {
+    closing = false;
+    load();
+  }
+}
+
 export function start() {
   listen((event) => {
+    // What is still heard of a mailbox that is closed, or about to be, comes too late.
+    if (closing || !mailbox()) return;
     if (event.type === "changed") load();
     else if (event.type === "progress") {
       const { [event.accountId]: _, ...others } = fetching();
       const { done, total } = event;
       fetching.set(done < total ? { ...others, [event.accountId]: { done, total } } : others);
-    } else for (const heard of happened) heard(event);
+    } else if (event.type === "refused") complain(t("said.refused", { why: event.why }));
+    else for (const heard of happened) heard(event);
   });
   settled(engine.open().mailbox);
 }

@@ -5,7 +5,7 @@ import { FileDialog, type MenuItem, openPath, revealPath } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { exists, mkdir, writeFile } from "fs/promises";
 import { fileURLToPath } from "url";
-import { complain, toast } from "../ui/Toast";
+import { complain, meanwhile, toast } from "../ui/Toast";
 import { type Attachment, type DraftFile, engine, type Message } from "./native";
 
 export function copyCode(code: string) {
@@ -21,27 +21,36 @@ async function attempt(work: () => Promise<unknown>) {
   }
 }
 
+type File = Pick<DraftFile, "id" | "name">;
+
+/** Waits for work on a file, which may have to come from the server first. */
+const fetching = <T>({ name }: File, work: Promise<T>) => meanwhile(t("file.fetching", { name }), work);
+
 /** Opens a copy, so that nothing done to it changes the letter. */
-export const openFile = ({ id, name }: DraftFile) =>
+export const openFile = (file: File) =>
   attempt(async () => {
-    const copy = `${process.cacheDir}/opened/${id}/${name}`;
-    if (!(await exists(copy))) engine.saveFile(id, copy);
+    const copy = `${process.cacheDir}/opened/${file.id}/${file.name}`;
+    if (!(await exists(copy))) await fetching(file, engine.saveFile(file.id, copy));
     await openPath(copy);
   });
-
-export const openAttachment = (file: Attachment) => (file.path ? void openFile(file) : complain(t("file.missing")));
 
 /** Opens a picture that stands in a letter, by the address it is shown from. */
 export function openPicture(message: Message, url: string) {
   const file = url.startsWith("file:") && message.attachments.find(({ path }) => path === fileURLToPath(url));
-  if (file) openAttachment(file);
+  if (file) void openFile(file);
 }
 
-const saveFile = (file: Attachment) =>
+const saveFile = (file: File) =>
   attempt(async () => {
     const to = await FileDialog.saveFile({ fileName: file.name });
-    if (to) engine.saveFile(file.id, to);
+    if (to) await fetching(file, engine.saveFile(file.id, to));
   });
+
+const revealFile = (file: File) => attempt(async () => revealPath(await fetching(file, engine.file(file.id))));
+
+/** The pictures of a letter that are not on this computer yet. */
+export const missingPictures = ({ held, attachments }: Message) =>
+  held === "whole" ? attachments.filter(({ inline, mime, path }) => !path && (inline || mime.startsWith("image/"))) : [];
 
 const add = (files: Signal<DraftFile[]>, paths: string[]) =>
   attempt(async () => {
@@ -71,7 +80,7 @@ export async function attachPasted(files: Signal<DraftFile[]>, paste: RichEditor
 }
 
 export const attachmentItems = (file: Attachment): MenuItem[] => [
-  { label: t("file.open"), onSelect: () => openAttachment(file) },
-  { label: t("file.save"), disabled: !file.path, onSelect: () => void saveFile(file) },
-  { label: t("file.reveal"), disabled: !file.path, onSelect: () => void revealPath(file.path!) },
+  { label: t("file.open"), onSelect: () => void openFile(file) },
+  { label: t("file.save"), onSelect: () => void saveFile(file) },
+  { label: t("file.reveal"), onSelect: () => void revealFile(file) },
 ];

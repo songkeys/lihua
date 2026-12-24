@@ -13,7 +13,7 @@ import { leave } from "./src/letters";
 import { mailbox, start } from "./src/mail";
 import { menuBar } from "./src/menus";
 import { loadPrefs } from "./src/prefs";
-import { mainOpen, showMain } from "./src/windows";
+import { inSettings, mainOpen, showMain } from "./src/windows";
 import { Toaster } from "./ui/Toast";
 import { LetterWindows } from "./windows/LetterWindow";
 import { SettingsWindow } from "./windows/SettingsWindow";
@@ -37,7 +37,9 @@ function Main() {
       <LaterPanel asking={asking} />
       <Palette />
       {/* Over the foot of the list, where nothing is written or read, and above what waits there. */}
-      <Toaster class="bottom-[58px] left-[212px] w-[372px] px-3 pb-3" />
+      <If when={!inSettings()}>
+        <Toaster class="bottom-[58px] left-[212px] w-[372px] px-3 pb-3" />
+      </If>
     </View>
   );
 }
@@ -55,6 +57,7 @@ mount(() => {
         title="Lihua"
         open={mainOpen()}
         onOpenChange={(e) => mainOpen.set(e.open)}
+        onFocusChange={(e) => e.focused && inSettings.set(false)}
         defaultSize={{ width: 1240, height: 800 }}
         minSize={{ width: 960, height: 600 }}
         titleBar={{ style: "hidden", height: 52, controlsOffset: { x: 20, y: 19 } }}

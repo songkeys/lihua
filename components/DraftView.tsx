@@ -1,7 +1,7 @@
 import { effect, type JSX, Text, View, type ViewRef } from "nsh";
 import { TextView } from "nsh/base";
 import { t } from "nsh/i18n";
-import { discardDraft, edit, post, sendNow, sending, stuck } from "../src/letters";
+import { discardDraft, edit, held, post, sendNow, sending, stuck } from "../src/letters";
 import { accountOf, sought } from "../src/mail";
 import type { Draft } from "../src/native";
 import { explain, moment, nameOf, spaced } from "../src/text";
@@ -95,7 +95,7 @@ function Standing(props: { draft: Draft }) {
         <>
           <Icon name="clock" class="size-3.5 tint-faint" />
           <Text class="text-xs text-faint">
-            {draft().error ? t("draft.offline") : t("said.scheduled", { time: moment(draft().sendAt!, true) })}
+            {held(draft()) ? t("draft.offline") : t("said.scheduled", { time: moment(draft().sendAt!, true) })}
           </Text>
         </>
       );

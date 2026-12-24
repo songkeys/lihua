@@ -13,14 +13,17 @@ export function showMain() {
 
 export const paletteOpen = signal(false);
 
-export type Section = "general" | "accounts" | "agents" | "shortcuts";
+export type Section = "general" | "accounts" | "devices" | "agents" | "shortcuts";
 export const settingsOpen = signal(false);
 export const section = signal<Section>("general");
+/** Whether the user is in the settings, which may lie over the mail, so that what is said has to be said there. */
+export const inSettings = signal(false);
 
 export function openSettings(at?: Section) {
   batch(() => {
     if (at) section.set(at);
     settingsOpen.set(true);
+    inSettings.set(true);
   });
 }
 

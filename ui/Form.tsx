@@ -56,6 +56,7 @@ export function Field(props: {
   multiline?: boolean;
   large?: boolean;
   disabled?: boolean;
+  readonly?: boolean;
   autoFocus?: boolean;
   onSubmit?: () => void;
   onBlur?: () => void;
@@ -68,11 +69,14 @@ export function Field(props: {
       value={props.value}
       onChange={(e) => props.onChange(e.value)}
       onSubmit={props.onSubmit && (() => props.onSubmit!())}
+      // What comes of it may be that the user has to correct it, so the focus stays.
+      submitBehavior={props.onSubmit && "submit"}
       onBlur={() => props.onBlur?.()}
       placeholder={props.placeholder}
       masked={props.masked}
       multiline={props.multiline}
       disabled={props.disabled}
+      readonly={props.readonly}
       autoFocus={props.autoFocus}
       autoCorrect={false}
       class={`rounded-[8px] border border-input bg-card px-2.5 text-foreground placeholder:text-faint focus:ring-2 focus:ring-ring disabled:opacity-60 ${size()} ${props.class ?? ""}`}

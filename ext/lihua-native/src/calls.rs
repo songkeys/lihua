@@ -2,13 +2,13 @@ use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
 use lihua_core::{
-    Attachment, Message, Problem, Store,
+    Attachment, Message, Problem, ProblemKind, Store,
     body::{self, Document},
     sample,
     store::{self, Actor, Change, Command, Filter, Sweep, View, Whose},
     when,
 };
-use lihua_sync::{Machine, SignIn, Unsubscribed, providers};
+use lihua_sync::{Machine, SignIn, Unsubscribed, protocol::Enter, providers};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -24,6 +24,8 @@ enum Call {
         chinese: bool,
     },
     CloseSample,
+    /// The server this mail is a copy of, and whether it can be heard.
+    Following,
     Accounts,
     Counts {
         account: Option<String>,
@@ -70,11 +72,6 @@ enum Call {
     },
     Agents,
     Settings,
-    /// Copies the file of a letter or a draft to where the user wants it.
-    SaveFile {
-        id: String,
-        to: PathBuf,
-    },
     /// Reads a time as a person writes it.
     When {
         text: String,
@@ -100,6 +97,55 @@ enum Request {
     },
     SignIn {
         account: SignIn,
+    },
+    RemoveAccount {
+        id: String,
+    },
+    /// Asks for a Lihua server at an address, the way somebody types it.
+    About {
+        server: String,
+    },
+    /// Links this computer to a Lihua server, for whoever has the password of a
+    /// mailbox. Somebody new may need an invitation.
+    Enter {
+        server: String,
+        account: SignIn,
+        code: Option<String>,
+    },
+    /// The same with a code from a device that is linked already.
+    Join {
+        server: String,
+        code: String,
+    },
+    /// Unlinks it, and deletes the copy it has.
+    Leave {
+        anyway: bool,
+    },
+    /// The same after the server has deleted everything too.
+    MoveOut,
+    /// Makes a code for another device.
+    NewCode,
+    /// The devices and agents that the server lets in.
+    Tokens,
+    LetAgentIn {
+        name: String,
+    },
+    Revoke {
+        id: String,
+    },
+    /// Fetches the files among these that only the server has yet.
+    FetchFiles {
+        ids: Vec<String>,
+    },
+    /// Where the file of a letter or a draft is, after fetching it if it was not
+    /// here.
+    File {
+        id: String,
+    },
+    /// Copies such a file to where the user wants it.
+    SaveFile {
+        id: String,
+        to: PathBuf,
     },
     /// Copies a file into the store, for a draft to take along.
     Attach {
@@ -171,16 +217,31 @@ pub fn call(request: &str) -> Result<String, String> {
 pub fn request(request: &str) -> Result<String, String> {
     // Its own store: the one that is open answers the app meanwhile.
     let here = || OPEN.lock().unwrap().as_ref().map(|open| open.store.dir().to_owned()).ok_or("no mailbox is open");
+    let me = &Machine::Own;
     let answer = match serde_json::from_str(request).map_err(|e| format!("bad request: {e}"))? {
         Request::FindServer { email } => Ok(json!(providers::guess(&email))),
         Request::SignIn { account } => sign_in(&account),
-        Request::Attach { path } => {
-            Store::open(here()?).and_then(|store| store.attach(&path)).map(|file| json!(file)).map_err(problem)
+        Request::RemoveAccount { id } => told(remove_account(&here()?, &id)),
+        Request::About { server } => {
+            told(lihua_sync::about(&server).map(|(server, about)| json!({ "server": server, "open": about.open })))
         }
-        Request::Download { message } => {
-            lihua_sync::download(here()?, &Machine::Own, &message).map(Value::from).map_err(problem)
+        Request::Enter { server, account, code } => enter(&server, account, code),
+        Request::Join { server, code } => moved(|dir| lihua_sync::join(dir, &server, &code)),
+        Request::Leave { anyway } => leave(&here()?, anyway),
+        Request::MoveOut => {
+            let dir = here()?;
+            lihua_sync::move_out(&dir).map_err(problem).and_then(|()| leave(&dir, true))
         }
-        Request::Unsubscribe { message } => unsubscribe(here()?, &message).map_err(problem),
+        Request::NewCode => told(lihua_sync::new_code(&here()?)),
+        Request::Tokens => told(lihua_sync::tokens(&here()?)),
+        Request::LetAgentIn { name } => told(lihua_sync::let_agent_in(&here()?, &name)),
+        Request::Revoke { id } => told(lihua_sync::revoke(&here()?, &id)),
+        Request::FetchFiles { ids } => told(lihua_sync::fetch_files(here()?, &ids)),
+        Request::File { id } => told(lihua_sync::file(here()?, me, &id)),
+        Request::SaveFile { id, to } => told(save_file(here()?, &id, &to)),
+        Request::Attach { path } => told(Store::open(here()?).and_then(|store| store.attach(&path))),
+        Request::Download { message } => told(lihua_sync::download(here()?, me, &message)),
+        Request::Unsubscribe { message } => told(unsubscribe(here()?, &message)),
         Request::Finish => Ok(finish()),
     };
     let answer = answer.map_or_else(|problem| json!({ "problem": problem }), |answer| json!({ "answer": answer }));
@@ -191,6 +252,19 @@ pub fn request(request: &str) -> Result<String, String> {
 fn sign_in(new: &SignIn) -> Result<Value, Problem> {
     let dir = store::data_dir().map_err(problem)?;
     lihua_sync::sign_in(&mut Store::open(&dir).map_err(problem)?, &Machine::Own, new)?;
+    moved(|_| Ok(()))
+}
+
+fn enter(server: &str, account: SignIn, code: Option<String>) -> Result<Value, Problem> {
+    let SignIn { email, name, password, server: at, .. } = account;
+    let with = Enter { email, name, password, server: Some(at), code, device: lihua_sync::device() };
+    moved(|dir| lihua_sync::enter(dir, server, &with))
+}
+
+/// Has mail of the user's own come here, and shows it.
+fn moved(come: impl FnOnce(&Path) -> lihua_sync::Result<()>) -> Result<Value, Problem> {
+    let dir = store::data_dir().map_err(problem)?;
+    come(&dir).map_err(problem)?;
     let open = OPEN.lock().unwrap().as_ref().filter(|open| open.store.dir() == dir).map(|open| open.engine.refresh());
     if open.is_none() {
         crate::open(&dir).map_err(problem)?;
@@ -198,6 +272,29 @@ fn sign_in(new: &SignIn) -> Result<Value, Problem> {
         let _ = std::fs::remove_dir_all(dir.join("sample"));
     }
     Ok(json!({ "mailbox": Whose::Own }))
+}
+
+/// Unlinks this computer. What is here can be read until that is done, and
+/// stays if it does not work.
+fn leave(dir: &Path, anyway: bool) -> Result<Value, Problem> {
+    finish();
+    let left = lihua_sync::leave(dir, anyway, || *OPEN.lock().unwrap() = None);
+    let mailbox = open().map_err(|text| Problem { kind: ProblemKind::Other, host: None, said: None, text });
+    left.map_err(problem).and(mailbox)
+}
+
+fn remove_account(dir: &Path, id: &str) -> lihua_sync::Result<()> {
+    lihua_sync::remove_account(&mut Store::open(dir)?, &Machine::Own, id)
+}
+
+/// Copies a file with what the system knows about it, which is that it came by mail.
+fn save_file(dir: PathBuf, id: &str, to: &Path) -> lihua_sync::Result<()> {
+    let from = lihua_sync::file(dir, &Machine::Own, id)?;
+    if let Some(folder) = to.parent() {
+        std::fs::create_dir_all(folder).map_err(lihua_core::Error::from)?;
+    }
+    std::fs::copy(from, to).map_err(lihua_core::Error::from)?;
+    Ok(())
 }
 
 fn unsubscribe(dir: PathBuf, id: &str) -> lihua_sync::Result<Value> {
@@ -251,6 +348,7 @@ fn answer(store: &mut Store, call: Call) -> Answer {
         | Call::Provider { .. }
         | Call::Command
         | Call::InstallCommand => unreachable!("answered before"),
+        Call::Following => json(store.following()),
         Call::Accounts => json(store.accounts()),
         Call::Counts { account } => json(store.counts(account.as_deref())),
         Call::Threads(page) => json(store.threads(&Filter {
@@ -265,10 +363,10 @@ fn answer(store: &mut Store, call: Call) -> Answer {
         Call::Search { text, account, limit } => json(store.search(me, &text, account.as_deref(), limit)),
         Call::Thread { id } => thread(store, &id),
         Call::Original { message, images } => original(store, &message, images),
-        Call::Order { command } => order(store, command),
+        Call::Order { command } => json(store.order::<Value>(me, command)),
         Call::Sweep { what, account } => {
             let threads = store.sweep(what, account.as_deref()).map_err(text)?;
-            order(store, Command::Act { change: Change::Done, threads, reason: None })
+            json(store.order::<Value>(me, Command::Act { change: Change::Done, threads, reason: None }))
         }
         Call::Contacts { text } => json(store.contacts(&text, 6)),
         Call::Drafts => json(store.drafts()),
@@ -278,28 +376,9 @@ fn answer(store: &mut Store, call: Call) -> Answer {
         Call::Activity { agents, limit } => json(store.activity(agents, limit)),
         Call::Agents => json(store.agents()),
         Call::Settings => json(store.settings()),
-        Call::SaveFile { id, to } => json(save_file(store, &id, &to)),
         Call::When { text } => json(when::parse(&text, lihua_core::now())),
         Call::Refresh => Ok(Value::Null),
     }
-}
-
-/// Does what the user wants done.
-fn order(store: &mut Store, command: Command) -> Answer {
-    if let Command::RemoveAccount { id } = &command {
-        return lihua_sync::remove_account(store, &Machine::Own, id).map(Value::from).map_err(text);
-    }
-    json(store.order::<Value>(&Actor::User, command))
-}
-
-/// Copies a file with what the system knows about it, which is that it came by mail.
-fn save_file(store: &Store, id: &str, to: &Path) -> lihua_core::Result<()> {
-    let from = store.file(id)?;
-    if let Some(folder) = to.parent() {
-        std::fs::create_dir_all(folder)?;
-    }
-    std::fs::copy(from, to)?;
-    Ok(())
 }
 
 /// A conversation with everything the reader shows about it.
@@ -368,4 +447,8 @@ fn text(error: impl std::fmt::Display) -> String {
 
 fn problem(error: impl Into<lihua_sync::Error>) -> Problem {
     Problem::from(&error.into())
+}
+
+fn told<T: Serialize>(result: Result<T, impl Into<lihua_sync::Error>>) -> Result<Value, Problem> {
+    Ok(json!(result.map_err(problem)?))
 }

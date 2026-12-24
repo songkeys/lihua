@@ -603,7 +603,7 @@ pub fn leave(actor: &Actor, anyway: bool) -> Result {
     if *actor != Actor::User {
         return refuse("only the user can do this");
     }
-    lihua_sync::leave(&store::data_dir()?, anyway).or_else(|error| match error {
+    lihua_sync::leave(&store::data_dir()?, anyway, || {}).or_else(|error| match error {
         lihua_sync::Error::Store(_) => Err(error),
         _ => {
             refuse(format!("{error}. With --anyway it goes without the server, and what that has not heard of is lost"))

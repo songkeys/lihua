@@ -68,7 +68,7 @@ Whatever is done often has a key, and one command is one function: the button, t
 
 ## Components
 
-`ui/` is the app's own layer over `nsh/base`; screens use it and never style a button themselves. `components/` are the parts of the main window, `windows/` the other windows. State and commands are in `src/`, without any drawing.
+`ui/` is the app's own layer over `nsh/base`; screens use it and never style a button themselves. `components/` are the parts of the main window, `windows/` the other windows. State and commands are in `src/`, without any drawing. A control that `nsh/base` has is not made again: tabs, radios, a code in cells or a progress bar bring their keys, their focus and what screen readers say, and only get their looks here.
 
 - One primary button on a surface. Everything next to it is plain or quiet.
 - An icon alone always has a label, which is its tooltip and its accessible name.

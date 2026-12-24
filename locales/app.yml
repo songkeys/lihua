@@ -7,6 +7,7 @@ unread: { en: Unread, zh: 未读 }
 undo: { en: Undo, zh: 撤销 }
 close: { en: Close, zh: 收起 }
 cancel: { en: Cancel, zh: 取消 }
+back: { en: Back, zh: 返回 }
 search: { en: Search, zh: 搜索 }
 compose: { en: New letter, zh: 写信 }
 fetch: { en: Get new mail, zh: 收取新邮件 }
@@ -35,6 +36,8 @@ time.tomorrow: { en: Tomorrow, zh: 明天 }
 time.someday: { en: Someday, zh: 有空再说 }
 
 status.sample: { en: These letters are a sample. Try anything you like, zh: 这些信是示例，随便试 }
+status.empty: { en: No account yet, zh: 还没有账户 }
+status.cutOff: { en: "No connection. This is your mail as of %{time}. What you do now gets to the server later.", zh: "连不上服务器。这是%{time} 的邮件，你现在做的改动等连上再同步。" }
 status.offline: { en: "No connection to %{host}. Lihua keeps trying.", zh: "连不上 %{host}，Lihua 会一直重试。" }
 status.again: { en: Try Now, zh: 现在重试 }
 status.fetching: { en: Fetching your mail…, zh: 正在收取邮件… }
@@ -90,9 +93,13 @@ said.block: { en: "%{name} is blocked", zh: "不再收 %{name} 的信" }
 said.fetching: { en: Looking for new mail…, zh: 正在查收… }
 said.fetched: { en: Up to date, zh: 已是最新 }
 said.copied: { en: "Copied %{code}", zh: "已复制 %{code}" }
+said.copied.quietly: { en: Copied, zh: 已复制 }
 said.unsubscribed: { en: "%{name} will stop writing", zh: "已退订 %{name}" }
 said.sending: { en: Sending…, zh: 正在发出… }
 said.leaving: { en: "Sending, then quitting…", zh: 发完就退出… }
+said.handing: { en: "Telling your server, then quitting…", zh: 和服务器同步完就退出… }
+said.refused: { en: "Your server did not do that: %{why}", zh: "服务器没有照做：%{why}" }
+said.removing: { en: Removing the account…, zh: 正在移除账户… }
 said.scheduled: { en: "Leaves %{time}", zh: "%{time} 发出" }
 said.discarded: { en: Letter discarded, zh: 已丢弃这封信 }
 said.declined: { en: "Sent back to %{agent}", zh: "已退回给 %{agent}" }
@@ -100,6 +107,7 @@ said.declined: { en: "Sent back to %{agent}", zh: "已退回给 %{agent}" }
 later.title: { en: Bring it back, zh: 什么时候再看 }
 later.send: { en: Send it, zh: 什么时候发出 }
 later.send.note: { en: "If Lihua is closed then, it goes out next time you open it", zh: 到时 Lihua 没开着的话，下次打开时寄出 }
+later.send.note.server: { en: "It goes out on time, with this computer off as well", zh: 这台电脑关着也会按时寄出 }
 later.back: { en: "back %{time}", zh: "%{time} 回来" }
 later.today: { en: Later today, zh: 晚些时候 }
 later.evening: { en: This evening, zh: 今晚 }
@@ -125,7 +133,7 @@ letter.second: { en: "Now it’s my turn to look after yours. Give me your mailb
 letter.closing: { en: "Yours,", zh: "　　此致\n敬礼！" }
 letter.signature: { en: Li Hua, zh: 李华 }
 letter.look: { en: Look around first, zh: 先随便看看 }
-letter.note: { en: "Your mail stays on this computer. It goes straight to and from your mail server.", zh: 邮件只存在这台电脑上，直接和你的邮箱服务器收发。 }
+letter.note: { en: "Your mail stays on this computer, or on a server of your own.", zh: 邮件只存在这台电脑上，或者放在你自己的服务器上。 }
 
 history: { en: Earlier mail quoted below, zh: 引用的往来 }
 original.from: { en: "As %{name} laid it out", zh: "%{name} 的原始排版" }
@@ -133,9 +141,10 @@ original.pictures: { en: Load pictures, zh: 加载图片 }
 original.close: { en: Back to the text, zh: 回到正文 }
 blank: { en: This letter is empty., zh: 这封信没有内容。 }
 blank.pictures: { en: This letter is all pictures., zh: 这封信只有图片。 }
+rest.letter: { en: Fetching this letter…, zh: 正在取回这封信… }
 rest.coming: { en: This is a long one. The rest is on its way…, zh: 这封信很长，正在取回剩下的部分… }
 rest.again: { en: Try Again, zh: 重试 }
-file.missing: { en: This file is not here yet, zh: 这个附件还没下载下来 }
+file.fetching: { en: "Fetching %{name}…", zh: "正在下载 %{name}…" }
 file.open: { en: Open, zh: 打开 }
 file.save: { en: Save As…, zh: 存储为… }
 file.reveal: { en: Show in Finder, zh: 在访达中显示 }
@@ -248,6 +257,7 @@ empty.trash: { en: The trash is empty, zh: 废纸篓是空的 }
 
 settings.general: { en: General, zh: 通用 }
 settings.accounts: { en: Accounts, zh: 账户 }
+settings.devices: { en: Devices, zh: 设备 }
 settings.agents: { en: Agents, zh: Agent }
 settings.shortcuts: { en: Shortcuts, zh: 快捷键 }
 settings.system: { en: Same as the system, zh: 跟随系统 }
@@ -257,6 +267,7 @@ settings.dark: { en: Dark, zh: 深色 }
 settings.language: { en: Language, zh: 语言 }
 settings.login: { en: Open at login, zh: 登录时打开 }
 settings.login.note: { en: Letters leave and come back on time only while Lihua is open, zh: Lihua 开着，信才能按时寄出、按时回来 }
+settings.login.note.server: { en: So that you hear of new mail, zh: 开着才能收到新邮件通知 }
 settings.off: { en: "Off", zh: 关闭 }
 settings.seconds: { en: "%{count} seconds", zh: "%{count} 秒" }
 settings.undoSend: { en: Take back a sent letter, zh: 发出后可撤回 }
@@ -279,6 +290,7 @@ level.send.note: { en: They can also send to people you have written to from the
 
 agents.on: { en: Let agents work with this mail, zh: 允许 Agent 使用这个邮箱 }
 agents.on.note: { en: "Through the lihua command, on this computer only", zh: 只在这台电脑上，通过 lihua 命令 }
+agents.on.note.server: { en: "Through the lihua command, or directly on your server", zh: 通过 lihua 命令，或者直接在你的服务器上 }
 agents.level: { en: What they may do, zh: 允许做什么 }
 agents.known: { en: Agents seen here, zh: 来过的 Agent }
 agents.seen: { en: "%{ago}, changes this week: %{count}", zh: "%{ago}来过，本周改动 %{count} 次" }
@@ -291,13 +303,60 @@ agents.install: { en: Install, zh: 安装 }
 agents.installed: { en: Installed, zh: 已安装 }
 agents.skill: { en: "Claude Code, Codex and others", zh: Claude Code、Codex 等 }
 agents.mcp: { en: Over MCP, zh: 通过 MCP }
+agents.direct: { en: Directly on the server, zh: 直接连服务器 }
+agents.direct.note: { en: "With a token an agent can work on %{host} from anywhere, with all your devices off. The rules above hold there too.", zh: "Agent 有了令牌，在哪儿都能直接使用 %{host}，你的设备都关着也行。上面的权限设置同样有效。" }
+agents.direct.new: { en: New token, zh: 新令牌 }
+agents.direct.name: { en: Name of the agent, zh: Agent 的名字 }
+agents.direct.make: { en: Make, zh: 生成 }
+agents.direct.address: { en: MCP address, zh: MCP 地址 }
+agents.direct.token: { en: Token, zh: 令牌 }
+agents.direct.made: { en: "Token for %{name}", zh: "%{name} 的令牌" }
+agents.direct.once: { en: "The token is shown only now. Whoever has it can use your mail as this agent.", zh: 令牌只显示这一次。谁拿到它，谁就能以这个 Agent 的身份使用你的邮箱。 }
+agents.direct.remove.title: { en: "Take the token away from %{name}?", zh: "收回 %{name} 的令牌？" }
+agents.direct.remove.note: { en: It can no longer work with your mail on the server., zh: 它就不能再使用服务器上的邮件了。 }
+
+devices.alone: { en: Only this computer, zh: 只有这台电脑 }
+devices.alone.note: { en: "Your mail is kept here, and comes and goes while Lihua is open", zh: 邮件放在这里，Lihua 开着的时候才收发 }
+devices.alone.how: { en: "On a server of your own, mail comes and goes with this computer off as well, and other devices can show it too. To use one, remove your accounts here, add them again, and choose the server when you are asked.", zh: 放到自己的服务器上，电脑关着也照样收发，别的设备也能看到同样的邮件。要换过去，先移除这里的账户，再重新添加，添加时选“自己的服务器上”。 }
+devices.connected: { en: Connected, zh: 已连接 }
+devices.linked: { en: Linked devices, zh: 已连接的设备 }
+devices.this: { en: This computer, zh: 这台电脑 }
+devices.unused: { en: Not used yet, zh: 还没用过 }
+devices.recent: { en: Used within the last hour, zh: 一小时内用过 }
+devices.used: { en: "Last used %{ago}", zh: "%{ago}用过" }
+devices.another…: { en: Link Another Device…, zh: 连接另一台设备… }
+devices.another: { en: Link another device, zh: 连接另一台设备 }
+devices.another.how: { en: "On the other device, add an account and choose a server of your own. Paste the link there as the address, or type the address and then this code.", zh: 在另一台设备上添加账户，选“自己的服务器上”，把链接粘贴到服务器地址里；也可以输入地址，再输入这个配对码。 }
+devices.code.note: { en: "Good for one device, until %{time}", zh: "只能用一次，%{time} 前有效" }
+devices.copyLink: { en: Copy Link, zh: 拷贝链接 }
+devices.remove: { en: Remove, zh: 移除 }
+devices.remove…: { en: Remove…, zh: 移除… }
+devices.remove.title: { en: "Remove %{name}?", zh: "移除 %{name}？" }
+devices.remove.note: { en: It gets nothing new from the server. The mail that is on it already stays there until it is unlinked., zh: 它不能再从服务器取到新内容。已经在那台设备上的邮件，要在那边解除连接才会删除。 }
+devices.unlink: { en: Unlink, zh: 解除连接 }
+devices.unlink…: { en: Unlink…, zh: 解除连接… }
+devices.unlink.title: { en: "Unlink this computer from %{host}?", zh: "解除这台电脑和 %{host} 的连接？" }
+devices.unlink.note: { en: Your mail is deleted from this computer. The server keeps it and goes on looking after it., zh: 这台电脑上的邮件会删除。服务器上的还在，照常收发。 }
+devices.unlinking: { en: Unlinking…, zh: 正在解除连接… }
+devices.unlink.still: { en: Unlink this computer anyway?, zh: 仍然解除连接？ }
+devices.unlink.anyway: { en: Unlink Anyway, zh: 仍然解除 }
+devices.unlink.lost: { en: "The server has not heard of everything you did here yet. Changes that would be lost: %{count}.", zh: "有 %{count} 项改动还没同步到服务器，现在解除就没有了。" }
+devices.unlink.unheard: { en: This computer stays on the list there until you remove it from another device., zh: 这台电脑会留在服务器的设备列表里，之后可以从别的设备上移除。 }
+devices.moveOut: { en: Everything on the server, zh: 服务器上的全部内容 }
+devices.moveOut.note: { en: "Accounts, mail, drafts and settings, for all your devices", zh: 账户、邮件、草稿和设置，所有设备共用 }
+devices.moveOut…: { en: Delete…, zh: 删除… }
+devices.moveOut.title: { en: "Delete everything on %{host}?", zh: "删除 %{host} 上的全部内容？" }
+devices.moveOut.text: { en: "%{host} deletes your accounts, mail, drafts and settings, and this computer is unlinked. What is in the mailboxes themselves stays there. Other devices keep their copies until you unlink them too.", zh: "%{host} 会删除你的账户、邮件、草稿和设置，这台电脑也会解除连接。邮箱里的邮件不受影响。别的设备上的副本，要在那边解除连接才会删除。" }
+devices.moveOut.yes: { en: Delete Everything, zh: 全部删除 }
+devices.movingOut: { en: Deleting…, zh: 正在删除… }
 
 account.add…: { en: Add Account…, zh: 添加账户… }
 account.local: { en: "A sample: its letters go nowhere", zh: 示例账户，不会真的收发 }
 account.remove: { en: Remove Account, zh: 移除账户 }
 account.remove…: { en: Remove Account…, zh: 移除账户… }
 account.remove.title: { en: "Remove %{email}?", zh: "移除 %{email}？" }
-account.remove.note: { en: Its mail and drafts are deleted from this computer. What is on the server stays there., zh: 它的邮件和草稿会从这台电脑上删除，服务器上的邮件不受影响。 }
+account.remove.note: { en: Its mail and drafts are deleted from this computer. What is in the mailbox itself stays there., zh: 它的邮件和草稿会从这台电脑上删除，邮箱里的邮件不受影响。 }
+account.remove.note.server: { en: "Its mail and drafts are deleted from %{host} and from all your devices. What is in the mailbox itself stays there.", zh: "它的邮件和草稿会从 %{host} 和你的所有设备上删除，邮箱里的邮件不受影响。" }
 account.label: { en: Label, zh: 显示名称 }
 account.name: { en: Your name on letters, zh: 信上的署名 }
 account.aliases: { en: Other addresses, zh: 其他地址 }
@@ -309,7 +368,24 @@ account.agents: { en: Limit for agents, zh: Agent 权限上限 }
 account.agents.note: { en: The most they may do with this account, zh: 对这个账户，最多到这一步 }
 account.agents.none: { en: No extra limit, zh: 不另设限制 }
 
+place.here: { en: On this computer, zh: 这台电脑上 }
+place.here.note: { en: "Lihua talks to your mail service directly. Mail comes and goes while Lihua is open.", zh: Lihua 直接和邮箱服务商收发，开着的时候才会收信、寄信。 }
+place.server: { en: On a server of your own, zh: 自己的服务器上 }
+place.server.note: { en: "Mail comes and goes with this computer off as well, and all your devices show the same. Whoever runs the server can read it.", zh: 电脑关着也照样收发，几台设备看到的都一样。管这台服务器的人能看到你的邮件。 }
+
 signin.title: { en: Add an account, zh: 添加账户 }
+signin.place: { en: Where to keep your mail, zh: 邮件放在哪儿 }
+signin.address: { en: Address of the server, zh: 服务器地址 }
+signin.address.note: { en: "Or paste the link that a linked device shows under Settings › Devices", zh: 如果已经有设备连着它，也可以粘贴那台设备“设置 › 设备”里的链接 }
+signin.continue: { en: Continue, zh: 继续 }
+signin.before: { en: "If you have used this server before, sign in with the mailbox you added first, or use a code.", zh: 以前用过这台服务器的话，用最早添加的那个邮箱登录，或者用配对码。 }
+signin.useCode…: { en: Use a Code…, zh: 用配对码… }
+signin.code: { en: Enter the code, zh: 输入配对码 }
+signin.code.label: { en: "Code, 10 letters and digits", zh: 配对码，10 位字母和数字 }
+signin.code.note: { en: "On a device that is linked to %{host} already, open Settings › Devices and choose Link Another Device.", zh: "在已经连到 %{host} 的设备上，打开“设置 › 设备”，选“连接另一台设备”。" }
+signin.link: { en: Link, zh: 连接 }
+signin.invitation: { en: Invitation, zh: 邀请码 }
+signin.invitation.note: { en: The first time only, zh: 第一次来才需要 }
 signin.again: { en: Sign in again, zh: 重新登录 }
 signin.again…: { en: Sign in again…, zh: 重新登录… }
 signin.email: { en: Email address, zh: 邮箱地址 }
@@ -330,6 +406,8 @@ signin.security: { en: Security, zh: 加密方式 }
 signin.plain: { en: None, zh: 不加密 }
 signin.unsupported: { en: This service lets apps in only through a sign-in page of its own. Lihua cannot do that yet, zh: 这家邮箱只允许应用通过它自己的登录页授权，Lihua 暂时还不支持 }
 signin.noServer: { en: The mail server for this address could not be found. Fill in its names; your mail service lists them on its help pages., zh: 没找到这个地址的邮件服务器，请手动填写。邮箱服务商的帮助页面里一般会写明。 }
+signin.asking: { en: Asking the server…, zh: 正在连接服务器… }
+signin.linking: { en: Linking…, zh: 正在连接… }
 signin.looking: { en: Looking for the server…, zh: 正在查找服务器… }
 signin.checking: { en: Signing in…, zh: 正在登录… }
 signin.add: { en: Add Account, zh: 添加账户 }
@@ -338,7 +416,7 @@ signin.here: { en: This account is here already, zh: 这个账户已经添加过
 signin.done: { en: "%{email} is here", zh: "%{email} 已添加" }
 
 problem.unknown: { en: "There is no server called %{host}. Check its name, and whether you are online.", zh: "找不到 %{host} 这台服务器。检查一下名字，也看看网络是否正常。" }
-problem.unreachable: { en: "%{host} does not answer. Check whether you are online, and the port and security of the server.", zh: "%{host} 没有回应。检查一下网络，也看看端口和加密方式对不对。" }
+problem.unreachable: { en: "%{host} does not answer. Check whether you are online, and whether the address and port are right.", zh: "%{host} 没有回应。检查一下网络，也看看地址和端口对不对。" }
 problem.private: { en: "%{host} is not on the open internet, so your Lihua server cannot reach it.", zh: "%{host} 不在公网上，你的 Lihua 服务器连不到它。" }
 problem.lost: { en: "The connection to %{host} broke.", zh: "和 %{host} 的连接断了。" }
 problem.certificate: { en: "%{host} could not prove that it is who it says it is, so nothing was sent to it.", zh: "%{host} 的证书不可信，所以什么都没有发给它。" }
@@ -349,6 +427,11 @@ problem.noPassword: { en: The password for this account is gone. Enter it again.
 problem.keychain: { en: "The keychain did not work: %{said}", zh: "钥匙串出了问题：%{said}" }
 problem.refused: { en: "%{host} said no: %{said}", zh: "%{host} 没有同意：%{said}" }
 problem.hidden: { en: "%{host} hides your own folders from apps, so mail cannot be archived there. With QQ Mail, turn on 收取“我的文件夹” in its settings on the web.", zh: "%{host} 没有对应用开放你的文件夹，处理完的信归不了档。如果是 QQ 邮箱，到网页版设置里打开收取“我的文件夹”。" }
+problem.notLihua: { en: "There is no Lihua server at %{host}.", zh: "%{host} 上没有 Lihua 服务器。" }
+problem.signedOut: { en: "%{host} does not let this computer in any more. Your mail is still here, as it was.", zh: "%{host} 不再认得这台电脑了。邮件还在这里，停在当时的样子。" }
+problem.uninvited: { en: "%{host} takes new people by invitation only. Ask whoever runs it for one.", zh: "%{host} 只接受受邀的新用户，找管理它的人要一个邀请码。" }
+problem.wrongCode: { en: "This code is not good, or not any more. Try a new one.", zh: 这个码不对，或者已经失效了，换一个新的再试。 }
+problem.tooOften: { en: "That was tried too often. Wait a minute, then try again.", zh: 试得太频繁了，过一分钟再试。 }
 problem.interrupted: { en: Lihua was closed while this was on its way., zh: 寄出途中 Lihua 被关掉了。 }
 
 keys.next: { en: Next, zh: 下一封 }

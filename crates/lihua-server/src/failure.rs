@@ -17,6 +17,8 @@ pub enum Failure {
     NoToken,
     /// Somebody new, where that takes an invitation.
     Uninvited,
+    /// A code that is good for nothing, or not any more.
+    WrongCode,
     /// Too many tries to sign in to one mailbox.
     Slower,
     /// The feed has never said where the device goes on from.
@@ -66,6 +68,7 @@ impl IntoResponse for Failure {
         let (status, detail) = match &self {
             Failure::NoToken => (StatusCode::UNAUTHORIZED, "this server does not know you; sign in first"),
             Failure::Uninvited => (StatusCode::FORBIDDEN, "this server takes new people by invitation only"),
+            Failure::WrongCode => (StatusCode::FORBIDDEN, "this code is not good, or not any more; make a new one"),
             Failure::Slower => (StatusCode::TOO_MANY_REQUESTS, "too many tries; wait a minute"),
             Failure::StartOver => (StatusCode::GONE, "start over: this server cannot say what is new since then"),
             Failure::TooLarge => (StatusCode::PAYLOAD_TOO_LARGE, "the file is too large"),
@@ -80,6 +83,7 @@ impl IntoResponse for Failure {
         let kind = match &self {
             Failure::NoToken => Some(ProblemKind::SignedOut),
             Failure::Uninvited => Some(ProblemKind::Uninvited),
+            Failure::WrongCode => Some(ProblemKind::WrongCode),
             Failure::Slower => Some(ProblemKind::TooOften),
             Failure::Mail(problem) => Some(problem.kind),
             _ => None,

@@ -82,8 +82,10 @@ async fn whoever_has_the_password_is_let_in() {
     let (hua, mei) = (Mailbox::new("hua@lihua.example"), Mailbox::new("mei@pens.example"));
 
     // Nobody tries a password through here without an invitation.
-    let (status, why) = server.sign_in(&hua, None).await.err().unwrap();
-    assert_eq!((status, hua.smtp.logins()), (StatusCode::FORBIDDEN, 0), "{why}");
+    let kind = |refused: (StatusCode, Value)| refused.1["kind"].as_str().unwrap().to_owned();
+    assert_eq!(kind(server.sign_in(&hua, None).await.err().unwrap()), "uninvited");
+    assert_eq!(kind(server.sign_in(&hua, Some("aaaaa-aaaaa")).await.err().unwrap()), "wrongCode");
+    assert_eq!(hua.smtp.logins(), 0);
     let Code { code, .. } = lihua_server::invite(dir.path()).unwrap();
     hua.smtp.is(Manner::LetsNobodyIn);
     let (status, why) = server.sign_in(&hua, Some(&code)).await.err().unwrap();
@@ -93,7 +95,7 @@ async fn whoever_has_the_password_is_let_in() {
     let phone = server.sign_in(&hua, Some(&code)).await.unwrap();
     assert!(phone.accounts().await.into_values().eq(["hua@lihua.example"]));
     // The invitation was for one.
-    assert_eq!(server.sign_in(&mei, Some(&code)).await.err().unwrap().0, StatusCode::FORBIDDEN);
+    assert_eq!(kind(server.sign_in(&mei, Some(&code)).await.err().unwrap()), "wrongCode");
 
     // The same mailbox is the same person, on whatever device.
     let laptop = server.sign_in(&hua, None).await.unwrap();
@@ -102,7 +104,7 @@ async fn whoever_has_the_password_is_let_in() {
     let Entered { token } = server.guest().post("/v1/pair", join()).await;
     let tablet = Device { token, ..laptop.clone() };
     let again = server.guest().try_ask::<Entered>(Method::POST, "/v1/pair", join()).await;
-    assert_eq!(again.err().unwrap().0, StatusCode::BAD_REQUEST);
+    assert_eq!(kind(again.err().unwrap()), "wrongCode");
     let Tokens { tokens } = tablet.get("/v1/tokens").await;
     assert_eq!(
         tokens.iter().map(|it| (&*it.name, it.this)).collect::<Vec<_>>(),
@@ -234,8 +236,15 @@ async fn agents_have_a_door_of_their_own() {
     let phone = server.sign_in(&hua, Some(&code)).await.unwrap();
     let Entered { token } = phone.post("/v1/tokens", NewAgent { name: " Codex ".into() }).await;
     let codex = Device { token, ..phone.clone() };
+    // The user sees whether it has come yet.
+    let come = async || {
+        let Tokens { tokens } = phone.get("/v1/tokens").await;
+        tokens.iter().any(|it| it.agent && it.used.is_some())
+    };
+    assert!(!come().await);
     let answer = codex.send(Method::POST, "/mcp", "").await;
     assert_eq!((answer.status(), &*answer.text().await.unwrap()), (StatusCode::OK, "codex"));
+    assert!(come().await);
     // Neither gets in by the other's.
     assert_eq!(codex.status(Method::GET, "/v1/changes").await, StatusCode::UNAUTHORIZED);
     assert_eq!(phone.status(Method::POST, "/mcp").await, StatusCode::UNAUTHORIZED);

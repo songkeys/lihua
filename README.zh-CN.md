@@ -34,6 +34,8 @@ Agent 通过 `lihua` 命令使用同一份邮件。Claude Code、Codex，或任�
 - Outlook.com 和 Microsoft 365：它们只允许应用通过自己的登录页授权
 - Windows 和 Linux：所有测试在这两个系统上都能通过，包括 App 自己的，只是还没有人看过窗口在那边的样子
 - 现成的安装包：目前要自己编译
+- 手机版
+- 把已经在 Lihua 里的邮件搬到服务器上：目前要先移除账户，再到服务器上重新添加
 - 从别的 App 里点 `mailto:` 链接打开 Lihua：写 App 用的框架 [Native Shell](https://nsh.dev) 暂时不支持
 
 ## 试一下
@@ -70,9 +72,22 @@ claude mcp add lihua -- lihua mcp    # 或者通过 MCP
 
 这些权限能让守规矩的 Agent 不越界，也能让一封想把它带偏的邮件，没法通过 Lihua 造成无法挽回的后果。但它不是沙箱：以你的身份运行的程序，可以直接读硬盘上的邮件。
 
+## 自己的服务器
+
+单独使用时，Lihua 开着才收信、寄信。有一台服务器的话，电脑关着也照样收发，几台设备看到的都一样，Agent 也可以直接连上去工作。服务器就在 `lihua` 命令里：
+
+```sh
+cargo install --path crates/lihua-cli
+lihua server run    # 监听 127.0.0.1:8420，第一次运行会打印一个邀请码
+```
+
+它只说 HTTP，前面要放一个负责 HTTPS 的东西，比如 Caddy 或 `tailscale serve`。然后在 App 里添加第一个账户，选“自己的服务器上”，填它的地址。之后在“设置 › 设备”里连接别的设备。
+
+这部分刚做好，只用测试邮箱在一台电脑上试过，还没有在公网上跑过。
+
 ## 邮件只属于你
 
-邮件存在你电脑上的一个 SQLite 数据库里，直接和你的邮箱服务器收发，密码存在系统钥匙串里。中间没有我们的服务器，不用注册，也不收集任何数据。
+邮件存在你电脑上的一个 SQLite 数据库里，直接和你的邮箱服务器收发，密码存在系统钥匙串里。选了服务器的话，服务器上也有一份，管服务器的人能看到。没有任何东西经过我们的服务器，不用注册，也不收集任何数据。
 
 ## 参与开发
 
@@ -84,7 +99,7 @@ LIHUA_DATA_DIR=$(mktemp -d) nsh test       # App 和引擎一起测
 
 - `crates/lihua-core`：本地存储、邮件的解析和生成、搜索，以及 Agent 要遵守的规则
 - `crates/lihua-sync`：IMAP、SMTP 和钥匙串，以及跟着服务器走
-- `crates/lihua-server`：服务器，设备都关着时替很多人收发信。`lihua join` 可以把一台电脑连上去，应用里还没有这个入口
+- `crates/lihua-server`：服务器，设备都关着时替很多人收发信
 - `crates/lihua-cli`：`lihua` 命令和 MCP 服务
 - `ext/lihua-native`：把引擎接进 App 的模块
 - `App.tsx`、`src`、`components`、`windows`、`ui`：App 本身

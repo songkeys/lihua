@@ -124,7 +124,7 @@ impl House {
         // Without a word to the mail server: nobody tries passwords through
         // here who has no business here.
         if known.is_none() && !self.open && !invited {
-            return Err(Failure::Uninvited);
+            return Err(if code.is_some() { Failure::WrongCode } else { Failure::Uninvited });
         }
         let account = SignIn { id: None, email, name, password, server };
         let machine = self.machine.clone();
@@ -226,7 +226,7 @@ impl House {
             }
             Some(Pass::Invitation) | None => Ok(None),
         });
-        token.await?.ok_or_else(|| Failure::Refused("this code is not good any more; make a new one".into()))
+        token.await?.ok_or(Failure::WrongCode)
     }
 
     /// Deletes somebody's mail here and everything else about them.

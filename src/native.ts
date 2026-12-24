@@ -45,6 +45,32 @@ export type Provider = {
   advice: "tencent" | "netease" | null;
 };
 export type SignIn = { id: string | null; email: string; name: string; password: string; server: Server };
+
+/** A Lihua server, and whether it takes new people without an invitation. */
+export type Lihua = { server: string; open: boolean };
+/** The Lihua server that this computer has a copy of. */
+export type Following = {
+  /** Its address, with a slash at the end. */
+  server: string;
+  /** When it was last heard; as long as there is no trouble it may have been since. */
+  heardAt: number | null;
+  trouble: Problem | null;
+  /** How many things were done here that it has not heard of yet. */
+  waiting: number;
+};
+/** Lets another device in, once. */
+export type Code = { code: string; until: number };
+/** A device or an agent that the server lets in. */
+export type Token = {
+  id: string;
+  name: string;
+  agent: boolean;
+  since: number;
+  used: number | null;
+  /** It is this computer's own. */
+  this: boolean;
+};
+
 /** What went wrong with a mail server. */
 export type Problem = {
   kind:
@@ -61,6 +87,12 @@ export type Problem = {
     | "refused"
     | "hidden"
     | "interrupted"
+    // These are about a Lihua server.
+    | "notLihua"
+    | "signedOut"
+    | "uninvited"
+    | "wrongCode"
+    | "tooOften"
     | "other";
   host: string | null;
   /** The server's own words. */
@@ -249,7 +281,9 @@ export type Happened =
   | { type: "arrived"; threadId: string; messageId: string }
   | { type: "progress"; accountId: string; done: number; total: number }
   | { type: "sent"; draftId: string; threadId: string | null }
-  | { type: "notSent"; draftId: string; error: Problem };
+  | { type: "notSent"; draftId: string; error: Problem }
+  /** The server did not do something, and it was taken back here. */
+  | { type: "refused"; id: string; why: string };
 
 type Page = { view: View; account?: string | null; machines?: boolean; limit: number; offset?: number };
 
@@ -271,6 +305,7 @@ export const engine = {
   open: () => call<Mailbox>("open"),
   openSample: (chinese: boolean) => call<Mailbox>("openSample", { chinese }),
   closeSample: () => call<Mailbox>("closeSample"),
+  following: () => call<Following | null>("following"),
 
   accounts: () => call<Account[]>("accounts"),
   counts: (account: string | null) => call<Counts>("counts", { account }),
@@ -312,8 +347,7 @@ export const engine = {
   settings: () => call<Settings>("settings"),
   setSettings: (change: Partial<Settings>) => order<null>("setSettings", { change }),
   updateAccount: (id: string, change: Partial<Account>) => order<null>("updateAccount", { id, change }),
-  removeAccount: (id: string) => order<null>("removeAccount", { id }),
-  saveFile: (id: string, to: string) => call<null>("saveFile", { id, to }),
+  removeAccount: (id: string) => request<null>("removeAccount", { id }),
   /** Reads a time as a person writes it: "tomorrow", "fri 15:00", "3d". */
   when: (text: string) => call<number>("when", { text }),
   refresh: () => call<null>("refresh"),
@@ -326,8 +360,32 @@ export const engine = {
   findServer: (email: string) => request<Provider | null>("findServer", { email }),
   /** Tries the password, and keeps the account when the server takes it. */
   signIn: (account: SignIn) => request<Mailbox>("signIn", { account }),
-  /** Fetches the rest of a message that was too large to take in at once. */
+
+  /** Asks for a Lihua server at an address, the way somebody types it. */
+  about: (server: string) => request<Lihua>("about", { server }),
+  /** Links this computer to a server, with a mailbox and its password. Somebody new may need an invitation. */
+  enter: (server: string, account: SignIn, code: string | null) =>
+    request<Mailbox>("enter", { server, account, code }),
+  /** The same with a code from a device that is linked already. */
+  join: (server: string, code: string) => request<Mailbox>("join", { server, code }),
+  /** Unlinks it and deletes what it has: once the server has heard of everything, or `anyway`. */
+  leave: (anyway: boolean) => request<Mailbox>("leave", { anyway }),
+  /** The same after the server has deleted everything too. */
+  moveOut: () => request<Mailbox>("moveOut"),
+  newCode: () => request<Code>("newCode"),
+  tokens: () => request<Token[]>("tokens"),
+  /** Gives an agent a token of its own for the server. */
+  letAgentIn: (name: string) => request<string>("letAgentIn", { name }),
+  revoke: (id: string) => request<null>("revoke", { id }),
+
+  /** Fetches all of a message of which not everything is here. */
   download: (message: string) => request<null>("download", { message }),
+  /** Fetches the files among these that only the server has yet, one after the other. */
+  fetchFiles: (ids: string[]) => request<null>("fetchFiles", { ids }),
+  /** Where the file of a letter or a draft is, after fetching it if it was not here. */
+  file: (id: string) => request<string>("file", { id }),
+  /** Copies such a file to somewhere else. */
+  saveFile: (id: string, to: string) => request<null>("saveFile", { id, to }),
   /** Leaves a mailing list; the page or the `mailto:` address when it takes the user to do it. */
   unsubscribe: (message: string) => request<{ page: string | null }>("unsubscribe", { message }),
   /** Sends what the user could still take back, and stops looking after the mail. */

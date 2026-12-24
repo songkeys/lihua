@@ -52,7 +52,7 @@ use tracing::{Span, error};
 
 use accounts::Accounts;
 use follow::{Follower, Following, PATIENCE};
-pub use join::{about, enter, join, leave};
+pub use join::{about, device, enter, join, leave, let_agent_in, move_out, new_code, revoke, tokens};
 pub use machine::{Key, Machine};
 pub use net::{Error, Result};
 pub use sign_in::{SignIn, check, keep_account, remove_account, sign_in};
@@ -243,6 +243,19 @@ pub fn download(dir: impl Into<PathBuf>, machine: &Machine, message_id: &str) ->
             None => download::download(&shared, message).await,
         }
     })
+}
+
+/// Fetches those of these files that a copy does not have yet, one after the
+/// other. Each can be shown as soon as it is here.
+pub fn fetch_files(dir: impl Into<PathBuf>, ids: &[String]) -> Result<()> {
+    let store = Store::open(dir)?;
+    let fetched = follow::with_server(&store, async |follower| {
+        for id in ids.iter().filter(|id| store.file(id).is_err()) {
+            follower.fetch_file(id).await?;
+        }
+        Ok(())
+    });
+    fetched.map(|_| ())
 }
 
 /// Where the file with this id is on this machine, after fetching it if it was

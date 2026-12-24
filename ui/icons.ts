@@ -29,11 +29,13 @@ import inbox from "../assets/icons/inbox.svg";
 import infinity from "../assets/icons/infinity.svg";
 import italic from "../assets/icons/italic.svg";
 import keyboard from "../assets/icons/keyboard.svg";
+import laptop from "../assets/icons/laptop.svg";
 import link from "../assets/icons/link.svg";
 import list from "../assets/icons/list.svg";
 import listOrdered from "../assets/icons/list-ordered.svg";
 import mail from "../assets/icons/mail.svg";
 import mailX from "../assets/icons/mail-x.svg";
+import monitorSmartphone from "../assets/icons/monitor-smartphone.svg";
 import moon from "../assets/icons/moon.svg";
 import newspaper from "../assets/icons/newspaper.svg";
 import octagonAlert from "../assets/icons/octagon-alert.svg";
@@ -45,6 +47,7 @@ import reply from "../assets/icons/reply.svg";
 import replyAll from "../assets/icons/reply-all.svg";
 import search from "../assets/icons/search.svg";
 import send from "../assets/icons/send.svg";
+import server from "../assets/icons/server.svg";
 import settings from "../assets/icons/settings.svg";
 import sofa from "../assets/icons/sofa.svg";
 import squarePen from "../assets/icons/square-pen.svg";
@@ -87,11 +90,13 @@ export const icons = {
   infinity,
   italic,
   keyboard,
+  laptop,
   link,
   list,
   "list-ordered": listOrdered,
   mail,
   "mail-x": mailX,
+  "monitor-smartphone": monitorSmartphone,
   moon,
   newspaper,
   "octagon-alert": octagonAlert,
@@ -103,6 +108,7 @@ export const icons = {
   "reply-all": replyAll,
   search,
   send,
+  server,
   settings,
   sofa,
   "square-pen": squarePen,

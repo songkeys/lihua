@@ -3,7 +3,7 @@ import { Menu } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { pathToFileURL } from "url";
 import type { Attachment } from "../src/native";
-import { attachmentItems, openAttachment } from "../src/files";
+import { attachmentItems, openFile } from "../src/files";
 import { size } from "../src/text";
 import { Icon } from "../ui/Icon";
 import type { IconName } from "../ui/icons";
@@ -27,7 +27,7 @@ export function Attachments(props: { files: Attachment[] }) {
             <View
               role="button"
               accessibilityLabel={file().name}
-              onPress={() => openAttachment(file())}
+              onPress={() => void openFile(file())}
               onContextMenu={() => void Menu.popup(attachmentItems(file()))}
               class="overflow-hidden rounded-[10px] ring-1 ring-border active:opacity-85"
             >
@@ -40,7 +40,7 @@ export function Attachments(props: { files: Attachment[] }) {
             <View
               role="button"
               accessibilityLabel={`${file().name}, ${size(file().size)}`}
-              onPress={() => openAttachment(file())}
+              onPress={() => void openFile(file())}
               onContextMenu={() => void Menu.popup(attachmentItems(file()))}
               class="h-11 max-w-full flex-row items-center gap-2.5 rounded-[10px] border border-border bg-card pr-3.5 pl-3 hover:bg-well active:bg-press"
             >

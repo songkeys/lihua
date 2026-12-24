@@ -31,7 +31,7 @@ CREATE TABLE tokens (
   agent INTEGER NOT NULL,
   name TEXT NOT NULL,
   since INTEGER NOT NULL,
-  used INTEGER NOT NULL
+  used INTEGER
 ) STRICT, WITHOUT ROWID;
 
 -- Codes that are good for one time: for another device of somebody, or,
@@ -134,7 +134,7 @@ impl People {
     pub fn let_in(&mut self, person: &str, agent: bool, name: &str) -> Result<String> {
         let token = format!("{}_{}", if agent { "lha" } else { "lhd" }, random(40));
         self.db.execute(
-            "INSERT INTO tokens VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
+            "INSERT INTO tokens VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL)",
             params![hash(&token), ids::fresh("tok"), person, agent, name.trim(), now()],
         )?;
         Ok(token)
@@ -144,12 +144,13 @@ impl People {
         let hash = hash(token);
         let read = |r: &Row| {
             let (token, person) = (r.get("id")?, r.get("person")?);
-            Ok((Bearer { token, person, agent: r.get("agent")?, name: r.get("name")? }, r.get::<_, i64>("used")?))
+            let bearer = Bearer { token, person, agent: r.get("agent")?, name: r.get("name")? };
+            Ok((bearer, r.get::<_, Option<i64>>("used")?))
         };
         let known = self.db.prepare_cached("SELECT * FROM tokens WHERE hash = ?")?.query_row([&hash], read);
         let Some((bearer, used)) = known.optional()? else { return Ok(None) };
         // Once an hour is enough to tell a device in use from one that was lost.
-        if now() - used > HOUR {
+        if used.is_none_or(|used| now() - used > HOUR) {
             self.db.execute("UPDATE tokens SET used = ?2 WHERE hash = ?1", params![hash, now()])?;
         }
         Ok(Some(bearer))

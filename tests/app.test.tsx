@@ -3,9 +3,18 @@
 import { expect, open, test } from "nsh/test";
 import { engine } from "../src/native";
 
-async function start() {
+type Request = { do: string } & Record<string, unknown>;
+
+/** The app as on its first day. What it asks a server for gets these answers. */
+async function greet(answer?: (request: Request) => object) {
   if (engine.closeSample().mailbox) throw new Error("This is somebody's mail. Set LIHUA_DATA_DIR to an empty folder.");
-  const app = await open("../App.tsx", { platform: "macos", width: 1240, height: 800 });
+  const request = answer && ((text: string) => JSON.stringify(answer(JSON.parse(text))));
+  const modules = request && { "lihua-native": { "Mail.request": request } };
+  return open("../App.tsx", { platform: "macos", width: 1240, height: 800, modules });
+}
+
+async function start() {
+  const app = await greet();
   await app.press("Look around first");
   return app;
 }
@@ -187,7 +196,7 @@ test("who a letter goes to is typed, and nothing typed is passed over", async ()
 test("a letter goes out from another address of its account", async () => {
   const app = await start();
   await app.keyboard.press("mod+,");
-  await app.press("label:Accounts");
+  await app.press("role:tab[Accounts]");
   await app.press(`label:${engine.accounts()[0].email}`);
   await app.type("label:Other addresses", "hua@boats.example");
   await app.keyboard.press("mod+n");
@@ -223,10 +232,52 @@ test("without its last account the app greets as on the first day", async () => 
   const app = await start();
   app.onDialog(() => "Remove Account");
   await app.keyboard.press("mod+,");
-  await app.press("label:Accounts");
+  await app.press("role:tab[Accounts]");
   for (const { email } of engine.accounts()) {
     if (!app.shows("label:Remove Account…")) await app.press(`label:${email}`);
     await app.press("label:Remove Account…");
+    await app.waitUntil(() => !app.shows(`label:${email}`));
   }
-  expect(app.shows("label:Look around first")).toBe(true);
+  await app.waitFor("label:Look around first");
+});
+
+const paperboat = "https://mail.paperboat.example/";
+
+test("the first mailbox goes to a server, with the invitation that one asks for", async () => {
+  const entered: Request[] = [];
+  const app = await greet((request) => {
+    if (request.do === "about") return { answer: { server: paperboat, open: false } };
+    entered.push(request);
+    if (request.code) return { answer: engine.openSample(false) };
+    return { problem: { kind: "uninvited", host: "mail.paperboat.example", said: null, text: "" } };
+  });
+  await app.press("Add Account…");
+  await app.press("text:On a server of your own");
+  await app.type("label:Address of the server", "mail.paperboat.example");
+  await app.press("label:Continue");
+  await app.type("label:Email address", "hua@gmail.com");
+  await app.type("label:App password", "abcd efgh");
+  await app.press("label:Add Account");
+  await app.waitFor("text:/takes new people by invitation only/");
+  await app.type("label:Invitation", "BCDFG-HJKMN");
+  await app.press("label:Add Account");
+  await app.waitFor("text:Come to Beijing");
+  expect(entered.map((request) => [request.do, request.server, request.code])).toEqual([
+    ["enter", paperboat, null],
+    ["enter", paperboat, "BCDFG-HJKMN"],
+  ]);
+});
+
+test("a link from another device is all it takes", async () => {
+  const asked: Request[] = [];
+  const app = await greet((request) => {
+    asked.push(request);
+    return { answer: engine.openSample(false) };
+  });
+  await app.press("Add Account…");
+  await app.press("text:On a server of your own");
+  await app.type("label:Address of the server", `${paperboat}#ABCDE-FGHJK`);
+  await app.press("label:Continue");
+  await app.waitFor("text:Come to Beijing");
+  expect(asked).toEqual([{ do: "join", server: paperboat, code: "ABCDE-FGHJK" }]);
 });

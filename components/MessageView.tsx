@@ -1,14 +1,14 @@
-import { signal, Text, View } from "nsh";
+import { computed, effect, signal, Text, untracked, View } from "nsh";
 import { TextView } from "nsh/base";
 import { Menu } from "nsh/desktop";
 import { t } from "nsh/i18n";
-import { openPicture } from "../src/files";
+import { missingPictures, openPicture } from "../src/files";
 import { answer } from "../src/letters";
 import { messageItems } from "../src/menus";
 import { engine, type Message, type Person } from "../src/native";
 import { openLink, openOriginal } from "../src/reader";
-import { fullDate, moment, nameOf, spaced } from "../src/text";
-import { accounts } from "../src/mail";
+import { coming, fullDate, moment, nameOf, spaced } from "../src/text";
+import { accounts, cutOff } from "../src/mail";
 import { Button, IconButton } from "../ui/Button";
 import { Tip } from "../ui/Tip";
 import { Attachments } from "./Attachments";
@@ -48,6 +48,11 @@ export function MessageView(props: { message: Message; first: boolean; open: boo
   const message = () => props.message;
   const history = signal(false);
   const details = signal(false);
+  // A server sends pictures when somebody looks at the letter, and each shows once it is here.
+  const bare = computed(() => props.open && !cutOff() && missingPictures(message()).length > 0);
+  effect(() => {
+    if (bare()) void engine.fetchFiles(untracked(() => missingPictures(message())).map(({ id }) => id)).catch(() => {});
+  });
   const to = () => [...message().to, ...message().cc].map(named).join(", ");
   const who = () => (message().outgoing ? t("me") : nameOf(message().from));
   const face = () =>
@@ -147,7 +152,7 @@ export function MessageView(props: { message: Message; first: boolean; open: boo
             </If>
           </If>
           <If when={message().held !== "whole"}>
-            <Rest of={message().id} />
+            <Rest of={message()} />
           </If>
           <Attachments files={message().attachments} />
         </View>
@@ -175,10 +180,10 @@ function Blank(props: { message: Message }) {
   );
 }
 
-/** Stands at the end of a letter while the rest of it comes in. */
-function Rest(props: { of: string }) {
+/** Stands at the end of a letter while the rest of it comes in, or in its place. */
+function Rest(props: { of: Message }) {
   const failed = signal<string | null>(null);
-  const fetch = () => engine.download(props.of).catch((error: Error) => failed.set(error.message));
+  const fetch = () => engine.download(props.of.id).catch((error: Error) => failed.set(error.message));
   void fetch();
   const again = () => {
     failed.set(null);
@@ -186,7 +191,7 @@ function Rest(props: { of: string }) {
   };
   return (
     <View class="mt-4 flex-row items-center gap-3">
-      <Text class="shrink text-sm text-faint">{failed() ?? t("rest.coming")}</Text>
+      <Text class="shrink text-sm text-faint">{failed() ?? coming(props.of)}</Text>
       <If when={failed()}>
         <Button small label={t("rest.again")} onPress={again} />
       </If>

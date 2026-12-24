@@ -1,10 +1,11 @@
-import { Clipboard, Scroll, signal, Text, View } from "nsh";
-import { AlertDialog } from "nsh/base";
+import { Clipboard, effect, Scroll, signal, Text, View, type ViewRef } from "nsh";
+import { Radio, RadioGroup, Tab, Tabs } from "nsh/base";
 import { Menu, Window } from "nsh/desktop";
 import { type TranslationKey, t } from "nsh/i18n";
+import { copyQuietly, letIn } from "../src/devices";
 import { person } from "../src/letters";
-import { accounts, agents, attempt, mailbox, removeAccount, settings } from "../src/mail";
-import { type Account, type Agent, engine, type Level, type Settings } from "../src/native";
+import { accounts, agents, attempt, cutOff, following, mailbox, removeAccount, settings } from "../src/mail";
+import { type Account, type Agent, engine, type Level, type Settings, type Token } from "../src/native";
 import {
   type Appearance,
   appearance,
@@ -16,33 +17,43 @@ import {
   setAtLogin,
   setLanguage,
 } from "../src/prefs";
-import { ago, trouble } from "../src/text";
-import { type Section, section, settingsOpen, signingIn } from "../src/windows";
+import { ago, hostOf, lastUsed, trouble } from "../src/text";
+import { inSettings, type Section, section, settingsOpen, signingIn } from "../src/windows";
 import { Button, IconButton } from "../ui/Button";
+import { confirm } from "../ui/confirm";
 import { Field, Group, Setting } from "../ui/Form";
 import { Icon } from "../ui/Icon";
 import type { IconName } from "../ui/icons";
 import { Key } from "../ui/Key";
 import { Select } from "../ui/Select";
 import { Switch } from "../ui/Switch";
-import { complain, toast } from "../ui/Toast";
+import { complain, Toaster, toast } from "../ui/Toast";
+import { Devices } from "./Devices";
 
 const sections: Record<Section, IconName> = {
   general: "settings",
   accounts: "mail",
+  devices: "monitor-smartphone",
   agents: "bot",
   shortcuts: "keyboard",
 };
 
-/** What agents may do is a matter of the mailbox, once there is one. */
-const listed = () => (Object.keys(sections) as Section[]).filter((id) => id !== "agents" || mailbox());
+/** What agents may do is a matter of the mailbox, once there is one, and only the user's own can be on other devices. */
+const listed = () =>
+  (Object.keys(sections) as Section[]).filter((id) =>
+    id === "agents" ? mailbox() : id !== "devices" || mailbox() === "own",
+  );
 
 export function SettingsWindow() {
   return (
     <Window
       id="settings"
       open={settingsOpen()}
-      onOpenChange={(e) => settingsOpen.set(e.open)}
+      onOpenChange={(e) => {
+        settingsOpen.set(e.open);
+        inSettings.set(e.open);
+      }}
+      onFocusChange={(e) => e.focused && inSettings.set(true)}
       title={t("settings")}
       titleBar={{ style: "hidden", height: 52, controlsOffset: { x: 20, y: 19 } }}
       defaultSize={{ width: 760, height: 640 }}
@@ -50,24 +61,26 @@ export function SettingsWindow() {
       backdrop="sidebar"
     >
       <View class="flex-1 flex-row bg-glass">
-        <View class="w-[184px] shrink-0 gap-0.5 px-2.5 pt-[52px]" desktop={{ windowDrag: true }}>
-          <Each of={listed()}>
-            {(id) => {
-              const on = () => section() === id();
-              return (
-                <View
-                  role="tab"
-                  accessibilityLabel={t(`settings.${id()}`)}
-                  accessibilityState={{ selected: on() }}
+        <View class="w-[184px] shrink-0 px-2.5 pt-[52px]" desktop={{ windowDrag: true }}>
+          <Tabs
+            orientation="vertical"
+            accessibilityLabel={t("settings")}
+            class="gap-0.5"
+            indicatorClass="inset-x-0 rounded-[8px] bg-glass-selected"
+          >
+            <Each of={listed()}>
+              {(id) => (
+                <Tab
+                  selected={section() === id()}
                   onPress={() => section.set(id())}
-                  class={`h-[30px] flex-row items-center gap-2.5 rounded-[8px] px-2.5 ${on() ? "bg-glass-selected" : "hover:bg-glass-hover"}`}
+                  class="group h-[30px] flex-row items-center gap-2.5 rounded-[8px] px-2.5 hover:bg-glass-hover focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <Icon name={sections[id()]} class={on() ? "tint-foreground" : ""} />
-                  <Text class={`text-sm text-foreground ${on() ? "font-medium" : ""}`}>{t(`settings.${id()}`)}</Text>
-                </View>
-              );
-            }}
-          </Each>
+                  <Icon name={sections[id()]} class="group-selected:tint-foreground" />
+                  <Text class="text-sm text-foreground group-selected:font-medium">{t(`settings.${id()}`)}</Text>
+                </Tab>
+              )}
+            </Each>
+          </Tabs>
         </View>
         <View class="min-w-0 flex-1 py-2 pr-2">
           <View class="flex-1 overflow-hidden rounded-[14px] bg-background shadow-sm ring-1 ring-border">
@@ -81,6 +94,8 @@ export function SettingsWindow() {
                     return <General />;
                   case "accounts":
                     return <Accounts />;
+                  case "devices":
+                    return <Devices />;
                   case "agents":
                     return <Agents />;
                   case "shortcuts":
@@ -90,6 +105,9 @@ export function SettingsWindow() {
             </Scroll>
           </View>
         </View>
+        <If when={inSettings()}>
+          <Toaster class="right-2 bottom-4 left-[184px] px-7" />
+        </If>
       </View>
     </Window>
   );
@@ -126,7 +144,10 @@ function General() {
             ]}
           />
         </Setting>
-        <Setting label={t("settings.login")} note={t("settings.login.note")}>
+        <Setting
+          label={t("settings.login")}
+          note={t(following() ? "settings.login.note.server" : "settings.login.note")}
+        >
           <Switch label={t("settings.login")} checked={atLogin()} onChange={setAtLogin} />
         </Setting>
       </Group>
@@ -223,19 +244,18 @@ function AccountCard(props: { account: Account }) {
           </Setting>
           <Aliases of={account()} onChange={(aliases) => edit({ aliases })} />
           <Setting label={t("account.color")}>
-            <View class="flex-row gap-2">
+            <RadioGroup axis="horizontal" accessibilityLabel={t("account.color")} class="flex-row gap-2">
               <Each of={colors}>
                 {(color) => (
-                  <View
-                    role="radio"
+                  <Radio
                     accessibilityLabel={`${t("account.color")} ${color() + 1}`}
-                    accessibilityState={{ checked: account().color === color() }}
-                    onPress={() => edit({ color: color() })}
-                    class={`size-5 items-center justify-center rounded-full bg-account-${color() + 1} ${account().color === color() ? "ring-2 ring-foreground/60" : ""}`}
+                    checked={account().color === color()}
+                    onChange={() => edit({ color: color() })}
+                    class={`size-5 rounded-full bg-account-${color() + 1} checked:ring-2 checked:ring-foreground/60`}
                   />
                 )}
               </Each>
-            </View>
+            </RadioGroup>
           </Setting>
           <Setting label={t("account.signature")}>
             <Field
@@ -295,23 +315,17 @@ function Aliases(props: { of: Account; onChange: (aliases: string[]) => void }) 
   );
 }
 
-async function askToRemove(account: Account) {
-  const { action } = await AlertDialog.show({
-    title: t("account.remove.title", { email: account.email }),
-    description: t("account.remove.note"),
-    actions: [
-      { label: t("cancel"), role: "cancel", id: "cancel" },
-      { label: t("account.remove"), role: "destructive", id: "remove" },
-    ],
-  });
-  if (action === "remove") removeAccount(account.id);
+async function askToRemove({ id, email }: Account) {
+  const server = following()?.server;
+  const note = server ? t("account.remove.note.server", { host: hostOf(server) }) : t("account.remove.note");
+  if (await confirm(t("account.remove.title", { email }), note, t("account.remove"))) void removeAccount(id);
 }
 
 function Agents() {
   return (
     <>
       <Group>
-        <Setting label={t("agents.on")} note={t("agents.on.note")}>
+        <Setting label={t("agents.on")} note={t(following() ? "agents.on.note.server" : "agents.on.note")}>
           <Switch label={t("agents.on")} checked={settings().agents} onChange={(on) => change({ agents: on })} />
         </Setting>
         <Setting label={t("agents.level")} note={t(`level.${settings().agentLevel}.note`)}>
@@ -336,7 +350,78 @@ function Agents() {
         <Command label={t("agents.skill")} command="lihua skill install" />
         <Command label={t("agents.mcp")} command="claude mcp add lihua -- lihua mcp" />
       </Group>
+      <If when={cutOff() ? null : following()}>{(server) => <OnTheServer at={server().server} />}</If>
     </>
+  );
+}
+
+/** Agents that work on the server itself, wherever they run, and need none of the user's devices. */
+function OnTheServer(props: { at: string }) {
+  const tokens = letIn();
+  const name = signal("");
+  const made = signal<{ name: string; token: string } | null>(null);
+  const make = async () => {
+    const of = name().trim();
+    if (!of) return;
+    name.set("");
+    const token = await tokens.add(of);
+    if (token) made.set({ name: of, token });
+    else name.set(of);
+  };
+  return (
+    <>
+      <Group title={t("agents.direct")} note={t("agents.direct.note", { host: hostOf(props.at) })}>
+        <Each of={tokens.agents()} key={(token) => token.id}>
+          {(token) => <TokenRow token={token()} onRemove={() => void tokens.remove(token())} />}
+        </Each>
+        <Setting label={t("agents.direct.new")}>
+          <Field
+            label={t("agents.direct.name")}
+            placeholder={t("agents.direct.name")}
+            value={name()}
+            onChange={name.set}
+            onSubmit={() => void make()}
+            class="w-44"
+          />
+          <Button label={t("agents.direct.make")} disabled={!name().trim()} onPress={() => void make()} />
+        </Setting>
+      </Group>
+      <If when={made()}>{(made) => <NewToken of={made().name} token={made().token} at={props.at} />}</If>
+    </>
+  );
+}
+
+/** A token that was made just now, and what to do with it. The server does not show it again. */
+function NewToken(props: { of: string; token: string; at: string }) {
+  let place!: ViewRef;
+  // It comes at the foot of the page, below what is in view.
+  effect(() => place.reveal({ vertical: "nearest" }));
+  return (
+    // With some room under it, or the edge of the page would fade the last words.
+    <View ref={place} class="pb-6">
+      <Group title={t("agents.direct.made", { name: props.of })} note={t("agents.direct.once")}>
+        <Command
+          secret
+          label="Claude Code"
+          command={`claude mcp add --transport http lihua ${props.at}mcp --header "Authorization: Bearer ${props.token}"`}
+        />
+        <Command label={t("agents.direct.address")} command={`${props.at}mcp`} />
+        <Command secret label={t("agents.direct.token")} command={props.token} />
+      </Group>
+    </View>
+  );
+}
+
+function TokenRow(props: { token: Token; onRemove: () => void }) {
+  const { name, used } = props.token;
+  return (
+    <Setting label={name} note={lastUsed(used)} lead={<Icon name="bot" class="tint-agent" />}>
+      <IconButton
+        icon="ellipsis"
+        label={t("act.more")}
+        onPress={() => void Menu.popup([{ label: t("devices.remove…"), onSelect: props.onRemove }])}
+      />
+    </Setting>
   );
 }
 
@@ -392,19 +477,22 @@ function AgentRow(props: { agent: Agent }) {
   );
 }
 
-function Command(props: { label: string; command: string }) {
+/** Something to copy. A secret is not said again when it was. */
+function Command(props: { label: string; command: string; secret?: boolean }) {
+  const copy = () => {
+    if (props.secret) return copyQuietly(props.command);
+    void Clipboard.writeText(props.command);
+    toast(t("said.copied", { code: props.command }), undefined, 2500);
+  };
   return (
     <Setting label={props.label}>
       <View
         role="button"
         accessibilityLabel={props.command}
-        onPress={() => {
-          void Clipboard.writeText(props.command);
-          toast(t("said.copied", { code: props.command }), undefined, 2500);
-        }}
-        class="h-7 flex-row items-center gap-2 rounded-[8px] border border-border bg-well px-2.5 hover:bg-press"
+        onPress={copy}
+        class="h-7 max-w-[330px] flex-row items-center gap-2 rounded-[8px] border border-border bg-well px-2.5 hover:bg-press"
       >
-        <Text class="font-mono text-xs text-foreground">{props.command}</Text>
+        <Text class="min-w-0 shrink truncate font-mono text-xs text-foreground">{props.command}</Text>
         <Icon name="copy" class="size-3 tint-faint" />
       </View>
     </Setting>

@@ -1,16 +1,22 @@
-import { effect, Scroll, Text, View, type ViewRef } from "nsh";
+import { effect, type JSX, Scroll, Text, View, type ViewRef } from "nsh";
+import { OtpInput, type OtpInputRef, Radio, RadioGroup } from "nsh/base";
 import { Window } from "nsh/desktop";
 import { t } from "nsh/i18n";
-import type { Account, Endpoint, Server } from "../src/native";
+import type { Account, Endpoint, Lihua, Server } from "../src/native";
 import { openLink } from "../src/reader";
-import { type SignInForm, signInForm } from "../src/signin";
+import { type Place, type SignInForm, signInForm } from "../src/signin";
+import { hostOf } from "../src/text";
 import { signingIn } from "../src/windows";
 import { Button } from "../ui/Button";
 import { Field, Labeled } from "../ui/Form";
 import { Icon } from "../ui/Icon";
+import type { IconName } from "../ui/icons";
 import { Select } from "../ui/Select";
 
-/** Takes a mailbox in: an address, a password, and as little else as the service allows. */
+/**
+ * Takes a mailbox in: an address, a password, and as little else as the
+ * service allows. Before the first one it asks where the mail is to be kept.
+ */
 export function SignInWindow() {
   return (
     <Each of={signingIn() ? [signingIn()!] : []}>
@@ -19,7 +25,7 @@ export function SignInWindow() {
           id="sign in"
           title={t(open().account ? "signin.again" : "signin.title")}
           titleBar={{ style: "hidden", height: 44 }}
-          defaultSize={{ width: 460, height: 560 }}
+          defaultSize={{ width: 460, height: 620 }}
           minSize={{ width: 420, height: 460 }}
           onOpenChange={(e) => !e.open && signingIn.set(null)}
         >
@@ -32,55 +38,201 @@ export function SignInWindow() {
 
 function Form(props: { account: Account | null }) {
   const form = signInForm(props.account);
-  const { provider, working } = form;
   return (
     <View class="flex-1 bg-background">
       <View class="h-11 shrink-0" desktop={{ windowDrag: true }} />
-      <Scroll class="flex-1" contentClass="gap-5 px-9 pt-1 pb-1" fadingEdgeLength={{ start: 10, end: 16 }}>
-        <Text class="font-letter text-2xl font-semibold text-foreground">
-          {t(form.account ? "signin.again" : "signin.title")}
-        </Text>
-        <Labeled label={t("signin.email")} note={provider()?.name}>
-          <Field
-            large
-            autoFocus={!form.account}
-            disabled={form.account !== null || working()}
-            label={t("signin.email")}
-            placeholder="hua@example.com"
-            value={form.email()}
-            onChange={form.email.set}
-            onBlur={() => void form.look()}
-            onSubmit={form.submit}
-          />
-        </Labeled>
-        <If when={provider() && !provider()!.server} else={<Password form={form} disabled={working()} />}>
-          <Text class="text-sm text-muted-foreground">{t("signin.unsupported")}</Text>
-        </If>
-      </Scroll>
-      <View class="shrink-0 gap-3 border-t border-border px-9 py-4">
-        <If when={form.error()}>
-          <View class="flex-row gap-2" role="alert">
-            <Icon name="circle-alert" class="mt-px tint-destructive" />
-            <Text class="flex-1 select-text text-sm text-destructive">{form.error()}</Text>
-          </View>
-        </If>
-        <View class="flex-row items-center gap-2">
-          <Text class="flex-1 text-xs text-faint">{form.doing() ? t(`signin.${form.doing()!}`) : ""}</Text>
-          <Button label={t("cancel")} onPress={() => signingIn.set(null)} />
-          <Button
-            kind="primary"
-            label={t(form.account ? "signin.go" : "signin.add")}
-            disabled={!form.ready()}
-            busy={working()}
-            onPress={() => void form.submit()}
-          />
-        </View>
-      </View>
+      {(() => {
+        switch (form.page()) {
+          case "place":
+            return <WherePage form={form} />;
+          case "account":
+            return <AccountPage form={form} />;
+          case "code":
+            return <CodePage form={form} />;
+        }
+      })()}
     </View>
   );
 }
 
-function Password(props: { form: SignInForm; disabled: boolean }) {
+/** What one page asks; under it, what came of the answer and the ways back and on. */
+function Page(props: {
+  form: SignInForm;
+  title: string;
+  go: string;
+  ready: boolean;
+  onGo: () => Promise<void>;
+  children: JSX.Element;
+}) {
+  const { error, doing, working, before, show } = props.form;
+  return (
+    <>
+      <Scroll class="flex-1" contentClass="gap-5 px-9 pt-1 pb-1" fadingEdgeLength={{ start: 10, end: 16 }}>
+        <Text class="font-letter text-2xl font-semibold text-foreground">{props.title}</Text>
+        {props.children}
+      </Scroll>
+      <View class="shrink-0 gap-3 border-t border-border px-9 py-4">
+        <If when={error()}>
+          <View class="flex-row gap-2" role="alert">
+            <Icon name="circle-alert" class="mt-px tint-destructive" />
+            <Text class="flex-1 select-text text-sm text-destructive">{error()}</Text>
+          </View>
+        </If>
+        <View class="flex-row items-center gap-2">
+          <Text class="flex-1 text-xs text-faint">{doing() ? t(`signin.${doing()!}`) : ""}</Text>
+          <If when={before()} else={<Button label={t("cancel")} onPress={() => signingIn.set(null)} />}>
+            <Button label={t("back")} disabled={working()} onPress={() => show(before()!)} />
+          </If>
+          <Button
+            kind="primary"
+            label={props.go}
+            disabled={!props.ready}
+            busy={working()}
+            onPress={() => void props.onGo()}
+          />
+        </View>
+      </View>
+    </>
+  );
+}
+
+const places: Record<Place, IconName> = { here: "laptop", server: "server" };
+
+/** Asks where the mail is to be kept, as an RSS reader does: on this computer alone, or on a server. */
+function WherePage(props: { form: SignInForm }) {
+  const { place, typed, working, goOn } = props.form;
+  return (
+    <Page
+      form={props.form}
+      title={t("signin.place")}
+      go={t("signin.continue")}
+      ready={place() === "here" || typed().trim() !== ""}
+      onGo={goOn}
+    >
+      <RadioGroup axis="vertical" accessibilityLabel={t("signin.place")} class="gap-2.5">
+        <Each of={Object.keys(places) as Place[]}>
+          {(one) => (
+            <Radio
+              checked={place() === one()}
+              disabled={working()}
+              onChange={() => place.set(one())}
+              class="group flex-row gap-3 rounded-[12px] border border-border bg-list px-4 py-3.5 transition-colors duration-120 hover:bg-hover checked:border-primary checked:bg-primary/5 focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Icon name={places[one()]} class="mt-px size-[18px] group-checked:tint-primary" />
+              <View class="min-w-0 flex-1 gap-1">
+                <Text class="text-[14px] font-medium text-foreground">{t(`place.${one()}`)}</Text>
+                <Text class="text-sm text-muted-foreground">{t(`place.${one()}.note`)}</Text>
+              </View>
+            </Radio>
+          )}
+        </Each>
+      </RadioGroup>
+      <If when={place() === "server"}>
+        <Labeled label={t("signin.address")}>
+          <Field
+            large
+            autoFocus
+            readonly={working()}
+            label={t("signin.address")}
+            placeholder="lihua.example.com"
+            value={typed()}
+            onChange={typed.set}
+            onSubmit={goOn}
+          />
+          <Text class="mt-2 text-xs text-muted-foreground">{t("signin.address.note")}</Text>
+        </Labeled>
+      </If>
+    </Page>
+  );
+}
+
+/** Asks for the code that another device shows. */
+function CodePage(props: { form: SignInForm }) {
+  const { code, keeper, link } = props.form;
+  let field!: OtpInputRef;
+  // Its native field is there with the first frame; before that it takes no focus.
+  effect(() => void requestAnimationFrame(() => field.focus()));
+  return (
+    <Page form={props.form} title={t("signin.code")} go={t("signin.link")} ready={code().length === 10} onGo={link}>
+      <Text class="text-sm text-muted-foreground">{t("signin.code.note", { host: hostOf(keeper()!.server) })}</Text>
+      <OtpInput
+        ref={field}
+        length={10}
+        groups={2}
+        validationType="alphanumeric"
+        accessibilityLabel={t("signin.code.label")}
+        value={code()}
+        onChange={(e) => code.set(e.value)}
+        onComplete={() => void link()}
+        class="flex-row justify-center gap-4 pt-2"
+        groupClass="flex-row gap-1"
+        cellClass="h-10 w-8 items-center justify-center rounded-[8px] border border-input bg-card font-mono text-lg text-foreground focus:ring-2 focus:ring-ring"
+        caretClass="h-5 w-px bg-foreground"
+      />
+    </Page>
+  );
+}
+
+function AccountPage(props: { form: SignInForm }) {
+  const { form } = props;
+  const { provider, working, keeper, invitation } = form;
+  const invited = () => keeper()?.open === false;
+  return (
+    <Page
+      form={form}
+      title={t(form.account ? "signin.again" : "signin.title")}
+      go={t(form.account ? "signin.go" : "signin.add")}
+      ready={form.ready()}
+      onGo={form.submit}
+    >
+      <If when={keeper()}>{(server) => <Keeper of={server()} onCode={() => form.show("code")} />}</If>
+      <If when={invited()}>
+        <Labeled label={t("signin.invitation")} note={t("signin.invitation.note")}>
+          <Field
+            large
+            autoFocus={form.first}
+            readonly={working()}
+            label={t("signin.invitation")}
+            value={invitation()}
+            onChange={invitation.set}
+            onSubmit={form.submit}
+          />
+        </Labeled>
+      </If>
+      <Labeled label={t("signin.email")} note={provider()?.name}>
+        <Field
+          large
+          autoFocus={!form.account && !(form.first && invited())}
+          disabled={form.account !== null}
+          readonly={working()}
+          label={t("signin.email")}
+          placeholder="hua@example.com"
+          value={form.email()}
+          onChange={form.email.set}
+          onBlur={() => void form.look()}
+          onSubmit={form.submit}
+        />
+      </Labeled>
+      <If when={provider() && !provider()!.server} else={<Password form={form} />}>
+        <Text class="text-sm text-muted-foreground">{t("signin.unsupported")}</Text>
+      </If>
+    </Page>
+  );
+}
+
+/** The server that the mailbox goes to, and how to come to it without one. */
+const Keeper = (props: { of: Lihua; onCode: () => void }) => (
+  <View class="gap-1.5 rounded-[12px] border border-border bg-list px-4 py-3">
+    <View class="flex-row items-center gap-2">
+      <Icon name="server" />
+      <Text class="flex-1 truncate text-sm font-medium text-foreground">{hostOf(props.of.server)}</Text>
+      <Button small label={t("signin.useCode…")} onPress={props.onCode} />
+    </View>
+    <Text class="text-xs text-muted-foreground">{t("signin.before")}</Text>
+  </View>
+);
+
+function Password(props: { form: SignInForm }) {
   const { form } = props;
   const page = () => form.provider()?.passwordPage;
   const known = () => form.provider() !== null || form.server() !== null;
@@ -91,7 +243,7 @@ function Password(props: { form: SignInForm; disabled: boolean }) {
           large
           masked
           autoFocus={form.account !== null}
-          disabled={props.disabled}
+          readonly={form.working()}
           label={t(page() ? "signin.appPassword" : "signin.password")}
           value={form.password()}
           onChange={form.password.set}
@@ -111,7 +263,7 @@ function Password(props: { form: SignInForm; disabled: boolean }) {
         <Labeled label={t("signin.name")}>
           <Field
             large
-            disabled={props.disabled}
+            readonly={form.working()}
             label={t("signin.name")}
             placeholder={t("letter.signature")}
             value={form.name()}

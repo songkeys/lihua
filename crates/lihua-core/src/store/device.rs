@@ -85,6 +85,8 @@ pub struct Following {
     pub heard_at: Option<i64>,
     /// Why it is not heard now.
     pub trouble: Option<Problem>,
+    /// How many things the user has done here that it has not heard of yet.
+    pub waiting: u32,
 }
 
 impl Store {
@@ -137,8 +139,10 @@ impl Store {
         if !self.follows {
             return Ok(None);
         }
-        one(&self.db, "SELECT server, heard_at, trouble FROM link", [], |r| {
-            Ok(Following { server: r.get(0)?, heard_at: r.get(1)?, trouble: json_or_none(r, "trouble")? })
+        let sql = "SELECT *, (SELECT count(*) FROM queue WHERE done_at IS NULL) AS waiting FROM link";
+        one(&self.db, sql, [], |r| {
+            let (server, heard_at) = (r.get("server")?, r.get("heard_at")?);
+            Ok(Following { server, heard_at, trouble: json_or_none(r, "trouble")?, waiting: r.get("waiting")? })
         })
     }
 

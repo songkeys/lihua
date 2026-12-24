@@ -115,8 +115,8 @@ pub struct Token {
     pub name: String,
     pub agent: bool,
     pub since: i64,
-    /// When it was last used, to within an hour.
-    pub used: i64,
+    /// When it was last used, to within an hour, if it ever was.
+    pub used: Option<i64>,
     /// Whether it is the one that asks.
     pub this: bool,
 }

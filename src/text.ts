@@ -1,7 +1,7 @@
 // How the app writes times, names and sizes.
 import { locale } from "nsh";
 import { t } from "nsh/i18n";
-import type { Person, Problem, Thread } from "./native";
+import type { Message, Person, Problem, Thread } from "./native";
 
 const DAY = 86_400_000;
 
@@ -51,6 +51,12 @@ export function ago(at: number) {
   return format.format(-Math.round(minutes / 60 / 24), "day");
 }
 
+/** When a device or an agent last came to the server, which writes that down no closer than an hour. */
+export function lastUsed(at: number | null) {
+  if (at === null) return t("devices.unused");
+  return Date.now() - at < 3_600_000 ? t("devices.recent") : t("devices.used", { ago: ago(at) });
+}
+
 export function size(bytes: number) {
   const units = ["B", "KB", "MB", "GB"];
   let step = 0;
@@ -65,6 +71,9 @@ export function size(bytes: number) {
 export const spaced = (text: string) => text.replace(/(?<=\p{Script=Han}) (?=\p{Script=Han})/gu, "");
 
 export const nameOf = (person: Person) => person.name || person.address;
+
+/** A Lihua server as the user knows it: by its name, not by its whole address. */
+export const hostOf = (server: string) => new URL(server).host;
 
 const given = (name: string) => (/^[\p{Script=Latin}'’.-]+ /u.test(name) ? name.split(" ")[0] : name);
 
@@ -83,7 +92,10 @@ const people = (names: string[]) =>
 /** The one letter that stands for a name. */
 export const initial = (name: string) => (name.match(/[\p{L}\p{N}]/u)?.[0] ?? "·").toUpperCase();
 
-/** What went wrong with a mail server, as the user would say it. */
+/** What is on its way of a letter of which not everything is here. */
+export const coming = ({ held }: Message) => t(held === "nothing" ? "rest.letter" : "rest.coming");
+
+/** What went wrong with a server, as the user would say it. */
 export const explain = (problem: Problem) =>
   problem.kind === "other"
     ? problem.text
