@@ -390,6 +390,17 @@ impl Store {
         all(&self.db, "SELECT * FROM drafts WHERE state = 'queued' AND send_at <= ? ORDER BY send_at", [now], read)
     }
 
+    /// Has what leaves within the time to take a letter back leave now.
+    pub fn hurry_drafts(&mut self) -> Result<()> {
+        let now = crate::now();
+        let soon = now + i64::from(self.settings()?.undo_send_seconds) * 1000;
+        self.db.execute(
+            "UPDATE drafts SET send_at = ?1 WHERE state = 'queued' AND error IS NULL AND send_at BETWEEN ?1 AND ?2",
+            [now, soon],
+        )?;
+        Ok(())
+    }
+
     /// Takes the next draft of an account whose time has come, to send it. It
     /// stays as it is then: nobody can change it or take it back any more.
     pub fn take_draft(&mut self, account_id: &str, now: i64) -> Result<Option<Draft>> {

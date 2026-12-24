@@ -315,6 +315,8 @@ export const engine = {
   download: (message: string) => request<null>("download", { message }),
   /** Leaves a mailing list; the page or the `mailto:` address when it takes the user to do it. */
   unsubscribe: (message: string) => request<{ page: string | null }>("unsubscribe", { message }),
+  /** Sends what the user could still take back, and stops looking after the mail. */
+  finish: () => request<null>("finish"),
 };
 
 export const listen = (happened: (event: Happened) => void) =>

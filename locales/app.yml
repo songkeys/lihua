@@ -91,6 +91,7 @@ said.fetched: { en: Up to date, zh: 已是最新 }
 said.copied: { en: "Copied %{code}", zh: "已复制 %{code}" }
 said.unsubscribed: { en: "%{name} will stop writing", zh: "已退订 %{name}" }
 said.sending: { en: Sending…, zh: 正在发出… }
+said.leaving: { en: "Sending, then quitting…", zh: 发完就退出… }
 said.scheduled: { en: "Leaves %{time}", zh: "%{time} 发出" }
 said.discarded: { en: Letter discarded, zh: 已丢弃这封信 }
 said.declined: { en: "Sent back to %{agent}", zh: "已退回给 %{agent}" }

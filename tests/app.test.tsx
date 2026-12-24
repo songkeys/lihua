@@ -85,6 +85,17 @@ test("what an agent wrote leaves with the user's word, and can be taken back", a
   expect(app.value("label:Write…")).toContain("WD-2291");
 });
 
+test("what was just sent leaves before the app quits", async () => {
+  const app = await start();
+  await app.press("text:Re: Invoice 118 >> nth=0");
+  await app.press("label:Send");
+  const invoice = () => engine.drafts().some((draft) => draft.subject === "Re: Invoice 118");
+  expect(invoice()).toBe(true);
+  await app.quitRequest();
+  await app.waitUntil(() => app.quit());
+  expect(invoice()).toBe(false);
+});
+
 test("a draft goes back to its agent with a word on what to change", async () => {
   const app = await start();
   await app.press("text:Re: Invoice 118 >> nth=0");

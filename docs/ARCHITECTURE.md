@@ -45,4 +45,4 @@ These rules keep an honest agent within what the user allowed, and a misled one 
 
 ## Sending
 
-A draft goes from editing to queued, waits out the time the user has to take it back, and is then sent once. The moment the server has taken it, that is written down, and only then is the letter filed. If the connection breaks while the server is taking it, nobody can know whether it went out, so it stops at "unsure" and the user decides. Neither Lihua nor an agent sends such a letter again.
+A draft goes from editing to queued, waits out the time the user has to take it back, and is then sent once. Quitting ends that time early: the letter leaves first, then the app does, and a system that shuts down waits for both. The moment the server has taken it, that is written down, and only then is the letter filed. If the connection breaks while the server is taking it, nobody can know whether it went out, so it stops at "unsure" and the user decides. Neither Lihua nor an agent sends such a letter again.

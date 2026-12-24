@@ -9,6 +9,7 @@ import { Welcome } from "./components/Welcome";
 import { alerts } from "./src/alerts";
 import { bindKeys } from "./src/keys";
 import { asking } from "./src/later";
+import { leave } from "./src/letters";
 import { mailbox, start } from "./src/mail";
 import { menuBar } from "./src/menus";
 import { loadPrefs } from "./src/prefs";
@@ -70,3 +71,7 @@ mount(() => {
 });
 
 Application.on("reopen", showMain);
+
+// Shutting down or logging out waits for this too.
+Application.setQuitRequestOptions({ system: true });
+Application.on("quitRequest", () => void leave().finally(() => Application.quit()));

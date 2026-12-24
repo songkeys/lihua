@@ -24,12 +24,13 @@ use std::{
     future::Future,
     mem,
     path::{Path, PathBuf},
+    pin::pin,
     rc::Rc,
     thread,
     time::{Duration, Instant, SystemTime},
 };
 
-use lihua_core::{Problem, Server, Store};
+use lihua_core::{Draft, DraftState, Problem, Server, Store};
 use tokio::{
     runtime::{Builder, LocalOptions},
     sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
@@ -105,12 +106,18 @@ impl Engine {
     pub fn refresh(&self) {
         let _ = self.calls.send(Call::Refresh);
     }
+
+    /// Sends what the user could still take back, and stops. The thread ends
+    /// when that is done.
+    pub fn stop(&mut self) -> Option<thread::JoinHandle<()>> {
+        let _ = self.calls.send(Call::Stop);
+        self.thread.take()
+    }
 }
 
 impl Drop for Engine {
     fn drop(&mut self) {
-        let _ = self.calls.send(Call::Stop);
-        if let Some(thread) = self.thread.take() {
+        if let Some(thread) = self.stop() {
             let _ = thread.join();
         }
     }
@@ -345,14 +352,24 @@ impl Work {
         self.accounts.values().for_each(|worker| worker.signal.refresh());
     }
 
-    /// Gives mail that is on its way out a moment to get there. Cut short,
-    /// nobody could say whether it did.
-    async fn stop(self) {
-        let sending = async {
+    /// Nobody takes a letter back any more, so what waits for that goes now.
+    /// Without a connection it stays in the queue. One that is half way gets
+    /// more time: cut short, nobody could say whether it arrived.
+    async fn stop(mut self) {
+        let hurried = self.shared.store().hurry_drafts();
+        if let Err(error) = hurried.and_then(|()| self.send_due(lihua_core::now())) {
+            eprintln!("lihua-sync: {error}");
+        }
+        let mut sending = pin!(async {
             for task in self.sending.into_values() {
                 let _ = task.await;
             }
-        };
-        let _ = timeout(Duration::from_secs(10), sending).await;
+        });
+        let half_way = |draft: &Draft| draft.state == DraftState::Sending;
+        if timeout(Duration::from_secs(10), &mut sending).await.is_err()
+            && self.shared.store().drafts().is_ok_and(|drafts| drafts.iter().any(half_way))
+        {
+            let _ = timeout(Duration::from_secs(50), sending).await;
+        }
     }
 }

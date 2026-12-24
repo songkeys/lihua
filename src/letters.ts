@@ -196,13 +196,12 @@ export function close(letter: Letter) {
   load();
 }
 
+const forGood = (id: string) => thrown.delete(id) && attempt(() => engine.discard(id));
+
 /** Throws a draft away: out of sight now, for good once nobody took it back. */
 function throwAway(id: string, takeBack: () => void) {
   const lasts = 6000;
-  const gone = setTimeout(() => {
-    thrown.delete(id);
-    attempt(() => engine.discard(id));
-  }, lasts);
+  const gone = setTimeout(() => forGood(id), lasts);
   thrown.add(id);
   glide();
   load();
@@ -305,6 +304,18 @@ export const sending = (draft: Draft) =>
 
 /** Whether it is out of the user's hands. */
 export const sentOff = (draft: Draft) => draft.state === "queued" || draft.state === "sending" || stuck(draft);
+
+/** Before the app quits: keeps what is being written, and does what only waited to be taken back. */
+export async function leave() {
+  for (const letter of [...replies(), ...letters()]) {
+    settle(letter);
+    save(letter);
+  }
+  for (const id of thrown) forGood(id);
+  load();
+  if (drafts().some(sending)) toast(t("said.leaving"), undefined, 60_000);
+  await engine.finish();
+}
 
 /** Sends what was to leave later. */
 export const sendNow = ({ id }: Draft) => attempt(() => post(engine.unsend(id)));

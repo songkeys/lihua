@@ -156,6 +156,8 @@ enum Request {
     Unsubscribe {
         message: String,
     },
+    /// Sends what the user could still take back, and stops.
+    Finish,
 }
 
 #[derive(Deserialize)]
@@ -264,6 +266,7 @@ pub fn request(request: &str) -> Result<String, String> {
         Request::SignIn { account } => sign_in(account),
         Request::Download { message } => lihua_sync::download(here()?, &message).map(Value::from).map_err(problem),
         Request::Unsubscribe { message } => unsubscribe(here()?, &message).map_err(problem),
+        Request::Finish => Ok(finish()),
     };
     let answer = answer.map_or_else(|problem| json!({ "problem": problem }), |answer| json!({ "answer": answer }));
     Ok(answer.to_string())
@@ -305,6 +308,15 @@ fn unsubscribe(dir: PathBuf, id: &str) -> lihua_sync::Result<Value> {
         Unsubscribed::Page(url) | Unsubscribed::Mail(url) => Some(url),
     };
     Ok(json!({ "page": page }))
+}
+
+fn finish() -> Value {
+    // The app may still ask for things meanwhile.
+    let engine = OPEN.lock().unwrap().as_mut().and_then(|open| open.engine.stop());
+    if let Some(engine) = engine {
+        let _ = engine.join();
+    }
+    Value::Null
 }
 
 fn open() -> Answer {

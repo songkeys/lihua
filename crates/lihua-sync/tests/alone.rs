@@ -14,7 +14,7 @@ use std::{
 };
 
 use lihua_core::{
-    DraftState, Level, Message, Place, Role, Server, Store, Verb, mime,
+    DraftState, Level, Message, Place, Role, Server, Settings, Store, Verb, mime,
     store::{Actor, Change},
 };
 use lihua_sync::{Engine, Event, Unsubscribed, flush, unsubscribe};
@@ -66,6 +66,24 @@ fn letters_come_back_and_go_out_without_a_server() {
     engine.poke();
     until("it is sent", || store.draft(&draft).unwrap().state == DraftState::Sent);
     assert!(!dir.path().join("outbox").exists(), "there is no server to file it on");
+}
+
+#[test]
+fn a_letter_that_could_be_taken_back_leaves_before_the_engine_stops() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut store, account, _) = mailbox(dir.path());
+    let mut send = |subject, at| {
+        let draft = send(&mut store, &account, "mei@pens.example", subject, "Or Saturday?", vec![]);
+        store.unsend_draft(&Actor::User, &draft).unwrap();
+        store.set_settings(&Settings { undo_send_seconds: 10, ..store.settings().unwrap() }).unwrap();
+        store.send_draft(&Actor::User, &draft, None, at, None).unwrap();
+        draft
+    };
+    let now = send("Saturday", None);
+    let tomorrow = send("Sunday", Some(lihua_core::now() + 86_400_000));
+    drop(engine(dir.path()));
+    assert_eq!(store.draft(&now).unwrap().state, DraftState::Sent);
+    assert_eq!(store.draft(&tomorrow).unwrap().state, DraftState::Queued);
 }
 
 #[test]
