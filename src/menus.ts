@@ -5,7 +5,7 @@ import { t } from "nsh/i18n";
 import { askLater } from "./later";
 import { answer, compose, forward } from "./letters";
 import * as mail from "./mail";
-import { filed } from "./mail";
+import { filed, strange } from "./mail";
 import type { Message, Thread } from "./native";
 import { openOriginal, unsubscribe } from "./reader";
 import { openSettings, paletteOpen, showMain } from "./windows";
@@ -17,11 +17,16 @@ export function threadItems(them: Thread[], reading = false): MenuItem[] {
   const all = (are: (one: Thread) => boolean) => them.length > 0 && them.every(are);
   return [
     ...(all(filed)
-      ? [{ label: t("act.inbox"), symbol: "tray", onSelect: () => mail.toInbox(them) }]
+      ? []
       : [
           { label: t("act.done"), symbol: "checkmark.circle", shortcut: "e", onSelect: () => mail.finish(them) },
           { label: t("act.later…"), symbol: "clock", shortcut: "h", onSelect: () => askLater(them) },
         ]),
+    ...(all(strange)
+      ? [{ label: t("act.welcome"), symbol: "checkmark", shortcut: "y", onSelect: () => mail.welcome(them) }]
+      : all(({ place }) => place !== "inbox")
+        ? [{ label: t("act.inbox"), symbol: "tray", onSelect: () => mail.toInbox(them) }]
+        : []),
     line,
     {
       label: t(all((one) => one.pinned) ? "act.unpin" : "act.pin"),

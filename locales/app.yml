@@ -63,6 +63,7 @@ act.read: { en: Mark as Read, zh: 标为已读 }
 act.unread: { en: Mark as Unread, zh: 标为未读 }
 act.mute: { en: Mute, zh: 静音 }
 act.unmute: { en: Unmute, zh: 取消静音 }
+act.welcome: { en: Let Sender In, zh: 放行此人 }
 act.block: { en: Block Sender, zh: 拒收此人 }
 act.spam: { en: Report Spam, zh: 垃圾邮件 }
 act.trash: { en: Move to Trash, zh: 移到废纸篓 }
@@ -355,6 +356,8 @@ keys.on: { en: Read on, zh: 往下读 }
 keys.right: { en: two fingers to the right, zh: 双指向右扫 }
 keys.left: { en: two fingers to the left, zh: 双指向左扫 }
 keys.several: { en: Select several, zh: 多选 }
+keys.welcome: { en: Let a new sender in, zh: 放行新发件人 }
+keys.block: { en: Block a new sender, zh: 拒收新发件人 }
 keys.send: { en: "Send, or approve a draft", zh: 发送，或批准草稿 }
 keys.sendDone: { en: "The same, and Done", zh: 发送，并把这封信处理完 }
 keys.machines: { en: Show mail from machines, zh: 展开机器来信 }

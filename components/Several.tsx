@@ -2,7 +2,7 @@ import { Text, View } from "nsh";
 import { Menu } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { askLater } from "../src/later";
-import { block, filed, finish, page, toInbox, welcome } from "../src/mail";
+import { block, filed, finish, strange, toInbox, welcome } from "../src/mail";
 import { threadItems } from "../src/menus";
 import type { Thread } from "../src/native";
 import { Button, IconButton } from "../ui/Button";
@@ -33,7 +33,7 @@ export function Several(props: { threads: Thread[] }) {
       </Text>
       <View class="mt-5 flex-row items-center gap-2">
         <If
-          when={page() === "screener"}
+          when={threads().every(strange)}
           else={
             <If when={threads().every(filed)} else={<Unfiled />}>
               <Button icon="inbox" label={t("act.inbox")} onPress={() => toInbox()} />

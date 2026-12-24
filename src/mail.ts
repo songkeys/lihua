@@ -425,6 +425,9 @@ export const glide = () =>
     delete: { type: "easeOut", property: "opacity", duration: 140 },
   });
 
+/** Whether a thread is from someone who waits to be let in. */
+export const strange = ({ place }: Thread) => place === "screener";
+
 /** Whether a thread is out of the way, so that what is left to do is to bring it back. */
 export const filed = ({ place }: Thread) => place !== "inbox" && place !== "later";
 

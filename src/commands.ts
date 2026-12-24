@@ -32,11 +32,13 @@ export function commands(): Choice[] {
   const them = mail.inHand();
   if (them.length) {
     const here = open ? t("palette.thread") : t("several", { count: them.length });
-    if (them.every(mail.filed)) add(here, "moveToInbox", t("act.inbox"), "inbox", () => mail.toInbox());
-    else {
+    if (!them.every(mail.filed)) {
       add(here, "done", t("act.done"), "check", () => mail.finish(), "e");
       add(here, "later", t("act.later…"), "clock", () => askLater(), "h");
     }
+    if (them.every(mail.strange)) add(here, "letIn", t("act.welcome"), "check", () => mail.welcome(), "y");
+    else if (them.every(({ place }) => place !== "inbox"))
+      add(here, "moveToInbox", t("act.inbox"), "inbox", () => mail.toInbox());
     if (open) {
       add(here, "reply", t("act.reply"), "reply", () => answer(false), "r");
       add(here, "replyAll", t("act.replyAll"), "reply-all", () => answer(true), "shift+r");

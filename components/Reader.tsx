@@ -6,6 +6,7 @@ import { askLater } from "../src/later";
 import { reply, sentOff } from "../src/letters";
 import {
   accountOf,
+  block,
   conversation,
   drafts,
   filed,
@@ -13,12 +14,14 @@ import {
   picks,
   selected,
   sought,
+  strange,
   toggleMute,
   togglePin,
   toInbox,
+  welcome,
 } from "../src/mail";
 import { threadItems } from "../src/menus";
-import type { Conversation, Draft } from "../src/native";
+import type { Conversation, Draft, Thread } from "../src/native";
 import { openOriginal, original, unsubscribe } from "../src/reader";
 import { moment } from "../src/text";
 import { Button, IconButton } from "../ui/Button";
@@ -168,9 +171,8 @@ function Conversed(props: { open: Conversation }) {
             <View class="mt-2 flex-row items-center gap-1.5">
               <Account id={thread().accountId} />
               <If when={thread().laterUntil}>
-                <Text class="text-xs text-faint">
-                  · {t("later.back", { time: moment(thread().laterUntil!, true) })}
-                </Text>
+                <Text class="text-xs text-faint">·</Text>
+                <Text class="text-xs text-faint">{t("later.back", { time: moment(thread().laterUntil!, true) })}</Text>
               </If>
               <If when={list()}>
                 {(message) => (
@@ -268,20 +270,27 @@ function Bar(props: { open: Conversation }) {
         onPress={() => void Menu.popup(threadItems([thread()], true))}
       />
       <View class="mx-1 h-4 w-px bg-border" />
-      <If
-        when={!filed(thread())}
-        else={<Button kind="quiet" icon="inbox" label={t("act.inbox")} onPress={() => toInbox()} />}
-      >
-        <Button kind="quiet" icon="clock" label={t("act.later")} shortcut="h" onPress={() => askLater()} />
-        <Button
-          kind="quiet"
-          icon="check"
-          iconClass="tint-done"
-          label={t("act.done")}
-          shortcut="e"
-          onPress={() => finish()}
-        />
+      <If when={strange(thread())} else={<Filing thread={thread()} />}>
+        <Button kind="quiet" icon="check" label={t("screener.welcome")} shortcut="y" onPress={() => welcome()} />
+        <Button kind="quiet" icon="ban" label={t("screener.block")} shortcut="n" onPress={() => block()} />
       </If>
     </View>
   );
 }
+
+const Filing = (props: { thread: Thread }) => (
+  <If
+    when={!filed(props.thread)}
+    else={<Button kind="quiet" icon="inbox" label={t("act.inbox")} onPress={() => toInbox()} />}
+  >
+    <Button kind="quiet" icon="clock" label={t("act.later")} shortcut="h" onPress={() => askLater()} />
+    <Button
+      kind="quiet"
+      icon="check"
+      iconClass="tint-done"
+      label={t("act.done")}
+      shortcut="e"
+      onPress={() => finish()}
+    />
+  </If>
+);

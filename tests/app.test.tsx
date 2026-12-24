@@ -52,6 +52,26 @@ test("two fingers push a letter aside, and it goes once it is far enough", async
   expect(placeOf("Table manners (urgent)")).toBe("later");
 });
 
+test("someone new is let in from their letter", async () => {
+  const app = await start();
+  await app.keyboard.press("4");
+  await app.press("text:Are you the Li Hua? >> nth=0");
+  expect(app.shows("label:Move to Inbox")).toBe(false);
+  await app.keyboard.press("y");
+  expect(placeOf("Are you the Li Hua?")).toBe("inbox");
+  expect(engine.contacts("yuki")[0].standing).toBe("known");
+});
+
+test("a letter that was put off comes back early when it is asked to", async () => {
+  const app = await start();
+  await app.keyboard.press("2");
+  await app.press("text:302 续租 >> nth=0");
+  await app.keyboard.press("mod+k");
+  await app.type("label:Commands", "move to inbox");
+  await app.keyboard.press("enter");
+  expect(placeOf("302 续租")).toBe("inbox");
+});
+
 test("the list's keys rest while a reply is written", async () => {
   const app = await start();
   await app.press("text:Table manners (urgent) >> nth=0");

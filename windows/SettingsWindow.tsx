@@ -424,6 +424,8 @@ const shortcuts: [string, TranslationKey, TranslationKey?][][] = [
     ["u", "act.unread"],
     ["backspace", "act.trash"],
     ["shift+j", "keys.several"],
+    ["y", "keys.welcome"],
+    ["n", "keys.block"],
   ],
   [
     ["r", "act.reply"],

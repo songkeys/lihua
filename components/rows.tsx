@@ -13,12 +13,12 @@ import {
   FOLD,
   isOn,
   machinesOpen,
-  page,
   pickAlso,
   picks,
   pickTo,
   select,
   selected,
+  strange,
   sweep,
   toggleMachines,
   toInbox,
@@ -65,7 +65,7 @@ const among = (thread: Thread) => (picks().some((one) => one.id === thread.id) ?
 /** What two fingers do to a row: what its buttons do, on the side they push it to. */
 const sides = (thread: Thread): Sides => {
   const them = () => among(thread);
-  if (page() === "screener")
+  if (strange(thread))
     return {
       right: { icon: "check", tone: "primary", run: () => welcome(them()) },
       left: { icon: "ban", tone: "destructive", run: () => block(them()) },
@@ -144,7 +144,7 @@ export function ThreadRow(props: { thread: Thread; at: string }) {
             </If>
             <View class="flex-1" />
             <View
-              class={`flex-row items-center gap-1.5 transition-opacity duration-120 ${page() === "screener" ? "" : "group-hover:opacity-0"}`}
+              class={`flex-row items-center gap-1.5 transition-opacity duration-120 ${strange(thread()) ? "" : "group-hover:opacity-0"}`}
             >
               <AccountDot id={thread().accountId} />
               <Text class="text-xs text-faint">{props.at}</Text>
@@ -160,14 +160,14 @@ export function ThreadRow(props: { thread: Thread; at: string }) {
               <Text class="truncate flex-1 text-xs text-muted-foreground">{thread().note!.text}</Text>
             </View>
           </If>
-          <If when={page() === "screener"}>
+          <If when={strange(thread())}>
             <View class="mt-2 flex-row gap-1.5">
               <Button small label={t("screener.welcome")} icon="check" onPress={() => welcome([thread()])} />
               <Button small kind="quiet" label={t("screener.block")} onPress={() => block([thread()])} />
             </View>
           </If>
         </View>
-        <If when={page() !== "screener" && !picks().length}>
+        <If when={!strange(thread()) && !picks().length}>
           <Quick thread={thread()} later />
         </If>
       </View>
