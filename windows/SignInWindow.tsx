@@ -133,7 +133,7 @@ function Password(props: { form: SignInForm; disabled: boolean }) {
             <Text class="text-sm text-muted-foreground">{t("signin.server")}</Text>
           </View>
           <If when={form.serverOpen() && form.server()}>
-            <ServerFields server={form.server()!} onChange={form.chosen.set} />
+            <ServerFields server={form.server()!} onChange={form.chosen.set} onSubmit={form.submit} />
           </If>
         </View>
       </If>
@@ -141,43 +141,65 @@ function Password(props: { form: SignInForm; disabled: boolean }) {
   );
 }
 
-function ServerFields(props: { server: Server; onChange: (server: Server) => void }) {
+function ServerFields(props: { server: Server; onChange: (server: Server) => void; onSubmit: () => void }) {
   const change = (what: Partial<Server>) => props.onChange({ ...props.server, ...what });
+  const missing = !props.server.imap.host;
   let fields!: ViewRef;
   // They open at the foot of the window, below what is in view.
   effect(() => fields.reveal({ vertical: "nearest" }));
   return (
     <View ref={fields} class="gap-3 pb-5">
-      <EndpointFields label={t("signin.imap")} at={props.server.imap} onChange={(imap) => change({ imap })} />
-      <EndpointFields label={t("signin.smtp")} at={props.server.smtp} onChange={(smtp) => change({ smtp })} />
+      <EndpointFields
+        label={t("signin.imap")}
+        at={props.server.imap}
+        autoFocus={missing}
+        onChange={(imap) => change({ imap })}
+        onSubmit={props.onSubmit}
+      />
+      <EndpointFields
+        label={t("signin.smtp")}
+        at={props.server.smtp}
+        onChange={(smtp) => change({ smtp })}
+        onSubmit={props.onSubmit}
+      />
       <Labeled label={t("signin.username")}>
         <Field
           label={t("signin.username")}
           value={props.server.username}
           onChange={(username) => change({ username })}
+          onSubmit={props.onSubmit}
         />
       </Labeled>
     </View>
   );
 }
 
-function EndpointFields(props: { label: string; at: Endpoint; onChange: (at: Endpoint) => void }) {
+function EndpointFields(props: {
+  label: string;
+  at: Endpoint;
+  autoFocus?: boolean;
+  onChange: (at: Endpoint) => void;
+  onSubmit: () => void;
+}) {
   const change = (what: Partial<Endpoint>) => props.onChange({ ...props.at, ...what });
   return (
     <Labeled label={props.label}>
       <View class="flex-row items-center gap-2">
         <Field
           class="min-w-0 flex-1"
+          autoFocus={props.autoFocus}
           label={t("signin.host")}
           placeholder="mail.example.com"
           value={props.at.host}
           onChange={(host) => change({ host: host.trim() })}
+          onSubmit={props.onSubmit}
         />
         <Field
           class="w-[68px]"
           label={t("signin.port")}
           value={String(props.at.port || "")}
           onChange={(port) => change({ port: Math.min(Number(port.replace(/\D/g, "").slice(0, 5)), 65535) })}
+          onSubmit={props.onSubmit}
         />
         <Select
           label={t("signin.security")}
