@@ -7,6 +7,7 @@ import { nameOf, spaced } from "../src/text";
 import { IconButton } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { Composer } from "./Composer";
+import { by } from "./DraftCard";
 
 /** Where an answer starts: a line under the conversation that becomes the letter. */
 export function ReplyBar(props: { open: Conversation }) {
@@ -44,7 +45,9 @@ export function ReplyBar(props: { open: Conversation }) {
                 >
                   {(draft) => (
                     <Text class="truncate flex-1 text-sm text-muted-foreground">
-                      <Text class="font-medium text-primary">{t("draft")}</Text>
+                      <Text class={`font-medium ${draft().agent ? "text-agent" : "text-primary"}`}>
+                        {draft().agent ? by(draft()) : t("draft")}
+                      </Text>
                       {`  ${draft().body.replace(/\s+/g, " ")}`}
                     </Text>
                   )}

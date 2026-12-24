@@ -11,7 +11,7 @@ import { seek } from "./DraftView";
 import { DraftFiles } from "./LetterFiles";
 import { lettering } from "./MessageView";
 
-const by = (draft: Draft) => t(`draft.by.${draft.kind}`, { agent: draft.agent ?? "" });
+export const by = (draft: Draft) => t(`draft.by.${draft.kind}`, { agent: draft.agent ?? "" });
 
 /** A letter an agent wrote, waiting for the user's word. */
 export function DraftCard(props: { draft: Draft }) {

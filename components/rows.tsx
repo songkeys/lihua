@@ -265,7 +265,12 @@ export function DraftRow(props: { draft: Draft }) {
       <Stamp name={names()} address={draft().to[0]?.address ?? ""} class="mt-0.5" />
       <View class="min-w-0 flex-1">
         <View class="h-[18px] flex-row items-center gap-1.5">
-          <Text class="truncate flex-1 text-sm font-medium text-foreground">{names()}</Text>
+          <Text class="truncate shrink text-sm font-medium text-foreground">{names()}</Text>
+          <If when={draft().agent}>
+            <Icon name="bot" class="size-3 tint-agent" />
+            <Text class="shrink-0 text-xs text-agent">{draft().agent}</Text>
+          </If>
+          <View class="flex-1" />
           <AccountDot id={draft().accountId} />
           <If when={draft().state === "queued" && !sending(draft())}>
             <Icon name="clock" class="size-3 tint-faint" />
