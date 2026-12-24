@@ -609,36 +609,29 @@ impl Sample<'_> {
             }),
         )?;
 
-        let (tom, jonas) = (self.message("tom-3")?, self.message("jonas-2")?);
-        let answer = Write {
-            body: "Dear Tom,\n\nThe sofa, of course. The cat downstairs snores too, and nobody has complained.\n\nFor my parents: tea is safe, \
-                   anything from your mother’s kitchen is better. Say it is from her.\n\nFor the Wall I would go to Jinshanling, on a weekday, \
-                   early. It is two hours away and worth every minute.\n\nI will be at Terminal 3, holding a sign with your name spelled \
-                   correctly this time.\n\nYours,\nLi Hua"
-                .into(),
-            ..self.store.reply(&tom, false)?
-        };
-        let draft = self.store.write_draft(&claude, None, &answer)?;
-        self.store.send_draft(
+        self.answer(
             &claude,
-            &draft.id,
-            None,
-            None,
-            Some(if zh { "你让我把能答的都先答好" } else { "You asked me to answer what I can" }),
+            "tom-3",
+            "Dear Tom,\n\nThe sofa, of course. The cat downstairs snores too, and nobody has complained.\n\nFor my parents: tea is safe, \
+             anything from your mother’s kitchen is better. Say it is from her.\n\nFor the Wall I would go to Jinshanling, on a weekday, \
+             early. It is two hours away and worth every minute.\n\nI will be at Terminal 3, holding a sign with your name spelled \
+             correctly this time.\n\nYours,\nLi Hua",
+            if zh { "你让我把能答的都先答好" } else { "You asked me to answer what I can" },
         )?;
-
-        let invoice = Write {
-            body: "Dear Jonas,\n\nHere it is again with both numbers on it: VAT DE 118 204 773 and order WD-2291. Sorry for the extra round.\n\nLi Hua".into(),
-            ..self.store.reply(&jonas, false)?
-        };
-        let draft = self.store.write_draft(&codex, None, &invoice)?;
-        self.store.send_draft(
+        self.answer(
             &codex,
-            &draft.id,
-            None,
-            None,
-            Some(if zh { "赶得上他们这周的付款" } else { "In time for this week’s payments" }),
+            "jonas-2",
+            "Dear Jonas,\n\nHere it is again with both numbers on it: VAT DE 118 204 773 and order WD-2291. Sorry for the extra round.\n\nLi Hua",
+            if zh { "赶得上他们这周的付款" } else { "In time for this week’s payments" },
         )?;
+        if zh {
+            self.answer(
+                &claude,
+                "aunt-1",
+                "小姨，\n\n票订好了，早上九点的车，下午一点半到。春联我来贴，福字也给我留着。\n\n年糕要多做一点，去年没吃够。\n\n华",
+                "车次时间来自订票确认信",
+            )?;
+        }
 
         // The user was halfway through a letter of their own.
         let account = self.store.account(HOME)?.id;
@@ -671,6 +664,14 @@ impl Sample<'_> {
         Ok(())
     }
 
+    /// A reply an agent wrote, which waits for the user's word.
+    fn answer(&mut self, agent: &Actor, id: &str, body: &str, reason: &str) -> Result<()> {
+        let message = self.message(id)?;
+        let answer = Write { body: body.into(), ..self.store.reply(&message, false)? };
+        let draft = self.store.write_draft(agent, None, &answer)?;
+        self.store.send_draft(agent, &draft.id, None, None, Some(reason)).map(drop)
+    }
+
     fn message(&self, id: &str) -> Result<Message> {
         let id: String = self.store.db.query_row(
             "SELECT id FROM messages WHERE rfc_id = ?",
@@ -698,7 +699,8 @@ mod tests {
             let list =
                 |view, machines| store.threads(&Filter { view, machines, limit: 100, ..Filter::default() }).unwrap();
             let counts = store.counts(None).unwrap();
-            assert_eq!((counts.later, counts.screener, counts.waiting, counts.drafts), (2, 3, 2, 1));
+            assert_eq!((counts.later, counts.screener, counts.drafts), (2, 3, 1));
+            assert_eq!(counts.waiting, if zh { 3 } else { 2 });
             assert_eq!((list(View::Inbox, Some(false)).len(), list(View::Inbox, Some(true)).len()), (8, 9));
             assert_eq!(list(View::Done, None).len(), 24);
             let machines = list(View::Inbox, Some(true));
