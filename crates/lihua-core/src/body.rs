@@ -242,7 +242,7 @@ impl Default for Reader {
             sizes: vec![],
             rows: vec![],
             breaks: 0,
-            fresh: false,
+            fresh: true,
             remote_images: false,
             history: None,
         }
@@ -458,9 +458,12 @@ impl Reader {
             }
             "pre" => {
                 self.end_paragraph();
-                let code = node.text();
-                if !code.trim().is_empty() {
-                    self.blocks.push(Block::Code(code.trim_matches('\n').to_owned()));
+                let text = node.text();
+                // Thunderbird writes signatures this way, and K-9 whole letters.
+                if node.has_class("moz-signature") || node.has_class("k9mail") {
+                    self.blocks.extend(text_blocks(&text.lines().collect::<Vec<_>>(), 0));
+                } else if !text.trim().is_empty() {
+                    self.blocks.push(Block::Code(text.trim_matches('\n').to_owned()));
                 }
             }
             "p" => {
@@ -617,12 +620,19 @@ impl Reader {
             })
             .collect();
         (self.breaks, self.fresh) = (0, true);
-        // The words of a button are often padded.
-        if let Some(Inline::Text { text, link: Some(_), .. }) = line.first_mut() {
+        // Space at the edges is padding, as in a button.
+        if let Some(Inline::Text { text, .. }) = line.first_mut() {
             *text = text.trim_start().to_owned();
         }
-        if let Some(Inline::Text { text, link: Some(_), .. }) = line.last_mut() {
+        if let Some(Inline::Text { text, .. }) = line.last_mut() {
             *text = text.trim_end().to_owned();
+        }
+        if let Some(Inline::Text { text, .. }) = line.first()
+            && is_rule(text)
+            && matches!(line.get(1), None | Some(Inline::Break))
+        {
+            self.blocks.push(Block::Rule);
+            line.drain(..line.len().min(2));
         }
         let empty =
             |i: &Inline| matches!(i, Inline::Text { text, .. } if text.trim().is_empty()) || *i == Inline::Break;
@@ -892,10 +902,12 @@ impl LineKind {
     }
 }
 
-/// A row of one sign, which people draw across a letter.
+/// A row of one sign, which people draw across a letter. Two are enough: "--"
+/// is what mail programs put above a signature.
 fn is_rule(line: &str) -> bool {
     let mut signs = line.chars().filter(|c| !c.is_whitespace());
-    signs.next().is_some_and(|sign| "-=_*#—─━═".contains(sign) && signs.clone().count() > 1 && signs.all(|c| c == sign))
+    let Some(sign) = signs.next().filter(|sign| "-=_*#—─━═".contains(*sign)) else { return false };
+    signs.next() == Some(sign) && signs.all(|c| c == sign)
 }
 
 fn item_text(line: &str) -> Option<&str> {
@@ -1257,9 +1269,9 @@ mod tests {
         assert_eq!(
             html(
                 "<table><tr><th><table><tr><th><a href='https://a.example/1'>&nbsp;Shop&nbsp;</a></th></tr></table></th><th>|</th><th>Help:</th><th>555</th></tr></table>\
-                 <table><tr><td></td><td><p>One</p><p>Two</p></td><td>Three</td></tr></table>"
+                 <table><tr><td></td><td><p>One</p><p>Two</p></td><td> <b>Three</b></td></tr></table>"
             ),
-            "<p><a href=\"https://a.example/1\">Shop</a> · Help: 555</p><p>One</p><p>Two</p><p>Three</p>"
+            "<p><a href=\"https://a.example/1\">Shop</a> · Help: 555</p><p>One</p><p>Two</p><p><strong>Three</strong></p>"
         );
     }
 
@@ -1325,9 +1337,12 @@ mod tests {
     #[test]
     fn a_row_of_signs_is_a_line() {
         assert_eq!(
-            Document::from_text("Hours\n=====\nTen to five\n* * *\n--\nMei").html(),
-            "<p>Hours</p><hr><p>Ten to five</p><hr><p>--<br>Mei</p>"
+            Document::from_text("Hours\n=====\nTen to five\n\n-- \nMei").html(),
+            "<p>Hours</p><hr><p>Ten to five</p><hr><p>Mei</p>"
         );
+        for signature in ["<br><span>--&nbsp;</span><br><div>Mei</div>", "<pre class='moz-signature'>-- \nMei</pre>"] {
+            assert_eq!(html(&format!("<div>Bye</div>{signature}")), "<p>Bye</p><hr><p>Mei</p>");
+        }
     }
 
     #[test]
