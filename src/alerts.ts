@@ -1,7 +1,6 @@
 // How Lihua gets the user's attention outside its windows: a notification for
 // mail they would want to hear about, and the number on the Dock.
-import { effect } from "nsh";
-import { Notifications } from "nsh";
+import { effect, Notifications } from "nsh";
 import { Window } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { copyCode } from "./files";

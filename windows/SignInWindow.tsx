@@ -103,6 +103,9 @@ function Password(props: { form: SignInForm; disabled: boolean }) {
             <Button small icon="external-link" label={t("signin.appPassword.make")} onPress={() => openLink(page()!)} />
           </View>
         </If>
+        <If when={form.provider()?.advice}>
+          <Text class="mt-2 text-xs text-muted-foreground">{t(`signin.advice.${form.provider()!.advice!}`)}</Text>
+        </If>
       </Labeled>
       <If when={!form.account}>
         <Labeled label={t("signin.name")}>

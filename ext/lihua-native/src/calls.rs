@@ -260,39 +260,37 @@ pub fn request(request: &str) -> Result<String, String> {
     // Its own store: the one that is open answers the app meanwhile.
     let here = || OPEN.lock().unwrap().as_ref().map(|open| open.store.dir().to_owned()).ok_or("no mailbox is open");
     let answer = match serde_json::from_str(request).map_err(|e| format!("bad request: {e}"))? {
-        Request::FindServer { email } => json!(providers::guess(&email)),
-        Request::SignIn { account } => sign_in(account)?,
-        Request::Download { message } => json!(lihua_sync::download(here()?, &message).map_err(text)?),
-        Request::Unsubscribe { message } => unsubscribe(here()?, &message).map_err(text)?,
+        Request::FindServer { email } => Ok(json!(providers::guess(&email))),
+        Request::SignIn { account } => sign_in(account),
+        Request::Download { message } => lihua_sync::download(here()?, &message).map(Value::from).map_err(problem),
+        Request::Unsubscribe { message } => unsubscribe(here()?, &message).map_err(problem),
     };
+    let answer = answer.map_or_else(|problem| json!({ "problem": problem }), |answer| json!({ "answer": answer }));
     Ok(answer.to_string())
 }
 
 /// Tries the password, and keeps the account when both servers take it.
-fn sign_in(new: SignIn) -> Answer {
-    let failed = |problem: Problem| Ok(json!({ "mailbox": null, "problem": problem }));
-    if let Err(problem) = lihua_sync::check(&new.server, &new.password) {
-        return failed(problem);
-    }
-    let dir = store::data_dir().map_err(text)?;
-    let mut store = Store::open(&dir).map_err(text)?;
+fn sign_in(new: SignIn) -> Result<Value, Problem> {
+    lihua_sync::check(&new.server, &new.password)?;
+    let dir = store::data_dir().map_err(problem)?;
+    let mut store = Store::open(&dir).map_err(problem)?;
     let account = match &new.id {
         Some(id) => {
-            let account = Account { server: Some(new.server), ..store.account(id).map_err(text)? };
-            store.update_account(&account).map_err(text)?;
+            let account = Account { server: Some(new.server), ..store.account(id).map_err(problem)? };
+            store.update_account(&account).map_err(problem)?;
             account
         }
-        None => store.add_account(&new.email, &new.name, &new.email, Some(new.server)).map_err(text)?,
+        None => store.add_account(&new.email, &new.name, &new.email, Some(new.server)).map_err(problem)?,
     };
     if let Err(error) = secrets::set(&account.id, &new.password) {
         if new.id.is_none() {
-            store.remove_account(&account.id).map_err(text)?;
+            store.remove_account(&account.id).map_err(problem)?;
         }
-        return failed(Problem::from(&error));
+        return Err(problem(error));
     }
     let open = OPEN.lock().unwrap().as_ref().filter(|open| open.store.dir() == dir).map(|open| open.engine.refresh());
     if open.is_none() {
-        crate::open(&dir).map_err(text)?;
+        crate::open(&dir).map_err(problem)?;
         // The sample has served its purpose.
         let _ = std::fs::remove_dir_all(dir.join("sample"));
     }
@@ -466,4 +464,8 @@ fn json<T: Serialize>(result: lihua_core::Result<T>) -> Answer {
 
 fn text(error: impl std::fmt::Display) -> String {
     error.to_string()
+}
+
+fn problem(error: impl Into<lihua_sync::Error>) -> Problem {
+    Problem::from(&error.into())
 }

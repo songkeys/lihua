@@ -23,6 +23,9 @@ pub struct Provider {
     /// Where a password for one app is made, or how, if the service wants
     /// that kind.
     pub password_page: Option<&'static str>,
+    /// What else to set on its website: some keep old mail or the user's
+    /// folders from apps. The app has the words for it.
+    pub advice: Option<&'static str>,
 }
 
 struct Service {
@@ -36,6 +39,7 @@ struct Service {
     /// Whether it always does. Where it may or may not, sync looks first.
     keeps_sent: bool,
     password_page: Option<&'static str>,
+    advice: Option<&'static str>,
 }
 
 /// As the services' own help pages had it in December 2026.
@@ -47,6 +51,7 @@ const SERVICES: &[Service] = &[
         hosts: Some([("imap.gmail.com", 993), ("smtp.gmail.com", 465)]),
         keeps_sent: true,
         password_page: Some("https://myaccount.google.com/apppasswords"),
+        advice: None,
     },
     Service {
         name: "Google Workspace",
@@ -55,6 +60,7 @@ const SERVICES: &[Service] = &[
         hosts: Some([("imap.gmail.com", 993), ("smtp.gmail.com", 465)]),
         keeps_sent: true,
         password_page: Some("https://myaccount.google.com/apppasswords"),
+        advice: None,
     },
     Service {
         name: "Outlook.com",
@@ -63,6 +69,7 @@ const SERVICES: &[Service] = &[
         hosts: None,
         keeps_sent: true,
         password_page: None,
+        advice: None,
     },
     Service {
         name: "Microsoft 365",
@@ -71,6 +78,7 @@ const SERVICES: &[Service] = &[
         hosts: None,
         keeps_sent: true,
         password_page: None,
+        advice: None,
     },
     Service {
         name: "iCloud",
@@ -79,6 +87,7 @@ const SERVICES: &[Service] = &[
         hosts: Some([("imap.mail.me.com", 993), ("smtp.mail.me.com", 587)]),
         keeps_sent: false,
         password_page: Some("https://account.apple.com"),
+        advice: None,
     },
     Service {
         name: "Fastmail",
@@ -87,6 +96,7 @@ const SERVICES: &[Service] = &[
         hosts: Some([("imap.fastmail.com", 993), ("smtp.fastmail.com", 465)]),
         keeps_sent: false,
         password_page: Some("https://app.fastmail.com/settings/security"),
+        advice: None,
     },
     Service {
         name: "Yahoo",
@@ -116,6 +126,7 @@ const SERVICES: &[Service] = &[
         hosts: Some([("imap.mail.yahoo.com", 993), ("smtp.mail.yahoo.com", 465)]),
         keeps_sent: false,
         password_page: Some("https://login.yahoo.com/account/security"),
+        advice: None,
     },
     Service {
         name: "AOL",
@@ -124,6 +135,7 @@ const SERVICES: &[Service] = &[
         hosts: Some([("imap.aol.com", 993), ("smtp.aol.com", 465)]),
         keeps_sent: false,
         password_page: Some("https://login.aol.com/account/security"),
+        advice: None,
     },
     Service {
         name: "QQ Mail",
@@ -132,6 +144,7 @@ const SERVICES: &[Service] = &[
         hosts: Some([("imap.qq.com", 993), ("smtp.qq.com", 465)]),
         keeps_sent: false,
         password_page: Some("https://wx.mail.qq.com/account"),
+        advice: Some("tencent"),
     },
     Service {
         name: "Tencent Exmail",
@@ -140,6 +153,7 @@ const SERVICES: &[Service] = &[
         hosts: Some([("imap.exmail.qq.com", 993), ("smtp.exmail.qq.com", 465)]),
         keeps_sent: false,
         password_page: Some("https://exmail.qq.com/qy_mng_logic/help/authcodeSetting"),
+        advice: Some("tencent"),
     },
     Service {
         name: "NetEase 163",
@@ -148,6 +162,7 @@ const SERVICES: &[Service] = &[
         hosts: Some([("imap.163.com", 993), ("smtp.163.com", 465)]),
         keeps_sent: false,
         password_page: Some(NETEASE),
+        advice: Some("netease"),
     },
     Service {
         name: "NetEase 126",
@@ -156,6 +171,7 @@ const SERVICES: &[Service] = &[
         hosts: Some([("imap.126.com", 993), ("smtp.126.com", 465)]),
         keeps_sent: false,
         password_page: Some(NETEASE),
+        advice: Some("netease"),
     },
     Service {
         name: "NetEase yeah.net",
@@ -164,6 +180,7 @@ const SERVICES: &[Service] = &[
         hosts: Some([("imap.yeah.net", 993), ("smtp.yeah.net", 465)]),
         keeps_sent: false,
         password_page: Some(NETEASE),
+        advice: Some("netease"),
     },
     Service {
         name: "Aliyun Mail",
@@ -172,6 +189,7 @@ const SERVICES: &[Service] = &[
         hosts: Some([("imap.aliyun.com", 993), ("smtp.aliyun.com", 465)]),
         keeps_sent: false,
         password_page: None,
+        advice: None,
     },
     Service {
         name: "Alibaba Mail",
@@ -180,6 +198,7 @@ const SERVICES: &[Service] = &[
         hosts: Some([("imap.qiye.aliyun.com", 993), ("smtp.qiye.aliyun.com", 465)]),
         keeps_sent: false,
         password_page: Some("https://help.aliyun.com/zh/document_detail/444269.html"),
+        advice: None,
     },
     Service {
         name: "Zoho Mail",
@@ -188,6 +207,7 @@ const SERVICES: &[Service] = &[
         hosts: Some([("imap.zoho.com", 993), ("smtp.zoho.com", 465)]),
         keeps_sent: false,
         password_page: Some("https://accounts.zoho.com/home#security/app_password"),
+        advice: None,
     },
     Service {
         name: "Zoho Mail",
@@ -196,6 +216,7 @@ const SERVICES: &[Service] = &[
         hosts: Some([("imappro.zoho.com", 993), ("smtppro.zoho.com", 465)]),
         keeps_sent: false,
         password_page: Some("https://accounts.zoho.com/home#security/app_password"),
+        advice: None,
     },
     Service {
         name: "GMX",
@@ -204,6 +225,7 @@ const SERVICES: &[Service] = &[
         hosts: Some([("imap.gmx.net", 993), ("mail.gmx.net", 465)]),
         keeps_sent: false,
         password_page: Some("https://hilfe.gmx.net/account/logindaten/app-passwort.html"),
+        advice: None,
     },
     Service {
         name: "GMX",
@@ -212,6 +234,7 @@ const SERVICES: &[Service] = &[
         hosts: Some([("imap.gmx.com", 993), ("mail.gmx.com", 465)]),
         keeps_sent: false,
         password_page: Some("https://support.gmx.com/security/2fa/application-specific-passwords.html"),
+        advice: None,
     },
     Service {
         name: "Yandex Mail",
@@ -220,6 +243,7 @@ const SERVICES: &[Service] = &[
         hosts: Some([("imap.yandex.com", 993), ("smtp.yandex.com", 465)]),
         keeps_sent: false,
         password_page: Some("https://id.yandex.com/security/app-passwords"),
+        advice: None,
     },
 ];
 
@@ -239,7 +263,7 @@ impl Service {
             smtp: endpoint(smtp),
             keeps_sent: self.keeps_sent,
         });
-        Provider { name: self.name.to_owned(), server, password_page: self.password_page }
+        Provider { name: self.name.to_owned(), server, password_page: self.password_page, advice: self.advice }
     }
 }
 
@@ -274,7 +298,7 @@ pub fn guess(email: &str) -> Option<Provider> {
         let smtp = [465, 587].map(|port| names("smtp").map(|host| endpoint((&host, port))));
         let (imap, smtp) = tokio::join!(first(imap, imap::answers), first(smtp.into_iter().flatten(), smtp::answers));
         let server = Server { username: email.to_owned(), imap: imap?, smtp: smtp?, keeps_sent: false };
-        Some(Provider { name: domain, server: Some(server), password_page: None })
+        Some(Provider { name: domain, server: Some(server), password_page: None, advice: None })
     })
 }
 

@@ -1,6 +1,7 @@
 // The engine's side of the conversation: its types as they come over the
 // bridge, and one typed function per call. `ext/lihua-native` answers them.
 import { Mail } from "lihua-native";
+import { explain } from "./text";
 
 export type Place = "inbox" | "later" | "done" | "screener" | "spam" | "trash";
 export type View = Place | "sent";
@@ -40,6 +41,8 @@ export type Provider = {
   server: Server | null;
   /** Where a password for one app is made, if the service wants that kind. */
   passwordPage: string | null;
+  /** What else to set on its website, or some mail stays out of sight. */
+  advice: "tencent" | "netease" | null;
 };
 export type SignIn = { id: string | null; email: string; name: string; password: string; server: Server };
 /** What went wrong with a mail server. */
@@ -239,8 +242,13 @@ type Page = { view: View; account?: string | null; machines?: boolean; limit: nu
 
 const call = <T>(name: string, args: object = {}) => JSON.parse(Mail.call(JSON.stringify({ do: name, ...args }))) as T;
 
-const request = async <T>(name: string, args: object = {}) =>
-  JSON.parse(await Mail.request(JSON.stringify({ do: name, ...args }))) as T;
+/** Like `call`, for what waits for a server. What went wrong with one is thrown in the user's language. */
+const request = async <T>(name: string, args: object = {}) => {
+  const said = JSON.parse(await Mail.request(JSON.stringify({ do: name, ...args }))) as
+    { answer: T } | { problem: Problem };
+  if ("problem" in said) throw new Error(explain(said.problem));
+  return said.answer;
+};
 
 /** The mail on this machine. Every call answers from the local store and throws a sentence the user can read. */
 export const engine = {
@@ -298,7 +306,7 @@ export const engine = {
   /** Looks for the service or the server behind a domain Lihua does not know. */
   findServer: (email: string) => request<Provider | null>("findServer", { email }),
   /** Tries the password, and keeps the account when the server takes it. */
-  signIn: (account: SignIn) => request<Mailbox & { problem?: Problem }>("signIn", { account }),
+  signIn: (account: SignIn) => request<Mailbox>("signIn", { account }),
   /** Fetches the rest of a message that was too large to take in at once. */
   download: (message: string) => request<null>("download", { message }),
   /** Leaves a mailing list; the page or the `mailto:` address when it takes the user to do it. */

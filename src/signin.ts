@@ -2,9 +2,8 @@
 import { computed, signal } from "nsh";
 import { t } from "nsh/i18n";
 import { toast } from "../ui/Toast";
-import { settled } from "./mail";
+import { accounts, settled } from "./mail";
 import { type Account, engine, type Provider, type Server } from "./native";
-import { explain } from "./text";
 import { signingIn } from "./windows";
 
 const blank = (email: string): Server => ({
@@ -54,6 +53,8 @@ export function signInForm(account: Account | null) {
 
   async function submit() {
     if (!ready() || working()) return;
+    if (!account && accounts().some(({ email }) => email === address().toLowerCase()))
+      return error.set(t("signin.here"));
     working.set(true);
     error.set(null);
     try {
@@ -74,7 +75,7 @@ export function signInForm(account: Account | null) {
       return error.set(t("signin.noServer"));
     }
     doing.set("checking");
-    const { mailbox, problem } = await engine.signIn({
+    const { mailbox } = await engine.signIn({
       id: account?.id ?? null,
       email: address(),
       name: name().trim(),
@@ -82,7 +83,6 @@ export function signInForm(account: Account | null) {
       password: provider()?.passwordPage ? password().replace(/\s/g, "") : password(),
       server: server()!,
     });
-    if (problem) return error.set(explain(problem));
     settled(mailbox);
     signingIn.set(null);
     toast(t("signin.done", { email: address() }));

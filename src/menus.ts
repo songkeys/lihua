@@ -103,7 +103,7 @@ export const menuBar = () =>
       {
         label: t("menu.file"),
         submenu: [
-          { label: t("compose"), shortcut: "mod+n", disabled: away, onSelect: () => compose() },
+          { label: t("menu.compose"), shortcut: "mod+n", disabled: away, onSelect: () => compose() },
           line,
           // Not by its role: the menu with that is where the system lists the windows.
           { label: t("menu.close"), shortcut: "mod+w", onSelect: () => Menu.perform("close") },
@@ -162,7 +162,7 @@ export const menuBar = () =>
           { role: "minimize" },
           { role: "zoom" },
           line,
-          { label: "Lihua", shortcut: "mod+0", onSelect: showMain },
+          { label: t("menu.main"), shortcut: "mod+0", onSelect: showMain },
         ],
       },
       {
@@ -170,7 +170,7 @@ export const menuBar = () =>
         submenu: [{ label: t("menu.source"), onSelect: () => openUrl("https://github.com/songkeys/lihua") }],
       },
     ]);
-    Menu.setDockMenu([{ label: t("compose"), disabled: away, onSelect: () => compose() }]);
+    Menu.setDockMenu([{ label: t("menu.compose"), disabled: away, onSelect: () => compose() }]);
   });
 
 /** The app's own keys handle plain letters; the menu bar only names what they do. */

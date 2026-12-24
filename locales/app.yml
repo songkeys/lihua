@@ -176,10 +176,12 @@ draft.again: { en: Send Again, zh: 重新发送 }
 draft.now: { en: Send Now, zh: 现在就发 }
 
 menu.file: { en: File, zh: 文件 }
+menu.compose: { en: New Letter, zh: 写信 }
 menu.edit: { en: Edit, zh: 编辑 }
 menu.view: { en: View, zh: 显示 }
 menu.message: { en: Message, zh: 邮件 }
 menu.window: { en: Window, zh: 窗口 }
+menu.main: { en: Main Window, zh: 主窗口 }
 menu.help: { en: Help, zh: 帮助 }
 menu.close: { en: Close Window, zh: 关闭窗口 }
 menu.source: { en: Lihua on GitHub, zh: Lihua 的 GitHub }
@@ -298,6 +300,8 @@ signin.password: { en: Password, zh: 密码 }
 signin.appPassword: { en: App password, zh: 应用专用密码 }
 signin.appPassword.note: { en: This service wants a password made for Lihua alone. The one you use on its website will not work here, zh: 这类邮箱要为 Lihua 单独生成一个密码（也叫授权码），网页登录密码在这里不能用 }
 signin.appPassword.make: { en: Make one…, zh: 去生成… }
+signin.advice.tencent: { en: "For mail older than 30 days, set 收取选项 to 全部 in the settings on its website. Turn on 收取“我的文件夹” there too, or done mail cannot be archived", zh: 想收到 30 天以前的信，在网页版设置里把“收取选项”改成“全部”；同时勾上收取“我的文件夹”，处理完的信才能归档 }
+signin.advice.netease: { en: "For mail older than 30 days, choose 收取全部邮件 in the settings on its website", zh: 想收到 30 天以前的信，在网页版设置里选“收取全部邮件” }
 signin.name: { en: Your name, zh: 你的名字 }
 signin.server: { en: Server settings, zh: 服务器设置 }
 signin.imap: { en: Receiving (IMAP), zh: 收信（IMAP） }
@@ -313,10 +317,11 @@ signin.looking: { en: Looking for the server…, zh: 正在查找服务器… }
 signin.checking: { en: Signing in…, zh: 正在登录… }
 signin.add: { en: Add Account, zh: 添加账户 }
 signin.go: { en: Sign In, zh: 登录 }
+signin.here: { en: This account is here already, zh: 这个账户已经添加过了 }
 signin.done: { en: "%{email} is here", zh: "%{email} 已添加" }
 
 problem.unknown: { en: "There is no server called %{host}. Check its name, and whether you are online.", zh: "找不到 %{host} 这台服务器。检查一下名字，也看看网络是否正常。" }
-problem.unreachable: { en: "%{host} does not answer. Check the port and the security setting.", zh: "%{host} 没有回应。检查一下端口和加密方式。" }
+problem.unreachable: { en: "%{host} does not answer. Check whether you are online, and the port and security of the server.", zh: "%{host} 没有回应。检查一下网络，也看看端口和加密方式对不对。" }
 problem.lost: { en: "The connection to %{host} broke.", zh: "和 %{host} 的连接断了。" }
 problem.certificate: { en: "%{host} could not prove that it is who it says it is, so nothing was sent to it.", zh: "%{host} 的证书不可信，所以什么都没有发给它。" }
 problem.insecure: { en: "%{host} offers no secure connection, so nothing was sent to it.", zh: "%{host} 没有提供加密连接，所以什么都没有发给它。" }
