@@ -27,7 +27,7 @@ The name: for decades every Chinese student has written letters for a boy called
 
 ## Status
 
-It is young, and runs on macOS. It signs in with IMAP and SMTP, which covers Gmail, iCloud, Fastmail, Yahoo, QQ Mail, 163 and most others, with a password you make for it on the service's website. Sync and sending are tested against real server software and against stand-ins for Gmail and QQ Mail, but it has not lived with many real mailboxes yet, so keep your other client around.
+It is young, and runs on macOS. It signs in with IMAP and SMTP, which covers Gmail, iCloud, Fastmail, Yahoo, QQ Mail, 163 and most others, with a password you make for it on the service's website. Sync and sending are tested against real server software and against stand-ins for Gmail and QQ Mail, but not yet with a real account at any of these services, so keep your other client around.
 
 What is missing:
 
