@@ -3,7 +3,7 @@ import { Clipboard, type Signal } from "nsh";
 import type { RichEditorPastedFiles } from "nsh/base";
 import { FileDialog, type MenuItem, openPath, revealPath } from "nsh/desktop";
 import { t } from "nsh/i18n";
-import { exists, mkdir, stat, writeFile } from "fs/promises";
+import { exists, mkdir, writeFile } from "fs/promises";
 import { fileURLToPath } from "url";
 import { complain, toast } from "../ui/Toast";
 import { type Attachment, type DraftFile, engine, type Message } from "./native";
@@ -21,17 +21,15 @@ async function attempt(work: () => Promise<unknown>) {
   }
 }
 
-export const openFile = (path: string) => attempt(() => openPath(path));
-
 /** Opens a copy, so that nothing done to it changes the letter. */
-export function openAttachment(file: Attachment) {
-  if (!file.path) return complain(t("file.missing"));
-  const copy = `${process.cacheDir}/opened/${file.id}/${file.name}`;
-  void attempt(async () => {
-    if (!(await exists(copy))) engine.saveFile(file.id, copy);
+export const openFile = ({ id, name }: DraftFile) =>
+  attempt(async () => {
+    const copy = `${process.cacheDir}/opened/${id}/${name}`;
+    if (!(await exists(copy))) engine.saveFile(id, copy);
     await openPath(copy);
   });
-}
+
+export const openAttachment = (file: Attachment) => (file.path ? void openFile(file) : complain(t("file.missing")));
 
 /** Opens a picture that stands in a letter, by the address it is shown from. */
 export function openPicture(message: Message, url: string) {
@@ -45,17 +43,11 @@ const saveFile = (file: Attachment) =>
     if (to) engine.saveFile(file.id, to);
   });
 
-const named = async (path: string): Promise<DraftFile> => ({
-  path,
-  name: path.split("/").at(-1)!,
-  size: (await stat(path)).size,
-});
-
-async function add(files: Signal<DraftFile[]>, paths: string[]) {
-  const chosen = await Promise.all(paths.map(named));
-  const there = new Set(files().map((file) => file.path));
-  files.set([...files(), ...chosen.filter((file) => !there.has(file.path))]);
-}
+const add = (files: Signal<DraftFile[]>, paths: string[]) =>
+  attempt(async () => {
+    const chosen = await Promise.all(paths.map(engine.attach));
+    files.set([...files(), ...chosen]);
+  });
 
 /** Asks for files and puts them in a letter. */
 export const attach = async (files: Signal<DraftFile[]>) => add(files, await FileDialog.openFiles());

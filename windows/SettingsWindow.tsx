@@ -95,7 +95,7 @@ export function SettingsWindow() {
   );
 }
 
-const change = (what: Partial<Settings>) => attempt(() => engine.setSettings({ ...settings(), ...what }));
+const change = (what: Partial<Settings>) => attempt(() => engine.setSettings(what));
 
 function General() {
   void readAtLogin();
@@ -190,7 +190,7 @@ function Accounts() {
 function AccountCard(props: { account: Account }) {
   const account = () => props.account;
   const open = signal(accounts().length === 1);
-  const edit = (what: Partial<Account>) => attempt(() => engine.updateAccount({ ...account(), ...what }));
+  const edit = (what: Partial<Account>) => attempt(() => engine.updateAccount(account().id, what));
   const colors = [0, 1, 2, 3, 4, 5];
   return (
     <Group note={account().error ? trouble(account().error!) : undefined}>

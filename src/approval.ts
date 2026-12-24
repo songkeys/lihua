@@ -7,5 +7,5 @@ import { type Draft, engine } from "./native";
 /** Sends a draft back to the agent that wrote it, which reads what the user said. */
 export function decline(draft: Draft, feedback: string) {
   glide();
-  if (attempt(() => engine.decline(draft.id, feedback))) toast(t("said.declined", { agent: draft.agent ?? "" }));
+  if (attempt(() => engine.decline(draft, feedback))) toast(t("said.declined", { agent: draft.agent ?? "" }));
 }

@@ -1548,6 +1548,7 @@ dependencies = [
  "rustls",
  "rustls-platform-verifier",
  "serde",
+ "serde_json",
  "simple-dns",
  "socket2",
  "tempfile",

@@ -21,10 +21,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use lihua_core::{
-    DraftState, Held, Place, ProblemKind, Role,
-    store::{Actor, Change},
-};
+use lihua_core::{DraftState, Held, Place, ProblemKind, Role, store::Change};
 use lihua_sync::{Error, Event, check, download, flush, secrets};
 use support::{Client, Desk, MEI, Manner, Wire, id_of, imap_server, letter, reply};
 
@@ -452,9 +449,7 @@ fn a_letter_waits_until_there_is_a_connection() {
     let incoming = Wire::to(server);
     let mut desk = Desk::through("offline", incoming.at, server);
     let outgoing = Wire::to(desk.smtp.at);
-    let mut account = desk.account();
-    account.server.as_mut().unwrap().smtp = support::plain(outgoing.at);
-    desk.store.update_account(&account).unwrap();
+    desk.reconnect(|server| server.smtp = support::plain(outgoing.at));
     desk.start_and_sync();
     let wires = [&incoming, &outgoing];
     let (waits, sent) = ((DraftState::Queued, Some(ProblemKind::Lost)), (DraftState::Sent, None));
@@ -471,7 +466,7 @@ fn a_letter_waits_until_there_is_a_connection() {
     desk.smtp.is(Manner::Dawdles);
     let second = desk.send("mei@pens.example", "Sunday", "Or Sunday?");
     sleep(Duration::from_millis(500));
-    desk.store.unsend_draft(&Actor::User, &second).unwrap();
+    support::unsend(&mut desk.store, &second);
     desk.smtp.is(Manner::Takes);
 
     // The command line tries again as soon as it is told to.
@@ -516,10 +511,8 @@ fn a_real_server_takes_and_delivers_it() {
     let Some(server) = std::env::var("LIHUA_TEST_SMTP").ok().and(imap_server()) else { return };
     let mut desk = desk_with("deliver", "Friday").unwrap();
     let post = std::net::ToSocketAddrs::to_socket_addrs(&std::env::var("LIHUA_TEST_SMTP").unwrap()).unwrap().next();
-    let mut account = desk.account();
-    account.server.as_mut().unwrap().smtp = support::plain(post.unwrap());
-    desk.store.update_account(&account).unwrap();
-    check(account.server.as_ref().unwrap(), support::PASSWORD).unwrap();
+    desk.reconnect(|server| server.smtp = support::plain(post.unwrap()));
+    check(&desk.account().server.unwrap(), support::PASSWORD).unwrap();
     let mei = format!("mei-{}@pens.example", lihua_core::now());
     let mut her = Client::login(server, &mei);
     desk.start_and_sync();

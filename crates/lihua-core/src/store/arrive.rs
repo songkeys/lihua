@@ -183,7 +183,7 @@ fn write_message(
     db.execute("DELETE FROM attachments WHERE message_id = ?", [id])?;
     for (i, file) in attachments.iter().enumerate() {
         db.prepare_cached(
-            "INSERT INTO attachments (id, message_id, position, name, mime, size, inline, content_id, path)
+            "INSERT INTO attachments (id, message_id, position, name, mime, size, inline, content_id, here)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         )?
         .execute(params![
@@ -195,7 +195,7 @@ fn write_message(
             file.size,
             file.inline,
             file.content_id,
-            file.path
+            file.path.is_some()
         ])?;
     }
     search::index(db, row)

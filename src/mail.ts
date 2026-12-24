@@ -17,6 +17,7 @@ import {
   listen,
   type Mailbox,
   type Outcome,
+  type Seen,
   type Settings,
   type Thread,
   type View,
@@ -92,7 +93,7 @@ const threads = signal<Thread[]>([]);
 const machines = signal<Thread[]>([]);
 export const drafts = signal<Draft[]>([]);
 /** Drafts that were just thrown away, and may be wanted back. */
-export const thrown = new Set<string>();
+export const thrown = new Map<string, Seen>();
 const limit = signal(PAGE);
 
 export const selected = signal<string | null>(null);

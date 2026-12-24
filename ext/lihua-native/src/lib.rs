@@ -41,7 +41,7 @@ impl Mail {
         calls::call(&request)
     }
 
-    /// Like `call`, for what waits for the network.
+    /// Like `call`, for what takes its time or waits for the network.
     pub async fn request(request: String) -> Result<String, String> {
         blocking(move || calls::request(&request)).await.map_err(|e| e.to_string())?
     }

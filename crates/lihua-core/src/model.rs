@@ -407,11 +407,12 @@ pub struct Message {
     pub references: Vec<String>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+/// A file a draft takes along: one that was attached to it (`fil_…`), or one
+/// that came with the letter it passes on (`att_…`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DraftFile {
+    pub id: String,
     pub name: String,
-    pub path: String,
     pub size: u64,
 }
 
@@ -419,6 +420,9 @@ pub struct DraftFile {
 #[serde(rename_all = "camelCase")]
 pub struct Draft {
     pub id: String,
+    /// The command that last changed it. Whoever changes or sends it names the
+    /// version they have seen.
+    pub version: String,
     pub account_id: String,
     pub kind: DraftKind,
     /// The conversation it belongs to, unless it starts one.

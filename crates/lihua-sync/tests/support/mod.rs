@@ -18,10 +18,13 @@ use std::{
 };
 
 use lihua_core::{
-    Account, DraftFile, DraftKind, DraftState, Endpoint, Person, Place, ProblemKind, Security, Server, Store, Thread,
-    store::{Actor, Change, Filter, Sending, ThreadRef, View, Write as Letter},
+    Account, Draft, DraftFile, DraftKind, DraftState, Endpoint, Person, Place, ProblemKind, Security, Server, Store,
+    Thread,
+    store::{Actor, Change, Command, Filter, Outcome, Sending, View, Write as Letter},
 };
 use lihua_sync::{Engine, Event, secrets};
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
 use tempfile::TempDir;
 
 pub const PASSWORD: &str = "letters";
@@ -105,6 +108,13 @@ impl Desk {
         self.store.account(&self.account.id).unwrap()
     }
 
+    /// The user changes how Lihua reaches the servers.
+    pub fn reconnect(&mut self, by: impl FnOnce(&mut Server)) {
+        let mut server = self.account().server.unwrap();
+        by(&mut server);
+        change(&mut self.store, &self.account.id, "server", server);
+    }
+
     /// What the user is told about the account.
     pub fn trouble(&self) -> Option<ProblemKind> {
         self.account().error.map(|error| error.kind)
@@ -170,15 +180,15 @@ impl Desk {
     }
 
     pub fn act_on(&mut self, change: Change, subjects: &[&str]) -> String {
-        let threads: Vec<ThreadRef> = subjects.iter().map(|s| self.thread(s).unwrap().id.parse().unwrap()).collect();
-        let outcome = self.store.act(&Actor::User, &change, &threads, None).unwrap();
+        let threads = subjects.iter().map(|s| self.thread(s).unwrap().id.into()).collect();
+        let outcome: Outcome = order(&mut self.store, Command::Act { change, threads, reason: None });
         assert_eq!(outcome.failed(), 0);
         self.poke();
         outcome.batch.unwrap()
     }
 
     pub fn undo(&mut self, batch: &str) {
-        assert_eq!(self.store.undo(&Actor::User, batch).unwrap().failed(), 0);
+        assert_eq!(order::<Outcome>(&mut self.store, Command::Undo { id: batch.into() }).failed(), 0);
         self.poke();
     }
 
@@ -202,6 +212,35 @@ impl Desk {
     }
 }
 
+/// The user gives a command.
+pub fn order<T: DeserializeOwned>(store: &mut Store, command: Command) -> T {
+    store.order(&Actor::User, command).unwrap()
+}
+
+/// The user changes one thing about an account.
+pub fn change(store: &mut Store, account_id: &str, field: &str, to: impl serde::Serialize) {
+    let change = [(field.to_owned(), json!(to))].into_iter().collect();
+    order::<()>(store, Command::UpdateAccount { id: account_id.into(), change });
+}
+
+/// How long the user has to take a letter back.
+pub fn undo_send(store: &mut Store, seconds: u32) {
+    let change = [("undoSendSeconds".to_owned(), Value::from(seconds))].into_iter().collect();
+    order::<()>(store, Command::SetSettings { change });
+}
+
+/// Sends a draft as it is now.
+pub fn post(store: &mut Store, draft: &str, at: Option<i64>) {
+    let draft = store.draft(draft).unwrap().version;
+    let sending: Sending = order(store, Command::Send { draft, at, reason: None });
+    assert_eq!(sending.draft.state, DraftState::Queued);
+}
+
+pub fn unsend(store: &mut Store, draft: &str) {
+    let draft = store.draft(draft).unwrap().version;
+    order::<Draft>(store, Command::Unsend { draft });
+}
+
 /// Sends a letter from an account, without the time to think again.
 pub fn send(store: &mut Store, account_id: &str, to: &str, subject: &str, body: &str, files: Vec<DraftFile>) -> String {
     let letter = Letter {
@@ -216,11 +255,9 @@ pub fn send(store: &mut Store, account_id: &str, to: &str, subject: &str, body: 
         body: body.into(),
         files,
     };
-    let draft = store.write_draft(&Actor::User, None, &letter).unwrap().id;
-    let mut settings = store.settings().unwrap();
-    settings.undo_send_seconds = 0;
-    store.set_settings(&settings).unwrap();
-    assert!(matches!(store.send_draft(&Actor::User, &draft, None, None, None), Ok(Sending::Queued { .. })));
+    let draft = order::<Draft>(store, Command::Write { over: None, write: letter }).id;
+    undo_send(store, 0);
+    post(store, &draft, None);
     draft
 }
 

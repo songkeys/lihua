@@ -260,6 +260,8 @@ struct Work {
     /// The store as it was at the last tick.
     version: Option<i64>,
     ticked: (SystemTime, Instant),
+    /// When the files that nothing needs any more were deleted.
+    cleared: Option<Instant>,
 }
 
 struct Worker {
@@ -271,7 +273,8 @@ struct Worker {
 impl Work {
     fn new(shared: Rc<Shared>) -> Work {
         let (accounts, sending) = (HashMap::new(), HashMap::new());
-        Work { shared, accounts, sending, version: None, ticked: (SystemTime::now(), Instant::now()) }
+        let ticked = (SystemTime::now(), Instant::now());
+        Work { shared, accounts, sending, version: None, ticked, cleared: None }
     }
 
     fn tick(&mut self) -> lihua_core::Result<()> {
@@ -292,6 +295,10 @@ impl Work {
             self.follow_accounts()?;
             self.accounts.values().for_each(|worker| worker.signal.changed());
             self.version = Some(version);
+        }
+        if self.cleared.is_none_or(|at| at.elapsed() > Duration::from_secs(3600)) {
+            self.cleared = Some(Instant::now());
+            self.shared.store().clear_files()?;
         }
         self.send_due(now)
     }

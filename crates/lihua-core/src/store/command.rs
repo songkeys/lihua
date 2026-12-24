@@ -1,0 +1,157 @@
+//! What can be asked of the store. The app, the command line, an agent and a
+//! device far away all give the same commands, and only this carries them out.
+
+use rusqlite::Connection;
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::{Map, Value};
+
+use super::{Actor, Change, Store, ThreadRef, Write, activity, agents, drafts, people, threads};
+use crate::{Error, Kind, Level, Result, ids, now};
+
+/// Something to do. A draft is named by its version, never by its id: what
+/// somebody had before them is what is changed, sent or thrown away.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "do", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum Command {
+    /// Changes conversations, each on its own: one that cannot be changed
+    /// says why and the others still are.
+    Act {
+        change: Change,
+        threads: Vec<ThreadRef>,
+        reason: Option<String>,
+    },
+    /// Takes back one logged change (`act_…`), or all that a command did
+    /// (`cmd_…`). What has changed again since is left alone and says so.
+    Undo {
+        id: String,
+    },
+    /// Lets a new sender in: their mail moves from the screener to the inbox.
+    Welcome {
+        address: String,
+    },
+    /// Turns a sender away: their mail is done, now and from here on.
+    Block {
+        address: String,
+    },
+    /// Says what a sender is, for the mail they have sent and will send.
+    Sort {
+        address: String,
+        kind: Kind,
+    },
+    /// Writes a new draft, or one over the version `over`.
+    Write {
+        over: Option<String>,
+        write: Write,
+    },
+    /// Sends a draft, now or at a time.
+    Send {
+        draft: String,
+        at: Option<i64>,
+        reason: Option<String>,
+    },
+    /// Says no to a draft an agent asked to send. The agent reads why.
+    Decline {
+        draft: String,
+        feedback: String,
+    },
+    /// Takes back a draft that has not left yet.
+    Unsend {
+        draft: String,
+    },
+    Discard {
+        draft: String,
+    },
+    AgentLevel {
+        name: String,
+        level: Level,
+    },
+    ForgetAgent {
+        name: String,
+    },
+    /// Changes the settings that are named in `change`, and only those.
+    SetSettings {
+        change: Map<String, Value>,
+    },
+    /// The same for an account.
+    UpdateAccount {
+        id: String,
+        change: Map<String, Value>,
+    },
+    /// Forgets an account and its mail. The mail at its provider stays as it is.
+    RemoveAccount {
+        id: String,
+    },
+}
+
+/// Who gives a command and when, and the id it goes by in the log.
+#[derive(Clone, Debug, PartialEq)]
+pub struct By {
+    pub id: String,
+    pub actor: Actor,
+    pub at: i64,
+}
+
+impl By {
+    pub fn now(actor: &Actor) -> By {
+        By { id: ids::fresh("cmd"), actor: actor.clone(), at: now() }
+    }
+}
+
+impl Store {
+    /// Does what `actor` asks for, and gives what the command answers. Of one
+    /// that cannot be done nothing stays.
+    pub fn order<T: DeserializeOwned>(&mut self, actor: &Actor, command: Command) -> Result<T> {
+        let answer = self.write(|tx| carry_out(tx, &By::now(actor), &command))?;
+        if matches!(command, Command::RemoveAccount { .. }) {
+            // What stays for now goes when the engine starts the next time.
+            let _ = self.clear_files();
+        }
+        Ok(serde_json::from_value(answer)?)
+    }
+}
+
+fn carry_out(db: &Connection, by: &By, command: &Command) -> Result<Value> {
+    use Command as C;
+    let for_the_user = matches!(
+        command,
+        C::Decline { .. }
+            | C::AgentLevel { .. }
+            | C::ForgetAgent { .. }
+            | C::SetSettings { .. }
+            | C::UpdateAccount { .. }
+            | C::RemoveAccount { .. }
+    );
+    if for_the_user && by.actor != Actor::User {
+        return Err(Error::Refused("only the user can do this".into()));
+    }
+    match command {
+        C::Act { change, threads, reason } => json(threads::act(db, by, change, threads, reason.as_deref())?),
+        C::Undo { id } => json(activity::undo(db, by, id)?),
+        C::Welcome { address } => json(people::welcome(db, by, address)?),
+        C::Block { address } => json(people::block(db, by, address)?),
+        C::Sort { address, kind } => json(people::sort(db, by, address, *kind)?),
+        C::Write { over, write } => json(drafts::write(db, by, over.as_deref(), write)?),
+        C::Send { draft, at, reason } => json(drafts::send(db, by, draft, *at, reason.as_deref())?),
+        C::Decline { draft, feedback } => json(drafts::decline(db, by, draft, feedback)?),
+        C::Unsend { draft } => json(drafts::unsend(db, by, draft)?),
+        C::Discard { draft } => json(drafts::discard(db, by, draft)?),
+        C::AgentLevel { name, level } => json(agents::set_level(db, name, *level)?),
+        C::ForgetAgent { name } => json(agents::forget(db, name)?),
+        C::SetSettings { change } => json(super::set_settings(db, change)?),
+        C::UpdateAccount { id, change } => json(super::update_account(db, by, id, change)?),
+        C::RemoveAccount { id } => json(super::remove_account(db, id)?),
+    }
+}
+
+fn json(answer: impl Serialize) -> Result<Value> {
+    Ok(serde_json::to_value(answer)?)
+}
+
+/// `now` with what `change` names in place of its own.
+pub(super) fn changed<T: Serialize + DeserializeOwned>(now: &T, change: &Map<String, Value>) -> Result<T> {
+    let mut value = serde_json::to_value(now)?;
+    if let Value::Object(fields) = &mut value {
+        fields.extend(change.clone());
+    }
+    Ok(serde_json::from_value(value)?)
+}

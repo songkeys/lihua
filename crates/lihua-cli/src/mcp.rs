@@ -151,7 +151,7 @@ struct SendDraft {
 
 #[derive(Deserialize, JsonSchema)]
 struct Undo {
-    /// The bat_… or act_… to take back; your last command if left out
+    /// The cmd_… or act_… to take back; your last command if left out
     id: Option<String>,
 }
 
@@ -239,7 +239,7 @@ impl Lihua {
         let change = match &*p.to {
             "done" => Change::Done,
             "inbox" => Change::Inbox,
-            "later" => Change::Later(run::time(p.until.as_deref()).map_err(|e| e.to_string())?),
+            "later" => Change::Later { until: run::time(p.until.as_deref()).map_err(|e| e.to_string())? },
             "spam" => Change::Spam,
             "trash" => Change::Trash,
             "read" => Change::Read,
@@ -251,7 +251,7 @@ impl Lihua {
             other => return Err(format!("conversations cannot go to {other:?}")),
         };
         let threads = Threads { ids: p.ids, reason: p.reason };
-        self.run(context, move |session| run::change(session, &change, &threads)).await
+        self.run(context, move |session| run::change(session, change, threads)).await
     }
 
     #[tool(

@@ -21,6 +21,12 @@ One SQLite database on the user's machine holds the mail. The app, the `lihua` c
 
 **What the server still has to hear.** The store compares where each message should be with where the server last had it, and keeps the difference in `wants`. Changing something twice leaves one row, and undoing it in time leaves none. What the user did here wins over what the server says until the server has heard of it.
 
+**Commands.** Whatever the app, the command line or an agent wants changed is a command (`store::Command`) with an id of its own, and one function carries it out. If it cannot be done, nothing of it stays. The ids of what it makes come from the command's own, so the same command on the same mail gives the same result anywhere.
+
+**A draft has versions.** Every change gives it a new one, and whoever changes, sends or discards a draft names the version they had before them. If that is no longer the latest, they are refused and can look again. What the user writes is never lost that way: it becomes a draft of its own.
+
+**Files go by id.** What is attached to a draft is copied into the store first, so what was attached is what is sent.
+
 **The log.** Every change is written down with who made it, why, and how things were before and after. Undo puts back each part that nobody has changed since.
 
 ## In step with a server

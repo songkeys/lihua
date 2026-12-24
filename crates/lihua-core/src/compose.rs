@@ -1,6 +1,8 @@
 //! Turns a draft into the message that goes out: its Markdown as HTML and as
 //! plain text, with what it answers quoted under it.
 
+use std::path::{Path, PathBuf};
+
 use jiff::{Timestamp, tz::TimeZone};
 use mail_builder::{MessageBuilder, headers::address::Address, mime::MimePart};
 use pulldown_cmark::{Event, Options, Parser};
@@ -18,7 +20,8 @@ pub struct Outgoing {
     pub recipients: Vec<String>,
 }
 
-pub fn compose(draft: &Draft, account: &Account, original: Option<&Message>) -> Result<Outgoing> {
+/// `files` are where the draft's files are, in their order.
+pub fn compose(draft: &Draft, account: &Account, original: Option<&Message>, files: &[PathBuf]) -> Result<Outgoing> {
     let body = markdown(&draft.body);
     let mut text = body.text();
     let mut html =
@@ -35,7 +38,8 @@ pub fn compose(draft: &Draft, account: &Account, original: Option<&Message>) -> 
         if draft.kind == DraftKind::Forward {
             for picture in message.attachments.iter().filter(|file| file.inline) {
                 if let (Some(id), Some(path)) = (&picture.content_id, &picture.path) {
-                    pictures.push(MimePart::new(picture.mime.as_str(), read(path)?).inline().cid(id.as_str()));
+                    let data = read(path.as_ref())?;
+                    pictures.push(MimePart::new(picture.mime.as_str(), data).inline().cid(id.as_str()));
                 }
             }
         } else {
@@ -70,8 +74,8 @@ pub fn compose(draft: &Draft, account: &Account, original: Option<&Message>) -> 
     let mut body = MimePart::new("multipart/alternative", vec![MimePart::new("text/plain", text), html]);
     if !draft.files.is_empty() {
         let mut parts = vec![body];
-        for file in &draft.files {
-            parts.push(MimePart::new(mime_of(&file.name), read(&file.path)?).attachment(file.name.as_str()));
+        for (file, path) in draft.files.iter().zip(files) {
+            parts.push(MimePart::new(mime_of(&file.name), read(path)?).attachment(file.name.as_str()));
         }
         body = MimePart::new("multipart/mixed", parts);
     }
@@ -101,8 +105,8 @@ pub fn compose(draft: &Draft, account: &Account, original: Option<&Message>) -> 
     })
 }
 
-fn read(path: &str) -> Result<Vec<u8>> {
-    std::fs::read(path).map_err(|e| Error::Refused(format!("cannot read the file {path}: {e}")))
+fn read(path: &Path) -> Result<Vec<u8>> {
+    std::fs::read(path).map_err(|e| Error::Refused(format!("cannot read the file {}: {e}", path.display())))
 }
 
 /// What Markdown says. A line break in it is a line break, as in a letter,

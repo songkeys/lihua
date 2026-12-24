@@ -9,10 +9,11 @@ use std::path::PathBuf;
 
 use jiff::{Timestamp, tz::TimeZone};
 use mail_builder::{MessageBuilder, headers::raw::Raw};
+use serde_json::Map;
 
 use crate::{
-    DraftKind, Error, Level, Message, Person, Result, Role, Store, compose, mime,
-    store::{Actor, Change, ThreadRef, Write, data_dir},
+    Draft, DraftKind, Error, Level, Message, Person, Result, Role, Store, compose, mime,
+    store::{Actor, Change, Command, Outcome, Sending, Write, data_dir},
     when,
 };
 
@@ -54,10 +55,11 @@ pub fn fill(store: &mut Store, zh: bool) -> Result<()> {
         (WORK, if zh { "工作" } else { "Work" }),
         (SIDE, if zh { "开源" } else { "Side project" }),
     ] {
-        let mut account = store.add_account(email, "Li Hua", label, None)?;
+        let id = store.add_account(email, "Li Hua", label, None)?.id;
         if email == WORK {
-            account.signature = "Li Hua\nNorthlane, wayfinding and signs".into();
-            store.update_account(&account)?;
+            let signature = "Li Hua\nNorthlane, wayfinding and signs".into();
+            let change = Map::from_iter([("signature".to_owned(), signature)]);
+            store.order::<()>(&Actor::User, Command::UpdateAccount { id, change })?;
         }
     }
     let mut sample = Sample { store, now: crate::now(), zh };
@@ -180,8 +182,9 @@ impl Sample<'_> {
     }
 
     fn act(&mut self, actor: &Actor, change: Change, threads: &[&str], reason: Option<&str>) -> Result<()> {
-        let threads: Vec<_> = threads.iter().map(|id| ThreadRef { id: (*id).to_owned(), seen: None }).collect();
-        self.store.act(actor, &change, &threads, reason).map(drop)
+        let threads = threads.iter().map(|id| (*id).into()).collect();
+        let reason = reason.map(str::to_owned);
+        self.store.order::<Outcome>(actor, Command::Act { change, threads, reason }).map(drop)
     }
 
     fn people(&mut self) -> Result<()> {
@@ -279,8 +282,8 @@ impl Sample<'_> {
         let photos = self.put(Letter { read: true, ..Letter::new("photos-1", PETER, HOME, "The photos from Chengdu", 6 * DAY,
             "All 214 of them, once my brother gives me the disk back. Remind me if you do not hear from me.\n\nPeter") })?;
         let morning = when::parse(&self.day(11, "%Y-%m-%d 9:00"), self.now)?;
-        self.act(&Actor::User, Change::Later(Some(morning)), &[&lease], None)?;
-        self.act(&Actor::User, Change::Later(None), &[&photos], None)?;
+        self.act(&Actor::User, Change::Later { until: Some(morning) }, &[&lease], None)?;
+        self.act(&Actor::User, Change::Later { until: None }, &[&photos], None)?;
         self.act(&Actor::User, Change::Pin, &[&mei], None)?;
 
         // What an agent made of the morning's mail.
@@ -323,7 +326,7 @@ impl Sample<'_> {
         ];
         let reason = if zh { "早上过一遍收件箱" } else { "Going through the inbox this morning" };
         for (thread, note) in notes {
-            self.act(&claude, Change::Note(note), &[thread], Some(reason))?;
+            self.act(&claude, Change::Note { text: note }, &[thread], Some(reason))?;
         }
         Ok(())
     }
@@ -559,7 +562,7 @@ impl Sample<'_> {
         for name in ["claude-code", "codex"] {
             self.store.meet(name)?;
         }
-        self.store.set_agent_level("codex", Level::Draft)?;
+        self.store.order::<()>(&Actor::User, Command::AgentLevel { name: "codex".into(), level: Level::Draft })?;
 
         let claude = Actor::Agent("claude-code".into());
         let codex = Actor::Agent("codex".into());
@@ -641,22 +644,19 @@ impl Sample<'_> {
 
         // The user was halfway through a letter of their own.
         let account = self.store.account(HOME)?.id;
-        self.store.write_draft(
-            &Actor::User,
-            None,
-            &Write {
-                account_id: account,
-                kind: DraftKind::New,
-                message_id: None,
-                from: HOME.into(),
-                to: vec![Person::new("Amy Clarke", "amy@clarke.example")],
-                cc: vec![],
-                bcc: vec![],
-                subject: "Left-handed at the table".into(),
-                body: "Dear Amy,\n\nTell your son he is right, and that ".into(),
-                files: vec![],
-            },
-        )?;
+        let write = Write {
+            account_id: account,
+            kind: DraftKind::New,
+            message_id: None,
+            from: HOME.into(),
+            to: vec![Person::new("Amy Clarke", "amy@clarke.example")],
+            cc: vec![],
+            bcc: vec![],
+            subject: "Left-handed at the table".into(),
+            body: "Dear Amy,\n\nTell your son he is right, and that ".into(),
+            files: vec![],
+        };
+        self.store.order::<Draft>(&Actor::User, Command::Write { over: None, write })?;
 
         // None of this happened in the last second, and what the user did to
         // set the scene is nobody's business.
@@ -673,9 +673,10 @@ impl Sample<'_> {
     /// A reply an agent wrote, which waits for the user's word.
     fn answer(&mut self, agent: &Actor, id: &str, body: &str, reason: &str) -> Result<()> {
         let message = self.message(id)?;
-        let answer = Write { body: body.into(), ..self.store.reply(&message, false)? };
-        let draft = self.store.write_draft(agent, None, &answer)?;
-        self.store.send_draft(agent, &draft.id, None, None, Some(reason)).map(drop)
+        let write = Write { body: body.into(), ..self.store.reply(&message, false)? };
+        let draft = self.store.order::<Draft>(agent, Command::Write { over: None, write })?.version;
+        let send = Command::Send { draft, at: None, reason: Some(reason.into()) };
+        self.store.order::<Sending>(agent, send).map(drop)
     }
 
     fn message(&self, id: &str) -> Result<Message> {

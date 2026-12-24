@@ -1,7 +1,7 @@
 use rusqlite::{Connection, Row, params};
 use serde::{Deserialize, Serialize};
 
-use super::{Actor, Outcome, Store, activity, agents, all, one, threads};
+use super::{Actor, By, Outcome, Store, activity::Batch, agents, all, one, threads};
 use crate::{Error, Kind, Level, Message, Person, Place, Result, Verb};
 
 /// How the user stands with a sender.
@@ -138,72 +138,61 @@ impl Store {
         )
     }
 
-    /// Lets a new sender in: their mail moves from the screener to the inbox.
-    pub fn welcome(&mut self, actor: &Actor, address: &str) -> Result<Outcome> {
-        self.judge(actor, address, Verb::Welcome, Standing::Known, Place::Inbox, &[Place::Screener])
-    }
-
-    /// Turns a sender away: their mail is done, now and from here on.
-    pub fn block(&mut self, actor: &Actor, address: &str) -> Result<Outcome> {
-        self.judge(
-            actor,
-            address,
-            Verb::Block,
-            Standing::Blocked,
-            Place::Done,
-            &[Place::Screener, Place::Inbox, Place::Later],
-        )
-    }
-
-    fn judge(
-        &mut self,
-        actor: &Actor,
-        address: &str,
-        verb: Verb,
-        standing: Standing,
-        to: Place,
-        from: &[Place],
-    ) -> Result<Outcome> {
-        let address = address.trim().to_lowercase();
-        self.write(|tx| {
-            check(tx, actor, &address)?;
-            let person = find(tx, &address)?.ok_or_else(|| Error::NotFound(address.clone()))?;
-            let batch = activity::Batch::new(actor, None);
-            set(tx, &address, standing, person.kind)?;
-            let after = Contact { standing, ..person.clone() };
-            batch.log_person(tx, verb, &person, &after)?;
-            let ids: Vec<(String, Place)> =
-                all(tx, "SELECT id, place FROM threads WHERE address = ?", [&address], |r| Ok((r.get(0)?, r.get(1)?)))?;
-            for (id, place) in ids {
-                if from.contains(&place) {
-                    threads::change(tx, &batch, verb, &id, |state| {
-                        (state.place, state.later_until) = (to, None);
-                        if to == Place::Done {
-                            state.unread.clear();
-                        }
-                    })?;
-                }
-            }
-            Ok(batch.outcome())
-        })
-    }
-
     /// Writes down that a mailing list was asked to stop.
     pub fn unsubscribed(&mut self, actor: &Actor, message: &Message, reason: Option<&str>) -> Result<()> {
-        activity::Batch::new(actor, reason).log_message(&self.db, Verb::Unsubscribe, message)
+        Batch::new(&By::now(actor), reason).log_message(&self.db, Verb::Unsubscribe, message)
     }
+}
 
-    /// Says what a sender is, for the mail they have sent and will send.
-    pub fn sort_sender(&mut self, actor: &Actor, address: &str, kind: Kind) -> Result<Outcome> {
-        let address = address.trim().to_lowercase();
-        self.write(|tx| {
-            check(tx, actor, &address)?;
-            let person = find(tx, &address)?.ok_or_else(|| Error::NotFound(address.clone()))?;
-            let batch = activity::Batch::new(actor, None);
-            set(tx, &address, person.standing, Some(kind))?;
-            batch.log_person(tx, Verb::Sort, &person, &Contact { kind: Some(kind), ..person.clone() })?;
-            threads::refresh_from(tx, &address)?;
-            Ok(batch.outcome())
-        })
+pub(super) fn welcome(db: &Connection, by: &By, address: &str) -> Result<Outcome> {
+    judge(db, by, address, Verb::Welcome, Standing::Known, Place::Inbox, &[Place::Screener])
+}
+
+pub(super) fn block(db: &Connection, by: &By, address: &str) -> Result<Outcome> {
+    let from = [Place::Screener, Place::Inbox, Place::Later];
+    judge(db, by, address, Verb::Block, Standing::Blocked, Place::Done, &from)
+}
+
+fn judge(
+    db: &Connection,
+    by: &By,
+    address: &str,
+    verb: Verb,
+    standing: Standing,
+    to: Place,
+    from: &[Place],
+) -> Result<Outcome> {
+    let person = judged(db, by, address)?;
+    let batch = Batch::new(by, None);
+    set(db, &person.address, standing, person.kind)?;
+    batch.log_person(db, verb, &person, &Contact { standing, ..person.clone() })?;
+    let ids: Vec<(String, Place)> =
+        all(db, "SELECT id, place FROM threads WHERE address = ?", [&person.address], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    for (id, place) in ids {
+        if from.contains(&place) {
+            threads::change(db, &batch, verb, &id, |state| {
+                (state.place, state.later_until) = (to, None);
+                if to == Place::Done {
+                    state.unread.clear();
+                }
+            })?;
+        }
     }
+    Ok(batch.outcome())
+}
+
+pub(super) fn sort(db: &Connection, by: &By, address: &str, kind: Kind) -> Result<Outcome> {
+    let person = judged(db, by, address)?;
+    let batch = Batch::new(by, None);
+    set(db, &person.address, person.standing, Some(kind))?;
+    batch.log_person(db, Verb::Sort, &person, &Contact { kind: Some(kind), ..person.clone() })?;
+    threads::refresh_from(db, &person.address)?;
+    Ok(batch.outcome())
+}
+
+/// The sender somebody has something to say about, if they may.
+fn judged(db: &Connection, by: &By, address: &str) -> Result<Contact> {
+    let address = address.trim().to_lowercase();
+    check(db, &by.actor, &address)?;
+    find(db, &address)?.ok_or(Error::NotFound(address))
 }

@@ -65,16 +65,16 @@ impl Store {
             },
         )
     }
+}
 
-    pub fn set_agent_level(&mut self, name: &str, level: Level) -> Result<()> {
-        if self.db.execute("UPDATE agents SET level = ?2 WHERE name = ?1", params![name, level])? == 0 {
-            return Err(Error::NotFound(name.to_owned()));
-        }
-        Ok(())
+pub(super) fn set_level(db: &Connection, name: &str, level: Level) -> Result<()> {
+    if db.execute("UPDATE agents SET level = ?2 WHERE name = ?1", params![name, level])? == 0 {
+        return Err(Error::NotFound(name.to_owned()));
     }
+    Ok(())
+}
 
-    pub fn forget_agent(&mut self, name: &str) -> Result<()> {
-        self.db.execute("DELETE FROM agents WHERE name = ?", [name])?;
-        Ok(())
-    }
+pub(super) fn forget(db: &Connection, name: &str) -> Result<()> {
+    db.execute("DELETE FROM agents WHERE name = ?", [name])?;
+    Ok(())
 }

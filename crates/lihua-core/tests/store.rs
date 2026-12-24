@@ -1,9 +1,13 @@
 //! What the store promises, tried the way the app, an agent and sync use it.
 
 use lihua_core::{
-    DraftFile, DraftKind, DraftState, Held, Kind, Level, Person, Place, Problem, ProblemKind, Role, Store, mime,
-    store::{Actor, Change, Filter, Sending, ServerChange, Standing, Sweep, ThreadRef, View, Want, Write},
+    Draft, DraftKind, DraftState, Held, Kind, Level, Person, Place, Problem, ProblemKind, Role, Store, mime,
+    store::{
+        Actor, Change, Command, Filter, Outcome, Sending, ServerChange, Standing, Sweep, ThreadRef, View, Want, Write,
+    },
 };
+use serde::de::DeserializeOwned;
+use serde_json::{Map, Value, json};
 
 const DAY: i64 = 24 * 3_600_000;
 
@@ -46,20 +50,46 @@ impl Mail {
 
     fn know(&mut self, address: &str) {
         self.receive(&format!("hello-{address}"), address, "", "hi");
-        self.store.welcome(&Actor::User, address).unwrap();
+        self.order::<Outcome>(&Actor::User, Command::Welcome { address: address.into() });
     }
 
     fn place(&self, id: &str) -> Place {
         self.store.thread(id).unwrap().place
     }
 
+    /// Gives a command, which works.
+    fn order<T: DeserializeOwned>(&mut self, actor: &Actor, command: Command) -> T {
+        self.store.order(actor, command).unwrap()
+    }
+
+    /// Gives a command, which is refused, and tells why.
+    fn refused(&mut self, actor: &Actor, command: Command) -> String {
+        self.store.order::<Value>(actor, command).unwrap_err().to_string()
+    }
+
     fn act(&mut self, actor: &Actor, change: Change, id: &str) -> Result<String, String> {
-        let outcome =
-            self.store.act(actor, &change, &[id.parse::<ThreadRef>().unwrap()], None).map_err(|e| e.to_string())?;
-        match outcome.items[0].error.clone() {
-            Some(error) => Err(error),
-            None => Ok(outcome.batch.unwrap_or_default()),
-        }
+        let command = Command::Act { change, threads: vec![id.into()], reason: None };
+        let mut outcome: Outcome = self.store.order(actor, command).map_err(|e| e.to_string())?;
+        outcome.items.remove(0).error.map_or(Ok(outcome.batch.unwrap_or_default()), Err)
+    }
+
+    fn sweep(&mut self, what: Sweep) -> Outcome {
+        let threads = self.store.sweep(what, None).unwrap();
+        self.order(&Actor::User, Command::Act { change: Change::Done, threads, reason: None })
+    }
+
+    fn undo(&mut self, id: &str) -> Outcome {
+        self.order(&Actor::User, Command::Undo { id: id.into() })
+    }
+
+    /// The user lets the agent go so far.
+    fn allow(&mut self, level: Level) {
+        self.store.meet("claude-code").unwrap();
+        self.order::<()>(&Actor::User, Command::AgentLevel { name: "claude-code".into(), level });
+    }
+
+    fn account_with(&self, field: &str, value: Value) -> Command {
+        Command::UpdateAccount { id: self.account.clone(), change: Map::from_iter([(field.to_owned(), value)]) }
     }
 
     fn letter(&self, to: &str) -> Write {
@@ -77,19 +107,29 @@ impl Mail {
         }
     }
 
-    fn draft(&mut self, actor: &Actor, to: &str) -> String {
-        self.store.write_draft(actor, None, &self.letter(to)).unwrap().id
+    fn write(&mut self, actor: &Actor, over: Option<&Draft>, write: Write) -> Draft {
+        self.order(actor, Command::Write { over: over.map(|draft| draft.version.clone()), write })
     }
 
-    /// The user sends a draft as it is now.
-    fn send(&mut self, draft: &str) -> Sending {
-        let seen = self.store.draft(draft).unwrap().updated_at;
-        self.store.send_draft(&Actor::User, draft, Some(seen), None, None).unwrap()
+    fn draft(&mut self, actor: &Actor, to: &str) -> String {
+        let letter = self.letter(to);
+        self.write(actor, None, letter).id
+    }
+
+    /// Someone asks to send a draft as it is now.
+    fn send(&mut self, actor: &Actor, draft: &str, at: Option<i64>) -> Sending {
+        let draft = self.store.draft(draft).unwrap().version;
+        self.order(actor, Command::Send { draft, at, reason: None })
+    }
+
+    fn unsend(&mut self, draft: &str) -> Draft {
+        let draft = self.store.draft(draft).unwrap().version;
+        self.order(&Actor::User, Command::Unsend { draft })
     }
 
     /// The user sends a draft, and its time has come.
     fn send_and_take(&mut self, draft: &str) {
-        let Sending::Queued { at } = self.send(draft) else { panic!("it waits") };
+        let at = self.send(&Actor::User, draft, None).draft.send_at.unwrap();
         let taken = self.store.take_draft(&self.account, at).unwrap();
         assert_eq!(taken.map(|taken| taken.id).as_deref(), Some(draft));
     }
@@ -135,11 +175,11 @@ fn a_full_inbox_is_swept_at_once() {
 
     let counts = mail.store.counts(None).unwrap();
     assert_eq!((counts.inbox, counts.machines, counts.old), (4, 1, 1));
-    let swept = mail.store.sweep(Sweep::Old, None).unwrap();
+    let swept = mail.sweep(Sweep::Old);
     assert_eq!(places(&mail), [Place::Done, Place::Inbox, Place::Inbox]);
-    mail.store.sweep(Sweep::Machines, None).unwrap();
+    mail.sweep(Sweep::Machines);
     assert_eq!(places(&mail), [Place::Done, Place::Inbox, Place::Done]);
-    mail.store.undo(&Actor::User, &swept.batch.unwrap()).unwrap();
+    mail.undo(&swept.batch.unwrap());
     assert_eq!(places(&mail), [Place::Inbox, Place::Inbox, Place::Done]);
 }
 
@@ -177,22 +217,23 @@ fn undo_takes_back_only_what_still_holds() {
     mail.know("mei@pens.example");
     let (one, two) =
         (mail.receive("1", "mei@pens.example", "", "one"), mail.receive("2", "mei@pens.example", "", "two"));
-    let refs = [one.parse().unwrap(), two.parse().unwrap()];
-    let batch = mail.store.act(&agent(), &Change::Done, &refs, Some("both answered")).unwrap().batch.unwrap();
+    let threads = vec![one.as_str().into(), two.as_str().into()];
+    let both = Command::Act { change: Change::Done, threads, reason: Some("both answered".into()) };
+    let batch = mail.order::<Outcome>(&agent(), both).batch.unwrap();
     // The user has since put one of them off.
-    mail.act(&Actor::User, Change::Later(None), &two).unwrap();
+    mail.act(&Actor::User, Change::Later { until: None }, &two).unwrap();
 
-    let undone = mail.store.undo(&Actor::User, &batch).unwrap();
+    let undone = mail.undo(&batch);
     assert_eq!(undone.failed(), 0);
     assert_eq!((mail.place(&one), mail.place(&two)), (Place::Inbox, Place::Later));
     assert!(mail.store.thread(&two).unwrap().unread, "reading it is taken back too");
-    assert_eq!(mail.store.undo(&Actor::User, &batch).unwrap().failed(), 2, "only once");
+    assert_eq!(mail.undo(&batch).failed(), 2, "only once");
     assert_eq!(mail.store.activity(true, 10).unwrap()[0].reason.as_deref(), Some("both answered"));
 
     // Nobody has seen the next letter, so its conversation stays in the inbox.
     let back = mail.act(&Actor::User, Change::Inbox, &two).unwrap();
     mail.receive("3", "mei@pens.example", "2", "three");
-    assert_eq!(mail.store.undo(&Actor::User, &back).unwrap().failed(), 1);
+    assert_eq!(mail.undo(&back).failed(), 1);
     assert_eq!(mail.place(&two), Place::Inbox);
 }
 
@@ -203,8 +244,8 @@ fn later_comes_back_when_it_is_time_or_when_someone_answers() {
     let (one, two) =
         (mail.receive("1", "mei@pens.example", "", "one"), mail.receive("2", "mei@pens.example", "", "two"));
     let now = lihua_core::now();
-    mail.act(&Actor::User, Change::Later(Some(now + DAY)), &one).unwrap();
-    mail.act(&Actor::User, Change::Later(None), &two).unwrap();
+    mail.act(&Actor::User, Change::Later { until: Some(now + DAY) }, &one).unwrap();
+    mail.act(&Actor::User, Change::Later { until: None }, &two).unwrap();
     assert!(mail.store.wake(now).unwrap().is_empty());
     assert_eq!(mail.store.wake(now + DAY).unwrap(), std::slice::from_ref(&one));
     let back = mail.store.thread(&one).unwrap();
@@ -224,10 +265,11 @@ fn strangers_wait_and_blocked_senders_vanish() {
     assert_eq!((mail.place(&pitch), mail.place(&code)), (Place::Screener, Place::Inbox));
     assert_eq!(mail.store.thread(&code).unwrap().code.as_deref(), Some("482913"));
 
-    let batch = mail.store.block(&Actor::User, "rex@pitch.example").unwrap().batch.unwrap();
+    let block = Command::Block { address: "rex@pitch.example".into() };
+    let batch = mail.order::<Outcome>(&Actor::User, block).batch.unwrap();
     let again = mail.receive("3", "rex@pitch.example", "", "Did you see my mail?");
     assert_eq!((mail.place(&pitch), mail.place(&again)), (Place::Done, Place::Done));
-    mail.store.undo(&Actor::User, &batch).unwrap();
+    mail.undo(&batch);
     assert_eq!(mail.place(&pitch), Place::Screener);
     assert_eq!(mail.store.contact("rex@pitch.example").unwrap().unwrap().standing, Standing::New);
 }
@@ -235,14 +277,13 @@ fn strangers_wait_and_blocked_senders_vanish() {
 #[test]
 fn only_what_was_sent_is_the_users_own() {
     let mut mail = mail();
-    mail.store.meet("claude-code").unwrap();
-    mail.store.set_agent_level("claude-code", Level::Send).unwrap();
+    mail.allow(Level::Send);
     let names = [Role::Inbox, Role::Sent].map(|role| (role.to_string(), role));
     let boxes = mail.store.set_mailboxes(&mail.account, &names).unwrap();
     let (inbox, sent) = (boxes[0].id, boxes[1].id);
     let asked = |mail: &mut Mail| {
         let draft = mail.draft(&agent(), "tom@pens.example");
-        mail.store.send_draft(&agent(), &draft, None, None, None).unwrap()
+        mail.send(&agent(), &draft, None).draft.state
     };
 
     // Anybody can write the user's address over a letter.
@@ -251,13 +292,13 @@ fn only_what_was_sent_is_the_users_own() {
     let came = mail.store.arrive(&mail.account, Role::Inbox, Some((inbox, 1)), false, false, &letter).unwrap();
     let thread = mail.store.thread(&came.thread_id).unwrap();
     assert_eq!((thread.place, thread.unread), (Place::Inbox, true));
-    assert!(matches!(asked(&mut mail), Sending::Waiting { .. }));
+    assert_eq!(asked(&mut mail), DraftState::Waiting);
 
     // Then it turns up in the mailbox only the user can put it in.
     assert!(mail.store.locate(&mail.account, Role::Sent, (sent, 1), true, raw).unwrap());
     let message = mail.store.message(&came.message_id).unwrap();
     assert!(message.outgoing && !message.unread);
-    assert!(matches!(asked(&mut mail), Sending::Queued { .. }));
+    assert_eq!(asked(&mut mail), DraftState::Queued);
 }
 
 #[test]
@@ -300,7 +341,8 @@ fn the_user_says_what_a_sender_is() {
     mail.know("orders@bakery.example");
     let thread = mail.receive("1", "orders@bakery.example", "", "It is me, Ada, from the bakery");
     assert_eq!(mail.store.thread(&thread).unwrap().kind, Kind::Notice);
-    mail.store.sort_sender(&Actor::User, "orders@bakery.example", Kind::Person).unwrap();
+    let sort = Command::Sort { address: "orders@bakery.example".into(), kind: Kind::Person };
+    mail.order::<Outcome>(&Actor::User, sort);
     assert_eq!(mail.store.thread(&thread).unwrap().kind, Kind::Person);
 }
 
@@ -309,24 +351,25 @@ fn agents_do_what_their_level_allows() {
     let mut mail = mail();
     mail.know("mei@pens.example");
     let thread = mail.receive("1", "mei@pens.example", "", "one");
-    mail.store.meet("claude-code").unwrap();
-    mail.store.set_agent_level("claude-code", Level::Read).unwrap();
+    mail.allow(Level::Read);
     assert!(mail.act(&agent(), Change::Done, &thread).unwrap_err().contains("takes \"triage\""));
 
-    mail.store.set_agent_level("claude-code", Level::Send).unwrap();
-    let mut account = mail.store.account("Letters").unwrap();
-    account.agent_level = Level::Read;
-    mail.store.update_account(&account).unwrap();
+    mail.allow(Level::Send);
+    let closed = mail.account_with("agentLevel", json!("read"));
+    assert_eq!(mail.refused(&agent(), closed.clone()), "only the user can do this");
+    mail.order::<()>(&Actor::User, closed);
     assert!(mail.act(&agent(), Change::Done, &thread).unwrap_err().contains("in Letters"));
     assert_eq!(mail.place(&thread), Place::Inbox);
-    let blocked = mail.store.block(&agent(), "mei@pens.example").unwrap_err().to_string();
+    let blocked = mail.refused(&agent(), Command::Block { address: "mei@pens.example".into() });
     assert!(blocked.contains("in Letters"), "{blocked}");
 
-    let many = vec![ThreadRef { id: thread, seen: None }; 101];
-    assert!(mail.store.act(&agent(), &Change::Done, &many, None).is_err());
-    let settings = lihua_core::Settings { agents: false, ..mail.store.settings().unwrap() };
-    mail.store.set_settings(&settings).unwrap();
+    let threads = vec![ThreadRef { id: thread, seen: None }; 101];
+    let many = mail.refused(&agent(), Command::Act { change: Change::Done, threads, reason: None });
+    assert!(many.contains("100 at a time"), "{many}");
+    let off = Map::from_iter([("agents".to_owned(), json!(false))]);
+    mail.order::<()>(&Actor::User, Command::SetSettings { change: off });
     assert!(mail.store.check(&agent(), Level::Read, None).unwrap_err().to_string().contains("switched agents off"));
+    assert!(mail.store.settings().unwrap().screener, "the other settings stay");
 }
 
 #[test]
@@ -343,12 +386,11 @@ fn an_account_closed_to_agents_is_not_there_for_them() {
         (listed, found, mail.store.arrived_after(actor, row).unwrap().len())
     };
     assert_eq!(seen(&mail, &agent), (2, 1, 1));
-    let mut account = mail.store.account("Letters").unwrap();
-    account.agent_level = Level::Off;
-    mail.store.update_account(&account).unwrap();
+    let closed = mail.account_with("agentLevel", json!("off"));
+    mail.order::<()>(&Actor::User, closed);
     assert_eq!(seen(&mail, &agent), (0, 0, 0));
     assert_eq!(seen(&mail, &Actor::User), (2, 1, 1));
-    let closed = Filter { actor: agent, account_id: Some(account.id), limit: 10, ..Filter::default() };
+    let closed = Filter { actor: agent, account_id: Some(mail.account.clone()), limit: 10, ..Filter::default() };
     assert!(mail.store.threads(&closed).is_err());
 }
 
@@ -358,65 +400,88 @@ fn what_was_attached_is_what_is_sent() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("offer.txt");
     std::fs::write(&path, "one").unwrap();
-    let agent = Actor::Agent("codex".into());
-    let write = |files| Write {
-        account_id: mail.account.clone(),
-        kind: DraftKind::New,
-        message_id: None,
-        from: "hua@lihua.example".into(),
-        to: vec![Person::new("", "tom@x.example")],
-        cc: vec![],
-        bcc: vec![],
-        subject: "Offer".into(),
-        body: "Here it is".into(),
-        files,
-    };
-    let file = DraftFile { name: "offer.txt".into(), path: path.to_string_lossy().into_owned(), size: 0 };
-    let (first, missing) = (write(vec![file.clone()]), write(vec![DraftFile { path: "/nowhere".into(), ..file }]));
-    let draft = mail.store.write_draft(&agent, None, &first).unwrap();
+    let file = mail.store.attach(&path).unwrap();
     std::fs::write(&path, "another").unwrap();
-    assert_eq!((std::fs::read_to_string(&draft.files[0].path).unwrap(), draft.files[0].size), ("one".into(), 3));
-    // Written again with the file it has, it keeps that one.
-    let again =
-        mail.store.write_draft(&agent, Some(&draft.id), &Write { files: draft.files.clone(), ..first }).unwrap();
-    assert_eq!(again.files, draft.files);
-    assert!(mail.store.write_draft(&agent, Some(&draft.id), &missing).is_err());
-    mail.store.discard_draft(&agent, &draft.id).unwrap();
-    assert!(!mail.store.files_of(&draft.id).exists());
+    assert_eq!((file.name.as_str(), file.size), ("offer.txt", 3));
+    let write = Write { files: vec![file.clone()], ..mail.letter("tom@pens.example") };
+    let draft = mail.write(&Actor::User, None, write);
+    let sent = mime::read(&mail.store.compose(&draft.id).unwrap().raw, mail.clock, false).unwrap();
+    assert_eq!((&*sent.files[0].name, &*sent.files[0].data), ("offer.txt", &b"one"[..]));
+
+    assert!(mail.store.attach(folder.path()).is_err(), "a folder is no file");
+    assert!(mail.store.file("fil_../../lihua.db").is_err());
+    // As long as a draft has it, it stays, and for an hour longer.
+    let kept = mail.store.file(&file.id).unwrap();
+    let hours_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(7200);
+    std::fs::File::open(kept.parent().unwrap()).unwrap().set_modified(hours_ago).unwrap();
+    mail.store.clear_files().unwrap();
+    assert!(kept.exists());
+    mail.order::<()>(&Actor::User, Command::Discard { draft: draft.version });
+    mail.store.clear_files().unwrap();
+    assert!(!kept.exists());
+}
+
+#[test]
+fn what_the_user_wrote_is_never_lost() {
+    let mut mail = mail();
+    let letter = |mail: &Mail, body: &str| Write { body: body.into(), ..mail.letter("tom@pens.example") };
+    let (first, second) = (letter(&mail, "Dear Tom"), letter(&mail, "Dear Tom, come in spring"));
+    let draft = mail.write(&agent(), None, first);
+    let theirs = mail.write(&agent(), Some(&draft), second);
+    assert_eq!((&theirs.id, &*theirs.body), (&draft.id, "Dear Tom, come in spring"));
+
+    // The user goes on writing what they had before them.
+    let words = letter(&mail, "Tom, come in autumn");
+    let mine = mail.write(&Actor::User, Some(&draft), words.clone());
+    assert_ne!(mine.id, theirs.id);
+    let mine = mail.write(&Actor::User, Some(&mine), letter(&mail, "Tom, come in October"));
+    let bodies: Vec<_> = mail.store.drafts().unwrap().into_iter().map(|draft| draft.body).collect();
+    assert_eq!(bodies, ["Tom, come in October", "Dear Tom, come in spring"]);
+    // An agent has to look again first.
+    let over = Command::Write { over: Some(draft.version), write: words.clone() };
+    assert!(mail.refused(&agent(), over).contains("has changed"));
+
+    // Nor is it lost when the letter was sent or thrown away elsewhere.
+    mail.send(&Actor::User, &mine.id, None);
+    assert_ne!(mail.write(&Actor::User, Some(&mine), words.clone()).id, mine.id);
+    mail.order::<()>(&Actor::User, Command::Discard { draft: theirs.version.clone() });
+    assert_eq!(mail.write(&Actor::User, Some(&theirs), words).body, "Tom, come in autumn");
 }
 
 #[test]
 fn an_agent_asks_before_it_sends() {
     let mut mail = mail();
     let draft = mail.draft(&agent(), "tom@pens.example");
-    let sending = mail.store.send_draft(&agent(), &draft, None, None, Some("You asked me to thank Tom")).unwrap();
-    assert!(matches!(sending, Sending::Waiting { .. }));
+    let asked = mail.send(&agent(), &draft, None);
+    assert_eq!((asked.draft.state, asked.why.is_some()), (DraftState::Waiting, true));
     assert_eq!(mail.store.counts(None).unwrap().waiting, 1);
 
-    mail.store.decline_draft(&draft, "Warmer, please").unwrap();
+    let decline = Command::Decline { draft: asked.draft.version, feedback: "Warmer, please".into() };
+    assert_eq!(mail.refused(&agent(), decline.clone()), "only the user can do this");
+    mail.order::<Draft>(&Actor::User, decline);
     assert_eq!(mail.store.draft(&draft).unwrap().feedback.as_deref(), Some("Warmer, please"));
-    mail.store.send_draft(&agent(), &draft, None, None, None).unwrap();
+    mail.send(&agent(), &draft, None);
 
     // The user approves it by sending it, and may still take it back.
-    let Sending::Queued { at } = mail.send(&draft) else { panic!() };
+    let at = mail.send(&Actor::User, &draft, None).draft.send_at.unwrap();
     assert!(mail.store.due_drafts(at - 1).unwrap().is_empty());
     assert_eq!(mail.store.due_drafts(at).unwrap().len(), 1);
-    mail.store.unsend_draft(&Actor::User, &draft).unwrap();
+    mail.unsend(&draft);
     assert_eq!(mail.store.take_draft(&mail.account, at).unwrap(), None);
 
     // Even an agent that may send asks about people the user never wrote to.
-    mail.store.meet("claude-code").unwrap();
-    mail.store.set_agent_level("claude-code", Level::Send).unwrap();
-    assert!(matches!(mail.store.send_draft(&agent(), &draft, None, None, None).unwrap(), Sending::Waiting { .. }));
-    let users = mail.draft(&Actor::User, "mei@pens.example");
-    assert!(mail.store.send_draft(&agent(), &users, None, None, None).is_err(), "the user's drafts are the user's");
+    mail.allow(Level::Send);
+    assert_eq!(mail.send(&agent(), &draft, None).draft.state, DraftState::Waiting);
+    let letter = mail.letter("mei@pens.example");
+    let users = mail.write(&Actor::User, None, letter).version;
+    let send = Command::Send { draft: users, at: None, reason: None };
+    assert!(mail.refused(&agent(), send).contains("was not written by"), "the user's drafts are the user's");
 }
 
 #[test]
 fn an_agent_writes_only_to_whom_the_account_knows() {
     let mut mail = mail();
-    mail.store.meet("claude-code").unwrap();
-    mail.store.set_agent_level("claude-code", Level::Send).unwrap();
+    mail.allow(Level::Send);
     let raw = b"From: hua@lihua.example\r\nTo: doctor@clinic.example\r\nMessage-ID: <1>\r\n\r\nThank you\r\n";
     let sent = mime::read(raw, mail.clock, false).unwrap();
     mail.store.arrive(&mail.account, Role::Sent, None, true, true, &sent).unwrap();
@@ -428,53 +493,53 @@ fn an_agent_writes_only_to_whom_the_account_knows() {
     };
     let letters = [from(&mail.account, "hua@lihua.example"), from(&work, "hua@work.example")];
     let [at_home, at_work] = letters.map(|letter| {
-        let draft = mail.store.write_draft(&agent(), None, &letter).unwrap().id;
-        mail.store.send_draft(&agent(), &draft, None, None, None).unwrap()
+        let draft = mail.write(&agent(), None, letter).id;
+        mail.send(&agent(), &draft, None).draft.state
     });
-    assert!(matches!(at_home, Sending::Queued { .. }), "{at_home:?}");
-    assert!(matches!(at_work, Sending::Waiting { .. }), "the user never wrote to them from work");
+    assert_eq!(at_home, DraftState::Queued);
+    assert_eq!(at_work, DraftState::Waiting, "the user never wrote to them from work");
 }
 
 #[test]
 fn the_user_sends_what_they_have_seen() {
     let mut mail = mail();
     let draft = mail.draft(&agent(), "tom@pens.example");
-    mail.store.send_draft(&agent(), &draft, None, None, None).unwrap();
-    let seen = mail.store.draft(&draft).unwrap().updated_at;
+    let seen = mail.send(&agent(), &draft, None).draft;
     let other = mail.letter("mei@pens.example");
-    mail.store.write_draft(&agent(), Some(&draft), &other).unwrap();
-    let refused = mail.store.send_draft(&Actor::User, &draft, Some(seen), None, None).unwrap_err();
-    assert_eq!(refused.to_string(), "this letter has changed since you looked at it");
+    mail.write(&agent(), Some(&seen), other);
+    let refused = mail.refused(&Actor::User, Command::Send { draft: seen.version, at: None, reason: None });
+    assert_eq!(refused, "this letter has changed since you looked at it");
     assert_eq!(mail.store.draft(&draft).unwrap().state, DraftState::Waiting);
-    assert!(matches!(mail.send(&draft), Sending::Queued { .. }));
+    assert_eq!(mail.send(&Actor::User, &draft, None).draft.state, DraftState::Queued);
 }
 
 #[test]
 fn only_the_user_sends_again_what_may_have_gone_out() {
     let mut mail = mail();
-    mail.store.meet("claude-code").unwrap();
-    mail.store.set_agent_level("claude-code", Level::Send).unwrap();
+    mail.allow(Level::Send);
     let draft = mail.draft(&agent(), "hua@lihua.example");
-    let Sending::Queued { at } = mail.store.send_draft(&agent(), &draft, None, None, None).unwrap() else { panic!() };
+    let at = mail.send(&agent(), &draft, None).draft.send_at.unwrap();
     assert!(mail.store.take_draft(&mail.account, at).unwrap().is_some());
     mail.store.recover_drafts().unwrap();
-    assert_eq!(mail.store.draft(&draft).unwrap().state, DraftState::Unsure);
-    assert!(mail.store.send_draft(&agent(), &draft, None, None, None).is_err());
-    assert!(matches!(mail.send(&draft), Sending::Queued { .. }));
+    let unsure = mail.store.draft(&draft).unwrap();
+    assert_eq!(unsure.state, DraftState::Unsure);
+    let again = Command::Send { draft: unsure.version, at: None, reason: None };
+    assert!(mail.refused(&agent(), again).contains("only the user"));
+    assert_eq!(mail.send(&Actor::User, &draft, None).draft.state, DraftState::Queued);
 }
 
 #[test]
 fn a_letter_that_was_put_off_is_not_taken() {
     let mut mail = mail();
     let draft = mail.draft(&Actor::User, "mei@pens.example");
-    let Sending::Queued { at } = mail.send(&draft) else { panic!() };
+    let at = mail.send(&Actor::User, &draft, None).draft.send_at.unwrap();
     assert_eq!(mail.store.due_drafts(at).unwrap().len(), 1);
     // Before it is taken, the user sends it tomorrow and from elsewhere.
     let work = mail.store.add_account("hua@work.example", "Li Hua", "Work", None).unwrap().id;
-    mail.store.unsend_draft(&Actor::User, &draft).unwrap();
+    let back = mail.unsend(&draft);
     let write = Write { account_id: work.clone(), from: "hua@work.example".into(), ..mail.letter("mei@pens.example") };
-    mail.store.write_draft(&Actor::User, Some(&draft), &write).unwrap();
-    mail.store.send_draft(&Actor::User, &draft, None, Some(at + DAY), None).unwrap();
+    mail.write(&Actor::User, Some(&back), write);
+    mail.send(&Actor::User, &draft, Some(at + DAY));
     assert_eq!(mail.store.take_draft(&mail.account, at + DAY).unwrap(), None);
     assert_eq!(mail.store.take_draft(&work, at).unwrap(), None);
     assert_eq!(mail.store.take_draft(&work, at + DAY).unwrap().unwrap().account_id, work);
@@ -484,12 +549,13 @@ fn a_letter_that_was_put_off_is_not_taken() {
 fn a_letter_on_its_way_cannot_be_thrown_away() {
     let mut mail = mail();
     let draft = mail.draft(&Actor::User, "mei@pens.example");
-    mail.send(&draft);
+    let version = mail.send(&Actor::User, &draft, None).draft.version;
     // The engine takes it just as the user throws it away.
     let engine = rusqlite::Connection::open(mail.store.dir().join("lihua.db")).unwrap();
     engine.execute_batch("BEGIN IMMEDIATE; UPDATE drafts SET state = 'sending'").unwrap();
     std::thread::scope(|scope| {
-        let thrown = scope.spawn(|| mail.store.discard_draft(&Actor::User, &draft));
+        let discard = Command::Discard { draft: version };
+        let thrown = scope.spawn(|| mail.store.order::<()>(&Actor::User, discard));
         std::thread::sleep(std::time::Duration::from_millis(200));
         engine.execute_batch("COMMIT").unwrap();
         assert!(thrown.join().unwrap().is_err());
@@ -513,10 +579,10 @@ fn a_letter_waits_in_the_queue_for_a_connection() {
     assert_eq!(due(&mail), 1);
 
     // Sent again for another day, it waits for that and not for a connection.
-    let back = mail.store.unsend_draft(&Actor::User, &draft).unwrap();
+    let back = mail.unsend(&draft);
     assert_eq!((back.state, back.error), (DraftState::Editing, None));
     let friday = lihua_core::now() + 3 * DAY;
-    mail.store.send_draft(&Actor::User, &draft, None, Some(friday), None).unwrap();
+    mail.send(&Actor::User, &draft, Some(friday));
     mail.store.retry_drafts(&mail.account).unwrap();
     assert_eq!(mail.store.draft(&draft).unwrap().send_at, Some(friday));
 }
@@ -529,7 +595,7 @@ fn what_is_sent_joins_its_conversation() {
     let question = mail.store.messages(&thread).unwrap().remove(0);
     let write = Write { body: "Yes!\nAt *noon*".into(), ..mail.store.reply(&question, true).unwrap() };
     assert_eq!((write.subject.as_str(), write.to[0].address.as_str()), ("Re: About 1", "mei@pens.example"));
-    let draft = mail.store.write_draft(&Actor::User, None, &write).unwrap().id;
+    let draft = mail.write(&Actor::User, None, write).id;
     mail.send_and_take(&draft);
     let outgoing = mail.store.compose(&draft).unwrap();
     assert_eq!(outgoing.recipients, ["mei@pens.example"]);
@@ -575,7 +641,7 @@ fn a_forward_takes_the_pictures_along_and_an_answer_names_them() {
     let message = mail.store.message(&came.message_id).unwrap();
     let sent = |mail: &mut Mail, write: Write| {
         let write = Write { to: vec![Person::new("", "tom@pens.example")], body: "See below".into(), ..write };
-        let draft = mail.store.write_draft(&Actor::User, None, &write).unwrap().id;
+        let draft = mail.write(&Actor::User, None, write).id;
         mime::read(&mail.store.compose(&draft).unwrap().raw, mail.clock, false).unwrap()
     };
 
@@ -622,7 +688,7 @@ fn the_server_hears_only_what_still_needs_doing() {
     // Done and undone before the server was asked: nothing to do.
     let batch = mail.act(&Actor::User, Change::Done, &thread).unwrap();
     assert_eq!(mail.store.wants(&mail.account).unwrap().len(), 2);
-    mail.store.undo(&Actor::User, &batch).unwrap();
+    mail.undo(&batch);
     assert!(mail.store.wants(&mail.account).unwrap().is_empty());
 
     mail.act(&Actor::User, Change::Done, &thread).unwrap();
@@ -699,7 +765,7 @@ fn mail_too_old_for_the_server_to_show_stays_where_it_is() {
     let mut old =
         |uid: u32| mail.receive_in(Role::Inbox, Some((inbox, uid)), &uid.to_string(), "mei@pens.example", "", "Hello");
     let (left, later, thrown, filed) = (old(1), old(2), old(3), old(4));
-    mail.act(&Actor::User, Change::Later(None), &later).unwrap();
+    mail.act(&Actor::User, Change::Later { until: None }, &later).unwrap();
     mail.clock = lihua_core::now() - 2 * DAY;
     let recent = mail.receive_in(Role::Inbox, Some((inbox, 5)), "5", "mei@pens.example", "", "Hello");
 
@@ -738,7 +804,7 @@ fn only_what_a_change_is_about_moves_on_the_server() {
 
     // Undone while the server is at it, the message has to come back.
     let want = moves(&mail).remove(0);
-    mail.store.undo(&Actor::User, &done).unwrap();
+    mail.undo(&done);
     assert_eq!(moving(&mail), []);
     mail.store.server_moved(&want, Some(&want.locations[0]), Some((archive, 2))).unwrap();
     assert_eq!(moving(&mail), [("3".to_owned(), Move(Role::Inbox))]);
@@ -751,7 +817,7 @@ fn only_what_a_change_is_about_moves_on_the_server() {
         mail.store.server_moved(want, Some(&want.locations[0]), Some((trash, uid))).unwrap();
     }
     assert_eq!(moving(&mail), []);
-    mail.store.undo(&Actor::User, &binned).unwrap();
+    mail.undo(&binned);
     let back = [("1", Role::Archive), ("2", Role::Archive), ("3", Role::Inbox)];
     assert_eq!(moving(&mail), back.map(|(id, role)| (id.to_owned(), Move(role))));
 }
@@ -775,10 +841,10 @@ fn undo_puts_back_what_was_in_the_servers_inbox() {
     // By hand it takes one message to bring the conversation back.
     let back = mail.act(&Actor::User, Change::Inbox, &thread).unwrap();
     assert_eq!(moving(&mail), [("3".to_owned(), Move(Role::Inbox))]);
-    mail.store.undo(&Actor::User, &back).unwrap();
+    mail.undo(&back);
     assert_eq!(moving(&mail), []);
 
-    mail.store.undo(&Actor::User, &done).unwrap();
+    mail.undo(&done);
     assert_eq!(moving(&mail), [("2".to_owned(), Move(Role::Inbox)), ("3".to_owned(), Move(Role::Inbox))]);
 }
 
@@ -788,9 +854,10 @@ fn a_removed_account_leaves_nothing_behind() {
     for n in 0..60 {
         mail.receive(&format!("{n}@pens"), "Tom <tom@pens.example>", "", &"The blue bicycle is yours. ".repeat(300));
     }
-    let Mail { mut store, account, _dir: dir, .. } = mail;
+    let id = mail.account.clone();
+    mail.order::<()>(&Actor::User, Command::RemoveAccount { id });
+    let Mail { store, _dir: dir, .. } = mail;
     let file = dir.path().join("lihua.db");
-    store.remove_account(&account).unwrap();
     drop(store);
     let left = std::fs::read(file).unwrap();
     assert!(!left.windows(12).any(|bytes| bytes == b"blue bicycle"));
@@ -816,7 +883,7 @@ fn an_answer_leaves_from_the_address_its_letter_came_to() {
         }
     }
     mail.store.synced(&mail.account, None).unwrap();
-    let mut account = mail.store.account("hua@boats.example").unwrap();
+    let account = mail.store.account("hua@boats.example").unwrap();
     assert_eq!((account.id == mail.account, &account.aliases[..]), (true, &["hua@boats.example".to_owned()][..]));
 
     let letter = raw("1", "Mei <mei@pens.example>", "hua@boats.example, tom@pens.example");
@@ -825,18 +892,19 @@ fn an_answer_leaves_from_the_address_its_letter_came_to() {
     let to: Vec<_> = write.to.iter().map(|person| person.address.as_str()).collect();
     assert_eq!((write.from.as_str(), to), ("hua@boats.example", vec!["mei@pens.example", "tom@pens.example"]));
     let write = Write { body: "Yes".into(), ..write };
-    let draft = mail.store.write_draft(&Actor::User, None, &write).unwrap().id;
-    let outgoing = mail.store.compose(&draft).unwrap();
+    let draft = mail.write(&Actor::User, None, write.clone());
+    let outgoing = mail.store.compose(&draft.id).unwrap();
     assert_eq!(outgoing.from, "hua@boats.example");
     assert!(String::from_utf8(outgoing.raw).unwrap().contains("<hua@boats.example>"));
 
     // Nobody writes from an address that is not the user's.
-    let agent = Actor::Agent("codex".into());
     let other = Write { from: "tom@pens.example".into(), ..write };
-    assert!(mail.store.write_draft(&agent, None, &other).is_err());
-    account.aliases = vec!["not an address".into()];
-    assert!(mail.store.update_account(&account).is_err());
-    account.aliases.clear();
-    mail.store.update_account(&account).unwrap();
-    assert_eq!(mail.store.draft(&draft).unwrap().from, "hua@lihua.example");
+    assert!(mail.refused(&agent(), Command::Write { over: None, write: other }).contains("is no address of"));
+    let wrong = mail.account_with("aliases", json!(["not an address"]));
+    assert!(mail.refused(&Actor::User, wrong).contains("is no mail address"));
+    let none = mail.account_with("aliases", json!([]));
+    mail.order::<()>(&Actor::User, none);
+    let now = mail.store.draft(&draft.id).unwrap();
+    assert_eq!(now.from, "hua@lihua.example");
+    assert_ne!(now.version, draft.version, "whoever looked at it has not seen this");
 }

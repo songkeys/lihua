@@ -12,8 +12,7 @@ use support::{
 fn desk(test: &str, service: Service) -> (Desk, Imap) {
     let imap = Imap::new(service);
     let mut desk = Desk::through(test, imap.at, imap.at);
-    desk.account.server.as_mut().unwrap().keeps_sent = service == Service::Gmail;
-    desk.store.update_account(&desk.account).unwrap();
+    desk.reconnect(|server| server.keeps_sent = service == Service::Gmail);
     (desk, imap)
 }
 

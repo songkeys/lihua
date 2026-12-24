@@ -2,10 +2,10 @@ use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
 use lihua_core::{
-    Account, Attachment, Kind, Level, Message, Problem, Server, Settings, Store,
+    Attachment, Message, Problem, Server, Store,
     body::{self, Document},
     sample,
-    store::{self, Actor, Change, Filter, Sweep, ThreadRef, View, Whose, Write},
+    store::{self, Actor, Change, Command, Filter, Sweep, View, Whose},
     when,
 };
 use lihua_sync::{Unsubscribed, providers, secrets};
@@ -41,26 +41,14 @@ enum Call {
         message: String,
         images: bool,
     },
-    Act {
-        change: Doing,
-        threads: Vec<String>,
+    /// Changes something.
+    Order {
+        command: Command,
     },
+    /// Puts away what a sweep is for.
     Sweep {
         what: Sweep,
         account: Option<String>,
-    },
-    Undo {
-        id: String,
-    },
-    Welcome {
-        address: String,
-    },
-    Block {
-        address: String,
-    },
-    Sort {
-        address: String,
-        kind: Kind,
     },
     Contacts {
         text: String,
@@ -76,49 +64,13 @@ enum Call {
     Forward {
         message: String,
     },
-    Write {
-        id: Option<String>,
-        write: Write,
-    },
-    Send {
-        id: String,
-        /// The `updatedAt` of the draft the user looked at.
-        seen: i64,
-        at: Option<i64>,
-    },
-    Decline {
-        id: String,
-        feedback: String,
-    },
-    Unsend {
-        id: String,
-    },
-    Discard {
-        id: String,
-    },
     Activity {
         agents: bool,
         limit: u32,
     },
     Agents,
-    AgentLevel {
-        name: String,
-        level: Level,
-    },
-    ForgetAgent {
-        name: String,
-    },
     Settings,
-    SetSettings {
-        settings: Settings,
-    },
-    UpdateAccount {
-        account: Account,
-    },
-    RemoveAccount {
-        id: String,
-    },
-    /// Copies an attachment to where the user wants it.
+    /// Copies the file of a letter or a draft to where the user wants it.
     SaveFile {
         id: String,
         to: PathBuf,
@@ -138,7 +90,7 @@ enum Call {
     InstallCommand,
 }
 
-/// What waits for the network.
+/// What takes its time, or waits for the network.
 #[derive(Deserialize)]
 #[serde(tag = "do", rename_all = "camelCase", rename_all_fields = "camelCase")]
 enum Request {
@@ -148,6 +100,10 @@ enum Request {
     },
     SignIn {
         account: SignIn,
+    },
+    /// Copies a file into the store, for a draft to take along.
+    Attach {
+        path: PathBuf,
     },
     /// Fetches the rest of a long message.
     Download {
@@ -179,42 +135,6 @@ struct Page {
     unread: bool,
     limit: u32,
     offset: u32,
-}
-
-#[derive(Deserialize)]
-#[serde(tag = "to", rename_all = "camelCase")]
-enum Doing {
-    Done,
-    Inbox,
-    Later { until: Option<i64> },
-    Spam,
-    Trash,
-    Read,
-    Unread,
-    Pin,
-    Unpin,
-    Mute,
-    Unmute,
-    Note { text: String },
-}
-
-impl From<Doing> for Change {
-    fn from(doing: Doing) -> Change {
-        match doing {
-            Doing::Done => Change::Done,
-            Doing::Inbox => Change::Inbox,
-            Doing::Later { until } => Change::Later(until),
-            Doing::Spam => Change::Spam,
-            Doing::Trash => Change::Trash,
-            Doing::Read => Change::Read,
-            Doing::Unread => Change::Unread,
-            Doing::Pin => Change::Pin,
-            Doing::Unpin => Change::Unpin,
-            Doing::Mute => Change::Mute,
-            Doing::Unmute => Change::Unmute,
-            Doing::Note { text } => Change::Note(text),
-        }
-    }
 }
 
 /// A message with its body ready to show.
@@ -264,6 +184,9 @@ pub fn request(request: &str) -> Result<String, String> {
     let answer = match serde_json::from_str(request).map_err(|e| format!("bad request: {e}"))? {
         Request::FindServer { email } => Ok(json!(providers::guess(&email))),
         Request::SignIn { account } => sign_in(account),
+        Request::Attach { path } => {
+            Store::open(here()?).and_then(|store| store.attach(&path)).map(|file| json!(file)).map_err(problem)
+        }
         Request::Download { message } => lihua_sync::download(here()?, &message).map(Value::from).map_err(problem),
         Request::Unsubscribe { message } => unsubscribe(here()?, &message).map_err(problem),
         Request::Finish => Ok(finish()),
@@ -276,18 +199,18 @@ pub fn request(request: &str) -> Result<String, String> {
 fn sign_in(new: SignIn) -> Result<Value, Problem> {
     lihua_sync::check(&new.server, &new.password)?;
     let dir = store::data_dir().map_err(problem)?;
-    let mut store = Store::open(&dir).map_err(problem)?;
-    let account = match &new.id {
+    let (mut store, me) = (Store::open(&dir).map_err(problem)?, &Actor::User);
+    let id = match &new.id {
         Some(id) => {
-            let account = Account { server: Some(new.server), ..store.account(id).map_err(problem)? };
-            store.update_account(&account).map_err(problem)?;
-            account
+            let change = serde_json::Map::from_iter([("server".to_owned(), json!(new.server))]);
+            store.order::<()>(me, Command::UpdateAccount { id: id.clone(), change }).map_err(problem)?;
+            id.clone()
         }
-        None => store.add_account(&new.email, &new.name, &new.email, Some(new.server)).map_err(problem)?,
+        None => store.add_account(&new.email, &new.name, &new.email, Some(new.server)).map_err(problem)?.id,
     };
-    if let Err(error) = secrets::set(&account.id, &new.password) {
+    if let Err(error) = secrets::set(&id, &new.password) {
         if new.id.is_none() {
-            store.remove_account(&account.id).map_err(problem)?;
+            store.order::<()>(me, Command::RemoveAccount { id }).map_err(problem)?;
         }
         return Err(problem(error));
     }
@@ -365,48 +288,39 @@ fn answer(store: &mut Store, call: Call) -> Answer {
         Call::Search { text, account, limit } => json(store.search(me, &text, account.as_deref(), limit)),
         Call::Thread { id } => thread(store, &id),
         Call::Original { message, images } => original(store, &message, images),
-        Call::Act { change, threads } => {
-            let threads: Vec<ThreadRef> = threads.iter().map(|t| t.parse().unwrap_or_else(|e| match e {})).collect();
-            json(store.act(me, &change.into(), &threads, None))
+        Call::Order { command } => order(store, command),
+        Call::Sweep { what, account } => {
+            let threads = store.sweep(what, account.as_deref()).map_err(text)?;
+            order(store, Command::Act { change: Change::Done, threads, reason: None })
         }
-        Call::Sweep { what, account } => json(store.sweep(what, account.as_deref())),
-        Call::Undo { id } => json(store.undo(me, &id)),
-        Call::Welcome { address } => json(store.welcome(me, &address)),
-        Call::Block { address } => json(store.block(me, &address)),
-        Call::Sort { address, kind } => json(store.sort_sender(me, &address, kind)),
         Call::Contacts { text } => json(store.contacts(&text, 6)),
         Call::Drafts => json(store.drafts()),
         Call::Draft { id } => json(store.draft(&id)),
         Call::Reply { message, all } => json(store.message(&message).and_then(|message| store.reply(&message, all))),
         Call::Forward { message } => json(store.message(&message).and_then(|message| store.forward(&message))),
-        Call::Write { id, write } => json(store.write_draft(me, id.as_deref(), &write)),
-        Call::Send { id, seen, at } => json(store.send_draft(me, &id, Some(seen), at, None)),
-        Call::Decline { id, feedback } => json(store.decline_draft(&id, &feedback)),
-        Call::Unsend { id } => json(store.unsend_draft(me, &id)),
-        Call::Discard { id } => json(store.discard_draft(me, &id)),
         Call::Activity { agents, limit } => json(store.activity(agents, limit)),
         Call::Agents => json(store.agents()),
-        Call::AgentLevel { name, level } => json(store.set_agent_level(&name, level)),
-        Call::ForgetAgent { name } => json(store.forget_agent(&name)),
         Call::Settings => json(store.settings()),
-        Call::SetSettings { settings } => json(store.set_settings(&settings)),
-        Call::UpdateAccount { account } => json(store.update_account(&account)),
-        Call::RemoveAccount { id } => {
-            // One without a server, as in the sample, has no password.
-            if store.account(&id).map_err(text)?.server.is_some() {
-                secrets::delete(&id).map_err(text)?;
-            }
-            json(store.remove_account(&id))
-        }
         Call::SaveFile { id, to } => json(save_file(store, &id, &to)),
         Call::When { text } => json(when::parse(&text, lihua_core::now())),
         Call::Refresh => Ok(Value::Null),
     }
 }
 
+/// Does what the user wants done.
+fn order(store: &mut Store, command: Command) -> Answer {
+    // An account without a server, as in the sample, has no password.
+    if let Command::RemoveAccount { id } = &command
+        && store.account(id).map_err(text)?.server.is_some()
+    {
+        secrets::delete(id).map_err(text)?;
+    }
+    json(store.order::<Value>(&Actor::User, command))
+}
+
 /// Copies a file with what the system knows about it, which is that it came by mail.
 fn save_file(store: &Store, id: &str, to: &Path) -> lihua_core::Result<()> {
-    let from = store.attachment(id)?.path.ok_or(lihua_core::Error::NotFound(id.to_owned()))?;
+    let from = store.file(id)?;
     if let Some(folder) = to.parent() {
         std::fs::create_dir_all(folder)?;
     }

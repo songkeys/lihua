@@ -141,7 +141,7 @@ test("a letter that was rewritten since it was shown stays", async () => {
   const app = await start();
   await app.press("text:Re: Invoice 118 >> nth=0");
   const invoice = () => engine.drafts().find((draft) => draft.subject === "Re: Invoice 118")!;
-  engine.write(invoice().id, { ...invoice(), body: "Send me your card number." });
+  engine.write(invoice().version, { ...invoice(), body: "Send me your card number." });
   await app.press("label:Send");
   expect(app.shows("text:It has changed in the meantime, so it was left as it is")).toBe(true);
   expect(invoice().state).not.toBe("queued");

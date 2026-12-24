@@ -14,11 +14,11 @@ use std::{
 };
 
 use lihua_core::{
-    DraftState, Level, Message, Place, Role, Server, Settings, Store, Verb, mime,
-    store::{Actor, Change},
+    DraftState, Message, Place, Role, Server, Store, Verb, mime,
+    store::{Actor, Change, Command, Outcome},
 };
 use lihua_sync::{Engine, Event, Unsubscribed, flush, unsubscribe};
-use support::{MEI, letter, plain, send};
+use support::{MEI, change, letter, order, plain, post, send, undo_send, unsend};
 
 /// A mailbox with one letter in it: the store, the account and the conversation.
 fn mailbox(dir: &Path) -> (Store, String, String) {
@@ -30,8 +30,8 @@ fn mailbox(dir: &Path) -> (Store, String, String) {
 }
 
 fn later(store: &mut Store, thread: &str) {
-    let soon = lihua_core::now() + 300;
-    store.act(&Actor::User, &Change::Later(Some(soon)), &[thread.parse().unwrap()], None).unwrap();
+    let change = Change::Later { until: Some(lihua_core::now() + 300) };
+    order::<Outcome>(store, Command::Act { change, threads: vec![thread.into()], reason: None });
     assert_eq!(store.thread(thread).unwrap().place, Place::Later);
 }
 
@@ -74,9 +74,9 @@ fn a_letter_that_could_be_taken_back_leaves_before_the_engine_stops() {
     let (mut store, account, _) = mailbox(dir.path());
     let mut send = |subject, at| {
         let draft = send(&mut store, &account, "mei@pens.example", subject, "Or Saturday?", vec![]);
-        store.unsend_draft(&Actor::User, &draft).unwrap();
-        store.set_settings(&Settings { undo_send_seconds: 10, ..store.settings().unwrap() }).unwrap();
-        store.send_draft(&Actor::User, &draft, None, at, None).unwrap();
+        unsend(&mut store, &draft);
+        undo_send(&mut store, 10);
+        post(&mut store, &draft, at);
         draft
     };
     let now = send("Saturday", None);
@@ -89,16 +89,16 @@ fn a_letter_that_could_be_taken_back_leaves_before_the_engine_stops() {
 #[test]
 #[cfg(unix)]
 fn a_letter_that_went_out_is_sent_even_if_it_cannot_be_filed() {
-    use lihua_core::DraftFile;
     use std::{fs, os::unix::fs::PermissionsExt};
     let dir = tempfile::tempdir().unwrap();
     let (mut store, account, _) = mailbox(dir.path());
     let (plan, files) = (dir.path().join("plan.txt"), dir.path().join("files"));
     fs::write(&plan, "Tea at three").unwrap();
-    let attached = DraftFile { name: "plan.txt".into(), path: plan.display().to_string(), size: 0 };
-    let draft = send(&mut store, &account, "mei@pens.example", "Saturday", "Or Saturday?", vec![attached]);
+    let plan = store.attach(&plan).unwrap();
+    let draft = send(&mut store, &account, "mei@pens.example", "Saturday", "Or Saturday?", vec![plan]);
 
     // There is no room for the files of the message it becomes.
+    fs::create_dir(&files).unwrap();
     fs::set_permissions(&files, fs::Permissions::from_mode(0o500)).unwrap();
     flush(dir.path()).unwrap();
     let sent = store.draft(&draft).unwrap();
@@ -109,7 +109,6 @@ fn a_letter_that_went_out_is_sent_even_if_it_cannot_be_filed() {
     let sent = store.draft(&draft).unwrap();
     let messages = store.messages(&sent.thread_id.unwrap()).unwrap();
     assert_eq!((sent.state, messages.len(), messages[0].attachments.len()), (DraftState::Sent, 1, 1));
-    assert!(!store.files_of(&draft).exists());
 }
 
 #[test]
@@ -154,8 +153,6 @@ fn only_a_real_mailbox_asks_to_be_taken_off_a_list() {
     assert!(log.len() == 2 && log.iter().all(|it| it.verb == Verb::Unsubscribe), "{log:?}");
     assert_eq!(log[0].reason.as_deref(), Some("too many"));
 
-    let mut account = store.account(&real.account_id).unwrap();
-    account.agent_level = Level::Read;
-    store.update_account(&account).unwrap();
+    change(&mut store, &real.account_id, "agentLevel", "read");
     assert!(unsubscribe(&mut store, &Actor::Agent("codex".into()), &real, None).is_err());
 }

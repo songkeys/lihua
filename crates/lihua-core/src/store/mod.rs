@@ -5,7 +5,9 @@
 mod activity;
 mod agents;
 mod arrive;
+mod command;
 mod drafts;
+mod files;
 mod people;
 mod search;
 mod server;
@@ -16,9 +18,11 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
 use serde::{Serialize, de::DeserializeOwned};
+use serde_json::{Map, Value};
 
 pub use activity::{Actor, Item, Outcome};
 pub use arrive::Arrived;
+pub use command::{By, Command};
 pub use drafts::{Sending, Write};
 pub use people::{Contact, Standing};
 pub use server::{Location, Mailbox, ServerChange, Want};
@@ -68,7 +72,7 @@ impl Store {
     /// Opens the store in `dir`, making it if there is none.
     pub fn open(dir: impl Into<PathBuf>) -> Result<Store> {
         let dir = dir.into();
-        std::fs::create_dir_all(&dir)?;
+        std::fs::create_dir_all(dir.join("drafts"))?;
         #[cfg(unix)]
         {
             // Mail is for this user only.
@@ -130,12 +134,6 @@ impl Store {
         settings(&self.db)
     }
 
-    pub fn set_settings(&mut self, settings: &Settings) -> Result<()> {
-        let value = serde_json::to_string(settings)?;
-        self.db.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('settings', ?)", [value])?;
-        Ok(())
-    }
-
     pub fn accounts(&self) -> Result<Vec<Account>> {
         all(&self.db, &format!("{ACCOUNTS} ORDER BY position"), [], account)
     }
@@ -163,66 +161,6 @@ impl Store {
             Ok(())
         })?;
         self.account(&id)
-    }
-
-    pub fn update_account(&mut self, account: &Account) -> Result<()> {
-        let mut aliases: Vec<String> = vec![];
-        for alias in &account.aliases {
-            let alias = alias.trim().to_lowercase();
-            drafts::valid(&alias)?;
-            if alias != account.email && !aliases.contains(&alias) {
-                aliases.push(alias);
-            }
-        }
-        self.write(|tx| {
-            tx.execute(
-                "UPDATE accounts SET name = ?2, label = ?3, color = ?4, signature = ?5, agent_level = ?6, server = ?7,
-                   aliases = ?8 WHERE id = ?1",
-                params![
-                    account.id,
-                    account.name,
-                    account.label,
-                    account.color,
-                    account.signature,
-                    account.agent_level,
-                    account.server.as_ref().map(serde_json::to_string).transpose()?,
-                    to_json(&aliases)?
-                ],
-            )?;
-            // Nothing leaves from an address that was taken off.
-            tx.execute(
-                "UPDATE drafts SET from_address = (SELECT email FROM accounts WHERE id = ?1)
-                 WHERE account_id = ?1 AND from_address NOT IN (SELECT address FROM own)",
-                [&account.id],
-            )?;
-            Ok(())
-        })
-    }
-
-    /// Forgets an account and its mail on this machine. The mail on the
-    /// server stays as it is.
-    pub fn remove_account(&mut self, id: &str) -> Result<()> {
-        let files: Vec<String> = all(
-            &self.db,
-            "SELECT id FROM messages WHERE account_id = ?1 UNION ALL SELECT id FROM drafts WHERE account_id = ?1",
-            [id],
-            |r| r.get(0),
-        )?;
-        self.write(|tx| {
-            tx.execute("DELETE FROM search WHERE rowid IN (SELECT row FROM messages WHERE account_id = ?)", [id])?;
-            tx.execute("DELETE FROM activity WHERE thread_id IN (SELECT id FROM threads WHERE account_id = ?)", [id])?;
-            tx.execute("DELETE FROM accounts WHERE id = ?", [id])?;
-            Ok(())
-        })?;
-        for owner in files {
-            let _ = std::fs::remove_dir_all(self.files_of(&owner));
-        }
-        Ok(())
-    }
-
-    /// Where the files of a message or a draft are kept.
-    pub fn files_of(&self, id: &str) -> PathBuf {
-        self.dir.join("files").join(id)
     }
 
     /// The numbers for one account, or for all of them.
@@ -266,10 +204,64 @@ fn settings(db: &Connection) -> Result<Settings> {
     Ok(value.map(|v| serde_json::from_str(&v)).transpose()?.unwrap_or_default())
 }
 
+fn set_settings(db: &Connection, change: &Map<String, Value>) -> Result<()> {
+    db.execute(
+        "INSERT INTO settings (key, value) VALUES ('settings', ?1) ON CONFLICT DO UPDATE SET value = ?1",
+        [to_json(&command::changed(&settings(db)?, change)?)?],
+    )?;
+    Ok(())
+}
+
+fn update_account(db: &Connection, by: &By, id: &str, change: &Map<String, Value>) -> Result<()> {
+    let account = command::changed(&find_account(db, id)?, change)?;
+    let mut aliases: Vec<String> = vec![];
+    for alias in &account.aliases {
+        let alias = alias.trim().to_lowercase();
+        drafts::valid(&alias)?;
+        if alias != account.email && !aliases.contains(&alias) {
+            aliases.push(alias);
+        }
+    }
+    db.execute(
+        "UPDATE accounts SET name = ?2, label = ?3, color = ?4, signature = ?5, agent_level = ?6, server = ?7, aliases = ?8
+         WHERE id = ?1",
+        params![
+            id,
+            account.name,
+            account.label,
+            account.color,
+            account.signature,
+            account.agent_level,
+            account.server.as_ref().map(to_json).transpose()?,
+            to_json(&aliases)?
+        ],
+    )?;
+    // Nothing leaves from an address that was taken off.
+    let theirs = "SELECT id FROM drafts WHERE account_id = ? AND from_address NOT IN (SELECT address FROM own)";
+    for draft in all(db, theirs, [id], |r| r.get::<_, String>(0))? {
+        db.execute(
+            "UPDATE drafts SET from_address = ?2, version = ?3 WHERE id = ?1",
+            params![draft, account.email, ids::derived("cmd", &[&by.id, &draft])],
+        )?;
+    }
+    Ok(())
+}
+
+fn remove_account(db: &Connection, id: &str) -> Result<()> {
+    db.execute("DELETE FROM search WHERE rowid IN (SELECT row FROM messages WHERE account_id = ?)", [id])?;
+    db.execute("DELETE FROM activity WHERE thread_id IN (SELECT id FROM threads WHERE account_id = ?)", [id])?;
+    db.execute("DELETE FROM accounts WHERE id = ?", [id])?;
+    Ok(())
+}
+
 /// The accounts, each with what is wrong with it: the last sync failed, or the
 /// server refuses a change and did so again when it was asked once more.
 const ACCOUNTS: &str = "SELECT *, coalesce(error, (SELECT w.error FROM wants w WHERE w.tries > 1
     AND (SELECT account_id FROM messages WHERE id = w.message_id) = accounts.id LIMIT 1)) AS trouble FROM accounts";
+
+fn find_account(db: &Connection, id: &str) -> Result<Account> {
+    one(db, &format!("{ACCOUNTS} WHERE id = ?"), [id], account)?.ok_or_else(|| Error::NotFound(id.to_owned()))
+}
 
 fn account(row: &Row) -> rusqlite::Result<Account> {
     Ok(Account {

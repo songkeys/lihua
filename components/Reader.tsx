@@ -134,7 +134,7 @@ function Conversed(props: { open: Conversation }) {
   const list = () => messages().findLast((m) => m.kind === "newsletter" && m.unsubscribe);
   const page = () => messages().findLast((m) => m.kind !== "person" && m.designed);
   // A draft that is being changed is in the composer, not twice on the page.
-  const written = () => drafts().filter((draft) => draft.threadId === thread().id && draft.id !== reply()?.id());
+  const written = () => drafts().filter((draft) => draft.threadId === thread().id && draft.id !== reply()?.kept()?.id);
   const waiting = () => written().filter((draft) => draft.state === "waiting");
   // One that waits further down than can be seen is led to from the bottom of
   // the page, and by the keys that would send it: the user's word is on what

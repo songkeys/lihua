@@ -1,9 +1,9 @@
-use std::cell::RefCell;
+use std::cell::Cell;
 
 use rusqlite::{Connection, params};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-use super::{Store, agents, all, from_json, one, people, threads, to_json};
+use super::{By, Store, agents, all, from_json, one, people, threads, to_json};
 use crate::{Activity, Draft, Error, Level, Message, Place, Result, Verb, ids};
 
 /// Who is doing something.
@@ -24,14 +24,14 @@ impl Actor {
 }
 
 /// What a command did, item by item.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Outcome {
     /// Undoes it all. `None` when it changed nothing.
     pub batch: Option<String>,
     pub items: Vec<Item>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Item {
     pub id: String,
     pub subject: String,
@@ -46,14 +46,12 @@ impl Outcome {
     }
 }
 
-/// The changes one command makes, logged under one id.
-pub(super) struct Batch {
-    id: String,
-    agent: Option<String>,
-    reason: Option<String>,
-    at: i64,
+/// The changes one command makes, logged under its id.
+pub(super) struct Batch<'a> {
+    by: &'a By,
+    reason: Option<&'a str>,
+    logged: Cell<u32>,
     pub items: Vec<Item>,
-    logged: RefCell<bool>,
 }
 
 /// One row of the log, before it is written.
@@ -68,28 +66,24 @@ struct Entry<'a> {
     after: Option<String>,
 }
 
-impl Batch {
-    pub fn new(actor: &Actor, reason: Option<&str>) -> Batch {
-        Batch {
-            id: ids::fresh("bat"),
-            agent: actor.agent().map(str::to_owned),
-            reason: reason.map(str::trim).filter(|r| !r.is_empty()).map(str::to_owned),
-            at: crate::now(),
-            items: vec![],
-            logged: RefCell::new(false),
-        }
+impl<'a> Batch<'a> {
+    pub fn new(by: &'a By, reason: Option<&'a str>) -> Batch<'a> {
+        let reason = reason.map(str::trim).filter(|r| !r.is_empty());
+        Batch { by, reason, logged: Cell::new(0), items: vec![] }
     }
 
     fn log(&self, db: &Connection, verb: Verb, entry: Entry) -> Result<()> {
+        // The same command gives its entries the same ids wherever it runs.
+        let n = self.logged.replace(self.logged.get() + 1);
         db.prepare_cached(
             "INSERT INTO activity (id, batch, at, agent, verb, thread_id, draft_id, address, subject, who, reason, before, after)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
         )?
         .execute(params![
-            ids::fresh("act"),
-            self.id,
-            self.at,
-            self.agent,
+            ids::derived("act", &[&self.by.id, &n.to_string()]),
+            self.by.id,
+            self.by.at,
+            self.by.actor.agent(),
             verb,
             entry.thread_id,
             entry.draft_id,
@@ -100,7 +94,6 @@ impl Batch {
             entry.before,
             entry.after,
         ])?;
-        self.logged.replace(true);
         Ok(())
     }
 
@@ -182,7 +175,7 @@ impl Batch {
     }
 
     pub fn outcome(self) -> Outcome {
-        Outcome { batch: self.logged.into_inner().then_some(self.id), items: self.items }
+        Outcome { batch: (self.logged.get() > 0).then(|| self.by.id.clone()), items: self.items }
     }
 }
 
@@ -216,39 +209,6 @@ impl Store {
         })
     }
 
-    /// Takes back one logged change (`act_…`) or everything a command did
-    /// (`bat_…`). What has changed again since is left alone and says so.
-    pub fn undo(&mut self, actor: &Actor, id: &str) -> Result<Outcome> {
-        self.check(actor, Level::Triage, None)?;
-        let column = if id.starts_with("bat_") { "batch" } else { "id" };
-        self.write(|tx| {
-            let rows = all(tx, &format!("SELECT * FROM activity WHERE {column} = ? ORDER BY row DESC"), [id], |r| {
-                Ok(Logged {
-                    id: r.get("id")?,
-                    agent: r.get("agent")?,
-                    thread_id: r.get("thread_id")?,
-                    subject: r.get("subject")?,
-                    before: r.get("before")?,
-                    after: r.get("after")?,
-                    undone: r.get("undone")?,
-                })
-            })?;
-            if rows.is_empty() {
-                return Err(Error::NotFound(id.to_owned()));
-            }
-            let mut items = vec![];
-            for row in rows {
-                let error = match take_back(tx, actor, &row) {
-                    Ok(()) => None,
-                    Err(Error::Refused(why)) => Some(why),
-                    Err(error) => return Err(error),
-                };
-                items.push(Item { id: row.thread_id.unwrap_or(row.id), subject: row.subject, error });
-            }
-            Ok(Outcome { batch: None, items })
-        })
-    }
-
     /// The last thing `actor` did that can still be undone.
     pub fn last_batch(&self, actor: &Actor) -> Result<Option<String>> {
         one(
@@ -258,6 +218,36 @@ impl Store {
             |r| r.get(0),
         )
     }
+}
+
+/// Takes back what is logged under an id: one change, or all of a command's.
+pub(super) fn undo(db: &Connection, by: &By, id: &str) -> Result<Outcome> {
+    agents::check(db, &by.actor, Level::Triage, None)?;
+    let column = if id.starts_with("act_") { "id" } else { "batch" };
+    let rows = all(db, &format!("SELECT * FROM activity WHERE {column} = ? ORDER BY row DESC"), [id], |r| {
+        Ok(Logged {
+            id: r.get("id")?,
+            agent: r.get("agent")?,
+            thread_id: r.get("thread_id")?,
+            subject: r.get("subject")?,
+            before: r.get("before")?,
+            after: r.get("after")?,
+            undone: r.get("undone")?,
+        })
+    })?;
+    if rows.is_empty() {
+        return Err(Error::NotFound(id.to_owned()));
+    }
+    let mut items = vec![];
+    for row in rows {
+        let error = match take_back(db, &by.actor, &row) {
+            Ok(()) => None,
+            Err(Error::Refused(why)) => Some(why),
+            Err(error) => return Err(error),
+        };
+        items.push(Item { id: row.thread_id.unwrap_or(row.id), subject: row.subject, error });
+    }
+    Ok(Outcome { batch: None, items })
 }
 
 /// A row of the log, for Undo.

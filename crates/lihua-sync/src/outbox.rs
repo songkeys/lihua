@@ -19,10 +19,6 @@ use crate::{
 /// do that by themselves, and then Lihua must not do it again.
 pub const FILING: Duration = Duration::from_secs(5);
 
-/// What a letter goes out as. It stays with the draft's files until it is
-/// filed.
-const LETTER: &str = "letter.eml";
-
 /// Goes on where an earlier run stopped. Call it when no other process sends.
 pub fn recover(shared: &Shared) -> lihua_core::Result<()> {
     shared.store().recover_drafts()?;
@@ -83,9 +79,8 @@ async fn connect(account: &Account) -> Result<Option<Smtp>> {
 
 async fn send(shared: &Shared, smtp: Option<&mut Smtp>, draft_id: &str) -> Result<(), Failure> {
     let mail = shared.store().compose(draft_id).map_err(Error::Store)?;
-    let files = shared.store().files_of(draft_id);
-    let kept = fs::create_dir_all(&files).and_then(|()| fs::write(files.join(LETTER), &mail.raw));
-    kept.map_err(|error| Error::Store(error.into()))?;
+    // What goes out is what is filed afterwards.
+    fs::write(shared.store().letter_of(draft_id), &mail.raw).map_err(|error| Error::Store(error.into()))?;
     if let Some(smtp) = smtp {
         smtp.send(&mail).await?;
     }
@@ -98,7 +93,7 @@ async fn send(shared: &Shared, smtp: Option<&mut Smtp>, draft_id: &str) -> Resul
 fn file(shared: &Shared, account: &Account, draft_id: String) -> bool {
     let ours = account.server.as_ref().is_some_and(|server| !server.keeps_sent);
     let filed = || -> lihua_core::Result<String> {
-        let raw = fs::read(shared.store().files_of(&draft_id).join(LETTER))?;
+        let raw = fs::read(shared.store().letter_of(&draft_id))?;
         let mail = mime::read(&raw, lihua_core::now(), false)
             .ok_or_else(|| lihua_core::Error::Refused("it cannot be read".into()))?;
         if ours {

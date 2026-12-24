@@ -14,7 +14,7 @@ import {
 } from "nsh/base";
 import { t } from "nsh/i18n";
 import { complain, toast } from "../ui/Toast";
-import { type Draft, type DraftFile, engine, type Message, type Person, type Write } from "./native";
+import { type Draft, type DraftFile, engine, type Message, type Person, type Seen, type Write } from "./native";
 import {
   account,
   accounts,
@@ -42,8 +42,8 @@ export type Letter = Record<Field, Signal<Person[]>> & {
   messageId: string | null;
   /** The conversation it is a reply in. */
   threadId: string | null;
-  /** The stored draft, once there is one. */
-  id: Signal<string | null>;
+  /** The draft it is kept as, once there is one. */
+  kept: Signal<Seen | null>;
   /** The agent that wrote it first. */
   agent: string | null;
   accountId: Signal<string>;
@@ -101,7 +101,7 @@ function letter(from: Write | Draft, threadId: string | null = null): Letter {
     kind: from.kind,
     messageId: from.messageId,
     threadId,
-    id: signal("id" in from ? from.id : null),
+    kept: signal("id" in from ? from : null),
     agent: "agent" in from ? from.agent : null,
     accountId: signal(from.accountId),
     from: signal(from.from),
@@ -159,13 +159,10 @@ const written = (letter: Letter): Write => ({
   files: letter.files(),
 });
 
-/** Writes the draft. Its files are copied into it then, so from here on it names the copies. */
+/** Writes the draft. */
 function store(letter: Letter) {
-  const draft = engine.write(letter.id(), written(letter));
-  batch(() => {
-    letter.id.set(draft.id);
-    letter.files.set(draft.files);
-  });
+  const draft = engine.write(letter.kept()?.version ?? null, written(letter));
+  letter.kept.set(draft);
   letter.saved = JSON.stringify(written(letter));
   return draft;
 }
@@ -196,20 +193,20 @@ export function close(letter: Letter) {
   load();
 }
 
-const forGood = (id: string) => thrown.delete(id) && attempt(() => engine.discard(id));
+const forGood = (draft: Seen) => thrown.delete(draft.id) && attempt(() => engine.discard(draft));
 
 /** Throws a draft away: out of sight now, for good once nobody took it back. */
-function throwAway(id: string, takeBack: () => void) {
+function throwAway(draft: Seen, takeBack: () => void) {
   const lasts = 6000;
-  const gone = setTimeout(() => forGood(id), lasts);
-  thrown.add(id);
+  const gone = setTimeout(() => forGood(draft), lasts);
+  thrown.set(draft.id, draft);
   glide();
   load();
   offer(
     t("said.discarded"),
     () => {
       clearTimeout(gone);
-      thrown.delete(id);
+      thrown.delete(draft.id);
       batch(takeBack);
     },
     lasts,
@@ -218,11 +215,11 @@ function throwAway(id: string, takeBack: () => void) {
 
 export function discard(letter: Letter) {
   save(letter);
-  const id = letter.id();
+  const draft = letter.kept();
   const place = letters().includes(letter) ? letters : replies;
   drop(letter);
-  if (!id) return;
-  throwAway(id, () => {
+  if (!draft) return;
+  throwAway(draft, () => {
     place.set([...place(), letter]);
     load();
     if (letter.threadId) select(letter.threadId);
@@ -231,8 +228,8 @@ export function discard(letter: Letter) {
 
 export const discardDraft = (draft: Draft) =>
   attempt(() => {
-    const planned = draft.state === "queued" ? engine.unsend(draft.id) : null;
-    throwAway(draft.id, () => {
+    const planned = draft.state === "queued" ? engine.unsend(draft) : null;
+    throwAway(planned ?? draft, () => {
       if (planned) engine.send(planned, draft.sendAt);
       load();
       select(conversation()?.thread.id ?? draft.id);
@@ -262,27 +259,28 @@ export function send(letter: Letter, how?: Sending) {
 
 /** Sends a stored draft as it was shown, with a moment to take it back. */
 export function post(draft: Draft, { at, done }: Sending = {}) {
-  const { id } = draft;
+  let sent: Draft;
   try {
-    engine.send(draft, at ?? null);
+    sent = engine.send(draft, at ?? null).draft;
   } catch (error) {
     load();
-    const same = drafts().some((now) => now.id === id && now.updatedAt === draft.updatedAt);
+    const same = drafts().some(({ version }) => version === draft.version);
     return complain(same ? (error as Error).message : t("said.changed"));
   }
   const filed = done ? put({ to: "done" }) : null;
   glide();
   batch(() => {
     load();
-    sought.set(id);
+    sought.set(sent.id);
   });
-  const back = () => {
-    const taken = engine.unsend(id);
-    if (filed) engine.undo(filed);
-    glide();
-    load();
-    write(taken);
-  };
+  const back = () =>
+    attempt(() => {
+      const taken = engine.unsend(sent);
+      if (filed) engine.undo(filed);
+      glide();
+      load();
+      write(taken);
+    });
   if (at) offer(t("said.scheduled", { time: moment(at, true) }), back);
   else if (settings().undoSendSeconds) offer(t("said.sending"), back, settings().undoSendSeconds * 1000 - 300);
 }
@@ -311,21 +309,21 @@ export async function leave() {
     settle(letter);
     save(letter);
   }
-  for (const id of thrown) forGood(id);
+  for (const draft of thrown.values()) forGood(draft);
   load();
   if (drafts().some(sending)) toast(t("said.leaving"), undefined, 60_000);
   await engine.finish();
 }
 
 /** Sends what was to leave later. */
-export const sendNow = ({ id }: Draft) => attempt(() => post(engine.unsend(id)));
+export const sendNow = (draft: Draft) => attempt(() => post(engine.unsend(draft)));
 
 /** Opens the writer on a draft: under its conversation, or in a window. */
 function write(draft: Draft) {
-  if (letters().some((open) => open.id() === draft.id)) return;
+  if (letters().some((open) => open.kept()?.id === draft.id)) return;
   if (draft.kind === "reply" && draft.threadId) {
     select(draft.threadId);
-    if (!replies().some((open) => open.id() === draft.id)) {
+    if (!replies().some((open) => open.kept()?.id === draft.id)) {
       replies.set([...replies(), letter(draft, draft.threadId)]);
     }
   } else letters.set([...letters(), letter(draft)]);
@@ -335,7 +333,7 @@ function write(draft: Draft) {
 export const openDraft = (draft: Draft) => (sentOff(draft) ? select(draft.id) : write(draft));
 
 /** Takes a draft into the user's hands, wherever it stood. */
-export const edit = (draft: Draft) => attempt(() => write(draft.state === "queued" ? engine.unsend(draft.id) : draft));
+export const edit = (draft: Draft) => attempt(() => write(draft.state === "queued" ? engine.unsend(draft) : draft));
 
 const last = () => conversation()?.messages.findLast((message) => !message.outgoing) ?? conversation()?.messages.at(-1);
 

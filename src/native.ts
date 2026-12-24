@@ -152,7 +152,8 @@ export type Message = {
   remoteImages: boolean;
 };
 
-export type DraftFile = { name: string; path: string; size: number };
+/** A file that goes out with a draft: a copy of the user's, or one that came with a letter. */
+export type DraftFile = { id: string; name: string; size: number };
 
 export type Write = {
   accountId: string;
@@ -170,6 +171,8 @@ export type Write = {
 
 export type Draft = Write & {
   id: string;
+  /** Another one after every change: it stands for the draft as somebody saw it. */
+  version: string;
   threadId: string | null;
   state: DraftState;
   sendAt: number | null;
@@ -179,6 +182,9 @@ export type Draft = Write & {
   error: Problem | null;
   updatedAt: number;
 };
+
+/** A draft as it was seen. */
+export type Seen = Pick<Draft, "id" | "version">;
 
 export type Activity = {
   id: string;
@@ -228,7 +234,8 @@ export type Contact = {
 
 export type Conversation = { thread: Thread; messages: Message[]; drafts: Draft[]; activity: Activity[] };
 export type Outcome = { batch: string | null; items: { id: string; subject: string; error?: string }[] };
-export type Sending = { state: "queued"; at: number } | { state: "waiting"; why: string };
+/** What sending a draft led to. `why` says what it waits for, if the user has to say yes first. */
+export type Sending = { draft: Draft; why: string | null };
 export type Mailbox = { mailbox: "own" | "sample" | null };
 
 export type Change =
@@ -246,6 +253,9 @@ export type Happened =
 type Page = { view: View; account?: string | null; machines?: boolean; limit: number; offset?: number };
 
 const call = <T>(name: string, args: object = {}) => JSON.parse(Mail.call(JSON.stringify({ do: name, ...args }))) as T;
+
+/** Has something changed. */
+const order = <T>(name: string, args: object) => call<T>("order", { command: { do: name, ...args } });
 
 /** Like `call`, for what waits for a server. What went wrong with one is thrown in the user's language. */
 const request = async <T>(name: string, args: object = {}) => {
@@ -271,34 +281,37 @@ export const engine = {
 
   /** Changes threads as they were seen: one that got a new letter since is not put away. */
   act: (change: Change, threads: Thread[]) =>
-    call<Outcome>("act", { change, threads: threads.map((thread) => `${thread.id}.${thread.count}`) }),
+    order<Outcome>("act", { change, threads: threads.map((thread) => `${thread.id}.${thread.count}`) }),
   sweep: (what: "machines" | "old", account: string | null) => call<Outcome>("sweep", { what, account }),
-  undo: (id: string) => call<Outcome>("undo", { id }),
-  welcome: (address: string) => call<Outcome>("welcome", { address }),
-  block: (address: string) => call<Outcome>("block", { address }),
-  sort: (address: string, kind: Kind) => call<Outcome>("sort", { address, kind }),
+  undo: (id: string) => order<Outcome>("undo", { id }),
+  welcome: (address: string) => order<Outcome>("welcome", { address }),
+  block: (address: string) => order<Outcome>("block", { address }),
+  sort: (address: string, kind: Kind) => order<Outcome>("sort", { address, kind }),
   contacts: (text: string) => call<Contact[]>("contacts", { text }),
 
   drafts: () => call<Draft[]>("drafts"),
   draft: (id: string) => call<Draft>("draft", { id }),
   reply: (message: string, all: boolean) => call<Write>("reply", { message, all }),
   forward: (message: string) => call<Write>("forward", { message }),
-  write: (id: string | null, write: Write) => call<Draft>("write", { id, write }),
-  /** Sends a draft as it was seen: one that says something else since stays. */
-  send: ({ id, updatedAt }: Draft, at: number | null) => call<Sending>("send", { id, seen: updatedAt, at }),
-  decline: (id: string, feedback: string) => call<Draft>("decline", { id, feedback }),
-  unsend: (id: string) => call<Draft>("unsend", { id }),
-  discard: (id: string) => call<null>("discard", { id }),
+  /** Copies a file for a draft to take along. */
+  attach: (path: string) => request<DraftFile>("attach", { path }),
+  /** Writes a new draft, or one over the version `over`. If that one is gone, what was written is a draft of its own. */
+  write: (over: string | null, write: Write) => order<Draft>("write", { over, write }),
+  // These are for a draft as it was seen: one that says something else since is left alone.
+  send: ({ version }: Seen, at: number | null) => order<Sending>("send", { draft: version, at }),
+  decline: ({ version }: Seen, feedback: string) => order<Draft>("decline", { draft: version, feedback }),
+  unsend: ({ version }: Seen) => order<Draft>("unsend", { draft: version }),
+  discard: ({ version }: Seen) => order<null>("discard", { draft: version }),
 
   activity: (agents: boolean, limit = 200) => call<Activity[]>("activity", { agents, limit }),
   agents: () => call<Agent[]>("agents"),
-  agentLevel: (name: string, level: Level) => call<null>("agentLevel", { name, level }),
-  forgetAgent: (name: string) => call<null>("forgetAgent", { name }),
+  agentLevel: (name: string, level: Level) => order<null>("agentLevel", { name, level }),
+  forgetAgent: (name: string) => order<null>("forgetAgent", { name }),
 
   settings: () => call<Settings>("settings"),
-  setSettings: (settings: Settings) => call<null>("setSettings", { settings }),
-  updateAccount: (account: Account) => call<null>("updateAccount", { account }),
-  removeAccount: (id: string) => call<null>("removeAccount", { id }),
+  setSettings: (change: Partial<Settings>) => order<null>("setSettings", { change }),
+  updateAccount: (id: string, change: Partial<Account>) => order<null>("updateAccount", { id, change }),
+  removeAccount: (id: string) => order<null>("removeAccount", { id }),
   saveFile: (id: string, to: string) => call<null>("saveFile", { id, to }),
   /** Reads a time as a person writes it: "tomorrow", "fri 15:00", "3d". */
   when: (text: string) => call<number>("when", { text }),

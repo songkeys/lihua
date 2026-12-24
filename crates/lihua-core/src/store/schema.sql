@@ -137,7 +137,8 @@ CREATE TABLE attachments (
   size INTEGER NOT NULL,
   inline INTEGER NOT NULL,
   content_id TEXT,
-  path TEXT
+  -- whether the file is on this machine
+  here INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX attachments_by_message ON attachments (message_id);
 
@@ -162,6 +163,8 @@ CREATE TABLE written_to (
 
 CREATE TABLE drafts (
   id TEXT PRIMARY KEY,
+  -- the command that last changed it
+  version TEXT NOT NULL UNIQUE,
   account_id TEXT NOT NULL REFERENCES accounts ON DELETE CASCADE,
   kind TEXT NOT NULL,
   thread_id TEXT REFERENCES threads ON DELETE SET NULL,

@@ -4,8 +4,9 @@ use std::{env, io::IsTerminal};
 
 use lihua_core::{
     Account, Draft, Error, Level, Message, Result, Store, Thread, sample,
-    store::{self, Actor, ThreadRef, Whose},
+    store::{self, Actor, Command, ThreadRef, Whose},
 };
+use serde::de::DeserializeOwned;
 
 pub struct Session {
     pub store: Store,
@@ -57,6 +58,11 @@ impl Session {
         Ok(Session { store, actor, whose })
     }
 
+    /// Has something done for whoever is asking.
+    pub fn order<T: DeserializeOwned>(&mut self, command: Command) -> Result<T> {
+        self.store.order(&self.actor, command)
+    }
+
     /// The accounts this command can see.
     pub fn accounts(&self) -> Result<Vec<Account>> {
         self.store.check(&self.actor, Level::Read, None)?;
@@ -77,7 +83,7 @@ impl Session {
         let thread = if id.starts_with("msg_") {
             self.store.thread(&self.store.message(id)?.thread_id)?
         } else {
-            self.store.thread(&reference(id).id)?
+            self.store.thread(&ThreadRef::from(id).id)?
         };
         self.store.check(&self.actor, Level::Read, Some(&thread.account_id))?;
         Ok(thread)
@@ -87,7 +93,7 @@ impl Session {
     /// conversation, as far as that was seen.
     pub fn message(&self, id: &str) -> Result<Message> {
         let mut messages = self.messages(id)?;
-        reference(id).check(messages.len() as u32)?;
+        ThreadRef::from(id).check(messages.len() as u32)?;
         let last = messages.iter().rposition(|m| !m.outgoing).unwrap_or(messages.len() - 1);
         Ok(messages.swap_remove(last))
     }
@@ -110,8 +116,4 @@ impl Session {
         };
         drafts.into_iter().filter(mine).collect()
     }
-}
-
-pub fn reference(id: &str) -> ThreadRef {
-    id.parse().unwrap_or_else(|e| match e {})
 }

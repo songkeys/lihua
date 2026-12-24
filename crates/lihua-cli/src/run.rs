@@ -9,8 +9,8 @@ use std::{
 };
 
 use lihua_core::{
-    Counts, Draft, DraftFile, DraftKind, DraftState, Held, Kind, Level, Person, now,
-    store::{Actor, Change, Filter, Outcome, Sending, Whose, Write},
+    Counts, Draft, DraftKind, DraftState, Held, Kind, Level, Person, now,
+    store::{Actor, Change, Command as Order, Filter, Outcome, Sending, Whose, Write},
     when,
 };
 use lihua_sync::{Engine, Unsubscribed};
@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 use crate::{
     args::{Command, Leaving, Letter, List, Listing, Search, Threads},
     print,
-    session::{Session, reference},
+    session::Session,
 };
 
 pub struct Reply {
@@ -47,18 +47,18 @@ pub fn run(session: &mut Session, command: Command) -> Result {
         Command::Show { threads, quotes } => show(session, &threads, quotes),
         Command::Attachment { ids, to } => attachments(session, &ids, to.as_deref()),
 
-        Command::Done(threads) => change(session, &Change::Done, &threads),
-        Command::Inbox(threads) => change(session, &Change::Inbox, &threads),
-        Command::Later { threads, until } => change(session, &Change::Later(time(until.as_deref())?), &threads),
+        Command::Done(threads) => change(session, Change::Done, threads),
+        Command::Inbox(threads) => change(session, Change::Inbox, threads),
+        Command::Later { threads, until } => change(session, Change::Later { until: time(until.as_deref())? }, threads),
         Command::Note { thread, text } => note(session, thread, &text.join(" ")),
-        Command::Read(threads) => change(session, &Change::Read, &threads),
-        Command::Unread(threads) => change(session, &Change::Unread, &threads),
-        Command::Pin(threads) => change(session, &Change::Pin, &threads),
-        Command::Unpin(threads) => change(session, &Change::Unpin, &threads),
-        Command::Mute(threads) => change(session, &Change::Mute, &threads),
-        Command::Unmute(threads) => change(session, &Change::Unmute, &threads),
-        Command::Spam(threads) => change(session, &Change::Spam, &threads),
-        Command::Trash(threads) => change(session, &Change::Trash, &threads),
+        Command::Read(threads) => change(session, Change::Read, threads),
+        Command::Unread(threads) => change(session, Change::Unread, threads),
+        Command::Pin(threads) => change(session, Change::Pin, threads),
+        Command::Unpin(threads) => change(session, Change::Unpin, threads),
+        Command::Mute(threads) => change(session, Change::Mute, threads),
+        Command::Unmute(threads) => change(session, Change::Unmute, threads),
+        Command::Spam(threads) => change(session, Change::Spam, threads),
+        Command::Trash(threads) => change(session, Change::Trash, threads),
         Command::Undo { id } => undo(session, id),
         Command::Log { all, limit } => log(session, all, limit),
 
@@ -275,14 +275,12 @@ fn free(folder: &Path, name: &str) -> Result<PathBuf> {
     Ok(paths.into_iter().find(|path| !path.exists()).expect("numbers do not run out"))
 }
 
-pub fn change(session: &mut Session, change: &Change, threads: &Threads) -> Result {
-    let refs: Vec<_> = threads.ids.iter().map(|id| reference(id)).collect();
-    let outcome = session.store.act(&session.actor, change, &refs, threads.reason.as_deref())?;
-    let done = match change {
+pub fn change(session: &mut Session, change: Change, threads: Threads) -> Result {
+    let done = match &change {
         Change::Done => "Done".into(),
         Change::Inbox => "Back in the inbox".into(),
-        Change::Later(Some(until)) => format!("Out of the way until {}", print::date(*until)),
-        Change::Later(None) => "Out of the way until someone answers".into(),
+        Change::Later { until: Some(until) } => format!("Out of the way until {}", print::date(*until)),
+        Change::Later { until: None } => "Out of the way until someone answers".into(),
         Change::Spam => "Reported as spam".into(),
         Change::Trash => "In the trash".into(),
         Change::Read => "Read".into(),
@@ -291,9 +289,11 @@ pub fn change(session: &mut Session, change: &Change, threads: &Threads) -> Resu
         Change::Unpin => "Not pinned any more".into(),
         Change::Mute => "Muted".into(),
         Change::Unmute => "Not muted any more".into(),
-        Change::Note(text) if text.trim().is_empty() => "The note is gone".into(),
-        Change::Note(_) => "Noted".to_owned(),
+        Change::Note { text } if text.trim().is_empty() => "The note is gone".into(),
+        Change::Note { .. } => "Noted".to_owned(),
     };
+    let ids = threads.ids.into_iter().map(Into::into).collect();
+    let outcome = session.order(Order::Act { change, threads: ids, reason: threads.reason })?;
     self::outcome(&done, &outcome)
 }
 
@@ -302,14 +302,14 @@ fn outcome(done: &str, outcome: &Outcome) -> Result {
 }
 
 pub fn note(session: &mut Session, thread: String, text: &str) -> Result {
-    change(session, &Change::Note(text.to_owned()), &Threads { ids: vec![thread], reason: None })
+    change(session, Change::Note { text: text.to_owned() }, Threads { ids: vec![thread], reason: None })
 }
 
 pub fn undo(session: &mut Session, id: Option<String>) -> Result {
     let Some(id) = id.map_or_else(|| session.store.last_batch(&session.actor), |id| Ok(Some(id)))? else {
         return refuse("there is nothing to take back");
     };
-    let outcome = session.store.undo(&session.actor, &id)?;
+    let outcome = session.order(Order::Undo { id })?;
     self::outcome("Taken back", &outcome)
 }
 
@@ -333,19 +333,19 @@ fn sender(session: &Session, text: &str) -> Result<String> {
 
 pub fn welcome(session: &mut Session, who: &str) -> Result {
     let address = sender(session, who)?;
-    let outcome = session.store.welcome(&session.actor, &address)?;
+    let outcome = session.order(Order::Welcome { address: address.clone() })?;
     self::outcome(&format!("Let {address} in"), &outcome)
 }
 
 pub fn block(session: &mut Session, who: &str) -> Result {
     let address = sender(session, who)?;
-    let outcome = session.store.block(&session.actor, &address)?;
+    let outcome = session.order(Order::Block { address: address.clone() })?;
     self::outcome(&format!("Mail from {address} goes to Done from now on"), &outcome)
 }
 
 pub fn sort(session: &mut Session, who: &str, kind: Kind) -> Result {
     let address = sender(session, who)?;
-    let outcome = session.store.sort_sender(&session.actor, &address, kind)?;
+    let outcome = session.order(Order::Sort { address: address.clone(), kind })?;
     self::outcome(&format!("{address} is a {kind} from now on"), &outcome)
 }
 
@@ -422,7 +422,7 @@ pub fn forward(session: &mut Session, id: &str, letter: Letter) -> Result {
 
 pub fn edit(session: &mut Session, id: &str, letter: Letter) -> Result {
     let draft = session.store.draft(id)?;
-    let before = Write {
+    let start = Write {
         account_id: draft.account_id,
         kind: draft.kind,
         message_id: draft.message_id,
@@ -434,12 +434,12 @@ pub fn edit(session: &mut Session, id: &str, letter: Letter) -> Result {
         body: draft.body,
         files: draft.files,
     };
-    write(session, Some(id), before, letter)
+    write(session, Some(draft.version), start, letter)
 }
 
 /// Writes a draft from what it is so far and what is said about it, and
 /// sends it if that was asked for too.
-fn write(session: &mut Session, id: Option<&str>, mut write: Write, letter: Letter) -> Result {
+fn write(session: &mut Session, over: Option<String>, mut write: Write, letter: Letter) -> Result {
     for (people, said) in [(&mut write.to, &letter.to), (&mut write.cc, &letter.cc), (&mut write.bcc, &letter.bcc)] {
         if !said.is_empty() {
             *people = said.iter().map(|text| person(text)).collect();
@@ -452,11 +452,9 @@ fn write(session: &mut Session, id: Option<&str>, mut write: Write, letter: Lett
         write.body = body;
     }
     for path in &letter.attach {
-        let path = std::path::absolute(path).map_err(lihua_core::Error::from)?;
-        let name = path.file_name().unwrap_or_default().display().to_string();
-        write.files.push(DraftFile { name, path: path.display().to_string(), size: 0 });
+        write.files.push(session.store.attach(path)?);
     }
-    let draft = session.store.write_draft(&session.actor, id, &write)?;
+    let draft: Draft = session.order(Order::Write { over, write })?;
     if letter.send || letter.leaving.at.is_some() {
         return send(session, &draft.id, &letter.leaving);
     }
@@ -474,7 +472,8 @@ fn person(text: &str) -> Person {
 }
 
 fn discard(session: &mut Session, id: &str) -> Result {
-    session.store.discard_draft(&session.actor, id)?;
+    let draft = session.store.draft(id)?.version;
+    session.order::<()>(Order::Discard { draft })?;
     reply("The draft is gone.", json!({ "id": id }))
 }
 
@@ -485,28 +484,25 @@ pub fn send(session: &mut Session, id: &str, leaving: &Leaving) -> Result {
         return refuse("not sent");
     }
     // The yes is to what was shown.
-    let seen = Some(draft.updated_at);
-    match session.store.send_draft(&session.actor, id, seen, at, leaving.reason.as_deref())? {
-        Sending::Waiting { why } => reply(
+    let order = Order::Send { draft: draft.version, at, reason: leaving.reason.clone() };
+    let Sending { draft, why } = session.order(order)?;
+    if let Some(why) = why {
+        return reply(
             format!("{id} waits for the user in Lihua, because {why}. `lihua status` tells you what they decide."),
-            json!({ "id": id, "state": DraftState::Waiting, "why": why }),
-        ),
-        Sending::Queued { at } => {
-            let back = format!("`lihua unsend {id}` takes it back until then");
-            // Someone who has just pressed return stays to see it go.
-            if session.actor == Actor::User && at - now() <= 60_000 {
-                let _ = writeln!(anstream::stderr(), "It leaves at {}. {back}.", print::clock(at));
-                return leave(session, id, at);
-            }
-            reply(
-                format!(
-                    "{id} leaves {}; {back}. Lihua sends it if it is open then, or `lihua sync` does.",
-                    print::date(at)
-                ),
-                json!({ "id": id, "state": DraftState::Queued, "at": at }),
-            )
-        }
+            json!({ "id": id, "state": draft.state, "why": why }),
+        );
     }
+    let at = draft.send_at.unwrap_or_else(now);
+    let back = format!("`lihua unsend {id}` takes it back until then");
+    // Someone who has just pressed return stays to see it go.
+    if session.actor == Actor::User && at - now() <= 60_000 {
+        let _ = writeln!(anstream::stderr(), "It leaves at {}. {back}.", print::clock(at));
+        return leave(session, id, at);
+    }
+    reply(
+        format!("{id} leaves {}; {back}. Lihua sends it if it is open then, or `lihua sync` does.", print::date(at)),
+        json!({ "id": id, "state": draft.state, "at": at }),
+    )
 }
 
 /// Shows somebody at the terminal what is about to leave, and asks.
@@ -559,7 +555,8 @@ fn leave(session: &Session, id: &str, at: i64) -> Result {
 }
 
 fn unsend(session: &mut Session, id: &str) -> Result {
-    let draft = session.store.unsend_draft(&session.actor, id)?;
+    let draft = session.store.draft(id)?.version;
+    let draft: Draft = session.order(Order::Unsend { draft })?;
     reply(format!("Taken back.\n{}", print::draft(&draft, &session.accounts()?)), json!(draft))
 }
 

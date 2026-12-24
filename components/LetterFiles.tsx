@@ -12,7 +12,7 @@ export function LetterFiles(props: { files: Signal<DraftFile[]> }) {
   return (
     <If when={files().length}>
       <View class="flex-row flex-wrap gap-2 px-4 pb-1">
-        <Each of={files()} key={(file) => file.path}>
+        <Each of={files()} key={(file) => file.id}>
           {(file) => (
             <View class="h-8 flex-row items-center gap-2 rounded-[8px] border border-border bg-well pr-1 pl-2.5">
               <Icon name="paperclip" class="size-3.5" />
@@ -22,7 +22,7 @@ export function LetterFiles(props: { files: Signal<DraftFile[]> }) {
                 small
                 icon="x"
                 label={t("file.remove", { name: file().name })}
-                onPress={() => files.set(files().filter((f) => f.path !== file().path))}
+                onPress={() => files.set(files().filter(({ id }) => id !== file().id))}
               />
             </View>
           )}
@@ -37,12 +37,12 @@ export function DraftFiles(props: { files: DraftFile[]; class?: string }) {
   return (
     <If when={props.files.length}>
       <View class="flex-row flex-wrap gap-2">
-        <Each of={props.files} key={(file) => file.path}>
+        <Each of={props.files} key={(file) => file.id}>
           {(file) => (
             <View
               role="button"
               accessibilityLabel={`${file().name}, ${size(file().size)}`}
-              onPress={() => void openFile(file().path)}
+              onPress={() => void openFile(file())}
               class={`h-8 flex-row items-center gap-2 rounded-[8px] border bg-background px-2.5 hover:bg-hover ${props.class ?? "border-border"}`}
             >
               <Icon name="paperclip" class="size-3.5" />

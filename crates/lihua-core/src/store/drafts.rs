@@ -1,15 +1,15 @@
-use std::{collections::HashSet, fs, path::Path};
+use std::collections::HashSet;
 
 use rusqlite::{Connection, Row, params};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    Actor, Arrived, Store, activity::Batch, agents::check, all, arrive, json, json_or_none, one, settings,
-    threads::Recipients, to_json,
+    Actor, Arrived, By, Store, activity::Batch, agents::check, all, arrive, find_account, json, json_or_none, one,
+    settings, threads::Recipients, to_json,
 };
 use crate::{
-    Account, Draft, DraftFile, DraftKind, DraftState, Error, Level, Message, Person, Problem, ProblemKind, Result,
-    Role, Verb, ids,
+    Draft, DraftFile, DraftKind, DraftState, Error, Level, Message, Person, Problem, ProblemKind, Result, Role, Verb,
+    ids,
     mime::Incoming,
     subject::{self, Prefix},
 };
@@ -85,11 +85,8 @@ impl Store {
 
     /// The start of passing `message` on, with its files.
     pub fn forward(&self, message: &Message) -> Result<Write> {
-        let files = message
-            .attachments
-            .iter()
-            .filter(|a| !a.inline)
-            .filter_map(|a| Some(DraftFile { name: a.name.clone(), path: a.path.clone()?, size: a.size }));
+        let files = message.attachments.iter().filter(|a| !a.inline);
+        let files = files.map(|a| DraftFile { id: a.id.clone(), name: a.name.clone(), size: a.size });
         Ok(Write {
             account_id: message.account_id.clone(),
             kind: DraftKind::Forward,
@@ -122,19 +119,19 @@ fn prefixed(prefix: &str, says: Prefix, subject: &str) -> String {
 }
 
 /// What asking to send a draft led to.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[serde(tag = "state", rename_all = "lowercase")]
-pub enum Sending {
-    /// It leaves at this time and can be stopped until then.
-    Queued { at: i64 },
-    /// The user has to say yes first.
-    Waiting { why: String },
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Sending {
+    /// Queued until it leaves, or waiting for the user.
+    pub draft: Draft,
+    /// Why the user has to say yes first, if they do.
+    pub why: Option<String>,
 }
 
 fn read(row: &Row) -> rusqlite::Result<Draft> {
     let recipients: Recipients = json(row, "recipients")?;
     Ok(Draft {
         id: row.get("id")?,
+        version: row.get("version")?,
         account_id: row.get("account_id")?,
         kind: row.get("kind")?,
         thread_id: row.get("thread_id")?,
@@ -160,18 +157,22 @@ fn find(db: &Connection, id: &str) -> Result<Draft> {
     one(db, "SELECT * FROM drafts WHERE id = ?", [id], read)?.ok_or_else(|| Error::NotFound(id.to_owned()))
 }
 
+/// The draft somebody had before them, if nobody has changed it since.
+fn seen(db: &Connection, version: &str) -> Result<Draft> {
+    one(db, "SELECT * FROM drafts WHERE version = ?", [version], read)?
+        .ok_or_else(|| Error::Refused("this letter has changed since you looked at it".into()))
+}
+
 /// Moves a draft on, if it is still where the caller thinks it is.
-fn step(db: &Connection, id: &str, from: &[DraftState], to: DraftState) -> Result<Draft> {
-    let draft = find(db, id)?;
+fn step(db: &Connection, by: &By, draft: &Draft, from: &[DraftState], to: DraftState) -> Result<()> {
     if !from.contains(&draft.state) {
         return Err(Error::Refused(format!("this draft is {} and cannot be changed that way", draft.state)));
     }
-    // Never the same time twice: it tells one version of a draft from another.
     db.execute(
-        "UPDATE drafts SET state = ?2, updated_at = max(updated_at + 1, ?3) WHERE id = ?1",
-        params![id, to, crate::now()],
+        "UPDATE drafts SET version = ?2, updated_at = ?3, state = ?4 WHERE id = ?1",
+        params![draft.id, by.id, by.at, to],
     )?;
-    find(db, id)
+    Ok(())
 }
 
 /// An agent works on its own drafts and leaves the user's alone.
@@ -201,190 +202,6 @@ impl Store {
             [thread_id],
             read,
         )
-    }
-
-    /// Writes a draft: a new one, or over the one named by `id`.
-    pub fn write_draft(&mut self, actor: &Actor, id: Option<&str>, write: &Write) -> Result<Draft> {
-        self.check(actor, Level::Draft, Some(&write.account_id))?;
-        let account = self.account(&write.account_id)?;
-        if !account.addresses().any(|address| *address == write.from) {
-            return Err(Error::Refused(format!("{} is no address of {}", write.from, account.email)));
-        }
-        for person in write.recipients() {
-            valid(&person.address)?;
-        }
-        let thread_id = write.message_id.as_deref().map(|id| self.message(id)).transpose()?.map(|m| m.thread_id);
-        let recipients =
-            Recipients { to: write.to.clone(), cc: write.cc.clone(), bcc: write.bcc.clone(), reply_to: vec![] };
-        let known = id.is_some();
-        let id = id.map_or_else(|| ids::fresh("drf"), str::to_owned);
-        let files = self.keep_draft_files(&id, &write.files)?;
-        self.write(|tx| {
-            if known {
-                let draft = find(tx, &id)?;
-                owned(actor, &draft)?;
-                if matches!(draft.state, DraftState::Queued | DraftState::Sending | DraftState::Sent | DraftState::Unsure) {
-                    return Err(Error::Refused(format!("this draft is {}", draft.state)));
-                }
-            }
-            tx.execute(
-                "INSERT INTO drafts (id, account_id, kind, thread_id, message_id, recipients, subject, body, files, state,
-                   agent, updated_at, from_address)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'editing', ?10, ?11, ?12)
-                 ON CONFLICT DO UPDATE SET account_id = ?2, recipients = ?6, subject = ?7, body = ?8, files = ?9,
-                   from_address = ?12,
-                   updated_at = max(updated_at + 1, ?11),
-                   state = CASE state WHEN 'waiting' THEN 'waiting' ELSE 'editing' END, error = NULL",
-                params![
-                    id,
-                    write.account_id,
-                    write.kind,
-                    thread_id,
-                    write.message_id,
-                    to_json(&recipients)?,
-                    write.subject.trim(),
-                    write.body,
-                    to_json(&files)?,
-                    actor.agent(),
-                    crate::now(),
-                    write.from
-                ],
-            )?;
-            let draft = find(tx, &id)?;
-            if actor.agent().is_some() {
-                Batch::new(actor, None).log_draft(tx, Verb::Draft, &draft)?;
-            }
-            Ok(draft)
-        })
-    }
-
-    /// Copies the files a draft goes out with. What was attached is what is
-    /// sent, whatever becomes of the file before the user says yes.
-    fn keep_draft_files(&self, id: &str, files: &[DraftFile]) -> Result<Vec<DraftFile>> {
-        let keep = |file: &DraftFile| {
-            let from = Path::new(&file.path);
-            if from.starts_with(self.dir.join("files")) {
-                return Ok(file.clone());
-            }
-            let refuse = |why: &dyn std::fmt::Display| Error::Refused(format!("cannot attach {}: {why}", file.path));
-            let name = from.file_name().ok_or_else(|| refuse(&"it is no file"))?;
-            let folder = self.files_of(id).join(ids::fresh("att"));
-            fs::create_dir_all(&folder)?;
-            let kept = folder.join(name);
-            let size = fs::copy(from, &kept).map_err(|e| refuse(&e))?;
-            Ok(DraftFile { path: kept.to_string_lossy().into_owned(), size, ..file.clone() })
-        };
-        files.iter().map(keep).collect()
-    }
-
-    /// Sends a draft, now or at `at`. It waits out the time the user has to
-    /// take it back. An agent's draft goes to the user for approval, unless
-    /// the agent may send by itself and the user has written to everyone it
-    /// goes to from the same account.
-    ///
-    /// `seen` is the `updated_at` of the draft someone looked at before they
-    /// said yes to it. If it says something else by now, it is not sent.
-    pub fn send_draft(
-        &mut self,
-        actor: &Actor,
-        id: &str,
-        seen: Option<i64>,
-        at: Option<i64>,
-        reason: Option<&str>,
-    ) -> Result<Sending> {
-        self.write(|tx| {
-            let draft = find(tx, id)?;
-            check(tx, actor, Level::Draft, Some(&draft.account_id))?;
-            owned(actor, &draft)?;
-            if seen.is_some_and(|seen| seen != draft.updated_at) {
-                return Err(Error::Refused("this letter has changed since you looked at it".into()));
-            }
-            if draft.state == DraftState::Unsure && *actor != Actor::User {
-                return Err(Error::Refused("this letter may have gone out; only the user can send it again".into()));
-            }
-            let recipients: Vec<&Person> = draft.to.iter().chain(&draft.cc).chain(&draft.bcc).collect();
-            if recipients.is_empty() {
-                return Err(Error::Refused("this draft goes to nobody yet".into()));
-            }
-            if draft.body.trim().is_empty() && draft.files.is_empty() && draft.kind != DraftKind::Forward {
-                return Err(Error::Refused("this draft is empty".into()));
-            }
-            if let Some(file) = draft.files.iter().find(|f| !Path::new(&f.path).is_file()) {
-                return Err(Error::Refused(format!("the file {} is gone", file.path)));
-            }
-            let now = crate::now();
-            let why = match actor {
-                Actor::User => None,
-                Actor::Agent(name) => {
-                    if !arrive::may_send(tx, actor, &draft.account_id)? {
-                        Some(format!("{name} asks before it sends"))
-                    } else {
-                        arrive::stranger(tx, &draft.account_id, recipients.iter().copied())?
-                            .map(|p| format!("the user has never written to {} from this account", p.address))
-                    }
-                }
-            };
-            let from =
-                [DraftState::Editing, DraftState::Waiting, DraftState::Failed, DraftState::Declined, DraftState::Unsure];
-            let batch = Batch::new(actor, reason);
-            if let Some(why) = why {
-                step(tx, id, &from, DraftState::Waiting)?;
-                tx.execute(
-                    "UPDATE drafts SET reason = ?2, send_at = ?3, feedback = NULL, error = NULL WHERE id = ?1",
-                    params![id, reason, at],
-                )?;
-                batch.log_draft(tx, Verb::Ask, &draft)?;
-                return Ok(Sending::Waiting { why });
-            }
-            let delay = match actor {
-                Actor::User => i64::from(settings(tx)?.undo_send_seconds) * 1000,
-                Actor::Agent(_) => AGENT_DELAY,
-            };
-            let at = at.or(draft.send_at).unwrap_or(now).max(now + delay);
-            step(tx, id, &from, DraftState::Queued)?;
-            tx.execute(
-                "UPDATE drafts SET send_at = ?2, reason = ifnull(?3, reason), feedback = NULL, error = NULL WHERE id = ?1",
-                params![id, at, reason],
-            )?;
-            batch.log_draft(tx, Verb::Send, &draft)?;
-            Ok(Sending::Queued { at })
-        })
-    }
-
-    /// Says no to a draft an agent asked to send. The agent reads why.
-    pub fn decline_draft(&mut self, id: &str, feedback: &str) -> Result<Draft> {
-        self.write(|tx| {
-            let draft = step(tx, id, &[DraftState::Waiting], DraftState::Declined)?;
-            let feedback = Some(feedback.trim()).filter(|f| !f.is_empty());
-            tx.execute("UPDATE drafts SET feedback = ?2, send_at = NULL WHERE id = ?1", params![id, feedback])?;
-            Batch::new(&Actor::User, feedback).log_draft(tx, Verb::Decline, &draft)?;
-            find(tx, id)
-        })
-    }
-
-    /// Takes back a draft that has not left yet.
-    pub fn unsend_draft(&mut self, actor: &Actor, id: &str) -> Result<Draft> {
-        let draft = self.draft(id)?;
-        owned(actor, &draft)?;
-        self.write(|tx| {
-            step(tx, id, &[DraftState::Queued], DraftState::Editing)?;
-            tx.execute("UPDATE drafts SET send_at = NULL, try_at = NULL, error = NULL WHERE id = ?", [id])?;
-            find(tx, id)
-        })
-    }
-
-    pub fn discard_draft(&mut self, actor: &Actor, id: &str) -> Result<()> {
-        self.write(|tx| {
-            let draft = find(tx, id)?;
-            owned(actor, &draft)?;
-            if matches!(draft.state, DraftState::Sending | DraftState::Sent) {
-                return Err(Error::Refused(format!("this draft is {}", draft.state)));
-            }
-            tx.execute("DELETE FROM drafts WHERE id = ?", [id])?;
-            Ok(())
-        })?;
-        let _ = fs::remove_dir_all(self.files_of(id));
-        Ok(())
     }
 
     /// Queued drafts whose time has come.
@@ -443,7 +260,6 @@ impl Store {
             "UPDATE drafts SET rfc_id = ?2, thread_id = ?3 WHERE id = ?1",
             params![id, mail.rfc_id, arrived.thread_id],
         )?;
-        let _ = fs::remove_dir_all(self.files_of(id));
         Ok(arrived)
     }
 
@@ -497,10 +313,154 @@ impl Store {
     /// The draft as the bytes that go to the server.
     pub fn compose(&self, id: &str) -> Result<crate::compose::Outgoing> {
         let draft = self.draft(id)?;
-        let account: Account = self.account(&draft.account_id)?;
+        let account = self.account(&draft.account_id)?;
         let original = draft.message_id.as_deref().map(|id| self.message(id)).transpose()?;
-        crate::compose::compose(&draft, &account, original.as_ref())
+        let files = draft.files.iter().map(|file| self.file(&file.id)).collect::<Result<Vec<_>>>()?;
+        crate::compose::compose(&draft, &account, original.as_ref(), &files)
     }
+}
+
+/// Writes a new draft, or one over the version `over`. What the user wrote is
+/// never lost: if that version is gone by now, it becomes a draft of its own.
+pub(super) fn write(db: &Connection, by: &By, over: Option<&str>, write: &Write) -> Result<Draft> {
+    check(db, &by.actor, Level::Draft, Some(&write.account_id))?;
+    let account = find_account(db, &write.account_id)?;
+    if !account.addresses().any(|address| *address == write.from) {
+        return Err(Error::Refused(format!("{} is no address of {}", write.from, account.email)));
+    }
+    for person in write.recipients() {
+        valid(&person.address)?;
+    }
+    let thread_id: Option<String> = match &write.message_id {
+        Some(id) => {
+            let thread = one(db, "SELECT thread_id FROM messages WHERE id = ?", [id], |r| r.get(0))?;
+            Some(thread.ok_or_else(|| Error::NotFound(id.clone()))?)
+        }
+        None => None,
+    };
+    let recipients =
+        Recipients { to: write.to.clone(), cc: write.cc.clone(), bcc: write.bcc.clone(), reply_to: vec![] };
+    let written_over = match over.map(|version| changeable(db, &by.actor, version)) {
+        Some(Err(Error::Refused(_))) if by.actor == Actor::User => None,
+        found => found.transpose()?,
+    };
+    let id = written_over.map_or_else(|| ids::derived("drf", &[&by.id]), |draft| draft.id);
+    db.execute(
+        "INSERT INTO drafts (id, version, account_id, kind, thread_id, message_id, from_address, recipients, subject, body,
+           files, state, agent, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'editing', ?12, ?13)
+         ON CONFLICT (id) DO UPDATE SET version = ?2, account_id = ?3, from_address = ?7, recipients = ?8, subject = ?9,
+           body = ?10, files = ?11, updated_at = ?13, error = NULL,
+           state = CASE state WHEN 'waiting' THEN 'waiting' ELSE 'editing' END",
+        params![
+            id,
+            by.id,
+            write.account_id,
+            write.kind,
+            thread_id,
+            write.message_id,
+            write.from,
+            to_json(&recipients)?,
+            write.subject.trim(),
+            write.body,
+            to_json(&write.files)?,
+            by.actor.agent(),
+            by.at,
+        ],
+    )?;
+    let draft = find(db, &id)?;
+    if by.actor.agent().is_some() {
+        Batch::new(by, None).log_draft(db, Verb::Draft, &draft)?;
+    }
+    Ok(draft)
+}
+
+/// The draft with this version, if it can still be written over.
+fn changeable(db: &Connection, actor: &Actor, version: &str) -> Result<Draft> {
+    let draft = seen(db, version)?;
+    owned(actor, &draft)?;
+    if matches!(draft.state, DraftState::Queued | DraftState::Sending | DraftState::Sent | DraftState::Unsure) {
+        return Err(Error::Refused(format!("this draft is {}", draft.state)));
+    }
+    Ok(draft)
+}
+
+/// Sends a draft, now or at `at`. It waits out the time the user has to take
+/// it back. An agent's draft goes to the user for approval, unless the agent
+/// may send by itself and the user has written to everyone it goes to from the
+/// same account.
+pub(super) fn send(db: &Connection, by: &By, version: &str, at: Option<i64>, reason: Option<&str>) -> Result<Sending> {
+    let draft = seen(db, version)?;
+    check(db, &by.actor, Level::Draft, Some(&draft.account_id))?;
+    owned(&by.actor, &draft)?;
+    if draft.state == DraftState::Unsure && by.actor != Actor::User {
+        return Err(Error::Refused("this letter may have gone out; only the user can send it again".into()));
+    }
+    let recipients: Vec<&Person> = draft.to.iter().chain(&draft.cc).chain(&draft.bcc).collect();
+    if recipients.is_empty() {
+        return Err(Error::Refused("this draft goes to nobody yet".into()));
+    }
+    if draft.body.trim().is_empty() && draft.files.is_empty() && draft.kind != DraftKind::Forward {
+        return Err(Error::Refused("this draft is empty".into()));
+    }
+    let why = match &by.actor {
+        Actor::User => None,
+        Actor::Agent(name) if !arrive::may_send(db, &by.actor, &draft.account_id)? => {
+            Some(format!("{name} asks before it sends"))
+        }
+        Actor::Agent(_) => arrive::stranger(db, &draft.account_id, recipients.iter().copied())?
+            .map(|p| format!("the user has never written to {} from this account", p.address)),
+    };
+    let from = [DraftState::Editing, DraftState::Waiting, DraftState::Failed, DraftState::Declined, DraftState::Unsure];
+    let batch = Batch::new(by, reason);
+    if why.is_some() {
+        step(db, by, &draft, &from, DraftState::Waiting)?;
+        db.execute(
+            "UPDATE drafts SET reason = ?2, send_at = ?3, feedback = NULL, error = NULL WHERE id = ?1",
+            params![draft.id, reason, at],
+        )?;
+        batch.log_draft(db, Verb::Ask, &draft)?;
+    } else {
+        let delay = match &by.actor {
+            Actor::User => i64::from(settings(db)?.undo_send_seconds) * 1000,
+            Actor::Agent(_) => AGENT_DELAY,
+        };
+        let at = at.or(draft.send_at).unwrap_or(by.at).max(by.at + delay);
+        step(db, by, &draft, &from, DraftState::Queued)?;
+        db.execute(
+            "UPDATE drafts SET send_at = ?2, reason = ifnull(?3, reason), feedback = NULL, error = NULL WHERE id = ?1",
+            params![draft.id, at, reason],
+        )?;
+        batch.log_draft(db, Verb::Send, &draft)?;
+    }
+    Ok(Sending { draft: find(db, &draft.id)?, why })
+}
+
+pub(super) fn decline(db: &Connection, by: &By, version: &str, feedback: &str) -> Result<Draft> {
+    let draft = seen(db, version)?;
+    step(db, by, &draft, &[DraftState::Waiting], DraftState::Declined)?;
+    let feedback = Some(feedback.trim()).filter(|f| !f.is_empty());
+    db.execute("UPDATE drafts SET feedback = ?2, send_at = NULL WHERE id = ?1", params![draft.id, feedback])?;
+    Batch::new(by, feedback).log_draft(db, Verb::Decline, &draft)?;
+    find(db, &draft.id)
+}
+
+pub(super) fn unsend(db: &Connection, by: &By, version: &str) -> Result<Draft> {
+    let draft = seen(db, version)?;
+    owned(&by.actor, &draft)?;
+    step(db, by, &draft, &[DraftState::Queued], DraftState::Editing)?;
+    db.execute("UPDATE drafts SET send_at = NULL, try_at = NULL, error = NULL WHERE id = ?", [&draft.id])?;
+    find(db, &draft.id)
+}
+
+pub(super) fn discard(db: &Connection, by: &By, version: &str) -> Result<()> {
+    let draft = seen(db, version)?;
+    owned(&by.actor, &draft)?;
+    if matches!(draft.state, DraftState::Sending | DraftState::Sent) {
+        return Err(Error::Refused(format!("this draft is {}", draft.state)));
+    }
+    db.execute("DELETE FROM drafts WHERE id = ?", [&draft.id])?;
+    Ok(())
 }
 
 pub(super) fn valid(address: &str) -> Result<()> {

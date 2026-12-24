@@ -1,10 +1,9 @@
-use std::str::FromStr;
-
 use rusqlite::{Connection, Row, params};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    Actor, Item, Outcome, Store, activity::Batch, all, json, json_or_none, one, people, server, to_json, words,
+    Actor, By, Item, Outcome, Store, activity::Batch, agents::check, all, json, json_or_none, one, people, server,
+    to_json, words,
 };
 use crate::{Attachment, DraftState, Error, Kind, Level, Message, Note, Person, Place, Result, Thread, Verb, now};
 
@@ -13,7 +12,8 @@ const BATCH_LIMIT: usize = 100;
 
 /// A conversation, and how many of its messages were seen by whoever names
 /// it. Written `thr_x.4`; what would pass over mail nobody has seen is refused.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "String", into = "String")]
 pub struct ThreadRef {
     pub id: String,
     pub seen: Option<u32>,
@@ -29,13 +29,24 @@ impl ThreadRef {
     }
 }
 
-impl FromStr for ThreadRef {
-    type Err = std::convert::Infallible;
-    fn from_str(text: &str) -> Result<Self, Self::Err> {
-        Ok(match text.split_once('.') {
+impl From<&str> for ThreadRef {
+    fn from(text: &str) -> ThreadRef {
+        match text.split_once('.') {
             Some((id, seen)) => ThreadRef { id: id.to_owned(), seen: seen.parse().ok() },
             None => ThreadRef { id: text.to_owned(), seen: None },
-        })
+        }
+    }
+}
+
+impl From<String> for ThreadRef {
+    fn from(text: String) -> ThreadRef {
+        text.as_str().into()
+    }
+}
+
+impl From<ThreadRef> for String {
+    fn from(ThreadRef { id, seen }: ThreadRef) -> String {
+        seen.map_or(id.clone(), |seen| format!("{id}.{seen}"))
     }
 }
 
@@ -65,7 +76,7 @@ pub struct Filter {
     pub offset: u32,
 }
 
-/// What goes out of the inbox at once. What is pinned stays.
+/// A part of the inbox to clear at once. What is pinned stays.
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Sweep {
@@ -86,12 +97,16 @@ impl Sweep {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+/// Where a conversation goes, or what else becomes of it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "to", rename_all = "camelCase")]
 pub enum Change {
     Done,
     Inbox,
     /// Out of the way until then, or until someone answers.
-    Later(Option<i64>),
+    Later {
+        until: Option<i64>,
+    },
     Spam,
     Trash,
     Read,
@@ -102,7 +117,9 @@ pub enum Change {
     Mute,
     Unmute,
     /// An empty note takes the note away.
-    Note(String),
+    Note {
+        text: String,
+    },
 }
 
 impl Change {
@@ -110,7 +127,7 @@ impl Change {
         match self {
             Change::Done => Verb::Done,
             Change::Inbox => Verb::Inbox,
-            Change::Later(_) => Verb::Later,
+            Change::Later { .. } => Verb::Later,
             Change::Spam => Verb::Spam,
             Change::Trash => Verb::Trash,
             Change::Read => Verb::Read,
@@ -119,13 +136,13 @@ impl Change {
             Change::Unpin => Verb::Unpin,
             Change::Mute => Verb::Mute,
             Change::Unmute => Verb::Unmute,
-            Change::Note(_) => Verb::Note,
+            Change::Note { .. } => Verb::Note,
         }
     }
 
     /// Whether it takes the conversation out of the user's sight.
     fn puts_away(&self) -> bool {
-        matches!(self, Change::Done | Change::Later(_) | Change::Spam | Change::Trash | Change::Mute)
+        matches!(self, Change::Done | Change::Later { .. } | Change::Spam | Change::Trash | Change::Mute)
     }
 }
 
@@ -452,79 +469,43 @@ impl Store {
     }
 
     pub fn attachment(&self, id: &str) -> Result<Attachment> {
-        one(&self.db, "SELECT * FROM attachments WHERE id = ?", [id], attachment)?
+        one(&self.db, "SELECT * FROM attachments WHERE id = ?", [id], |r| self.read_attachment(r))?
             .ok_or_else(|| Error::NotFound(id.to_owned()))
     }
 
     fn attachments(&self, message_id: &str) -> Result<Vec<Attachment>> {
         let sql = "SELECT * FROM attachments WHERE message_id = ? ORDER BY position";
-        all(&self.db, sql, [message_id], attachment)
+        all(&self.db, sql, [message_id], |r| self.read_attachment(r))
     }
 
-    /// Changes conversations, each on its own: one that cannot be changed
-    /// says why and the others still are.
-    pub fn act(
-        &mut self,
-        actor: &Actor,
-        change: &Change,
-        threads: &[ThreadRef],
-        reason: Option<&str>,
-    ) -> Result<Outcome> {
-        if matches!(actor, Actor::Agent(_)) && threads.len() > BATCH_LIMIT {
-            return Err(Error::Refused(format!(
-                "that is {} conversations; an agent may change {BATCH_LIMIT} at a time, so the user can follow",
-                threads.len()
-            )));
-        }
-        self.check(actor, Level::Triage, None)?;
-        self.write(|tx| {
-            let mut batch = Batch::new(actor, reason);
-            for wanted in threads {
-                let subject =
-                    one(tx, "SELECT subject, count, account_id FROM threads WHERE id = ?", [&wanted.id], |r| {
-                        Ok((r.get::<_, String>(0)?, r.get::<_, u32>(1)?, r.get::<_, String>(2)?))
-                    })?;
-                let allowed = match &subject {
-                    None => Err(Error::Refused("no such conversation".into())),
-                    Some((_, count, account)) => super::agents::check(tx, actor, Level::Triage, Some(account))
-                        .and_then(|()| if change.puts_away() { wanted.check(*count) } else { Ok(()) }),
-                };
-                let error = allowed.err().map(|error| error.to_string());
-                match change {
-                    _ if error.is_some() => {}
-                    Change::Read => mark_read(tx, &batch, wanted)?,
-                    Change::Unread => mark_unread(tx, &batch, &wanted.id)?,
-                    _ => self::change(tx, &batch, change.verb(), &wanted.id, |state| apply(change, state, actor))?,
-                }
-                batch.items.push(Item {
-                    id: wanted.id.clone(),
-                    subject: subject.map(|s| s.0).unwrap_or_default(),
-                    error,
-                });
-            }
-            Ok(batch.outcome())
+    fn read_attachment(&self, r: &Row) -> rusqlite::Result<Attachment> {
+        let (message_id, name): (String, String) = (r.get("message_id")?, r.get("name")?);
+        let position: u32 = r.get("position")?;
+        let path = self.files_of(&message_id).join(position.to_string()).join(&name);
+        Ok(Attachment {
+            id: r.get("id")?,
+            message_id,
+            name,
+            mime: r.get("mime")?,
+            size: r.get("size")?,
+            inline: r.get("inline")?,
+            content_id: r.get("content_id")?,
+            path: r.get::<_, bool>("here")?.then(|| path.to_string_lossy().into_owned()),
         })
     }
 
-    /// Clears a part of the inbox. All of it can be taken back at once.
-    pub fn sweep(&mut self, sweep: Sweep, account_id: Option<&str>) -> Result<Outcome> {
-        self.write(|tx| {
-            let mut batch = Batch::new(&Actor::User, None);
-            let threads: Vec<(String, String)> = all(
-                tx,
-                &format!(
-                    "SELECT id, subject FROM threads t WHERE place = 'inbox' AND {} AND account_id = ifnull(?, account_id)",
-                    sweep.condition()
-                ),
-                [account_id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )?;
-            for (id, subject) in threads {
-                change(tx, &batch, Verb::Done, &id, |state| apply(&Change::Done, state, &Actor::User))?;
-                batch.items.push(Item { id, subject, error: None });
-            }
-            Ok(batch.outcome())
-        })
+    /// The conversations a sweep takes out of the inbox, as they are now: what
+    /// comes in while they go stays.
+    pub fn sweep(&self, sweep: Sweep, account_id: Option<&str>) -> Result<Vec<ThreadRef>> {
+        all(
+            &self.db,
+            &format!(
+                "SELECT id, count FROM threads t WHERE place = 'inbox' AND {} AND account_id = ifnull(?, account_id)",
+                sweep.condition()
+            ),
+            [account_id],
+            |r| Ok(ThreadRef { id: r.get(0)?, seen: Some(r.get(1)?) }),
+        )
     }
 
     /// Brings back what was put off until now.
@@ -543,25 +524,48 @@ impl Store {
     }
 }
 
-fn attachment(r: &Row) -> rusqlite::Result<Attachment> {
-    Ok(Attachment {
-        id: r.get("id")?,
-        message_id: r.get("message_id")?,
-        name: r.get("name")?,
-        mime: r.get("mime")?,
-        size: r.get("size")?,
-        inline: r.get("inline")?,
-        content_id: r.get("content_id")?,
-        path: r.get("path")?,
-    })
+pub(super) fn act(
+    db: &Connection,
+    by: &By,
+    change: &Change,
+    threads: &[ThreadRef],
+    reason: Option<&str>,
+) -> Result<Outcome> {
+    if matches!(by.actor, Actor::Agent(_)) && threads.len() > BATCH_LIMIT {
+        return Err(Error::Refused(format!(
+            "that is {} conversations; an agent may change {BATCH_LIMIT} at a time, so the user can follow",
+            threads.len()
+        )));
+    }
+    check(db, &by.actor, Level::Triage, None)?;
+    let mut batch = Batch::new(by, reason);
+    for wanted in threads {
+        let subject = one(db, "SELECT subject, count, account_id FROM threads WHERE id = ?", [&wanted.id], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, u32>(1)?, r.get::<_, String>(2)?))
+        })?;
+        let allowed = match &subject {
+            None => Err(Error::Refused("no such conversation".into())),
+            Some((_, count, account)) => check(db, &by.actor, Level::Triage, Some(account))
+                .and_then(|()| if change.puts_away() { wanted.check(*count) } else { Ok(()) }),
+        };
+        let error = allowed.err().map(|error| error.to_string());
+        match change {
+            _ if error.is_some() => {}
+            Change::Read => mark_read(db, &batch, wanted)?,
+            Change::Unread => mark_unread(db, &batch, &wanted.id)?,
+            _ => self::change(db, &batch, change.verb(), &wanted.id, |state| apply(change, state, by))?,
+        }
+        batch.items.push(Item { id: wanted.id.clone(), subject: subject.map(|s| s.0).unwrap_or_default(), error });
+    }
+    Ok(batch.outcome())
 }
 
-fn apply(change: &Change, state: &mut State, actor: &Actor) {
+fn apply(change: &Change, state: &mut State, by: &By) {
     let mut go = |place, later_until| (state.place, state.later_until) = (place, later_until);
     match change {
         Change::Done => go(Place::Done, None),
         Change::Inbox => go(Place::Inbox, None),
-        Change::Later(until) => go(Place::Later, *until),
+        Change::Later { until } => go(Place::Later, *until),
         Change::Spam => go(Place::Spam, None),
         Change::Trash => go(Place::Trash, None),
         Change::Pin => state.pinned = true,
@@ -571,12 +575,12 @@ fn apply(change: &Change, state: &mut State, actor: &Actor) {
             state.muted = true;
             go(Place::Done, None);
         }
-        Change::Note(text) => {
+        Change::Note { text } => {
             let text = text.trim();
             state.note = (!text.is_empty()).then(|| Note {
                 text: text.to_owned(),
-                agent: actor.agent().map(str::to_owned),
-                at: crate::now(),
+                agent: by.actor.agent().map(str::to_owned),
+                at: by.at,
             });
         }
         Change::Read | Change::Unread => {}
