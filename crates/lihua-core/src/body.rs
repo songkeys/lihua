@@ -8,12 +8,15 @@
 //! [`original`] is the other view: the sender's own layout, made safe for a
 //! web view that runs no scripts.
 
-use std::{borrow::Cow, collections::HashSet, fmt::Write as _};
+use std::{borrow::Cow, collections::HashSet, fmt::Write as _, ops::Range};
 
 use dom_query::{Document as Dom, NodeRef};
 use linkify::{LinkFinder, LinkKind};
 
-use crate::Message;
+use crate::{
+    Message,
+    subject::{self, Prefix},
+};
 
 const BOLD: u8 = 1;
 const ITALIC: u8 = 2;
@@ -80,8 +83,10 @@ impl Block {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Document {
     blocks: Vec<Block>,
-    /// The earlier messages quoted under this one.
+    /// The earlier messages quoted under this one, once they are set aside.
     history: Vec<Block>,
+    /// Where in `blocks` earlier messages seem to be.
+    quoted: Option<(usize, usize)>,
     /// Laid out as a page, with tables, pictures and colors: it reads best as
     /// its sender drew it.
     pub designed: bool,
@@ -91,6 +96,7 @@ pub struct Document {
 }
 
 impl Document {
+    /// A whole page, with all that it quotes. See [`Document::fold`].
     pub fn from_html(html: &str) -> Document {
         let dom = Dom::from(html);
         let root = dom.body().unwrap_or_else(|| dom.root());
@@ -101,23 +107,31 @@ impl Document {
 
         let designed = dom.select("table").length() >= 2
             && (dom.select("img").length() >= 1 || dom.select("[bgcolor], [style*=background]").length() >= 1);
-        let mut document =
-            Document { blocks: reader.blocks, history: vec![], designed, remote_images: reader.remote_images };
-        if let Some((start, end)) = reader.history {
-            document.split_history(start, end);
-        }
-        shrink_signature(&mut document.blocks);
-        document
+        let Reader { blocks, quoted, remote_images, .. } = reader;
+        // Without a mark a quote may be anything, unless a program wrote the line above it.
+        let quoted = quoted
+            .or_else(|| last_quote(&blocks).filter(|(at, _)| *at > 0 && introduction(&blocks[at - 1..]).is_some()));
+        Document { blocks, history: vec![], quoted, designed, remote_images }
+    }
+
+    /// A whole letter in plain text.
+    pub fn from_text(text: &str) -> Document {
+        let lines: Vec<&str> =
+            text.lines().map(|line| if line == SIGNATURE { line } else { line.trim_end() }).collect();
+        let blocks = text_blocks(&lines, 0);
+        Document { quoted: last_quote(&blocks), blocks, ..Document::default() }
     }
 
     /// The body of a message that is here.
     pub fn of(message: &Message) -> Document {
         let page = message.html.as_deref().map(Document::from_html).unwrap_or_default();
-        if !page.is_empty() {
-            return page;
-        }
-        let blocks = |text: &str| text_blocks(&text.lines().collect::<Vec<_>>(), 0);
-        Document { blocks: blocks(&message.text), history: blocks(&message.history), ..page }
+        let whole = if page.is_empty() {
+            let text = Document::from_text(&[&*message.text, &*message.history].join("\n\n"));
+            Document { designed: page.designed, remote_images: page.remote_images, ..text }
+        } else {
+            page
+        };
+        whole.fold(&message.subject)
     }
 
     /// There is nothing to read: some letters are pictures alone.
@@ -125,30 +139,61 @@ impl Document {
         is_empty(&self.blocks) && is_empty(&self.history)
     }
 
-    pub fn from_text(text: &str) -> Document {
-        let lines: Vec<&str> =
-            text.lines().map(|line| if line == SIGNATURE { line } else { line.trim_end() }).collect();
-        let mut document = Document { blocks: text_blocks(&lines, 0), ..Document::default() };
-        // A quote that ends the message, under a line that says who wrote it.
-        if let Some(Block::Quote(_)) = document.blocks.last() {
-            let mut start = document.blocks.len() - 1;
-            if start > 0 && introduces(&document.blocks[start - 1..]) {
-                start -= 1;
-            }
-            document.split_history(start, document.blocks.len());
+    /// Sets aside the earlier letters under one with this subject, unless its
+    /// author wrote below or between them, or wrote nothing else. What a letter
+    /// passes on is the point of it and stays.
+    pub fn fold(mut self, subject: &str) -> Document {
+        let (prefix, subject) = subject::read(subject);
+        if prefix.is_some()
+            && let Some((at, line)) = find_head(&self.blocks, subject)
+            && self.quoted.is_none_or(|(start, _)| at < start)
+        {
+            self.quoted = Some((self.part(at, line), OPEN));
         }
-        document
+        let Some((start, end)) = self.quoted else {
+            shrink_signature(&mut self.blocks, 0..0);
+            return self;
+        };
+        let below = self.blocks.len().saturating_sub(end);
+        let start = self.introduced(start);
+        let quoted = start..self.blocks.len() - below;
+        shrink_signature(&mut self.blocks, quoted.clone());
+        if prefix != Some(Prefix::Forward)
+            && !is_empty(&self.blocks[..start])
+            && is_signature_at_most(&self.blocks[quoted.end..])
+            && !is_answered(&self.blocks[quoted.clone()])
+        {
+            self.history = self.blocks.drain(quoted).collect();
+        }
+        self
     }
 
-    /// Takes the blocks from `start` on as history, unless the author wrote
-    /// below or between them, or wrote nothing else: then it is a forward.
-    fn split_history(&mut self, start: usize, end: usize) {
-        let end = end.min(self.blocks.len());
-        if !is_empty(&self.blocks[..start]) && is_empty(&self.blocks[end..]) {
-            // The line drawn above it goes with it.
-            let start = start - usize::from(self.blocks[start - 1] == Block::Rule);
-            self.history = self.blocks.split_off(start);
+    /// Where a quote starts, with what belongs to it above it.
+    fn introduced(&mut self, mut start: usize) -> usize {
+        let mut introduced = false;
+        while let Some(above) = start.checked_sub(1) {
+            match self.blocks[above] {
+                Block::Rule => start = above,
+                Block::Quote(_) if !introduced => start = above,
+                _ => {
+                    let Some(line) = introduction(&self.blocks[above..]) else { break };
+                    start = self.part(above, line);
+                    introduced = true;
+                }
+            }
         }
+        start
+    }
+
+    /// Parts a paragraph before one of its lines. Tells where the second half is.
+    fn part(&mut self, at: usize, line: usize) -> usize {
+        let Block::Paragraph(whole) = &mut self.blocks[at] else { return at };
+        let mut breaks = whole.iter().enumerate().filter(|(_, inline)| **inline == Inline::Break);
+        let Some((cut, _)) = line.checked_sub(1).and_then(|before| breaks.nth(before)) else { return at };
+        let rest = whole.split_off(cut + 1);
+        whole.pop();
+        self.blocks.insert(at + 1, Block::Paragraph(rest));
+        at + 1
     }
 
     /// Without the heading that only says the subject again, for where the
@@ -209,11 +254,18 @@ fn is_empty(blocks: &[Block]) -> bool {
     blocks.iter().all(|block| matches!(block, Block::Rule | Block::Signature))
 }
 
-/// A signature is small print, unless it is all there is.
-fn shrink_signature(blocks: &mut [Block]) {
+/// There is nothing here, or only a signature.
+fn is_signature_at_most(blocks: &[Block]) -> bool {
+    blocks.iter().take_while(|block| **block != Block::Signature).all(|block| *block == Block::Rule)
+}
+
+/// A signature is small print, unless it is all there is. It ends where the
+/// `quoted` blocks start.
+fn shrink_signature(blocks: &mut [Block], quoted: Range<usize>) {
     let (mut said, mut signed) = (false, false);
-    for block in blocks {
+    for (at, block) in blocks.iter_mut().enumerate() {
         match block {
+            _ if quoted.contains(&at) => signed = false,
             Block::Signature => signed = said,
             Block::Quote(_) | Block::Rule => signed = false,
             _ if signed => block.shrink(),
@@ -222,12 +274,76 @@ fn shrink_signature(blocks: &mut [Block]) {
     }
 }
 
-/// Whether the first of these blocks is only there to say whose words come
-/// next, the way mail programs put it above what they quote or pass on.
-fn introduces(blocks: &[Block]) -> bool {
-    let Some(Block::Paragraph(line)) = blocks.first() else { return false };
-    let line = plain(line);
-    line.starts_with("---") || matches!(blocks.get(1), Some(Block::Quote(_))) && line.trim_end().ends_with([':', '：'])
+/// The quote a letter ends with.
+fn last_quote(blocks: &[Block]) -> Option<(usize, usize)> {
+    let at = blocks.iter().rposition(|block| matches!(block, Block::Quote(_)))?;
+    is_signature_at_most(&blocks[at + 1..]).then_some((at, at + 1))
+}
+
+/// At which line of the first of these blocks a program says whose words come
+/// next: between dashes, or above a quote with a time or an address, and a
+/// colon at the end.
+fn introduction(blocks: &[Block]) -> Option<usize> {
+    let text = match blocks.first()? {
+        Block::Paragraph(line) => plain(line),
+        Block::Code(code) => code.clone(),
+        _ => return None,
+    };
+    let lines: Vec<&str> = text.trim_end().lines().collect();
+    let last = lines.len().checked_sub(1)?;
+    if let Some(line) = [0, last].into_iter().find(|line| lines[*line].starts_with("---")) {
+        return Some(line);
+    }
+    if !matches!(blocks.get(1), Some(Block::Quote(_))) || !lines[last].ends_with([':', '：']) {
+        return None;
+    }
+    // Plain text may break it into two lines.
+    let says =
+        |line: &usize| lines[*line].contains('@') || lines[*line].chars().filter(char::is_ascii_digit).count() >= 4;
+    let line = [last, last.saturating_sub(1)].into_iter().find(says)?;
+    Some(if line > 0 && says(&(line - 1)) { line - 1 } else { line })
+}
+
+/// Whether the author answered between the lines of what is quoted.
+fn is_answered(quoted: &[Block]) -> bool {
+    let is_quote = |block: &&Block| matches!(block, Block::Quote(_));
+    let mut blocks =
+        quoted.iter().take_while(|block| **block != Block::Signature).filter(|block| **block != Block::Rule).peekable();
+    // The line that says whose it is.
+    blocks.next_if(|block| !is_quote(block));
+    blocks.peek().is_some_and(is_quote) && !blocks.all(|block| is_quote(&block))
+}
+
+/// Where the head of a letter with this subject is, as a paragraph and a line
+/// in it. Whatever the program and its language, that is at least three lines
+/// of a name and a value, one of them the subject.
+fn find_head(blocks: &[Block], subject: &str) -> Option<(usize, usize)> {
+    let subject = Some(subject.to_lowercase()).filter(|subject| !subject.is_empty())?;
+    blocks.iter().enumerate().find_map(|(at, block)| {
+        let Block::Paragraph(line) = block else { return None };
+        let text = plain(line);
+        let values: Vec<Option<&str>> = text.lines().map(field).collect();
+        let is_subject =
+            |value: &Option<&str>| value.is_some_and(|value| subject::read(value).1.to_lowercase() == subject);
+        let found = values.iter().position(is_subject)?;
+        let above = values[..found].iter().rev().take_while(|value| value.is_some()).count();
+        let below = values[found..].iter().take_while(|value| value.is_some()).count();
+        let first = found - above;
+        // Some have a line above them: "-----Original Message-----".
+        let titled = first > 0 && text.lines().nth(first - 1).is_some_and(|line| line.starts_with("--"));
+        (above + below >= 3).then_some((at, first - usize::from(titled)))
+    })
+}
+
+/// The value in a line of a name and a value, as "From: Mei" is one.
+fn field(line: &str) -> Option<&str> {
+    let edge = |c: char| c == '*' || c.is_whitespace();
+    let (name, value) = line.split_once([':', '：'])?;
+    let name = name.trim_matches(edge);
+    let is_name = !name.is_empty()
+        && name.chars().count() <= 20
+        && !name.contains(|c: char| c.is_ascii_digit() || "<>@/.,;!?\"()".contains(c));
+    is_name.then(|| value.trim_matches(edge))
 }
 
 /// How many elements deep a page is read. What is deeper is taken as text: no
@@ -235,6 +351,9 @@ fn introduces(blocks: &[Block]) -> bool {
 const DEEPEST: usize = 400;
 /// How many quotes and lists are set inside each other.
 const INSETS: usize = 8;
+
+/// The end of what is still going on.
+const OPEN: usize = usize::MAX;
 
 /// Reads a DOM into blocks.
 struct Reader {
@@ -259,8 +378,9 @@ struct Reader {
     /// Nothing has been written since the last break.
     fresh: bool,
     remote_images: bool,
-    /// Where the quoted history starts and ends in `blocks`.
-    history: Option<(usize, usize)>,
+    /// Where in `blocks` marks say that something is quoted. While its end is
+    /// not known it is open.
+    quoted: Option<(usize, usize)>,
 }
 
 impl Default for Reader {
@@ -280,7 +400,7 @@ impl Default for Reader {
             breaks: 0,
             fresh: true,
             remote_images: false,
-            history: None,
+            quoted: None,
         }
     }
 }
@@ -410,9 +530,22 @@ impl Reader {
         let offset = self.blocks.len();
         self.blocks.extend(inner.blocks);
         self.sizes.extend(inner.sizes.into_iter().map(|(at, size, length)| (at + offset, size, length)));
-        if self.history.is_none() {
-            self.history = inner.history.map(|(start, end)| (start + offset, end.saturating_add(offset)));
+        if let Some((start, end)) = inner.quoted
+            && !self.is_quoting()
+        {
+            self.quote(start + offset, end.saturating_add(offset));
         }
+    }
+
+    fn is_quoting(&self) -> bool {
+        matches!(self.quoted, Some((_, OPEN)))
+    }
+
+    /// Notes that these blocks are quoted. Some programs mark the line above a
+    /// quote, or parts of it, on their own, so it goes on from the last ones.
+    fn quote(&mut self, start: usize, end: usize) {
+        let before = self.quoted.filter(|(_, end)| self.blocks.get(*end..start).is_some_and(is_empty));
+        self.quoted = Some((before.map_or(start, |(start, _)| start), end));
     }
 
     fn node(&mut self, node: &NodeRef) {
@@ -442,16 +575,17 @@ impl Reader {
             self.end_paragraph();
             self.sign();
         }
-        if self.history.is_none() && starts_history(node) {
+        // Outlook marks where it starts, and the rest of the page follows.
+        let onwards = node.id_attr().as_deref() == Some("divRplyFwdMsg");
+        if !self.is_quoting() && (onwards || is_quoted(node)) {
             self.end_paragraph();
             let start = self.blocks.len();
-            self.history = Some((start, usize::MAX));
+            self.quote(start, OPEN);
             self.element(node, &name, &style);
             self.end_paragraph();
-            // Outlook marks only the header; the rest of the page follows it.
-            let to_the_end = matches!(node.id_attr().as_deref(), Some("divRplyFwdMsg" | "appendonsend"));
-            let end = if to_the_end { usize::MAX } else { self.blocks.len() };
-            self.history = Some((start, end));
+            if !onwards {
+                self.quoted = self.quoted.map(|(start, _)| (start, self.blocks.len()));
+            }
         } else {
             self.element(node, &name, &style);
         }
@@ -603,7 +737,7 @@ impl Reader {
 
     fn image(&mut self, node: &NodeRef) {
         let source = node.attr("src").unwrap_or_default();
-        let alt = node.attr("alt").map(|a| a.trim().to_owned()).unwrap_or_default();
+        let alt = node.attr("alt").unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
         if source.starts_with("cid:") {
             self.settle_breaks();
             self.line.push(Inline::Image { source: source.to_string(), alt, link: self.link.clone() });
@@ -658,21 +792,35 @@ impl Reader {
     }
 
     fn end_paragraph(&mut self) {
-        let mut line: Vec<_> = std::mem::take(&mut self.line)
-            .into_iter()
-            .flat_map(|inline| match inline {
-                Inline::Text { text, marks, link: None } if marks & CODE == 0 => linked(&text, marks),
-                inline => vec![inline],
-            })
-            .collect();
         (self.breaks, self.fresh) = (0, true);
-        if let Some(Inline::Text { text, .. }) = line.first()
-            && text.replace('\u{a0}', " ") == SIGNATURE
-            && matches!(line.get(1), None | Some(Inline::Break))
-        {
-            self.sign();
-            line.drain(..line.len().min(2));
+        let mut paragraph = vec![];
+        for line in std::mem::take(&mut self.line).split(|inline| *inline == Inline::Break) {
+            let text = plain(line);
+            if text == SIGNATURE {
+                self.write(std::mem::take(&mut paragraph));
+                self.sign();
+            } else if text.trim().is_empty() {
+                // Many write an empty line with a hard space in it.
+                self.write(std::mem::take(&mut paragraph));
+            } else {
+                if !paragraph.is_empty() {
+                    paragraph.push(Inline::Break);
+                }
+                for inline in line {
+                    match inline {
+                        Inline::Text { text, marks, link: None } if marks & CODE == 0 => {
+                            paragraph.extend(linked(text, *marks));
+                        }
+                        inline => paragraph.push(inline.clone()),
+                    }
+                }
+            }
         }
+        self.write(paragraph);
+    }
+
+    /// Puts down a paragraph or a heading.
+    fn write(&mut self, mut line: Vec<Inline>) {
         // Space at the edges is padding, as in a button.
         if let Some(Inline::Text { text, .. }) = line.first_mut() {
             *text = text.trim_start().to_owned();
@@ -680,12 +828,8 @@ impl Reader {
         if let Some(Inline::Text { text, .. }) = line.last_mut() {
             *text = text.trim_end().to_owned();
         }
-        let empty =
-            |i: &Inline| matches!(i, Inline::Text { text, .. } if text.trim().is_empty()) || *i == Inline::Break;
-        if line.iter().all(empty) {
-            return;
-        }
         match self.heading {
+            _ if line.is_empty() => {}
             Some(level) => self.blocks.push(heading(level, line)),
             None => self.put(line, self.line_size),
         }
@@ -848,11 +992,19 @@ fn is_signature(node: &NodeRef) -> bool {
         || matches!(node.id_attr().as_deref(), Some("Signature" | "ms-outlook-mobile-signature"))
 }
 
-fn starts_history(node: &NodeRef) -> bool {
-    const CLASSES: [&str; 6] =
-        ["gmail_quote", "gmail_quote_container", "yahoo_quoted", "protonmail_quote", "moz-cite-prefix", "lihua_quote"];
-    CLASSES.iter().any(|class| node.has_class(class))
-        || matches!(node.id_attr().as_deref(), Some("divRplyFwdMsg" | "appendonsend"))
+/// Whether an element holds what a letter quotes, going by the marks that mail
+/// programs leave for each other.
+fn is_quoted(node: &NodeRef) -> bool {
+    const CLASSES: [&str; 6] = [
+        "gmail_quote",
+        "yahoo_quoted",
+        "protonmail_quote",
+        "moz-cite-prefix",
+        "history-quote-wrapper",
+        "ntes-mailmaster-quote",
+    ];
+    // Some put letters of their own in front of the class.
+    node.attr("class").is_some_and(|class| CLASSES.iter().any(|known| class.contains(known)))
         || (node.has_name("blockquote") && node.attr("type").as_deref() == Some("cite"))
 }
 
@@ -885,7 +1037,11 @@ fn text_blocks(lines: &[&str], insets: usize) -> Vec<Block> {
             LineKind::Quote => {
                 let last = insets + 1 == INSETS;
                 let inner: Vec<&str> = part.iter().map(|line| unquoted(line, last)).collect();
-                blocks.push(Block::Quote(text_blocks(&inner, insets + 1)));
+                let mut inner = text_blocks(&inner, insets + 1);
+                if !inner.is_empty() {
+                    shrink_signature(&mut inner, 0..0);
+                    blocks.push(Block::Quote(inner));
+                }
             }
             LineKind::Item => {
                 let mut items: Vec<Vec<Inline>> = vec![];
@@ -919,7 +1075,6 @@ fn text_blocks(lines: &[&str], insets: usize) -> Vec<Block> {
             }
         }
     }
-    shrink_signature(&mut blocks);
     blocks
 }
 
@@ -1138,7 +1293,7 @@ fn words_of(blocks: &[Block], all: bool) -> String {
     for (i, block) in blocks.iter().enumerate() {
         parts.push(match block {
             Block::Quote(_) if !all => continue,
-            Block::Paragraph(_) if !all && introduces(&blocks[i..]) => continue,
+            Block::Paragraph(_) if !all && introduction(&blocks[i..]) == Some(0) => continue,
             Block::Paragraph(line) | Block::Heading(_, line) => words(line),
             Block::Quote(blocks) => words_of(blocks, all),
             Block::List { items, .. } => items.iter().map(|item| words_of(item, all)).collect::<Vec<_>>().join(" "),
@@ -1249,6 +1404,7 @@ mod tests {
             "<p>One <strong>two</strong> three</p><p>four</p>"
         );
         assert_eq!(html("a<br>b<br><br>c"), "<p>a<br>b</p><p>c</p>");
+        assert_eq!(html("<div>a</div><div>b</div><div>&nbsp;</div><div>c</div>"), "<p>a<br>b</p><p>c</p>");
     }
 
     #[test]
@@ -1347,33 +1503,61 @@ mod tests {
         }
     }
 
+    /// What is shown of a letter, and what is folded away.
+    fn folded(subject: &str, document: Document) -> (String, String) {
+        let document = document.fold(subject);
+        (document.text(), document.history_text())
+    }
+
     #[test]
-    fn quoted_history_is_set_aside() {
-        let reply = Document::from_html(
-            "<div>Sounds good.</div><div class=gmail_quote><div class=gmail_attr>On Monday, Mei wrote:</div>\
-             <blockquote>Lunch?</blockquote></div>",
-        );
-        assert_eq!(reply.html(), "<p>Sounds good.</p>");
-        assert_eq!(reply.history_html(), "<p>On Monday, Mei wrote:</p><blockquote><p>Lunch?</p></blockquote>");
+    fn the_letters_under_an_answer_are_folded_away() {
+        let on = "On 21 Dec 2026, Mei wrote:";
+        let quote = "<blockquote type=cite>Where?</blockquote>";
+        for (program, html) in [
+            ("Gmail", &*format!("<div class=gmail_quote><div>{on}</div><blockquote>Where?</blockquote></div>")),
+            ("Thunderbird", &format!("<div class=moz-cite-prefix>{on}<br></div>{quote}")),
+            ("iPhone", &format!("<blockquote type=cite>{on}</blockquote>{quote}")),
+            ("iCloud", &format!("<div>{on}</div>{quote}")),
+            ("Mail.ru", &format!("<div>{on}</div><blockquote>Where?</blockquote>")),
+            ("Outlook", "<p><b>From:</b> Mei Lin<br><b>Sent:</b> Monday<br><b>Subject:</b> Lunch</p><p>Where?</p>"),
+            ("Outlook on the web", "<hr><div id=divRplyFwdMsg>From: Mei</div><div>Where?</div>"),
+            (
+                "QQ Mail",
+                "<p>--- 原始邮件 ---</p><div>发件人: Mei</div><div>收件人: Hua</div><div>主题: Lunch</div>Where?",
+            ),
+        ] {
+            let answer = Document::from_html(&format!("<div>At Tom's.</div><div>{html}</div>"));
+            let (shown, history) = folded("Re: Lunch", answer);
+            assert_eq!(shown, "At Tom's.", "{program}");
+            assert!(history.ends_with("Where?"), "{program}: {history}");
+            // Alone it is all there is to read.
+            assert_eq!(folded("Re: Lunch", Document::from_html(html)).1, "", "{program}");
+        }
 
-        let outlook = "<hr><div id=divRplyFwdMsg>From: Mei</div><div>Lunch?</div>";
-        let reply = Document::from_html(&format!("<div>Sounds good.</div>{outlook}"));
-        assert_eq!((reply.text(), reply.history_text()), ("Sounds good.".into(), "---\n\nFrom: Mei\n\nLunch?".into()));
-        assert_eq!(Document::from_html(outlook).text(), "---\n\nFrom: Mei\n\nLunch?");
+        let text = |history| folded("Re: Lunch", Document::from_text(&format!("At Tom's.\n\n{history}\n\n-- \nHua"))).0;
+        assert_eq!(text("On 21 Dec 2026, Mei wrote:\n> Where?"), "At Tom's.\n\n-- \n\nHua");
+        assert_eq!(text("--- Original Message ---\nFrom: Mei\nTo: Hua\nSubject: Lunch\n\nWhere?"), "At Tom's.");
+    }
 
-        let forward =
-            Document::from_html("<div class=gmail_quote>---------- Forwarded message ---------<br>Hello</div>");
-        assert!(forward.history.is_empty());
-
-        let between =
-            Document::from_html("<div>Yes:</div><blockquote type=cite>Lunch?</blockquote><div>At noon.</div>");
-        assert_eq!(between.text(), "Yes:\n\n> Lunch?\n\nAt noon.");
-
-        let text = Document::from_text("Sounds good.\n\nOn Monday, Mei wrote:\n> Lunch?\n> Noon?");
-        assert_eq!(
-            (text.text(), text.history_text()),
-            ("Sounds good.".into(), "On Monday, Mei wrote:\n\n> Lunch?\n> Noon?".into())
-        );
+    #[test]
+    fn what_the_author_says_stays() {
+        for (subject, letter) in [
+            // Under the quote, and between the lines of it.
+            ("Re: Lunch", "Yes:<blockquote type=cite>Lunch?</blockquote>At noon."),
+            (
+                "Re: Lunch",
+                "Yes:<div class=gmail_quote>On 21 Dec 2026, Mei wrote:<blockquote>Lunch?</blockquote>\
+                 At noon.<blockquote>Where?</blockquote>At Tom's.</div>",
+            ),
+            // A quote of the author's own.
+            ("Re: Lunch", "<p>Hi Mei,</p><p>as they say:</p><blockquote>There is no free lunch.</blockquote>"),
+            // The letter passed on is the point.
+            ("Fwd: Lunch", "<p>See below.</p><div class=gmail_quote>From: Mei<p>Where?</p></div>"),
+            // This one answers nothing.
+            ("Lunch", "<p>A visitor wrote:</p>From: Mei<br>Email: mei@a.example<br>Subject: Lunch<p>Where?</p>"),
+        ] {
+            assert_eq!(folded(subject, Document::from_html(letter)).1, "", "{letter}");
+        }
     }
 
     #[test]
@@ -1399,17 +1583,22 @@ mod tests {
     #[test]
     fn a_signature_is_small_print() {
         let signed = "<p>Bye</p><p><font color=\"gray\">Mei</font></p>";
-        let text = Document::from_text("Bye\n\n-- \nMei");
+        let text = Document::from_text("Bye\n\n-- \nMei").fold("");
         assert_eq!((text.html().as_str(), text.text().as_str()), (signed, "Bye\n\n-- \n\nMei"));
         for signature in [
             "<br><span>--&nbsp;</span><br><div class=gmail_signature>Mei</div>",
             "<pre class='moz-signature'>-- \nMei</pre>",
             "<div id=Signature>Mei</div>",
         ] {
-            let page = Document::from_html(&format!("<div>Bye</div>{signature}"));
+            let page = Document::from_html(&format!("<div>Bye</div>{signature}")).fold("");
             assert_eq!((page.html().as_str(), page.snippet().as_str()), (signed, "Bye"));
         }
-        assert_eq!(html("<div id=Signature>Mei</div>"), "<p>Mei</p>");
+        assert_eq!(Document::from_html("<div id=Signature>Mei</div>").fold("").html(), "<p>Mei</p>");
+
+        // What is passed on under it is no part of it.
+        let forward =
+            "<p>See below.</p><div id=Signature>Hua</div><p>From: Mei<br>To: Hua<br>Subject: Lunch</p><p>Where?</p>";
+        assert!(Document::from_html(forward).fold("Fwd: Lunch").html().ends_with("Subject: Lunch</p><p>Where?</p>"));
     }
 
     #[test]
@@ -1432,7 +1621,7 @@ mod tests {
         );
 
         let snippet = |text| Document::from_text(text).snippet();
-        assert_eq!(snippet("On 3 May, Mei wrote:\n> Lunch?\n\nYes!\n\n> Where?\n\nAt Tom's."), "Yes! At Tom's.");
+        assert_eq!(snippet("On 3 May 2026, Mei wrote:\n> Lunch?\n\nYes!\n\n> Where?\n\nAt Tom's."), "Yes! At Tom's.");
         assert_eq!(snippet("---------- Forwarded message ---------\nFrom: Mei <mei@a.example>\n\nLunch?"), "Lunch?");
     }
 

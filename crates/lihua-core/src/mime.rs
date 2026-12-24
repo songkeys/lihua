@@ -58,6 +58,7 @@ pub fn read(raw: &[u8], received: i64, partial: bool) -> Option<Incoming> {
     let date = if written > 0 { written.min(received) } else { received };
 
     let (html, document) = body(&message);
+    let document = document.fold(&subject);
     let text = document.text();
     let files = files(&message, html.as_deref());
     let (kind, code) = classify::sort(&message, &from, &subject, &text);

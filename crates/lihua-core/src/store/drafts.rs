@@ -9,7 +9,9 @@ use super::{
 };
 use crate::{
     Account, Draft, DraftFile, DraftKind, DraftState, Error, Level, Message, Person, Problem, ProblemKind, Result,
-    Role, Verb, ids, mime::Incoming,
+    Role, Verb, ids,
+    mime::Incoming,
+    subject::{self, Prefix},
 };
 
 /// How long a letter waits before it looks for a connection again.
@@ -75,7 +77,7 @@ impl Store {
             to,
             cc,
             bcc: vec![],
-            subject: prefixed("Re: ", &["re:", "回复:", "回复："], &message.subject),
+            subject: prefixed("Re: ", Prefix::Answer, &message.subject),
             body: String::new(),
             files: vec![],
         })
@@ -96,7 +98,7 @@ impl Store {
             to: vec![],
             cc: vec![],
             bcc: vec![],
-            subject: prefixed("Fwd: ", &["fwd:", "fw:", "转发:", "转发："], &message.subject),
+            subject: prefixed("Fwd: ", Prefix::Forward, &message.subject),
             body: String::new(),
             files: files.collect(),
         })
@@ -114,9 +116,9 @@ impl Store {
     }
 }
 
-fn prefixed(prefix: &str, known: &[&str], subject: &str) -> String {
-    let lower = subject.to_lowercase();
-    if known.iter().any(|k| lower.starts_with(k)) { subject.to_owned() } else { format!("{prefix}{subject}") }
+/// The subject with `prefix`, unless it has one that says the same.
+fn prefixed(prefix: &str, says: Prefix, subject: &str) -> String {
+    if subject::read(subject).0 == Some(says) { subject.to_owned() } else { format!("{prefix}{subject}") }
 }
 
 /// What asking to send a draft led to.

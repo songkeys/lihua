@@ -11,6 +11,7 @@ pub mod mime;
 pub mod model;
 pub mod sample;
 pub mod store;
+mod subject;
 pub mod when;
 
 pub use model::*;
