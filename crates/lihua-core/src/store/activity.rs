@@ -3,8 +3,8 @@ use std::cell::RefCell;
 use rusqlite::{Connection, params};
 use serde::Serialize;
 
-use super::{Store, all, from_json, one, people, threads, to_json};
-use crate::{Activity, Draft, Error, Level, Message, Result, Verb, ids};
+use super::{Store, agents, all, from_json, one, people, threads, to_json};
+use crate::{Activity, Draft, Error, Level, Message, Place, Result, Verb, ids};
 
 /// Who is doing something.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -222,15 +222,6 @@ impl Store {
         self.check(actor, Level::Triage, None)?;
         let column = if id.starts_with("bat_") { "batch" } else { "id" };
         self.write(|tx| {
-            struct Logged {
-                id: String,
-                agent: Option<String>,
-                thread_id: Option<String>,
-                subject: String,
-                before: Option<String>,
-                after: Option<String>,
-                undone: bool,
-            }
             let rows = all(tx, &format!("SELECT * FROM activity WHERE {column} = ? ORDER BY row DESC"), [id], |r| {
                 Ok(Logged {
                     id: r.get("id")?,
@@ -247,40 +238,12 @@ impl Store {
             }
             let mut items = vec![];
             for row in rows {
-                let error = match (&row.before, &row.after, &row.thread_id) {
-                    _ if actor.agent().is_some() && row.agent.as_deref() != actor.agent() => {
-                        Some("someone else did this")
-                    }
-                    _ if row.undone => Some("already undone"),
-                    (Some(before), Some(after), Some(thread)) => match threads::state(tx, thread) {
-                        Ok(now) => {
-                            let back = restore(&from_json(before)?, &from_json(after)?, &now);
-                            if back == now {
-                                Some("it has changed since")
-                            } else {
-                                threads::set_state(tx, thread, &back)?;
-                                None
-                            }
-                        }
-                        Err(Error::NotFound(_)) => Some("the conversation is gone"),
-                        Err(error) => return Err(error),
-                    },
-                    (Some(before), Some(_), None) => {
-                        let person: people::Contact = from_json(before)?;
-                        people::set(tx, &person.address, person.standing, person.kind)?;
-                        threads::refresh_from(tx, &person.address)?;
-                        None
-                    }
-                    _ => Some("this cannot be undone"),
+                let error = match take_back(tx, actor, &row) {
+                    Ok(()) => None,
+                    Err(Error::Refused(why)) => Some(why),
+                    Err(error) => return Err(error),
                 };
-                if error.is_none() {
-                    tx.execute("UPDATE activity SET undone = 1 WHERE id = ?", [&row.id])?;
-                }
-                items.push(Item {
-                    id: row.thread_id.unwrap_or(row.id),
-                    subject: row.subject,
-                    error: error.map(str::to_owned),
-                });
+                items.push(Item { id: row.thread_id.unwrap_or(row.id), subject: row.subject, error });
             }
             Ok(Outcome { batch: None, items })
         })
@@ -297,10 +260,56 @@ impl Store {
     }
 }
 
+/// A row of the log, for Undo.
+struct Logged {
+    id: String,
+    agent: Option<String>,
+    thread_id: Option<String>,
+    subject: String,
+    before: Option<String>,
+    after: Option<String>,
+    undone: bool,
+}
+
+/// Takes back one change, or refuses and says why.
+fn take_back(db: &Connection, actor: &Actor, row: &Logged) -> Result<()> {
+    let refuse = |why: &str| Err(Error::Refused(why.to_owned()));
+    if actor.agent().is_some() && row.agent.as_deref() != actor.agent() {
+        return refuse("someone else did this");
+    }
+    if row.undone {
+        return refuse("already undone");
+    }
+    let (Some(before), Some(after)) = (&row.before, &row.after) else {
+        return refuse("this cannot be undone");
+    };
+    if let Some(thread) = &row.thread_id {
+        let account: Option<String> = one(db, "SELECT account_id FROM threads WHERE id = ?", [thread], |r| r.get(0))?;
+        let Some(account) = account else { return refuse("the conversation is gone") };
+        agents::check(db, actor, Level::Triage, Some(&account))?;
+        let now = threads::state(db, thread)?;
+        let back = restore(&from_json(before)?, &from_json(after)?, &now);
+        if back == now {
+            return refuse("it has changed since");
+        }
+        threads::set_state(db, thread, &back)?;
+    } else {
+        let person: people::Contact = from_json(before)?;
+        people::check(db, actor, &person.address)?;
+        people::set(db, &person.address, person.standing, person.kind)?;
+        threads::refresh_from(db, &person.address)?;
+    }
+    db.execute("UPDATE activity SET undone = 1 WHERE id = ?", [&row.id])?;
+    Ok(())
+}
+
 /// `now` with everything the change did taken back, as far as it still holds.
 fn restore(before: &threads::State, after: &threads::State, now: &threads::State) -> threads::State {
     let mut back = now.clone();
-    if (now.place, now.later_until) == (after.place, after.later_until) {
+    // Mail that came since stays where the user can see it.
+    let news = now.unread.iter().any(|id| !after.unread.contains(id) && !before.unread.contains(id));
+    let hides = news && !matches!(before.place, Place::Inbox | Place::Screener);
+    if (now.place, now.later_until) == (after.place, after.later_until) && !hides {
         (back.place, back.later_until) = (before.place, before.later_until);
         if back.place != now.place {
             back.inbox = before.inbox.clone();

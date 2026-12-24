@@ -10,12 +10,21 @@ use crate::{Attachment, DraftState, Error, Kind, Level, Message, Note, Person, P
 const BATCH_LIMIT: usize = 100;
 
 /// A conversation, and how many of its messages were seen by whoever names
-/// it. Written `thr_x.4`; a change that would put away mail nobody has seen
-/// is refused.
+/// it. Written `thr_x.4`; what would pass over mail nobody has seen is refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ThreadRef {
     pub id: String,
     pub seen: Option<u32>,
+}
+
+impl ThreadRef {
+    /// Whether all `count` messages the conversation has by now were seen.
+    pub fn check(&self, count: u32) -> Result<()> {
+        if self.seen.is_some_and(|seen| seen < count) {
+            return Err(Error::Refused("new messages arrived since you looked; read it again first".into()));
+        }
+        Ok(())
+    }
 }
 
 impl FromStr for ThreadRef {
@@ -471,20 +480,17 @@ impl Store {
                     one(tx, "SELECT subject, count, account_id FROM threads WHERE id = ?", [&wanted.id], |r| {
                         Ok((r.get::<_, String>(0)?, r.get::<_, u32>(1)?, r.get::<_, String>(2)?))
                     })?;
-                let error = match &subject {
-                    None => Some("no such conversation".to_owned()),
-                    Some((_, count, _)) if change.puts_away() && wanted.seen.is_some_and(|seen| seen < *count) => {
-                        Some("new messages arrived since you looked; read it again first".to_owned())
-                    }
-                    Some((_, _, account)) => {
-                        super::agents::check(tx, actor, Level::Triage, Some(account)).err().map(|e| e.to_string())
-                    }
+                let allowed = match &subject {
+                    None => Err(Error::Refused("no such conversation".into())),
+                    Some((_, count, account)) => super::agents::check(tx, actor, Level::Triage, Some(account))
+                        .and_then(|()| if change.puts_away() { wanted.check(*count) } else { Ok(()) }),
                 };
-                if error.is_none() {
-                    self::change(tx, &batch, change.verb(), &wanted.id, |state| apply(change, state, actor))?;
-                    if *change == Change::Unread {
-                        mark_unread(tx, &batch, &wanted.id)?;
-                    }
+                let error = allowed.err().map(|error| error.to_string());
+                match change {
+                    _ if error.is_some() => {}
+                    Change::Read => mark_read(tx, &batch, wanted)?,
+                    Change::Unread => mark_unread(tx, &batch, &wanted.id)?,
+                    _ => self::change(tx, &batch, change.verb(), &wanted.id, |state| apply(change, state, actor))?,
                 }
                 batch.items.push(Item {
                     id: wanted.id.clone(),
@@ -571,9 +577,20 @@ fn apply(change: &Change, state: &mut State, actor: &Actor) {
         }
         Change::Read | Change::Unread => {}
     }
-    if matches!(change, Change::Read | Change::Done | Change::Mute | Change::Spam | Change::Trash) {
+    if matches!(change, Change::Done | Change::Mute | Change::Spam | Change::Trash) {
         state.unread.clear();
     }
+}
+
+/// Marks its messages read, but for those that came after someone looked.
+fn mark_read(db: &Connection, batch: &Batch, wanted: &ThreadRef) -> Result<()> {
+    let seen: Vec<String> = all(
+        db,
+        "SELECT id FROM messages WHERE thread_id = ? ORDER BY row LIMIT ?",
+        params![wanted.id, wanted.seen.map_or(-1, i64::from)],
+        |r| r.get(0),
+    )?;
+    change(db, batch, Verb::Read, &wanted.id, |state| state.unread.retain(|id| !seen.contains(id)))
 }
 
 /// Marks its last received message unread, as if it had just come.

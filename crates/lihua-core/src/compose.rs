@@ -2,7 +2,7 @@
 //! plain text, with what it answers quoted under it.
 
 use jiff::{Timestamp, tz::TimeZone};
-use mail_builder::{MessageBuilder, headers::address::Address};
+use mail_builder::{MessageBuilder, headers::address::Address, mime::MimePart};
 use pulldown_cmark::{Event, Options, Parser};
 
 use crate::{
@@ -28,9 +28,20 @@ pub fn compose(draft: &Draft, account: &Account, original: Option<&Message>) -> 
         text.push_str(&format!("\n\n-- \n{signature}"));
         html.push_str(&format!("<p class=\"lihua_signature\" style=\"color:#777\">{}</p>", lines(signature)));
     }
+    let mut pictures = vec![];
     if let Some(message) = original {
         // With what it quotes itself, for whoever joins the conversation here.
-        let document = Document::of(message);
+        let mut document = Document::of(message);
+        if draft.kind == DraftKind::Forward {
+            for picture in message.attachments.iter().filter(|file| file.inline) {
+                if let (Some(id), Some(path)) = (&picture.content_id, &picture.path) {
+                    pictures.push(MimePart::new(picture.mime.as_str(), read(path)?).inline().cid(id.as_str()));
+                }
+            }
+        } else {
+            // Its author has them.
+            document = document.without_pictures();
+        }
         let whole = document.whole_text();
         let (intro, quote_text) = match draft.kind {
             DraftKind::Forward => (forward_intro(message), whole),
@@ -52,6 +63,19 @@ pub fn compose(draft: &Draft, account: &Account, original: Option<&Message>) -> 
         });
     }
 
+    let mut html = MimePart::new("text/html", html);
+    if !pictures.is_empty() {
+        html = MimePart::new("multipart/related", [vec![html], pictures].concat());
+    }
+    let mut body = MimePart::new("multipart/alternative", vec![MimePart::new("text/plain", text), html]);
+    if !draft.files.is_empty() {
+        let mut parts = vec![body];
+        for file in &draft.files {
+            parts.push(MimePart::new(mime_of(&file.name), read(&file.path)?).attachment(file.name.as_str()));
+        }
+        body = MimePart::new("multipart/mixed", parts);
+    }
+
     let domain = account.email.split_once('@').map_or("localhost", |(_, domain)| domain);
     let mut message = MessageBuilder::new()
         // A resend of the same draft carries the same id, so servers and
@@ -61,8 +85,7 @@ pub fn compose(draft: &Draft, account: &Account, original: Option<&Message>) -> 
         .from((account.name.as_str(), account.email.as_str()))
         .to(addresses(&draft.to))
         .subject(draft.subject.as_str())
-        .text_body(text)
-        .html_body(html);
+        .body(body);
     if !draft.cc.is_empty() {
         message = message.cc(addresses(&draft.cc));
     }
@@ -71,16 +94,15 @@ pub fn compose(draft: &Draft, account: &Account, original: Option<&Message>) -> 
         references.push(original.rfc_id.clone());
         message = message.in_reply_to(original.rfc_id.as_str()).references(references);
     }
-    for file in &draft.files {
-        let data = std::fs::read(&file.path)
-            .map_err(|e| Error::Refused(format!("cannot read the file {}: {e}", file.path)))?;
-        message = message.attachment(mime_of(&file.name), file.name.as_str(), data);
-    }
     Ok(Outgoing {
         raw: message.write_to_vec()?,
         from: account.email.clone(),
         recipients: draft.to.iter().chain(&draft.cc).chain(&draft.bcc).map(|p| p.address.clone()).collect(),
     })
+}
+
+fn read(path: &str) -> Result<Vec<u8>> {
+    std::fs::read(path).map_err(|e| Error::Refused(format!("cannot read the file {path}: {e}")))
 }
 
 /// What Markdown says. A line break in it is a line break, as in a letter,

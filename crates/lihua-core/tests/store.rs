@@ -40,7 +40,8 @@ impl Mail {
     /// Sync sees a message it may know, by its Message-ID.
     fn locate(&mut self, id: &str, from: &str, at: (i64, u32), seen: bool) -> bool {
         let header = format!("From: {from}\r\nMessage-ID: <{id}>\r\n\r\n");
-        self.store.locate(&self.account, header.as_bytes(), at, seen).unwrap()
+        let role = self.store.mailboxes(&self.account).unwrap().iter().find(|m| m.id == at.0).unwrap().role;
+        self.store.locate(&self.account, role, at, seen, header.as_bytes()).unwrap()
     }
 
     fn know(&mut self, address: &str) {
@@ -147,6 +148,9 @@ fn done_never_hides_mail_nobody_saw() {
     let error = mail.act(&agent(), Change::Done, &format!("{thread}.1")).unwrap_err();
     assert!(error.contains("new messages"), "{error}");
     assert_eq!(mail.place(&thread), Place::Inbox);
+    // Nor does reading the first message read the second.
+    mail.act(&agent(), Change::Read, &format!("{thread}.1")).unwrap();
+    assert!(mail.store.thread(&thread).unwrap().unread);
     mail.act(&agent(), Change::Done, &format!("{thread}.2")).unwrap();
 }
 
@@ -167,6 +171,12 @@ fn undo_takes_back_only_what_still_holds() {
     assert!(mail.store.thread(&two).unwrap().unread, "reading it is taken back too");
     assert_eq!(mail.store.undo(&Actor::User, &batch).unwrap().failed(), 2, "only once");
     assert_eq!(mail.store.activity(true, 10).unwrap()[0].reason.as_deref(), Some("both answered"));
+
+    // Nobody has seen the next letter, so its conversation stays in the inbox.
+    let back = mail.act(&Actor::User, Change::Inbox, &two).unwrap();
+    mail.receive("3", "mei@pens.example", "2", "three");
+    assert_eq!(mail.store.undo(&Actor::User, &back).unwrap().failed(), 1);
+    assert_eq!(mail.place(&two), Place::Inbox);
 }
 
 #[test]
@@ -206,6 +216,52 @@ fn strangers_wait_and_blocked_senders_vanish() {
 }
 
 #[test]
+fn only_what_was_sent_is_the_users_own() {
+    let mut mail = mail();
+    mail.store.meet("claude-code").unwrap();
+    mail.store.set_agent_level("claude-code", Level::Send).unwrap();
+    let names = [Role::Inbox, Role::Sent].map(|role| (role.to_string(), role));
+    let boxes = mail.store.set_mailboxes(&mail.account, &names).unwrap();
+    let (inbox, sent) = (boxes[0].id, boxes[1].id);
+    let asked = |mail: &mut Mail| {
+        let draft = mail.draft(&agent(), "tom@pens.example");
+        mail.store.send_draft(&agent(), &draft, None, None).unwrap()
+    };
+
+    // Anybody can write the user's address over a letter.
+    let raw = b"From: hua@lihua.example\r\nTo: tom@pens.example\r\nMessage-ID: <1>\r\nSubject: Hello\r\n\r\nHi\r\n";
+    let letter = mime::read(raw, mail.clock, false).unwrap();
+    let came = mail.store.arrive(&mail.account, Role::Inbox, Some((inbox, 1)), false, false, &letter).unwrap();
+    let thread = mail.store.thread(&came.thread_id).unwrap();
+    assert_eq!((thread.place, thread.unread), (Place::Inbox, true));
+    assert!(matches!(asked(&mut mail), Sending::Waiting { .. }));
+
+    // Then it turns up in the mailbox only the user can put it in.
+    assert!(mail.store.locate(&mail.account, Role::Sent, (sent, 1), true, raw).unwrap());
+    let message = mail.store.message(&came.message_id).unwrap();
+    assert!(message.outgoing && !message.unread);
+    assert!(matches!(asked(&mut mail), Sending::Queued { .. }));
+}
+
+#[test]
+fn files_of_one_name_are_kept_apart() {
+    let mut mail = mail();
+    let part = |name: &str, text: &str| {
+        format!(
+            "--x\r\nContent-Type: text/plain\r\nContent-Disposition: attachment; filename=\"{name}\"\r\n\r\n{text}\r\n"
+        )
+    };
+    let parts = [part("quote.txt", "first"), part("Quote.txt", "second"), part("2-quote.txt", "third")].concat();
+    let raw = format!("From: mei@pens.example\r\nContent-Type: multipart/mixed; boundary=x\r\n\r\n{parts}--x--\r\n");
+    let letter = mime::read(raw.as_bytes(), mail.clock, false).unwrap();
+    let came = mail.store.arrive(&mail.account, Role::Inbox, None, false, false, &letter).unwrap();
+    let files = mail.store.message(&came.message_id).unwrap().attachments;
+    let kept: Vec<_> =
+        files.iter().map(|f| (&*f.name, std::fs::read_to_string(f.path.as_ref().unwrap()).unwrap())).collect();
+    assert_eq!(kept, [("quote.txt", "first".into()), ("Quote.txt", "second".into()), ("2-quote.txt", "third".into())]);
+}
+
+#[test]
 fn the_user_says_what_a_sender_is() {
     let mut mail = mail();
     mail.know("orders@bakery.example");
@@ -230,6 +286,8 @@ fn agents_do_what_their_level_allows() {
     mail.store.update_account(&account).unwrap();
     assert!(mail.act(&agent(), Change::Done, &thread).unwrap_err().contains("in Letters"));
     assert_eq!(mail.place(&thread), Place::Inbox);
+    let blocked = mail.store.block(&agent(), "mei@pens.example").unwrap_err().to_string();
+    assert!(blocked.contains("in Letters"), "{blocked}");
 
     let many = vec![ThreadRef { id: thread, seen: None }; 101];
     assert!(mail.store.act(&agent(), &Change::Done, &many, None).is_err());
@@ -378,6 +436,29 @@ fn what_is_sent_joins_its_conversation() {
 }
 
 #[test]
+fn a_forward_takes_the_pictures_along_and_an_answer_names_them() {
+    let mut mail = mail();
+    let raw = "From: mei@pens.example\r\nMessage-ID: <1>\r\nContent-Type: multipart/related; boundary=x\r\n\r\n\
+               --x\r\nContent-Type: text/html\r\n\r\n<p>Look: <img src=\"cid:cat@pens\" alt=\"a cat\"></p>\r\n\
+               --x\r\nContent-Type: image/png; name=cat.png\r\nContent-ID: <cat@pens>\r\n\r\npng\r\n--x--\r\n";
+    let letter = mime::read(raw.as_bytes(), mail.clock, false).unwrap();
+    let came = mail.store.arrive(&mail.account, Role::Inbox, None, false, false, &letter).unwrap();
+    let message = mail.store.message(&came.message_id).unwrap();
+    let sent = |mail: &mut Mail, write: Write| {
+        let write = Write { to: vec![Person::new("", "tom@pens.example")], body: "See below".into(), ..write };
+        let draft = mail.store.write_draft(&Actor::User, None, &write).unwrap().id;
+        mime::read(&mail.store.compose(&draft).unwrap().raw, mail.clock, false).unwrap()
+    };
+
+    let forward = sent(&mut mail, Write::forward(&message));
+    let files: Vec<_> = forward.files.iter().map(|f| (f.content_id.as_deref(), f.inline, &*f.data)).collect();
+    assert_eq!(files, [(Some("cat@pens"), true, &b"png"[..])]);
+    let answer = sent(&mut mail, Write::reply(&message, false, &[]));
+    assert!(answer.files.is_empty() && answer.history.contains("Look: [image: a cat]"), "{}", answer.history);
+    assert!(!answer.html.unwrap().contains("cid:"));
+}
+
+#[test]
 fn search_reads_operators_and_chinese() {
     let mut mail = mail();
     mail.know("mei@pens.example");
@@ -458,7 +539,7 @@ fn a_letter_that_got_another_message_id_is_still_known() {
     let thread = mail.receive_in(Role::Sent, None, "mine", "hua@lihua.example", "", "Lunch on Friday?");
     // As QQ Mail files it, and sends it out.
     let header = b"Message-ID: <theirs@qq.com>\r\nX-OQ-MSGID: <mine>\r\nFrom: hua@lihua.example\r\n\r\n";
-    assert!(mail.store.locate(&mail.account, header, (sent, 1), true).unwrap());
+    assert!(mail.store.locate(&mail.account, Role::Sent, (sent, 1), true, header).unwrap());
     assert_eq!(mail.receive("2", "mei@pens.example", "theirs@qq.com", "Yes"), thread);
     let messages = mail.store.messages(&thread).unwrap();
     assert_eq!((messages.len(), &*messages[0].rfc_id), (2, "theirs@qq.com"), "what the next answer mentions");
@@ -531,7 +612,8 @@ fn only_what_a_change_is_about_moves_on_the_server() {
     mail.store.server_moved(&want, Some(&want.locations[0]), Some((archive, 2))).unwrap();
     assert_eq!(moving(&mail), [("3".to_owned(), Move(Role::Inbox))]);
 
-    // Trash takes the whole conversation along, and Undo brings it all back.
+    // Trash takes the whole conversation along, and Undo brings it all back:
+    // what is new to the inbox, and the rest to where it was put away.
     let binned = mail.act(&Actor::User, Change::Trash, &thread).unwrap();
     assert_eq!(moving(&mail), [("1".to_owned(), Move(Role::Trash)), ("3".to_owned(), Move(Role::Trash))]);
     for (want, uid) in moves(&mail).iter().zip(2..) {
@@ -539,7 +621,8 @@ fn only_what_a_change_is_about_moves_on_the_server() {
     }
     assert_eq!(moving(&mail), []);
     mail.store.undo(&Actor::User, &binned).unwrap();
-    assert_eq!(moving(&mail).len(), 3);
+    let back = [("1", Role::Archive), ("2", Role::Archive), ("3", Role::Inbox)];
+    assert_eq!(moving(&mail), back.map(|(id, role)| (id.to_owned(), Move(role))));
 }
 
 #[test]

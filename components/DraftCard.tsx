@@ -4,7 +4,6 @@ import { t } from "nsh/i18n";
 import { decline } from "../src/approval";
 import { edit, post, reply } from "../src/letters";
 import type { Draft } from "../src/native";
-import { nameOf, spaced } from "../src/text";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { SendButtons } from "./Composer";
@@ -35,7 +34,7 @@ export function DraftCard(props: { draft: Draft }) {
           <Text class="truncate min-w-0 flex-1 text-sm text-muted-foreground">{draft().reason}</Text>
         </View>
         <View class="gap-3 px-4 pt-3 pb-4">
-          <Text class="text-xs text-faint">{spaced(t("to", { names: draft().to.map(nameOf).join(", ") }))}</Text>
+          <Recipients draft={draft()} />
           <TextView
             markdown={draft().body}
             options={{ preserveLineBreaks: true, html: false, math: false }}
@@ -51,6 +50,25 @@ export function DraftCard(props: { draft: Draft }) {
           </View>
         </View>
       </View>
+    </View>
+  );
+}
+
+/** Everyone it goes to, by address: what the user says yes to is all here. */
+function Recipients(props: { draft: Draft }) {
+  const rows = () => (["to", "cc", "bcc"] as const).filter((how) => props.draft[how].length > 0);
+  return (
+    <View class="gap-1">
+      <Each of={rows()} key={(how) => how}>
+        {(how) => (
+          <View class="flex-row gap-2">
+            <Text class="text-xs text-faint">{t(`compose.${how()}`)}</Text>
+            <Text class="select-text min-w-0 flex-1 text-xs text-muted-foreground">
+              {props.draft[how()].map(({ name, address }) => (name ? `${name} <${address}>` : address)).join(", ")}
+            </Text>
+          </View>
+        )}
+      </Each>
     </View>
   );
 }

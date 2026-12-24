@@ -561,7 +561,8 @@ impl<'a> Session<'a> {
                 continue;
             }
             let header = mail.text.as_deref().unwrap_or_default();
-            if self.shared.store().locate(&self.account.id, header, (id, mail.uid), mail.flags.seen)? {
+            let (role, at) = (role_of(&mail, role), (id, mail.uid));
+            if self.shared.store().locate(&self.account.id, role, at, mail.flags.seen, header)? {
                 continue;
             }
             // Mail that was old when it was put here is no news.
@@ -594,13 +595,7 @@ impl<'a> Session<'a> {
             let received = mail.received.unwrap_or_else(lihua_core::now);
             let read = bodies.remove(&mail.uid).and_then(|raw| mime::read(&raw, received, mail.size > LARGE));
             let Some(incoming) = read else { continue };
-            let role = match role {
-                // On Gmail this is everything there is, wherever it is.
-                Role::Archive if mail.labels.iter().any(|label| label == "\\Inbox") => Role::Inbox,
-                Role::Archive if mail.labels.iter().any(|label| label == "\\Sent") => Role::Sent,
-                role => role,
-            };
-            let at = Some((id, mail.uid));
+            let (role, at) = (role_of(&mail, role), Some((id, mail.uid)));
             let arrived =
                 self.shared.store().arrive(&self.account.id, role, at, mail.flags.seen, self.first, &incoming)?;
             if arrived.notify {
@@ -806,6 +801,17 @@ async fn called(shared: &Shared, account: &Account, signal: &Signal) {
             return;
         }
         signal.changed.notified().await;
+    }
+}
+
+/// Which mailbox a message counts as being in. Gmail's archive is everything
+/// there is, wherever it is.
+fn role_of(mail: &Fetched, mailbox: Role) -> Role {
+    let labelled = |name: &str| mail.labels.iter().any(|label| label == name);
+    match mailbox {
+        Role::Archive if labelled("\\Sent") => Role::Sent,
+        Role::Archive if labelled("\\Inbox") => Role::Inbox,
+        mailbox => mailbox,
     }
 }
 

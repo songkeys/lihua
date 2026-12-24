@@ -207,12 +207,12 @@ pub fn conversation(shown: &Shown, accounts: &[Account], actor: &Actor, quotes: 
         }
     }
     for draft in *drafts {
-        let _ = write!(out, "\n{}", self::draft(draft));
+        let _ = write!(out, "\n{}", self::draft(draft, accounts));
     }
     out
 }
 
-pub fn draft(draft: &Draft) -> String {
+pub fn draft(draft: &Draft, accounts: &[Account]) -> String {
     let by = draft.agent.as_deref().unwrap_or("the user");
     let state = match (draft.state, draft.send_at) {
         (DraftState::Editing, _) => "not sent".to_owned(),
@@ -225,7 +225,18 @@ pub fn draft(draft: &Draft) -> String {
     };
     let mut out = String::new();
     let _ = writeln!(out, "{}", amber(format!("{}  draft by {by}, {state}", draft.id)));
-    let _ = writeln!(out, "  {}", dim(format!("to {}  {}", everyone(&draft.to), draft.subject)));
+    let mut head = vec![];
+    if let [_, _, ..] = accounts {
+        head.extend(accounts.iter().find(|a| a.id == draft.account_id).map(|a| format!("from {}", a.email)));
+    }
+    // All of them, so that nobody is written to unnoticed.
+    for (how, people) in [("to", &draft.to), ("cc", &draft.cc), ("bcc", &draft.bcc)] {
+        if !people.is_empty() {
+            head.push(format!("{how} {}", everyone(people)));
+        }
+    }
+    head.push(draft.subject.clone());
+    let _ = writeln!(out, "  {}", dim(head.join("  ")));
     let error = draft.error.as_ref().map(|error| &error.text);
     for (what, text) in [("feedback", draft.feedback.as_ref()), ("error", error), ("reason", draft.reason.as_ref())] {
         if let Some(text) = text {
@@ -241,8 +252,11 @@ pub fn draft(draft: &Draft) -> String {
     out
 }
 
-pub fn drafts(drafts: &[Draft]) -> String {
-    if drafts.is_empty() { "No drafts.".into() } else { drafts.iter().map(draft).collect::<Vec<_>>().join("\n") }
+pub fn drafts(drafts: &[Draft], accounts: &[Account]) -> String {
+    if drafts.is_empty() {
+        return "No drafts.".into();
+    }
+    drafts.iter().map(|one| draft(one, accounts)).collect::<Vec<_>>().join("\n")
 }
 
 /// What a command did, thing by thing, and how to take it back.

@@ -22,6 +22,7 @@ export const seek = (id: () => string, place: () => ViewRef) =>
 export function DraftView(props: { draft: Draft; first?: boolean }) {
   const draft = () => props.draft;
   const account = () => accountOf(draft().accountId);
+  const everyone = () => [...draft().to, ...draft().cc, ...draft().bcc];
   let place!: ViewRef;
   seek(
     () => draft().id,
@@ -40,7 +41,7 @@ export function DraftView(props: { draft: Draft; first?: boolean }) {
         <View class="min-w-0 flex-1">
           <Text class="text-sm font-semibold text-foreground">{t("me")}</Text>
           <Text class="truncate text-xs text-faint">
-            {draft().to.length ? spaced(t("to", { names: draft().to.map(nameOf).join(", ") })) : t("draft.nobody")}
+            {everyone().length ? spaced(t("to", { names: everyone().map(nameOf).join(", ") })) : t("draft.nobody")}
           </Text>
         </View>
         <Standing draft={draft()} />

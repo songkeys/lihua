@@ -2,7 +2,7 @@
 
 use std::{
     fs,
-    io::{Read, Write as _},
+    io::{IsTerminal, Read, Write as _},
     path::{Path, PathBuf},
     thread::sleep,
     time::Duration,
@@ -127,7 +127,7 @@ pub fn status(session: &Session) -> Result {
     let drafts = session.mine(session.store.drafts()?);
     if !drafts.is_empty() && session.actor != Actor::User {
         lines.push(String::new());
-        lines.push(print::drafts(&drafts));
+        lines.push(print::drafts(&drafts, &accounts));
     }
     reply(
         lines.join("\n"),
@@ -365,7 +365,7 @@ pub fn unsubscribe(session: &mut Session, id: &str, reason: Option<&str>) -> Res
 fn drafts(session: &Session) -> Result {
     session.store.check(&session.actor, Level::Read, None)?;
     let drafts = session.mine(session.store.drafts()?);
-    reply(print::drafts(&drafts), json!(drafts))
+    reply(print::drafts(&drafts, &session.accounts()?), json!(drafts))
 }
 
 /// A letter as it was typed, with its text read from standard input for "-".
@@ -455,7 +455,8 @@ fn write(session: &mut Session, id: Option<&str>, mut write: Write, letter: Lett
     if letter.send || letter.leaving.at.is_some() {
         return send(session, &draft.id, &letter.leaving);
     }
-    let text = format!("{}{}", print::draft(&draft), print::dim(format!("`lihua send {}` sends it", draft.id)));
+    let shown = print::draft(&draft, &session.accounts()?);
+    let text = format!("{shown}{}", print::dim(format!("`lihua send {}` sends it", draft.id)));
     reply(text, json!(draft))
 }
 
@@ -474,6 +475,9 @@ fn discard(session: &mut Session, id: &str) -> Result {
 
 pub fn send(session: &mut Session, id: &str, leaving: &Leaving) -> Result {
     let at = time(leaving.at.as_deref())?;
+    if session.actor == Actor::User && !sure(&print::draft(&session.store.draft(id)?, &session.accounts()?)) {
+        return refuse("not sent");
+    }
     match session.store.send_draft(&session.actor, id, at, leaving.reason.as_deref())? {
         Sending::Waiting { why } => reply(
             format!("{id} waits for the user in Lihua, because {why}. `lihua status` tells you what they decide."),
@@ -495,6 +499,17 @@ pub fn send(session: &mut Session, id: &str, leaving: &Leaving) -> Result {
             )
         }
     }
+}
+
+/// Shows somebody at the terminal what is about to leave, and asks.
+fn sure(letter: &str) -> bool {
+    let input = std::io::stdin();
+    if !input.is_terminal() {
+        return true;
+    }
+    let _ = write!(anstream::stderr(), "{letter}Send it? [y/N] ");
+    let mut answer = String::new();
+    input.read_line(&mut answer).is_ok() && matches!(answer.trim(), "y" | "Y" | "yes")
 }
 
 /// Waits until a letter has gone out, or did not.
@@ -537,7 +552,7 @@ fn leave(session: &Session, id: &str, at: i64) -> Result {
 
 fn unsend(session: &mut Session, id: &str) -> Result {
     let draft = session.store.unsend_draft(&session.actor, id)?;
-    reply(format!("Taken back.\n{}", print::draft(&draft)), json!(draft))
+    reply(format!("Taken back.\n{}", print::draft(&draft, &session.accounts()?)), json!(draft))
 }
 
 fn sync(session: &Session) -> Result {

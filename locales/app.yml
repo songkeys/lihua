@@ -74,6 +74,7 @@ unsubscribed: { en: Unsubscribed, zh: 已退订 }
 act.copyText: { en: Copy Text, zh: 拷贝正文 }
 act.copyAddress: { en: Copy Address, zh: 拷贝地址 }
 
+said.changed: { en: "It has changed in the meantime, so it was left as it is", zh: 这封信刚刚有变化，先没有动它 }
 said.done: { en: Done, zh: 处理完了 }
 said.inbox: { en: Back in the inbox, zh: 已放回收件箱 }
 said.trash: { en: Moved to trash, zh: 已移到废纸篓 }

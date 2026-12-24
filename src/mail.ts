@@ -242,9 +242,8 @@ export function select(id: string | null, draft: string | null = null) {
     sought.set(draft);
   });
   clearTimeout(reading);
-  if (conversation()?.thread.unread) {
-    reading = setTimeout(() => attempt(() => engine.act({ to: "read" }, [id!])), 700);
-  }
+  const open = conversation()?.thread;
+  if (open?.unread) reading = setTimeout(() => attempt(() => engine.act({ to: "read" }, [open])), 700);
 }
 
 /** Where a range of picked threads began. */
@@ -363,18 +362,18 @@ export function offer(said: string, takeBack: () => void, lasts?: number) {
 /** Takes back the latest thing the user did. */
 export const undo = () => back.at(-1)?.();
 
-/** Does something and shows what became of it; a refusal is said in the engine's words. */
+/** Does something and shows what became of it; a refusal is said in the engine's words. Gives whether all of it was done. */
 function attempt(work: () => Outcome | unknown, said?: string) {
   try {
     const outcome = work() as Outcome | null;
     load();
-    const failed = outcome?.items?.find((item) => item.error);
-    if (failed) complain(failed.error!);
+    const left = outcome?.items?.some((item) => item.error);
+    if (left) complain(t("said.changed"));
     else if (outcome?.batch && said) {
       const { batch: id } = outcome;
       offer(said, () => revert(id));
     }
-    return true;
+    return !left;
   } catch (error) {
     complain((error as Error).message);
     return false;
@@ -412,17 +411,17 @@ export const inHand = () => (picked().size ? picks() : conversation() ? [convers
 /** Moves threads somewhere else and goes on to the next one. Gives the batch that takes it back. */
 export function put(change: Change, them = inHand()) {
   if (!them.length) return null;
-  const ids = them.map((thread) => thread.id);
-  const next = ids.length > 1 ? null : ids[0] === selected() ? neighbour(ids[0]) : selected();
+  const [{ id }] = them;
+  const next = them.length > 1 ? null : id === selected() ? neighbour(id) : selected();
   let made: string | null = null;
   settle();
   batch(() => {
     const work = () => {
-      const outcome = engine.act(change, ids);
+      const outcome = engine.act(change, them);
       made = outcome.batch;
       return outcome;
     };
-    if (attempt(work) && ids[0] !== next) select(next);
+    if (attempt(work) && id !== next) select(next);
   });
   return made;
 }
@@ -441,8 +440,7 @@ export const later = (until: number | null, them?: Thread[]) =>
 
 /** Changes threads where they are. */
 function mark(change: Change, them: Thread[]) {
-  const ids = them.map((thread) => thread.id);
-  if (ids.length) attempt(() => engine.act(change, ids));
+  if (them.length) attempt(() => engine.act(change, them));
 }
 
 export const togglePin = (them = inHand()) => mark({ to: them.every((one) => one.pinned) ? "unpin" : "pin" }, them);

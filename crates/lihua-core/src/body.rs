@@ -43,6 +43,19 @@ enum Block {
     Rule,
 }
 
+impl Block {
+    /// Every line in it.
+    fn lines(&mut self) -> Box<dyn Iterator<Item = &mut Vec<Inline>> + '_> {
+        match self {
+            Block::Paragraph(line) | Block::Heading(_, line) => Box::new(std::iter::once(line)),
+            Block::Quote(blocks) => Box::new(blocks.iter_mut().flat_map(Block::lines)),
+            Block::List { items, .. } => Box::new(items.iter_mut().flatten().flat_map(Block::lines)),
+            Block::Table { rows, .. } => Box::new(rows.iter_mut().flatten()),
+            Block::Code(_) | Block::Rule => Box::new(std::iter::empty()),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Document {
     blocks: Vec<Block>,
@@ -81,7 +94,7 @@ impl Document {
         if !page.is_empty() {
             return page;
         }
-        let blocks = |text: &str| text_blocks(&text.lines().collect::<Vec<_>>());
+        let blocks = |text: &str| text_blocks(&text.lines().collect::<Vec<_>>(), 0);
         Document { blocks: blocks(&message.text), history: blocks(&message.history), ..page }
     }
 
@@ -92,7 +105,7 @@ impl Document {
 
     pub fn from_text(text: &str) -> Document {
         let lines: Vec<&str> = text.lines().map(str::trim_end).collect();
-        let mut document = Document { blocks: text_blocks(&lines), ..Document::default() };
+        let mut document = Document { blocks: text_blocks(&lines, 0), ..Document::default() };
         // A quote that ends the message, under a line that says who wrote it.
         if let Some(Block::Quote(_)) = document.blocks.last() {
             let mut start = document.blocks.len() - 1;
@@ -123,6 +136,17 @@ impl Document {
         let repeats = |block: &Block| matches!(block, Block::Heading(_, line) if plain(line).trim() == subject.trim());
         if let Some(at) = self.blocks.iter().position(repeats) {
             self.blocks.remove(at);
+        }
+        self
+    }
+
+    /// With what its pictures are called in their place.
+    pub fn without_pictures(mut self) -> Document {
+        for inline in self.blocks.iter_mut().chain(&mut self.history).flat_map(Block::lines).flatten() {
+            let name = plain(std::slice::from_ref(inline));
+            if let Inline::Image { link, .. } = inline {
+                *inline = Inline::Text { text: name, marks: 0, link: link.take() };
+            }
         }
         self
     }
@@ -787,7 +811,8 @@ fn safe_link(href: &str) -> Option<String> {
     matches!(&*scheme, "http" | "https" | "mailto" | "tel").then(|| href.to_owned())
 }
 
-fn text_blocks(lines: &[&str]) -> Vec<Block> {
+/// Reads plain text that stands inside this many quotes.
+fn text_blocks(lines: &[&str], insets: usize) -> Vec<Block> {
     let mut blocks = vec![];
     let mut rest = lines;
     while let Some(first) = rest.first() {
@@ -805,11 +830,9 @@ fn text_blocks(lines: &[&str]) -> Vec<Block> {
         match kind {
             LineKind::Blank => {}
             LineKind::Quote => {
-                let inner: Vec<&str> = part
-                    .iter()
-                    .map(|l| l.trim_start()[1..].strip_prefix(' ').unwrap_or(&l.trim_start()[1..]))
-                    .collect();
-                blocks.push(Block::Quote(text_blocks(&inner)));
+                let last = insets + 1 == INSETS;
+                let inner: Vec<&str> = part.iter().map(|line| unquoted(line, last)).collect();
+                blocks.push(Block::Quote(text_blocks(&inner, insets + 1)));
             }
             LineKind::Item => {
                 let mut items: Vec<Vec<Inline>> = vec![];
@@ -844,6 +867,15 @@ fn text_blocks(lines: &[&str]) -> Vec<Block> {
         }
     }
     blocks
+}
+
+/// A quoted line without the mark in front of it, or without `all` there are.
+fn unquoted(line: &str, all: bool) -> &str {
+    if all {
+        return line.trim_start_matches(|c: char| c == '>' || c.is_whitespace());
+    }
+    let line = &line.trim_start()[1..];
+    line.strip_prefix(' ').unwrap_or(line)
 }
 
 #[derive(PartialEq)]
@@ -1126,6 +1158,14 @@ mod tests {
             html("<table border=1><tr><th>Day</th><th>City</th></tr><tr><td>Mon</td><td>Lima</td></tr></table>"),
             "<table><tr><th>Day</th><th>City</th></tr><tr><td>Mon</td><td>Lima</td></tr></table>"
         );
+    }
+
+    #[test]
+    fn quotes_in_plain_text_end_somewhere() {
+        let deep = format!("{}Hello\n> > Hi", "> ".repeat(100_000));
+        let html = Document::from_text(&deep).html();
+        assert_eq!(html.matches("<blockquote>").count(), INSETS);
+        assert!(html.contains("<p>Hello</p>") && html.contains("<p>Hi</p>"), "{html}");
     }
 
     #[test]

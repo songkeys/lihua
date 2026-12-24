@@ -1,7 +1,7 @@
 use rusqlite::{Connection, Row, params};
 use serde::{Deserialize, Serialize};
 
-use super::{Actor, Outcome, Store, activity, all, one, threads};
+use super::{Actor, Outcome, Store, activity, agents, all, one, threads};
 use crate::{Error, Kind, Level, Message, Person, Place, Result, Verb};
 
 /// How the user stands with a sender.
@@ -57,24 +57,35 @@ pub(super) fn find(db: &Connection, address: &str) -> Result<Option<Contact>> {
     one(db, "SELECT * FROM people WHERE address = ?", [address], read)
 }
 
-pub(super) fn heard_from(db: &Connection, person: &Person, date: i64) -> Result<()> {
+/// Whether an address is one of the user's own.
+pub(super) fn is_user(db: &Connection, address: &str) -> Result<bool> {
+    let sql = "SELECT EXISTS (SELECT 1 FROM accounts WHERE email = ?)";
+    Ok(db.prepare_cached(sql)?.query_row([address], |r| r.get(0))?)
+}
+
+/// Someone wrote. Whoever did before Lihua was here is `known`.
+pub(super) fn heard_from(db: &Connection, person: &Person, date: i64, known: bool) -> Result<()> {
     db.prepare_cached(
-        "INSERT INTO people (address, name, received, last_at) VALUES (?1, ?2, 1, ?3)
+        "INSERT INTO people (address, name, received, last_at, standing) VALUES (?1, ?2, 1, ?3, iif(?4, 'known', 'new'))
          ON CONFLICT DO UPDATE SET received = received + 1, last_at = max(last_at, ?3),
-           name = CASE WHEN ?2 <> '' AND ?3 >= last_at THEN ?2 ELSE name END",
+           name = CASE WHEN ?2 <> '' AND ?3 >= last_at THEN ?2 ELSE name END,
+           standing = iif(?4 AND standing = 'new', 'known', standing)",
     )?
-    .execute(params![person.address, person.name, date])?;
+    .execute(params![person.address, person.name, date, known])?;
     Ok(())
 }
 
-/// Writing to someone lets them in.
-pub(super) fn wrote_to(db: &Connection, person: &Person, date: i64) -> Result<()> {
-    db.prepare_cached(
-        "INSERT INTO people (address, name, sent, last_at, standing) VALUES (?1, ?2, 1, ?3, 'known')
-         ON CONFLICT DO UPDATE SET sent = sent + 1, last_at = max(last_at, ?3), name = CASE name WHEN '' THEN ?2 ELSE name END,
-           standing = CASE standing WHEN 'new' THEN 'known' ELSE standing END",
-    )?
-    .execute(params![person.address, person.name, date])?;
+/// The user wrote to these people, which lets them in.
+pub(super) fn wrote_to<'a>(db: &Connection, people: impl Iterator<Item = &'a Person>, date: i64) -> Result<()> {
+    let mut wrote = db.prepare_cached(
+        "INSERT INTO people (address, name, sent, last_at, standing) SELECT ?1, ?2, 1, ?3, 'known'
+           WHERE NOT EXISTS (SELECT 1 FROM accounts WHERE email = ?1)
+         ON CONFLICT DO UPDATE SET sent = sent + 1, last_at = max(last_at, ?3), name = iif(name = '', ?2, name),
+           standing = iif(standing = 'new', 'known', standing)",
+    )?;
+    for person in people {
+        wrote.execute(params![person.address, person.name, date])?;
+    }
     Ok(())
 }
 
@@ -85,6 +96,15 @@ pub(super) fn set(db: &Connection, address: &str, standing: Standing, kind: Opti
         params![address, standing.as_str(), kind],
     )?;
     Ok(())
+}
+
+/// Whether `actor` may say what becomes of a sender's mail: it counts in every
+/// account they write to.
+pub(super) fn check(db: &Connection, actor: &Actor, address: &str) -> Result<()> {
+    agents::check(db, actor, Level::Triage, None)?;
+    let accounts: Vec<String> =
+        all(db, "SELECT DISTINCT account_id FROM messages WHERE from_address = ?", [address], |r| r.get(0))?;
+    accounts.iter().try_for_each(|account| agents::check(db, actor, Level::Triage, Some(account)))
 }
 
 impl Store {
@@ -134,9 +154,9 @@ impl Store {
         to: Place,
         from: &[Place],
     ) -> Result<Outcome> {
-        self.check(actor, Level::Triage, None)?;
         let address = address.trim().to_lowercase();
         self.write(|tx| {
+            check(tx, actor, &address)?;
             let person = find(tx, &address)?.ok_or_else(|| Error::NotFound(address.clone()))?;
             let batch = activity::Batch::new(actor, None);
             set(tx, &address, standing, person.kind)?;
@@ -165,9 +185,9 @@ impl Store {
 
     /// Says what a sender is, for the mail they have sent and will send.
     pub fn sort_sender(&mut self, actor: &Actor, address: &str, kind: Kind) -> Result<Outcome> {
-        self.check(actor, Level::Triage, None)?;
         let address = address.trim().to_lowercase();
         self.write(|tx| {
+            check(tx, actor, &address)?;
             let person = find(tx, &address)?.ok_or_else(|| Error::NotFound(address.clone()))?;
             let batch = activity::Batch::new(actor, None);
             set(tx, &address, person.standing, Some(kind))?;

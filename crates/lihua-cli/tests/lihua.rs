@@ -64,14 +64,19 @@ fn mail_nobody_has_read_yet_is_not_put_away() {
     let output = home.run(&["done", &seen]);
     assert_eq!(output.status.code(), Some(1));
     assert!(String::from_utf8(output.stdout).unwrap().contains("read it again first"));
+    // Nor is it answered.
+    let output = home.run(&["reply", &seen, "--body", "Fine"]);
+    assert!(String::from_utf8(output.stderr).unwrap().contains("read it again first"));
 }
 
 #[test]
 fn an_agents_letter_waits_for_the_user() {
     let home = Home::new();
     let id = home.text(&["search", "from:leslie table manners", "--ids"]);
-    let sent = home.json(&["reply", id.trim(), "--body", "Wait for the oldest to start.", "--send"]);
+    let letter = ["--body", "Wait for the oldest to start.", "--bcc", "tom@whitfield.example"];
+    let sent = home.json(&[&["reply", id.trim(), "--send"], &letter[..]].concat());
     assert_eq!(sent["state"], "waiting");
+    assert!(home.text(&["drafts"]).contains("bcc tom@whitfield.example"), "nobody is written to unnoticed");
     let drafts = home.json(&["drafts"]);
     assert_eq!(drafts.as_array().unwrap().len(), 1, "an agent sees its own drafts only");
     assert_eq!(drafts[0]["to"][0]["address"], "leslie@grant.example");

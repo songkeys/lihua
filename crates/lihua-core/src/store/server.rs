@@ -3,7 +3,7 @@
 
 use rusqlite::{Connection, Row, params};
 
-use super::{Store, all, one, threads, to_json};
+use super::{Store, all, arrive, one, threads, to_json};
 use crate::{Place, Problem, Result, Role, mime};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -119,12 +119,19 @@ pub(super) fn want(db: &Connection, thread_id: &str, was: Place, place: Place, i
     if role == role_of(was) {
         return Ok(());
     }
+    let away = |place| matches!(place, Place::Spam | Place::Trash);
     let thrown = |line: &Line| line.at.iter().any(|r| matches!(r, Role::Spam | Role::Trash));
     // One message in the server's inbox is enough to show the conversation
-    // there. The others were put away long before, and stay where they are.
+    // there. The others were put away long before, and stay so.
     let shown = lines.iter().any(|l| l.at.contains(&Role::Inbox));
-    let newest = lines.iter().rposition(|l| !l.outgoing && !l.at.is_empty() && !thrown(l));
+    let newest = lines.iter().rposition(|l| !l.outgoing && !l.at.is_empty() && (away(was) || !thrown(l)));
     for (i, line) in lines.iter().enumerate() {
+        let shows = match inbox {
+            _ if line.at.contains(&Role::Inbox) => true,
+            [] => !shown && newest == Some(i),
+            known => known.contains(&line.id),
+        };
+        let role = if role == Role::Inbox && !shows { Role::Archive } else { role };
         let settled = line.at.is_empty()
             || match role {
                 Role::Trash => line.at.contains(&Role::Trash),
@@ -133,9 +140,8 @@ pub(super) fn want(db: &Connection, thread_id: &str, was: Place, place: Place, i
                 Role::Inbox if line.at.contains(&Role::Inbox) => true,
                 // Deleted by itself on another device, it stays deleted. With
                 // its conversation it comes back.
-                _ if thrown(line) => !line.moving && !matches!(was, Place::Spam | Place::Trash),
-                Role::Inbox if !inbox.is_empty() => !inbox.contains(&line.id),
-                Role::Inbox => shown || newest != Some(i),
+                _ if thrown(line) => !line.moving && !away(was),
+                Role::Inbox => false,
                 _ => true,
             };
         note(db, &line.id, ServerChange::Move(role), settled)?;
@@ -293,7 +299,7 @@ impl Store {
     /// Notes that a message is also at this place on the server, without
     /// downloading it again: its header needs only the fields of
     /// [`mime::IDENTITY`]. False when the store has no such message.
-    pub fn locate(&mut self, account_id: &str, header: &[u8], at: (i64, u32), seen: bool) -> Result<bool> {
+    pub fn locate(&mut self, account_id: &str, role: Role, at: (i64, u32), seen: bool, header: &[u8]) -> Result<bool> {
         let Some((id, rfc_id)) = mime::identify(account_id, header) else { return Ok(false) };
         self.write(|tx| {
             let known = one(tx, "SELECT thread_id, rfc_id <> ?2 FROM messages WHERE id = ?1", [&id, &rfc_id], |r| {
@@ -307,6 +313,9 @@ impl Store {
                     "INSERT OR IGNORE INTO refs (account_id, rfc_id, thread_id) VALUES (?1, ?2, ?3)",
                     [account_id, &rfc_id, &thread_id],
                 )?;
+            }
+            if role == Role::Sent {
+                arrive::sent(tx, &id)?;
             }
             found(tx, &id, at, seen)?;
             Ok(true)

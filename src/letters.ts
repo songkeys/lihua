@@ -13,7 +13,7 @@ import {
   TableKit,
 } from "nsh/base";
 import { t } from "nsh/i18n";
-import { complain } from "../ui/Toast";
+import { complain, toast } from "../ui/Toast";
 import { type Draft, type DraftFile, engine, type Message, type Person, type Write } from "./native";
 import {
   account,
@@ -289,8 +289,17 @@ export function answer(all: boolean, to: Message | undefined = last()) {
   replies.set([...replies(), letter(kept ?? engine.reply(to.id, all), open.thread.id)]);
 }
 
-export function forward(message: Message | undefined = conversation()?.messages.at(-1)) {
-  if (message) letters.set([...letters(), letter(engine.forward(message.id))]);
+export async function forward(message: Message | undefined = conversation()?.messages.at(-1)) {
+  if (!message) return;
+  try {
+    if (message.partial) {
+      toast(t("rest.coming"));
+      await engine.download(message.id);
+    }
+    letters.set([...letters(), letter(engine.forward(message.id))]);
+  } catch (error) {
+    complain((error as Error).message);
+  }
 }
 
 export function compose(start: Partial<Write> = {}) {

@@ -83,9 +83,11 @@ impl Session {
         Ok(thread)
     }
 
-    /// The message meant by an id: itself, or the last one others wrote in a conversation.
+    /// The message meant by an id: itself, or the last one others wrote in a
+    /// conversation, as far as that was seen.
     pub fn message(&self, id: &str) -> Result<Message> {
         let mut messages = self.messages(id)?;
+        reference(id).check(messages.len() as u32)?;
         let last = messages.iter().rposition(|m| !m.outgoing).unwrap_or(messages.len() - 1);
         Ok(messages.swap_remove(last))
     }
@@ -96,9 +98,16 @@ impl Session {
         if id.starts_with("msg_") { Ok(vec![self.store.message(id)?]) } else { self.store.messages(&thread.id) }
     }
 
-    /// Drafts this command may see: an agent only knows its own.
+    /// Drafts this command may see: an agent only knows its own, in accounts
+    /// that are open to it.
     pub fn mine(&self, drafts: Vec<Draft>) -> Vec<Draft> {
-        let mine = |draft: &Draft| self.actor == Actor::User || draft.agent.as_deref() == self.actor.agent();
+        let mine = |draft: &Draft| match self.actor.agent() {
+            None => true,
+            agent => {
+                draft.agent.as_deref() == agent
+                    && self.store.check(&self.actor, Level::Read, Some(&draft.account_id)).is_ok()
+            }
+        };
         drafts.into_iter().filter(mine).collect()
     }
 }

@@ -256,7 +256,9 @@ export const engine = {
   /** The message as its sender laid it out, as a page that can load nothing but what it is allowed. */
   original: (message: string, images: boolean) => call<string>("original", { message, images }),
 
-  act: (change: Change, threads: string[]) => call<Outcome>("act", { change, threads }),
+  /** Changes threads as they were seen: one that got a new letter since is not put away. */
+  act: (change: Change, threads: Thread[]) =>
+    call<Outcome>("act", { change, threads: threads.map((thread) => `${thread.id}.${thread.count}`) }),
   sweep: (what: "machines" | "old", account: string | null) => call<Outcome>("sweep", { what, account }),
   undo: (id: string) => call<Outcome>("undo", { id }),
   welcome: (address: string) => call<Outcome>("welcome", { address }),

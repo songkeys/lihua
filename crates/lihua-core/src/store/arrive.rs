@@ -2,7 +2,7 @@ use std::{fs, path::Path};
 
 use rusqlite::{Connection, params};
 
-use super::{Store, all, one, people, search, server, settings, threads, to_json};
+use super::{Store, all, json, one, people, search, server, settings, threads, to_json};
 use crate::{Attachment, Kind, Level, Person, Place, Result, Role, ids, mime::Incoming};
 
 /// What became of a message that came in.
@@ -33,6 +33,10 @@ impl Store {
         let id = mail.id(account_id);
         let attachments = self.keep_files(&id, mail)?;
         self.write(|tx| {
+            // Anybody can write the user's address over a letter. What comes in
+            // from outside is read like the rest.
+            let own = people::is_user(tx, &mail.from.address)?;
+            let outgoing = role == Role::Sent || own && !matches!(role, Role::Inbox | Role::Spam);
             let known = one(tx, "SELECT thread_id, partial FROM messages WHERE id = ?", [&id], |r| {
                 Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?))
             })?;
@@ -42,15 +46,12 @@ impl Store {
                         write_message(tx, &id, &thread_id, account_id, mail, &attachments, None)?;
                         threads::refresh(tx, &thread_id)?;
                     }
+                    if role == Role::Sent {
+                        sent(tx, &id)?;
+                    }
                     (thread_id, false)
                 }
                 None => {
-                    let own: bool = tx.query_row(
-                        "SELECT EXISTS (SELECT 1 FROM accounts WHERE email = ?)",
-                        [&mail.from.address],
-                        |r| r.get(0),
-                    )?;
-                    let outgoing = own || role == Role::Sent;
                     let thread_id = thread_for(tx, account_id, &id, mail)?;
                     write_message(
                         tx,
@@ -61,8 +62,13 @@ impl Store {
                         &attachments,
                         Some((!seen && !outgoing, outgoing)),
                     )?;
-                    meet(tx, role, outgoing, first_sync, mail)?;
-                    place(tx, &thread_id, role, outgoing, first_sync, mail)?;
+                    if role == Role::Sent {
+                        let recipients = mail.to.iter().chain(&mail.cc).chain(&mail.bcc);
+                        people::wrote_to(tx, recipients, mail.date)?;
+                    } else if !own && !matches!(role, Role::Spam | Role::Trash) {
+                        people::heard_from(tx, &mail.from, mail.date, first_sync)?;
+                    }
+                    place(tx, &thread_id, role, own, first_sync, mail)?;
                     (thread_id, true)
                 }
             };
@@ -81,6 +87,7 @@ impl Store {
             }
             let notify = fresh
                 && !first_sync
+                && !own
                 && state.place == Place::Inbox
                 && state.unread.contains(&id)
                 && matches!(mail.kind, Kind::Person | Kind::Code);
@@ -93,14 +100,10 @@ impl Store {
         let folder = self.files_of(message_id);
         let mut kept: Vec<Attachment> = vec![];
         for (i, file) in mail.files.iter().enumerate() {
+            // Each has a folder of its own: two may have one name.
+            let folder = folder.join(i.to_string());
             fs::create_dir_all(&folder)?;
-            // Two files of one name are told apart by their place.
-            let name = if kept.iter().any(|k| k.name == file.name) {
-                format!("{}-{}", i + 1, file.name)
-            } else {
-                file.name.clone()
-            };
-            let path = folder.join(name);
+            let path = folder.join(&file.name);
             fs::write(&path, &file.data)?;
             mark_received(&path);
             // The end of a cut message is missing, and so is the end of its last file.
@@ -255,33 +258,22 @@ fn merge(db: &Connection, into: &str, from: &str) -> Result<()> {
     Ok(())
 }
 
-fn meet(db: &Connection, role: Role, outgoing: bool, first_sync: bool, mail: &Incoming) -> Result<()> {
-    if outgoing {
-        let own: Vec<String> = all(db, "SELECT email FROM accounts", [], |r| r.get(0))?;
-        for person in mail.to.iter().chain(&mail.cc).chain(&mail.bcc).filter(|p| !own.contains(&p.address)) {
-            people::wrote_to(db, person, mail.date)?;
-        }
-    } else if !matches!(role, Role::Spam | Role::Trash) {
-        people::heard_from(db, &mail.from, mail.date)?;
-        if first_sync {
-            db.execute(
-                "UPDATE people SET standing = 'known' WHERE address = ? AND standing = 'new'",
-                [&mail.from.address],
-            )?;
-        }
-    }
-    Ok(())
+/// The message is among what the user sent. A copy of it that came in, to
+/// themselves or over a list, may have been here before.
+pub(super) fn sent(db: &Connection, message_id: &str) -> Result<()> {
+    let sent = one(
+        db,
+        "UPDATE messages SET outgoing = 1, unread = 0 WHERE id = ? AND NOT outgoing RETURNING thread_id, recipients, date",
+        [message_id],
+        |r| Ok((r.get::<_, String>("thread_id")?, json::<threads::Recipients>(r, "recipients")?, r.get("date")?)),
+    )?;
+    let Some((thread_id, people, date)) = sent else { return Ok(()) };
+    people::wrote_to(db, people.to.iter().chain(&people.cc).chain(&people.bcc), date)?;
+    threads::refresh(db, &thread_id)
 }
 
 /// Decides where a conversation goes now that `mail` is in it.
-fn place(
-    db: &Connection,
-    thread_id: &str,
-    role: Role,
-    outgoing: bool,
-    first_sync: bool,
-    mail: &Incoming,
-) -> Result<()> {
+fn place(db: &Connection, thread_id: &str, role: Role, own: bool, first_sync: bool, mail: &Incoming) -> Result<()> {
     let (place, muted, others): (Place, bool, bool) = db.query_row(
         "SELECT place, muted, EXISTS (SELECT 1 FROM messages WHERE thread_id = ?1 AND rfc_id <> ?2) FROM threads WHERE id = ?1",
         [thread_id, &mail.rfc_id],
@@ -292,12 +284,12 @@ fn place(
     // Codes and notices follow something the user did a moment ago; only
     // people and newsletters can be strangers.
     let kind = person.and_then(|p| p.kind).unwrap_or(mail.kind);
-    let stranger = standing == people::Standing::New && matches!(kind, Kind::Person | Kind::Newsletter);
+    let stranger = !own && standing == people::Standing::New && matches!(kind, Kind::Person | Kind::Newsletter);
 
     let next = match role {
-        Role::Inbox if !outgoing && (muted || standing == people::Standing::Blocked) => Place::Done,
+        Role::Inbox if muted || standing == people::Standing::Blocked => Place::Done,
         Role::Inbox if others && place == Place::Screener => Place::Screener,
-        Role::Inbox if !others && !outgoing && stranger && !first_sync && settings(db)?.screener => Place::Screener,
+        Role::Inbox if !others && stranger && !first_sync && settings(db)?.screener => Place::Screener,
         Role::Inbox => Place::Inbox,
         _ if others => return Ok(()),
         Role::Spam => Place::Spam,
@@ -316,11 +308,10 @@ fn place(
 
 /// Everyone a draft would go to that the user has never written to.
 pub(super) fn strangers<'a>(db: &Connection, recipients: impl Iterator<Item = &'a Person>) -> Result<Vec<&'a Person>> {
-    let own: Vec<String> = all(db, "SELECT email FROM accounts", [], |r| r.get(0))?;
     let mut strangers = vec![];
     for person in recipients {
         let written = people::find(db, &person.address)?.is_some_and(|p| p.sent > 0);
-        if !written && !own.contains(&person.address) {
+        if !written && !people::is_user(db, &person.address)? {
             strangers.push(person);
         }
     }
