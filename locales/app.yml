@@ -133,7 +133,7 @@ letter.second: { en: "Now it’s my turn to look after yours. Give me your mailb
 letter.closing: { en: "Yours,", zh: "　　此致\n敬礼！" }
 letter.signature: { en: Li Hua, zh: 李华 }
 letter.look: { en: Look around first, zh: 先随便看看 }
-letter.note: { en: "Your mail stays on this computer, or on a server of your own.", zh: 邮件只存在这台电脑上，或者放在你自己的服务器上。 }
+letter.note: { en: "Keep your mail on a server or on this computer only. You choose.", zh: 邮件放在服务器上，还是只放在这台电脑上，由你来选。 }
 
 history: { en: Earlier mail quoted below, zh: 引用的往来 }
 original.from: { en: "As %{name} laid it out", zh: "%{name} 的原始排版" }
@@ -317,7 +317,7 @@ agents.direct.remove.note: { en: It can no longer work with your mail on the ser
 
 devices.alone: { en: Only this computer, zh: 只有这台电脑 }
 devices.alone.note: { en: "Your mail is kept here, and comes and goes while Lihua is open", zh: 邮件放在这里，Lihua 开着的时候才收发 }
-devices.alone.how: { en: "On a server of your own, mail comes and goes with this computer off as well, and other devices can show it too. To use one, remove your accounts here, add them again, and choose the server when you are asked.", zh: 放到自己的服务器上，电脑关着也照样收发，别的设备也能看到同样的邮件。要换过去，先移除这里的账户，再重新添加，添加时选“自己的服务器上”。 }
+devices.alone.how: { en: "A server gets and sends mail even while this computer is off, and keeps all your devices in sync. To switch, remove your accounts here and add them again. You are then asked where to keep your mail.", zh: 用服务器的话，电脑关着也能收信、按时寄信，几台设备自动同步。要换过去，先移除这里的账户，再重新添加，到时会让你选邮件放在哪儿。 }
 devices.connected: { en: Connected, zh: 已连接 }
 devices.linked: { en: Linked devices, zh: 已连接的设备 }
 devices.this: { en: This computer, zh: 这台电脑 }
@@ -326,7 +326,7 @@ devices.recent: { en: Used within the last hour, zh: 一小时内用过 }
 devices.used: { en: "Last used %{ago}", zh: "%{ago}用过" }
 devices.another…: { en: Link Another Device…, zh: 连接另一台设备… }
 devices.another: { en: Link another device, zh: 连接另一台设备 }
-devices.another.how: { en: "On the other device, add an account and choose a server of your own. Paste the link there as the address, or type the address and then this code.", zh: 在另一台设备上添加账户，选“自己的服务器上”，把链接粘贴到服务器地址里；也可以输入地址，再输入这个配对码。 }
+devices.another.how: { en: "On the other device, add an account and choose the same server, then press “Use a Code…” and enter this one. With your own server you can also paste the link as its address.", zh: 在另一台设备上添加账户，选同一台服务器，再点“用配对码…”，输入这个配对码。自建服务器也可以直接把链接粘贴到服务器地址里。 }
 devices.code.note: { en: "Good for one device, until %{time}", zh: "只能用一次，%{time} 前有效" }
 devices.copyLink: { en: Copy Link, zh: 拷贝链接 }
 devices.remove: { en: Remove, zh: 移除 }
@@ -368,10 +368,14 @@ account.agents: { en: Limit for agents, zh: Agent 权限上限 }
 account.agents.note: { en: The most they may do with this account, zh: 对这个账户，最多到这一步 }
 account.agents.none: { en: No extra limit, zh: 不另设限制 }
 
-place.here: { en: On this computer, zh: 这台电脑上 }
-place.here.note: { en: "Lihua talks to your mail service directly. Mail comes and goes while Lihua is open.", zh: Lihua 直接和邮箱服务商收发，开着的时候才会收信、寄信。 }
-place.server: { en: On a server of your own, zh: 自己的服务器上 }
-place.server.note: { en: "Mail comes and goes with this computer off as well, and all your devices show the same. Whoever runs the server can read it.", zh: 电脑关着也照样收发，几台设备看到的都一样。管这台服务器的人能看到你的邮件。 }
+place.official: { en: Official server, zh: 官方服务器 }
+place.official.note: { en: "Gets and sends mail even while your computer is off, and keeps all your devices in sync.", zh: 电脑关着也能收信、按时寄信，几台设备自动同步。 }
+place.own: { en: Your own server, zh: 自建服务器 }
+place.own.note: { en: "The same as the official server, but you set it up and look after it.", zh: 功能和官方服务器一样，但要自己搭建和维护。 }
+place.here: { en: This computer only, zh: 本地 }
+place.here.note: { en: "Safer: your mail is downloaded to this computer only. But Lihua has to be open to get and send mail, and nothing syncs with other devices.", zh: 更安全，邮件只下载到这台电脑上。但要开着 Lihua 才能收信、寄信，也不能和别的设备同步。 }
+place.recommended: { en: Recommended, zh: 推荐 }
+place.soon: { en: Coming soon, zh: 即将上线 }
 
 signin.title: { en: Add an account, zh: 添加账户 }
 signin.place: { en: Where to keep your mail, zh: 邮件放在哪儿 }

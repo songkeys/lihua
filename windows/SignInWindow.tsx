@@ -4,7 +4,7 @@ import { Window } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import type { Account, Endpoint, Lihua, Server } from "../src/native";
 import { openLink } from "../src/reader";
-import { type Place, type SignInForm, signInForm } from "../src/signin";
+import { official, type Place, type SignInForm, signInForm } from "../src/signin";
 import { hostOf } from "../src/text";
 import { signingIn } from "../src/windows";
 import { Button } from "../ui/Button";
@@ -96,9 +96,7 @@ function Page(props: {
   );
 }
 
-const places: Record<Place, IconName> = { here: "laptop", server: "server" };
-
-/** Asks where the mail is to be kept, as an RSS reader does: on this computer alone, or on a server. */
+/** Asks where the mail is to be kept, as an RSS reader does: on a server, or on this computer alone. */
 function WherePage(props: { form: SignInForm }) {
   const { place, typed, working, goOn } = props.form;
   return (
@@ -106,43 +104,59 @@ function WherePage(props: { form: SignInForm }) {
       form={props.form}
       title={t("signin.place")}
       go={t("signin.continue")}
-      ready={place() === "here" || typed().trim() !== ""}
+      ready={place() !== "own" || typed().trim() !== ""}
       onGo={goOn}
     >
       <RadioGroup axis="vertical" accessibilityLabel={t("signin.place")} class="gap-2.5">
-        <Each of={Object.keys(places) as Place[]}>
-          {(one) => (
-            <Radio
-              checked={place() === one()}
-              disabled={working()}
-              onChange={() => place.set(one())}
-              class="group flex-row gap-3 rounded-[12px] border border-border bg-list px-4 py-3.5 transition-colors duration-120 hover:bg-hover checked:border-primary checked:bg-primary/5 focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <Icon name={places[one()]} class="mt-px size-[18px] group-checked:tint-primary" />
-              <View class="min-w-0 flex-1 gap-1">
-                <Text class="text-[14px] font-medium text-foreground">{t(`place.${one()}`)}</Text>
-                <Text class="text-sm text-muted-foreground">{t(`place.${one()}.note`)}</Text>
-              </View>
-            </Radio>
-          )}
-        </Each>
+        <Choice form={props.form} place="official" icon="cloud" />
+        <Choice form={props.form} place="own" icon="server" />
+        <If when={place() === "own"}>
+          <View class="pt-1 pb-3">
+            <Labeled label={t("signin.address")}>
+              <Field
+                large
+                autoFocus
+                readonly={working()}
+                label={t("signin.address")}
+                placeholder="lihua.example.com"
+                value={typed()}
+                onChange={typed.set}
+                onSubmit={goOn}
+              />
+              <Text class="mt-2 text-xs text-muted-foreground">{t("signin.address.note")}</Text>
+            </Labeled>
+          </View>
+        </If>
+        <Choice form={props.form} place="here" icon="laptop" />
       </RadioGroup>
-      <If when={place() === "server"}>
-        <Labeled label={t("signin.address")}>
-          <Field
-            large
-            autoFocus
-            readonly={working()}
-            label={t("signin.address")}
-            placeholder="lihua.example.com"
-            value={typed()}
-            onChange={typed.set}
-            onSubmit={goOn}
-          />
-          <Text class="mt-2 text-xs text-muted-foreground">{t("signin.address.note")}</Text>
-        </Labeled>
-      </If>
     </Page>
+  );
+}
+
+/** One place for the mail, and what comes with it. */
+function Choice(props: { form: SignInForm; place: Place; icon: IconName }) {
+  const { place, working } = props.form;
+  const soon = props.place === "official" && !official;
+  return (
+    <Radio
+      checked={place() === props.place}
+      disabled={soon || working()}
+      onChange={() => place.set(props.place)}
+      class={`group flex-row gap-3 rounded-[12px] border border-border bg-list px-4 py-3.5 transition-colors duration-120 hover:bg-hover checked:border-primary checked:bg-primary/5 focus-visible:ring-2 focus-visible:ring-ring ${soon ? "opacity-60" : ""}`}
+    >
+      <Icon name={props.icon} class="mt-px size-[18px] group-checked:tint-primary" />
+      <View class="min-w-0 flex-1 gap-1">
+        <View class="flex-row items-center gap-2">
+          <Text class="text-[14px] font-medium text-foreground">{t(`place.${props.place}`)}</Text>
+          <If when={props.place === "official"}>
+            <Text class="rounded-[5px] bg-primary/10 px-1.5 py-px text-xs text-primary">
+              {t(soon ? "place.soon" : "place.recommended")}
+            </Text>
+          </If>
+        </View>
+        <Text class="text-sm text-muted-foreground">{t(`place.${props.place}.note`)}</Text>
+      </View>
+    </Radio>
   );
 }
 

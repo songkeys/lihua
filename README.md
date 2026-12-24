@@ -35,6 +35,7 @@ What is missing:
 - Windows and Linux. All tests pass on both, the app's own included, but nobody has looked at its windows there yet
 - a download; for now you build it yourself
 - phones
+- the official server, for those who don't want to run their own. The app lists it as coming soon
 - moving mail you already have in Lihua to a server. For now you remove the accounts and add them again there
 - opening `mailto:` links from other apps, which [Native Shell](https://nsh.dev), the framework it is built with, does not offer yet
 
@@ -81,7 +82,7 @@ cargo install --path crates/lihua-cli
 lihua server run    # at 127.0.0.1:8420; the first time it prints an invitation
 ```
 
-It speaks plain HTTP, so put something in front of it that speaks HTTPS, such as Caddy or `tailscale serve`. Then add your first account in the app, choose "On a server of your own" and type its address. Settings › Devices links the next device.
+It speaks plain HTTP, so put something in front of it that speaks HTTPS, such as Caddy or `tailscale serve`. Then add your first account in the app, choose "Your own server" and type its address. Settings › Devices links the next device.
 
 This part is new. It has been tried with test mailboxes and on one computer, not yet over the internet.
 

@@ -9,8 +9,11 @@ import { signingIn } from "./windows";
 
 /** What the window asks for: where the mail is to be kept, a mailbox, or a code from another device. */
 export type Page = "place" | "account" | "code";
-/** Whether this computer looks after the mail itself, or a Lihua server does. */
-export type Place = "here" | "server";
+/** Where the mail is kept: on the server that we run, on one that the user runs, or on this computer alone. */
+export type Place = "official" | "own" | "here";
+
+/** The address of the server that we run. It is not up yet, and until it has one nobody can choose it. */
+export const official = null as string | null;
 
 const blank = (email: string): Server => ({
   username: email,
@@ -24,8 +27,8 @@ export function signInForm(account: Account | null) {
   /** Nobody has mail here yet, so where it is to be kept is still open. */
   const first = !account && mailbox() !== "own";
   const page = signal<Page>(first ? "place" : "account");
-  const place = signal<Place>("here");
-  /** The address of a server as the user typed it, or the link that another device gave them. */
+  const place = signal<Place>(official ? "official" : "here");
+  /** The address of their own server as the user typed it, or the link that another device gave them. */
   const typed = signal("");
   /** The server that the user comes to with their mailbox. Without one, it is added to what is here. */
   const keeper = signal<Lihua | null>(null);
@@ -86,7 +89,7 @@ export function signInForm(account: Account | null) {
         keeper.set(null);
         return show("account");
       }
-      const [server, code] = typed().trim().split("#");
+      const [server, code] = (place() === "official" ? official! : typed().trim()).split("#");
       if (!server) return;
       doing.set(code ? "linking" : "asking");
       if (code) return done(await engine.join(server, code));

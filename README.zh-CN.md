@@ -35,6 +35,7 @@ Agent 通过 `lihua` 命令使用同一份邮件。Claude Code、Codex，或任�
 - Windows 和 Linux：所有测试在这两个系统上都能通过，包括 App 自己的，只是还没有人看过窗口在那边的样子
 - 现成的安装包：目前要自己编译
 - 手机版
+- 官方服务器，给不想自己搭的人用：App 里已经列出来，标着“即将上线”
 - 把已经在 Lihua 里的邮件搬到服务器上：目前要先移除账户，再到服务器上重新添加
 - 从别的 App 里点 `mailto:` 链接打开 Lihua：写 App 用的框架 [Native Shell](https://nsh.dev) 暂时不支持
 
@@ -81,7 +82,7 @@ cargo install --path crates/lihua-cli
 lihua server run    # 监听 127.0.0.1:8420，第一次运行会打印一个邀请码
 ```
 
-它只说 HTTP，前面要放一个负责 HTTPS 的东西，比如 Caddy 或 `tailscale serve`。然后在 App 里添加第一个账户，选“自己的服务器上”，填它的地址。之后在“设置 › 设备”里连接别的设备。
+它只说 HTTP，前面要放一个负责 HTTPS 的东西，比如 Caddy 或 `tailscale serve`。然后在 App 里添加第一个账户，选“自建服务器”，填它的地址。之后在“设置 › 设备”里连接别的设备。
 
 这部分刚做好，只用测试邮箱在一台电脑上试过，还没有在公网上跑过。
 

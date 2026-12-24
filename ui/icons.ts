@@ -13,6 +13,7 @@ import chevronRight from "../assets/icons/chevron-right.svg";
 import circleAlert from "../assets/icons/circle-alert.svg";
 import circleCheck from "../assets/icons/circle-check.svg";
 import clock from "../assets/icons/clock.svg";
+import cloud from "../assets/icons/cloud.svg";
 import cloudOff from "../assets/icons/cloud-off.svg";
 import copy from "../assets/icons/copy.svg";
 import download from "../assets/icons/download.svg";
@@ -74,6 +75,7 @@ export const icons = {
   "circle-alert": circleAlert,
   "circle-check": circleCheck,
   clock,
+  cloud,
   "cloud-off": cloudOff,
   copy,
   download,

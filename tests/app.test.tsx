@@ -252,7 +252,9 @@ test("the first mailbox goes to a server, with the invitation that one asks for"
     return { problem: { kind: "uninvited", host: "mail.paperboat.example", said: null, text: "" } };
   });
   await app.press("Add Account…");
-  await app.press("text:On a server of your own");
+  const places = ["Official server", "Your own server", "This computer only"];
+  expect(app.texts().filter((text) => places.includes(text))).toEqual(places);
+  await app.press("text:Your own server");
   await app.type("label:Address of the server", "mail.paperboat.example");
   await app.press("label:Continue");
   await app.type("label:Email address", "hua@gmail.com");
@@ -275,7 +277,7 @@ test("a link from another device is all it takes", async () => {
     return { answer: engine.openSample(false) };
   });
   await app.press("Add Account…");
-  await app.press("text:On a server of your own");
+  await app.press("text:Your own server");
   await app.type("label:Address of the server", `${paperboat}#ABCDE-FGHJK`);
   await app.press("label:Continue");
   await app.waitFor("text:Come to Beijing");
