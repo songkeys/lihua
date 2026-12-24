@@ -22,7 +22,7 @@ The name: for decades every Chinese student has written letters for a boy called
 - **Letters that read well.** All mail is set in the same type at a comfortable width. The sender's own layout is one click away; it runs no scripts, and loads pictures from the internet only when you ask.
 - **Writing** with formatting and attachments, now or on Friday at three, and a few seconds to take a sent letter back. An answer leaves from the address its letter came to.
 - **Search** through everything: `from:lin has:file newer_than:30d`.
-- **Keys** for all of it, and ⌘K for what you don't use every day.
+- **Keys** for all of it, and ⌘K for what you don't use every day. On a touchpad, two fingers push a letter aside: to the right and it's done, to the left and it comes back later.
 - English and Chinese, light and dark.
 
 ## Status

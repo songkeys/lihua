@@ -397,13 +397,14 @@ function Command(props: { label: string; command: string }) {
   );
 }
 
-const shortcuts: [string, TranslationKey][][] = [
+/** What a key does, and the way to do it on a touchpad. */
+const shortcuts: [string, TranslationKey, TranslationKey?][][] = [
   [
     ["j", "keys.next"],
     ["k", "keys.previous"],
     ["space", "keys.on"],
-    ["e", "act.done"],
-    ["h", "act.later"],
+    ["e", "act.done", "keys.right"],
+    ["h", "act.later", "keys.left"],
     ["z", "undo"],
     ["p", "act.pin"],
     ["u", "act.unread"],
@@ -438,6 +439,9 @@ const Shortcuts = () => (
           {(entry) => (
             <View class="h-9 flex-row items-center border-t border-border first:border-t-0">
               <Text class="flex-1 text-sm text-foreground">{t(entry()[1])}</Text>
+              <If when={entry()[2]}>
+                <Text class="mr-2.5 text-xs text-faint">{t(entry()[2]!)}</Text>
+              </If>
               <Key shortcut={entry()[0]} />
             </View>
           )}

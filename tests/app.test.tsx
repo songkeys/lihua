@@ -36,6 +36,22 @@ test("several letters are filed in one go, and taken back in one", async () => {
   expect(done()).toBe(filed - 3);
 });
 
+test("two fingers push a letter aside, and it goes once it is far enough", async () => {
+  const app = await start();
+  const letter = "text:Table manners (urgent) >> nth=0";
+  await app.wheel(letter, { x: -40 });
+  await app.wait(500);
+  expect(placeOf("Table manners (urgent)")).toBe("inbox");
+  await app.wheel(letter, { x: -100 });
+  await app.wait(500);
+  expect(placeOf("Table manners (urgent)")).toBe("done");
+  await app.keyboard.press("z");
+  await app.wheel(letter, { x: 100 });
+  await app.wait(500);
+  await app.press("text:Tomorrow");
+  expect(placeOf("Table manners (urgent)")).toBe("later");
+});
+
 test("the list's keys rest while a reply is written", async () => {
   const app = await start();
   await app.press("text:Table manners (urgent) >> nth=0");
