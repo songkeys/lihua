@@ -992,10 +992,12 @@ fn is_within(node: &NodeRef, limit: f32) -> bool {
     within("width") || within("height")
 }
 
+/// Whether an element holds a signature or, in Apple's mail, is the line above one.
 fn is_signature(node: &NodeRef) -> bool {
     const CLASSES: [&str; 4] = ["gmail_signature", "moz-signature", "protonmail_signature_block", "lihua_signature"];
-    CLASSES.iter().any(|class| node.has_class(class))
-        || matches!(node.id_attr().as_deref(), Some("Signature" | "ms-outlook-mobile-signature"))
+    const IDS: [&str; 4] =
+        ["Signature", "ms-outlook-mobile-signature", "AppleMailSignature", "lineBreakAtBeginningOfSignature"];
+    CLASSES.iter().any(|class| node.has_class(class)) || node.id_attr().is_some_and(|id| IDS.contains(&&*id))
 }
 
 /// Whether an element holds what a letter quotes, going by the marks that mail
@@ -1595,6 +1597,7 @@ mod tests {
             "<br><span>--&nbsp;</span><br><div class=gmail_signature>Mei</div>",
             "<pre class='moz-signature'>-- \nMei</pre>",
             "<div id=Signature>Mei</div>",
+            "<br id=lineBreakAtBeginningOfSignature><div dir=ltr>Mei</div>",
         ] {
             let page = Document::from_html(&format!("<div>Bye</div>{signature}")).fold("");
             assert_eq!((page.html().as_str(), page.snippet().as_str()), (signed, "Bye"));
