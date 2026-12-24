@@ -44,7 +44,7 @@ export function Select<T extends string>(props: {
       )}
       trigger={
         <View
-          class={`h-7 flex-row items-center gap-1.5 rounded-[8px] pr-1.5 pl-2.5 transition-colors duration-120 hover:bg-hover active:bg-press ${props.quiet ? "" : "border border-input bg-card"} ${props.disabled ? "opacity-40" : ""}`}
+          class={`h-7 flex-row items-center gap-1.5 rounded-[8px] pr-1.5 pl-2.5 transition-colors duration-120 hover:bg-hover active:bg-press focus-visible:ring-2 focus-visible:ring-ring ${props.quiet ? "" : "border border-input bg-card"} ${props.disabled ? "opacity-40" : ""}`}
         >
           {dot(current()?.dot)}
           <Text class="text-sm text-foreground">{current()?.title ?? ""}</Text>

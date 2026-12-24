@@ -4,7 +4,7 @@ import { effect, Notifications } from "nsh";
 import { Window } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { copyCode } from "./files";
-import { mailbox, onHappened, reveal, unread } from "./mail";
+import { conversation, mailbox, onHappened, reveal, unread } from "./mail";
 import { engine } from "./native";
 import { mainOpen, showMain } from "./windows";
 
@@ -12,7 +12,15 @@ export function alerts() {
   effect(() => {
     if (mailbox() === "own") void Notifications.requestPermission();
   });
-  effect(() => void Notifications.setBadge(unread()));
+  // What was read is no news any more, here or on another device.
+  effect(() => {
+    void Notifications.setBadge(unread());
+    if (!unread()) void Notifications.closeAll();
+  });
+  effect(() => {
+    const open = conversation()?.thread;
+    if (open && !open.unread) void Notifications.close(open.id);
+  });
 
   onHappened((event) => {
     // Someone looking at the inbox sees it come in.
