@@ -75,16 +75,23 @@ pub(super) fn heard_from(db: &Connection, person: &Person, date: i64, known: boo
     Ok(())
 }
 
-/// The user wrote to these people, which lets them in.
-pub(super) fn wrote_to<'a>(db: &Connection, people: impl Iterator<Item = &'a Person>, date: i64) -> Result<()> {
+/// The user wrote to these people from an account, which lets them in.
+pub(super) fn wrote_to<'a>(
+    db: &Connection,
+    account_id: &str,
+    people: impl Iterator<Item = &'a Person>,
+    date: i64,
+) -> Result<()> {
     let mut wrote = db.prepare_cached(
         "INSERT INTO people (address, name, sent, last_at, standing) SELECT ?1, ?2, 1, ?3, 'known'
            WHERE NOT EXISTS (SELECT 1 FROM own WHERE address = ?1)
          ON CONFLICT DO UPDATE SET sent = sent + 1, last_at = max(last_at, ?3), name = iif(name = '', ?2, name),
            standing = iif(standing = 'new', 'known', standing)",
     )?;
+    let mut from_there = db.prepare_cached("INSERT OR IGNORE INTO written_to (account_id, address) VALUES (?1, ?2)")?;
     for person in people {
         wrote.execute(params![person.address, person.name, date])?;
+        from_there.execute([account_id, &person.address])?;
     }
     Ok(())
 }

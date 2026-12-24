@@ -64,7 +64,7 @@ After that, ask it what needs you today, or to tell Tom that Thursday works. Wha
 | Read | read and search |
 | Read and sort | also file mail and leave mailing lists |
 | Read, sort and draft | also write letters, which wait for your word |
-| Send as well | also send by themselves to people you have written to before |
+| Send as well | also send by themselves to people you have written to from the same account |
 
 Read, sort and draft is where it starts. Each account can have a lower level of its own, and one switch turns all agents off.
 

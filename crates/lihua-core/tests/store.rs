@@ -397,6 +397,29 @@ fn an_agent_asks_before_it_sends() {
 }
 
 #[test]
+fn an_agent_writes_only_to_whom_the_account_knows() {
+    let mut mail = mail();
+    mail.store.meet("claude-code").unwrap();
+    mail.store.set_agent_level("claude-code", Level::Send).unwrap();
+    let raw = b"From: hua@lihua.example\r\nTo: doctor@clinic.example\r\nMessage-ID: <1>\r\n\r\nThank you\r\n";
+    let sent = mime::read(raw, mail.clock, false).unwrap();
+    mail.store.arrive(&mail.account, Role::Sent, None, true, true, &sent).unwrap();
+    let work = mail.store.add_account("hua@work.example", "Li Hua", "Work", None).unwrap().id;
+    let from = |account_id: &str, from: &str| Write {
+        account_id: account_id.into(),
+        from: from.into(),
+        ..mail.letter("doctor@clinic.example")
+    };
+    let letters = [from(&mail.account, "hua@lihua.example"), from(&work, "hua@work.example")];
+    let [at_home, at_work] = letters.map(|letter| {
+        let draft = mail.store.write_draft(&agent(), None, &letter).unwrap().id;
+        mail.store.send_draft(&agent(), &draft, None, None, None).unwrap()
+    });
+    assert!(matches!(at_home, Sending::Queued { .. }), "{at_home:?}");
+    assert!(matches!(at_work, Sending::Waiting { .. }), "the user never wrote to them from work");
+}
+
+#[test]
 fn the_user_sends_what_they_have_seen() {
     let mut mail = mail();
     let draft = mail.draft(&agent(), "tom@pens.example");

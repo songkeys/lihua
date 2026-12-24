@@ -149,7 +149,7 @@ fn may(level: Level) -> &'static str {
         }
         Level::Draft => "You may read, sort and write mail. What you want to send goes to the user, who decides.",
         Level::Send => {
-            "You may read, sort, write and send mail. Letters to people the user has never written to go to the user first."
+            "You may read, sort, write and send mail. Letters to people the user has never written to from the same account go to the user first."
         }
     }
 }

@@ -144,6 +144,14 @@ CREATE TABLE people (
   kind TEXT
 ) STRICT, WITHOUT ROWID;
 
+-- Whom the user has written to from each account. That is whom an agent may
+-- write to from there without asking.
+CREATE TABLE written_to (
+  account_id TEXT NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  address TEXT NOT NULL,
+  PRIMARY KEY (account_id, address)
+) STRICT, WITHOUT ROWID;
+
 CREATE TABLE drafts (
   id TEXT PRIMARY KEY,
   account_id TEXT NOT NULL REFERENCES accounts ON DELETE CASCADE,

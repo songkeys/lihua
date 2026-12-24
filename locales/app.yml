@@ -275,7 +275,7 @@ level.off.note: { en: They cannot open your mail, zh: 完全不能访问邮件 }
 level.read.note: { en: They can read and search, zh: 能看、能搜，不能改动 }
 level.triage.note: { en: "They can also file mail, which you can undo, and unsubscribe from lists", zh: 还能处理、推迟邮件（都可以撤销），以及退订 }
 level.draft.note: { en: They can also write letters. Only you can send them, zh: 还能起草信件，但不经你点头不会寄出 }
-level.send.note: { en: They can also send to people you have written to before, zh: 还能直接给你写过信的人发信 }
+level.send.note: { en: They can also send to people you have written to from the same account, zh: 还能直接发信，前提是你用同一个邮箱给对方写过信 }
 
 agents.on: { en: Let agents work with this mail, zh: 允许 Agent 使用这个邮箱 }
 agents.on.note: { en: "Through the lihua command, on this computer only", zh: 只在这台电脑上，通过 lihua 命令 }

@@ -64,7 +64,7 @@ impl Store {
                     )?;
                     if role == Role::Sent {
                         let recipients = mail.to.iter().chain(&mail.cc).chain(&mail.bcc);
-                        people::wrote_to(tx, recipients, mail.date)?;
+                        people::wrote_to(tx, account_id, recipients, mail.date)?;
                     } else if !own && !matches!(role, Role::Spam | Role::Trash) {
                         people::heard_from(tx, &mail.from, mail.date, first_sync)?;
                     }
@@ -263,12 +263,16 @@ fn merge(db: &Connection, into: &str, from: &str) -> Result<()> {
 pub(super) fn sent(db: &Connection, message_id: &str) -> Result<()> {
     let sent = one(
         db,
-        "UPDATE messages SET outgoing = 1, unread = 0 WHERE id = ? AND NOT outgoing RETURNING thread_id, recipients, date",
+        "UPDATE messages SET outgoing = 1, unread = 0 WHERE id = ? AND NOT outgoing
+         RETURNING thread_id, account_id, recipients, date",
         [message_id],
-        |r| Ok((r.get::<_, String>("thread_id")?, json::<threads::Recipients>(r, "recipients")?, r.get("date")?)),
+        |r| {
+            let recipients: threads::Recipients = json(r, "recipients")?;
+            Ok((r.get::<_, String>("thread_id")?, r.get::<_, String>("account_id")?, recipients, r.get("date")?))
+        },
     )?;
-    let Some((thread_id, people, date)) = sent else { return Ok(()) };
-    people::wrote_to(db, people.to.iter().chain(&people.cc).chain(&people.bcc), date)?;
+    let Some((thread_id, account_id, people, date)) = sent else { return Ok(()) };
+    people::wrote_to(db, &account_id, people.to.iter().chain(&people.cc).chain(&people.bcc), date)?;
     threads::refresh(db, &thread_id)
 }
 
@@ -306,16 +310,21 @@ fn place(db: &Connection, thread_id: &str, role: Role, own: bool, first_sync: bo
     Ok(())
 }
 
-/// Everyone a draft would go to that the user has never written to.
-pub(super) fn strangers<'a>(db: &Connection, recipients: impl Iterator<Item = &'a Person>) -> Result<Vec<&'a Person>> {
-    let mut strangers = vec![];
+/// The first of `recipients` the user has never written to from this account.
+/// Having written to them from another one does not count: that one may be
+/// closed to the agent.
+pub(super) fn stranger<'a>(
+    db: &Connection,
+    account_id: &str,
+    recipients: impl Iterator<Item = &'a Person>,
+) -> Result<Option<&'a Person>> {
+    let mut written = db.prepare_cached("SELECT 1 FROM written_to WHERE account_id = ? AND address = ?")?;
     for person in recipients {
-        let written = people::find(db, &person.address)?.is_some_and(|p| p.sent > 0);
-        if !written && !people::is_user(db, &person.address)? {
-            strangers.push(person);
+        if !written.exists([account_id, &person.address])? && !people::is_user(db, &person.address)? {
+            return Ok(Some(person));
         }
     }
-    Ok(strangers)
+    Ok(None)
 }
 
 /// The level an agent has in an account, for what it may do without asking.

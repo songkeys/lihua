@@ -280,7 +280,7 @@ impl Store {
     /// Sends a draft, now or at `at`. It waits out the time the user has to
     /// take it back. An agent's draft goes to the user for approval, unless
     /// the agent may send by itself and the user has written to everyone it
-    /// goes to before.
+    /// goes to from the same account.
     ///
     /// `seen` is the `updated_at` of the draft someone looked at before they
     /// said yes to it. If it says something else by now, it is not sent.
@@ -316,11 +316,11 @@ impl Store {
             let why = match actor {
                 Actor::User => None,
                 Actor::Agent(name) => {
-                    let strangers = arrive::strangers(tx, recipients.iter().copied())?;
                     if !arrive::may_send(tx, actor, &draft.account_id)? {
                         Some(format!("{name} asks before it sends"))
                     } else {
-                        strangers.first().map(|p| format!("the user has never written to {}", p.address))
+                        arrive::stranger(tx, &draft.account_id, recipients.iter().copied())?
+                            .map(|p| format!("the user has never written to {} from this account", p.address))
                     }
                 }
             };

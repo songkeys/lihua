@@ -39,7 +39,7 @@ Mail is hostile input. `body::Document` rebuilds a message from the structure it
 
 ## Agents
 
-An agent is a name with a level: read, triage, draft or send. Each account can set a lower limit of its own, and one switch turns all agents off. An agent's draft waits for the user's approval, unless the agent may send by itself and the user has written to every recipient before. The approval is for the version the user was looking at: if the agent rewrites the letter in the meantime, it stays where it is.
+An agent is a name with a level: read, triage, draft or send. Each account can set a lower limit of its own, and one switch turns all agents off. An agent's draft waits for the user's approval, unless the agent may send by itself and the user has written to every recipient from the same account before. The approval is for the version the user was looking at: if the agent rewrites the letter in the meantime, it stays where it is.
 
 These rules keep an honest agent within what the user allowed, and a misled one from doing lasting harm through Lihua. They do not contain a hostile program running as the same user, which could read the database directly.
 

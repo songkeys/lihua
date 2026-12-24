@@ -103,7 +103,8 @@ named! {
         Triage = "triage",
         /// Write drafts and ask for them to be sent.
         Draft = "draft",
-        /// Send without asking, to people the user has written to.
+        /// Send without asking, to people the user has written to from the same
+        /// account.
         Send = "send",
     }
 }
