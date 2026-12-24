@@ -12,7 +12,7 @@ import { Postmark } from "./Postmark";
 export function Welcome() {
   return (
     <View class="flex-1 items-center justify-center bg-glass" desktop={{ windowDrag: true }}>
-      <View class="w-[560px] rounded-[6px] bg-background px-14 pt-12 pb-12 shadow-2xl ring-1 ring-border">
+      <View class="w-[560px] rounded-[6px] bg-card px-14 pt-12 pb-12 shadow-2xl ring-1 ring-border">
         <View class="absolute top-9 right-10">
           <BrandStamp />
           <Postmark
