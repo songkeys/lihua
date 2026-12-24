@@ -380,7 +380,10 @@ fn answer(store: &mut Store, call: Call) -> Answer {
         Call::SetSettings { settings } => json(store.set_settings(&settings)),
         Call::UpdateAccount { account } => json(store.update_account(&account)),
         Call::RemoveAccount { id } => {
-            secrets::delete(&id).map_err(text)?;
+            // One without a server, as in the sample, has no password.
+            if store.account(&id).map_err(text)?.server.is_some() {
+                secrets::delete(&id).map_err(text)?;
+            }
             json(store.remove_account(&id))
         }
         Call::SaveFile { id, to } => json(save_file(store, &id, &to)),
