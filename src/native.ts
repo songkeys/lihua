@@ -271,7 +271,8 @@ export const engine = {
   reply: (message: string, all: boolean) => call<Write>("reply", { message, all }),
   forward: (message: string) => call<Write>("forward", { message }),
   write: (id: string | null, write: Write) => call<Draft>("write", { id, write }),
-  send: (id: string, at: number | null) => call<Sending>("send", { id, at }),
+  /** Sends a draft as it was seen: one that says something else since stays. */
+  send: ({ id, updatedAt }: Draft, at: number | null) => call<Sending>("send", { id, seen: updatedAt, at }),
   decline: (id: string, feedback: string) => call<Draft>("decline", { id, feedback }),
   unsend: (id: string) => call<Draft>("unsend", { id }),
   discard: (id: string) => call<null>("discard", { id }),

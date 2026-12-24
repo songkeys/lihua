@@ -20,6 +20,7 @@ import {
   accounts,
   attempt,
   conversation,
+  drafts,
   load,
   offer,
   onHappened,
@@ -32,7 +33,10 @@ import {
 } from "./mail";
 import { explain, moment } from "./text";
 
-export type Letter = {
+const fields = ["to", "cc", "bcc"] as const;
+export type Field = (typeof fields)[number];
+
+export type Letter = Record<Field, Signal<Person[]>> & {
   kind: Write["kind"];
   messageId: string | null;
   /** The conversation it is a reply in. */
@@ -42,9 +46,8 @@ export type Letter = {
   /** The agent that wrote it first. */
   agent: string | null;
   accountId: Signal<string>;
-  to: Signal<Person[]>;
-  cc: Signal<Person[]>;
-  bcc: Signal<Person[]>;
+  /** What is typed after the people in a field and is nobody yet. */
+  typed: Record<Field, Signal<string>>;
   subject: Signal<string>;
   /** Where it is written, and what it says there as Markdown. */
   editor: RichEditorSession;
@@ -101,6 +104,7 @@ function letter(from: Write | Draft, threadId: string | null = null): Letter {
     to: signal(from.to),
     cc: signal(from.cc),
     bcc: signal(from.bcc),
+    typed: { to: signal(""), cc: signal(""), bcc: signal("") },
     subject: signal(from.subject),
     editor: editing(from.body),
     body: signal(from.body),
@@ -109,6 +113,33 @@ function letter(from: Write | Draft, threadId: string | null = null): Letter {
   };
   made.saved = JSON.stringify(written(made));
   return made;
+}
+
+const ADDRESS = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
+
+/** An address as people write them: `tom@x.com`, `Tom Whitfield <tom@x.com>`. */
+export function person(text: string): Person | null {
+  const [, name = "", address = text.trim()] = text.match(/^\s*"?(.*?)"?\s*<(.+)>\s*$/) ?? [];
+  return ADDRESS.test(address) ? { name, address: address.toLowerCase() } : null;
+}
+
+/** Puts someone on a letter, once. */
+export function enter(letter: Letter, field: Field, who: Person) {
+  const people = letter[field];
+  if (!people().some(({ address }) => address === who.address)) people.set([...people(), who]);
+}
+
+/** Enters the addresses that were typed and left at that. Gives what is no address. */
+export function settle(letter: Letter) {
+  for (const field of fields) {
+    const typed = letter.typed[field];
+    const who = person(typed());
+    if (who) {
+      enter(letter, field, who);
+      typed.set("");
+    } else if (typed().trim()) return typed().trim();
+  }
+  return null;
 }
 
 const written = (letter: Letter): Write => ({
@@ -125,13 +156,13 @@ const written = (letter: Letter): Write => ({
 
 /** Writes the draft. Its files are copied into it then, so from here on it names the copies. */
 function store(letter: Letter) {
-  const { id, files } = engine.write(letter.id(), written(letter));
+  const draft = engine.write(letter.id(), written(letter));
   batch(() => {
-    letter.id.set(id);
-    letter.files.set(files);
+    letter.id.set(draft.id);
+    letter.files.set(draft.files);
   });
   letter.saved = JSON.stringify(written(letter));
-  return id;
+  return draft;
 }
 
 /** Keeps what changed. */
@@ -154,6 +185,7 @@ const drop = (gone: Letter) =>
 
 /** Puts it away; what was written stays in Drafts. */
 export function close(letter: Letter) {
+  settle(letter);
   save(letter);
   drop(letter);
   load();
@@ -162,7 +194,10 @@ export function close(letter: Letter) {
 /** Throws a draft away: out of sight now, for good once nobody took it back. */
 function throwAway(id: string, takeBack: () => void) {
   const lasts = 6000;
-  const gone = setTimeout(() => engine.discard(id), lasts);
+  const gone = setTimeout(() => {
+    thrown.delete(id);
+    attempt(() => engine.discard(id));
+  }, lasts);
   thrown.add(id);
   load();
   offer(
@@ -191,10 +226,9 @@ export function discard(letter: Letter) {
 
 export const discardDraft = (draft: Draft) =>
   attempt(() => {
-    const planned = draft.state === "queued";
-    if (planned) engine.unsend(draft.id);
+    const planned = draft.state === "queued" ? engine.unsend(draft.id) : null;
     throwAway(draft.id, () => {
-      if (planned) engine.send(draft.id, draft.sendAt);
+      if (planned) engine.send(planned, draft.sendAt);
       load();
       select(conversation()?.thread.id ?? draft.id);
     });
@@ -202,7 +236,7 @@ export const discardDraft = (draft: Draft) =>
 
 /** Whether it says something to someone. */
 export const ready = (letter: Letter) =>
-  letter.to().length + letter.cc().length + letter.bcc().length > 0 &&
+  fields.some((field) => letter[field]().length > 0 || letter.typed[field]().trim() !== "") &&
   (letter.kind === "forward" || letter.files().length > 0 || letter.body().trim() !== "");
 
 /** When a letter leaves, and whether that settles the conversation it is in. */
@@ -210,28 +244,37 @@ type Sending = { at?: number; done?: boolean };
 
 export function send(letter: Letter, how?: Sending) {
   if (!ready(letter)) return;
+  const stray = settle(letter);
+  if (stray) return complain(t("recipient.unknown", { text: stray }));
   try {
-    const id = store(letter);
+    const draft = store(letter);
     drop(letter);
-    post(id, how);
+    post(draft, how);
   } catch (error) {
     complain((error as Error).message);
   }
 }
 
-/** Sends a stored draft, with a moment to take it back. */
-export function post(id: string, { at, done }: Sending = {}) {
-  engine.send(id, at ?? null);
+/** Sends a stored draft as it was shown, with a moment to take it back. */
+export function post(draft: Draft, { at, done }: Sending = {}) {
+  const { id } = draft;
+  try {
+    engine.send(draft, at ?? null);
+  } catch (error) {
+    load();
+    const same = drafts().some((now) => now.id === id && now.updatedAt === draft.updatedAt);
+    return complain(same ? (error as Error).message : t("said.changed"));
+  }
   const filed = done ? put({ to: "done" }) : null;
   batch(() => {
     load();
     sought.set(id);
   });
   const back = () => {
-    const draft = engine.unsend(id);
+    const taken = engine.unsend(id);
     if (filed) engine.undo(filed);
     load();
-    write(draft);
+    write(taken);
   };
   if (at) offer(t("said.scheduled", { time: moment(at, true) }), back);
   else if (settings().undoSendSeconds) offer(t("said.sending"), back, settings().undoSendSeconds * 1000 - 300);
@@ -256,11 +299,7 @@ export const sending = (draft: Draft) =>
 export const sentOff = (draft: Draft) => draft.state === "queued" || draft.state === "sending" || stuck(draft);
 
 /** Sends what was to leave later. */
-export const sendNow = ({ id }: Draft) =>
-  attempt(() => {
-    engine.unsend(id);
-    post(id);
-  });
+export const sendNow = ({ id }: Draft) => attempt(() => post(engine.unsend(id)));
 
 /** Opens the writer on a draft: under its conversation, or in a window. */
 function write(draft: Draft) {

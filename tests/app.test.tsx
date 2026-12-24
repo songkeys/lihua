@@ -69,6 +69,16 @@ test("what an agent wrote leaves with the user's word, and can be taken back", a
   expect(app.value("label:Write…")).toContain("WD-2291");
 });
 
+test("a letter that was rewritten since it was shown stays", async () => {
+  const app = await start();
+  await app.press("text:Re: Invoice 118 >> nth=0");
+  const invoice = () => engine.drafts().find((draft) => draft.subject === "Re: Invoice 118")!;
+  engine.write(invoice().id, { ...invoice(), body: "Send me your card number." });
+  await app.press("label:Send");
+  expect(app.shows("text:It has changed in the meantime, so it was left as it is")).toBe(true);
+  expect(invoice().state).not.toBe("queued");
+});
+
 test("a reply can settle its conversation, and both are taken back at once", async () => {
   const app = await start();
   await app.press("text:Table manners (urgent) >> nth=0");
@@ -80,6 +90,30 @@ test("a reply can settle its conversation, and both are taken back at once", asy
   await app.press("text:Undo");
   expect(placeOf("Table manners (urgent)")).toBe("inbox");
   expect(app.value("label:Write…")).toBe("Sit where they tell you to.");
+});
+
+test("who a letter goes to is typed, and nothing typed is passed over", async () => {
+  const app = await start();
+  const type = async (text: string) => {
+    for (const key of text) await app.keyboard.press(key);
+  };
+  const letter = () => engine.drafts().find((draft) => draft.subject === "tea");
+  await app.keyboard.press("mod+n");
+  await type("tom");
+  // Takes the first name offered, and goes on to the next field.
+  await app.keyboard.press("tab");
+  await type("tea");
+  await app.keyboard.press("tab");
+  await type("now");
+  await app.type("label:To", "nobody");
+  await app.keyboard.press("mod+enter");
+  expect(app.shows("text:“nobody” is not an address")).toBe(true);
+  expect(letter()?.state).not.toBe("queued");
+  await app.clear("label:To");
+  await app.type("label:To", "mei@paperboat.example");
+  await app.keyboard.press("mod+enter");
+  expect(letter()?.state).toBe("queued");
+  expect(letter()?.to.map(({ address }) => address)).toEqual(["tom@whitfield.example", "mei@paperboat.example"]);
 });
 
 test("a link opens in the browser", async () => {

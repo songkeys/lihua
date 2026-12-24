@@ -139,6 +139,7 @@ compose.to: { en: To, zh: 收件人 }
 compose.cc: { en: Cc, zh: 抄送 }
 compose.bcc: { en: Bcc, zh: 密送 }
 compose.copies: { en: Cc/Bcc, zh: 抄送/密送 }
+compose.copies.tip: { en: Send copies, zh: 添加抄送和密送 }
 compose.subject: { en: Subject, zh: 主题 }
 compose.body: { en: Write…, zh: 写点什么… }
 format.bold: { en: Bold, zh: 粗体 }
@@ -155,6 +156,7 @@ compose.attach: { en: Attach files…, zh: 添加附件… }
 compose.window: { en: Open in a window, zh: 在新窗口中写 }
 compose.discard: { en: Discard, zh: 丢弃 }
 recipient.remove: { en: Press to remove, zh: 点按移除 }
+recipient.unknown: { en: "“%{text}” is not an address", zh: "“%{text}”不是邮箱地址" }
 file.remove: { en: "Remove %{name}", zh: "移除 %{name}" }
 
 draft: { en: Draft, zh: 草稿 }

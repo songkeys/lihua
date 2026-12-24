@@ -43,7 +43,7 @@ export function DraftCard(props: { draft: Draft }) {
           />
           <DraftFiles files={draft().files} class="border-agent-line" />
           <View class="mt-1 flex-row items-center gap-2">
-            <SendButtons answers keys={!reply()} onSend={(done) => post(draft().id, { done })} />
+            <SendButtons answers keys={!reply()} onSend={(done) => post(draft(), { done })} />
             <Button label={t("draft.edit")} onPress={() => edit(draft())} />
             <View class="flex-1" />
             <Button kind="quiet" label={t("draft.decline")} onPress={() => decline(draft())} />

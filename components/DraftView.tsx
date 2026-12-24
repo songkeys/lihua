@@ -62,7 +62,7 @@ export function DraftView(props: { draft: Draft; first?: boolean }) {
       <If when={!sending(draft())}>
         <View class="mt-4 flex-row items-center gap-2">
           <If when={stuck(draft())}>
-            <Button kind="primary" icon="arrow-up" label={t("draft.again")} onPress={() => post(draft().id)} />
+            <Button kind="primary" icon="arrow-up" label={t("draft.again")} onPress={() => post(draft())} />
           </If>
           <If when={draft().state === "queued"}>
             <Button icon="arrow-up" label={t("draft.now")} onPress={() => sendNow(draft())} />

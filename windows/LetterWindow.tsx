@@ -12,6 +12,7 @@ import type { Asking } from "../src/later";
 import { close, type Letter, letters, send } from "../src/letters";
 import { accounts } from "../src/mail";
 import { Select } from "../ui/Select";
+import { Tip } from "../ui/Tip";
 import { Toaster } from "../ui/Toast";
 
 let opened = 0;
@@ -40,8 +41,10 @@ function Paper(props: { letter: Letter }) {
   const { letter } = props;
   const asking = signal<Asking | null>(null);
   const copies = signal(letter.cc().length + letter.bcc().length > 0);
+  const asked = !copies();
   keepSaved(letter);
   keymap.bind("mod+enter", () => send(letter), { when: "always", overFocused: true });
+  keymap.bind("mod+shift+c", () => copies.set(true), { when: "always", overFocused: true });
   return (
     <View class="flex-1 bg-background" onFileDrop={(e) => void attachDropped(letter.files, e)}>
       <View class="h-11 shrink-0 flex-row items-center justify-end pr-2.5 pl-24" desktop={{ windowDrag: true }}>
@@ -58,24 +61,28 @@ function Paper(props: { letter: Letter }) {
       <View class="shrink-0 px-6">
         <View class="flex-row items-start border-b border-border">
           <View class="flex-1">
-            <Recipients label={t("compose.to")} people={letter.to} autoFocus={letter.to().length === 0} />
+            <Recipients letter={letter} field="to" label={t("compose.to")} autoFocus={letter.to().length === 0} />
           </View>
           <If when={!copies()}>
-            <Text
-              class="text-sm/[40px] text-faint hover:text-foreground"
+            {/* Tab goes from the people to the subject. */}
+            <View
+              class="group"
               role="button"
+              focusable={false}
+              accessibilityLabel={t("compose.copies")}
+              tooltip={<Tip label={t("compose.copies.tip")} shortcut="mod+shift+c" />}
               onPress={() => copies.set(true)}
             >
-              {t("compose.copies")}
-            </Text>
+              <Text class="text-sm/[40px] text-faint group-hover:text-foreground">{t("compose.copies")}</Text>
+            </View>
           </If>
         </View>
         <If when={copies()}>
           <View class="border-b border-border">
-            <Recipients label={t("compose.cc")} people={letter.cc} />
+            <Recipients letter={letter} field="cc" label={t("compose.cc")} autoFocus={asked} />
           </View>
           <View class="border-b border-border">
-            <Recipients label={t("compose.bcc")} people={letter.bcc} />
+            <Recipients letter={letter} field="bcc" label={t("compose.bcc")} />
           </View>
         </If>
         <Input

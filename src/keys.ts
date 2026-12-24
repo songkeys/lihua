@@ -12,7 +12,7 @@ function approve(done: boolean) {
   if (letter) return send(letter, { done });
   const shown = mail.conversation()?.drafts ?? mail.drafts().filter((d) => d.id === mail.selected());
   const draft = shown.find((d) => d.state === "waiting");
-  if (draft) post(draft.id, { done });
+  if (draft) post(draft, { done });
 }
 
 /** Opens what the keys stopped at, where that takes more than stopping. */
