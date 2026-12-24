@@ -34,9 +34,11 @@ export const lettering = {
   image: "overflow-hidden rounded-[10px]",
   tableGrid: "overflow-hidden rounded-[8px] border-border",
   tableCell: "border-border px-3 py-2 text-sm",
-  // The engine keeps no colors: this is small print.
+  // The engine keeps no colors: this is small print, and the next is a block of it.
   textStyle: "text-xs text-faint",
+  custom: "text-xs/[18px] text-faint",
 };
+const asides = [{ name: "aside", tag: "aside" }];
 
 const mine = ({ address }: Person) =>
   accounts().some(({ email, aliases }) => [email, ...aliases].includes(address.toLowerCase()));
@@ -110,6 +112,7 @@ export function MessageView(props: { message: Message; first: boolean; open: boo
           <If when={message().html} else={<Blank message={message()} />}>
             <TextView
               html={message().html}
+              extensions={asides}
               classes={lettering}
               selectable
               onLinkPress={(e) => openLink(e.url)}
@@ -134,6 +137,7 @@ export function MessageView(props: { message: Message; first: boolean; open: boo
             <If when={history()}>
               <TextView
                 html={message().history}
+                extensions={asides}
                 classes={{ ...lettering, root: "gap-[13px] text-base text-muted-foreground" }}
                 selectable
                 onLinkPress={(e) => openLink(e.url)}

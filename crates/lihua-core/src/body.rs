@@ -78,6 +78,18 @@ impl Block {
             }
         }
     }
+
+    /// Whether all that it says is small print.
+    fn is_small(&self) -> bool {
+        let small = |inline: &Inline| matches!(inline, Inline::Text { marks, .. } if marks & SMALL != 0);
+        match self {
+            Block::Paragraph(line) => {
+                line.iter().any(small) && line.iter().all(|it| small(it) || !matches!(it, Inline::Text { .. }))
+            }
+            Block::List { items, .. } => items.iter().flatten().all(Block::is_small),
+            _ => false,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1163,43 +1175,53 @@ fn html_of(blocks: &[Block]) -> String {
 
 fn write_html(out: &mut String, blocks: &[Block]) {
     for block in blocks {
-        match block {
-            Block::Paragraph(line) => wrap(out, "p", |out| inline_html(out, line)),
-            Block::Heading(level, line) => wrap(out, &format!("h{level}"), |out| inline_html(out, line)),
-            Block::Quote(blocks) => wrap(out, "blockquote", |out| write_html(out, blocks)),
-            Block::Code(code) => {
-                let _ = write!(out, "<pre><code>{}</code></pre>", escape(code));
-            }
-            Block::Rule => out.push_str("<hr>"),
-            Block::Signature => {}
-            Block::List { start, items } => {
-                match start {
-                    Some(start) => write!(out, "<ol start=\"{start}\">"),
-                    None => write!(out, "<ul>"),
-                }
-                .ok();
-                for item in items {
-                    wrap(out, "li", |out| match &item[..] {
-                        [Block::Paragraph(line), rest @ ..] => {
-                            inline_html(out, line);
-                            write_html(out, rest);
-                        }
-                        blocks => write_html(out, blocks),
-                    });
-                }
-                out.push_str(if start.is_some() { "</ol>" } else { "</ul>" });
-            }
-            Block::Table { head, rows } => wrap(out, "table", |out| {
-                for (i, row) in rows.iter().enumerate() {
-                    let cell = if *head && i == 0 { "th" } else { "td" };
-                    wrap(out, "tr", |out| {
-                        for line in row {
-                            wrap(out, cell, |out| inline_html(out, line));
-                        }
-                    });
-                }
-            }),
+        if block.is_small() {
+            // For the app to set its lines closer. Of `small`, the native view
+            // would run two in a row together.
+            wrap(out, "aside", |out| write_block(out, block));
+        } else {
+            write_block(out, block);
         }
+    }
+}
+
+fn write_block(out: &mut String, block: &Block) {
+    match block {
+        Block::Paragraph(line) => wrap(out, "p", |out| inline_html(out, line)),
+        Block::Heading(level, line) => wrap(out, &format!("h{level}"), |out| inline_html(out, line)),
+        Block::Quote(blocks) => wrap(out, "blockquote", |out| write_html(out, blocks)),
+        Block::Code(code) => {
+            let _ = write!(out, "<pre><code>{}</code></pre>", escape(code));
+        }
+        Block::Rule => out.push_str("<hr>"),
+        Block::Signature => {}
+        Block::List { start, items } => {
+            match start {
+                Some(start) => write!(out, "<ol start=\"{start}\">"),
+                None => write!(out, "<ul>"),
+            }
+            .ok();
+            for item in items {
+                wrap(out, "li", |out| match &item[..] {
+                    [Block::Paragraph(line), rest @ ..] => {
+                        inline_html(out, line);
+                        write_html(out, rest);
+                    }
+                    blocks => write_html(out, blocks),
+                });
+            }
+            out.push_str(if start.is_some() { "</ol>" } else { "</ul>" });
+        }
+        Block::Table { head, rows } => wrap(out, "table", |out| {
+            for (i, row) in rows.iter().enumerate() {
+                let cell = if *head && i == 0 { "th" } else { "td" };
+                wrap(out, "tr", |out| {
+                    for line in row {
+                        wrap(out, cell, |out| inline_html(out, line));
+                    }
+                });
+            }
+        }),
     }
 }
 
@@ -1478,7 +1500,7 @@ mod tests {
                  <tr><td style='font:11px sans-serif;font-size:11px'>You get this because you bought a lamp.</td></tr></table>"
             ),
             "<h1>Your order</h1><p>It is on its way and should be with you by Friday.</p>\
-             <p><font color=\"gray\">You get this because you bought a lamp.</font></p>"
+             <aside><p><font color=\"gray\">You get this because you bought a lamp.</font></p></aside>"
         );
     }
 
@@ -1590,7 +1612,7 @@ mod tests {
 
     #[test]
     fn a_signature_is_small_print() {
-        let signed = "<p>Bye</p><p><font color=\"gray\">Mei</font></p>";
+        let signed = "<p>Bye</p><aside><p><font color=\"gray\">Mei</font></p></aside>";
         let text = Document::from_text("Bye\n\n-- \nMei").fold("");
         assert_eq!((text.html().as_str(), text.text().as_str()), (signed, "Bye\n\n-- \n\nMei"));
         for signature in [
@@ -1607,7 +1629,7 @@ mod tests {
         // What is passed on under it is no part of it, but for the head.
         let head = "<p>From: Mei<br>To: Hua<br>Subject: Lunch</p>";
         let forward = Document::from_html(&format!("See below.<div id=Signature>Hua</div>{head}<p>Where?</p>"));
-        assert!(forward.fold("Fwd: Lunch").html().ends_with("Subject: Lunch</font></p><p>Where?</p>"));
+        assert!(forward.fold("Fwd: Lunch").html().ends_with("Subject: Lunch</font></p></aside><p>Where?</p>"));
     }
 
     #[test]
