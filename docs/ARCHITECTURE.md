@@ -29,7 +29,7 @@ One SQLite database on the user's machine holds the mail. The app, the `lihua` c
 
 **The log.** Every change is written down with who made it, why, and how things were before and after. Undo puts back each part that nobody has changed since.
 
-## In step with a server
+## In step with the mail server
 
 One process looks after a store at a time: the app while it runs, otherwise the `lihua` command for as long as it takes. A lock on `sync.lock` says who.
 
@@ -38,6 +38,16 @@ Each account has one IMAP connection, which goes round in a loop. It tells the s
 Servers differ from the standards and from each other. Lihua asks for little, so that little can go wrong, and what it has to know about Gmail's labels, QQ Mail's late counting or NetEase's demand to be introduced stands next to the code that deals with it. A server that lists a message and then will not hand it over does not keep the others from coming.
 
 Signing in takes an address and a password. The server is known by the address, or by who receives the domain's mail. Anyone on the way can forge that second answer, so it only chooses among the services listed in `providers.rs`; any other server has to answer under the domain's own name with a certificate the system trusts. Passwords are in the system's keychain, never in the database, and are only ever sent over an encrypted connection, unless the server is this machine.
+
+## One store, several devices
+
+A store can be a server's, and other stores can follow it. Then only the server deals with the mailboxes, and each device has a copy of everything but the text of letters and their files.
+
+**The server numbers what changes.** Every row that devices have too (`mirror.rs` lists them) has one entry in `changes`, with the number of its last change. Triggers write it, so no code can forget to. A device asks for what came after the number it knows and gets those rows as they are now. The first time it gets everything, in the order the app has use for it: the settings, what waits in the inbox, then the rest. Entries are never removed, so a device may stay away for as long as it likes. It starts over only when the server was put back from a backup.
+
+**A device runs the same commands.** What the user does there is done to the copy at once, by the code the server will run, and waits in a queue. Whenever the server tells something new, the device takes its own changes back, puts in the server's, and does again what is still in the queue. An order leaves the queue once the server's changes show it. The server has the last word, and what it refuses is taken back. An order has an id and is carried out once, however often it is handed over.
+
+This is the model [Replicache describes](https://doc.replicache.dev/concepts/how-it-works), and the taking back is what SQLite's documentation [proposes for undo](https://www.sqlite.org/undoredo.html). The engines there are to do it for us did not fit in December 2026: PowerSync, Electric and Zero sit on Postgres, Turso Sync is in beta and lets the last push win, and Syncular's server is written in TypeScript. Lihua's has to be a file and a program that anyone can run at home, and the same engine has to work on a computer without any server.
 
 ## Mail as text
 

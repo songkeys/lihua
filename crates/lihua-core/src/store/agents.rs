@@ -43,7 +43,7 @@ impl Store {
         let level = self.settings()?.agent_level;
         self.db.execute(
             "INSERT INTO agents (name, level, first_seen, last_seen) VALUES (?1, ?2, ?3, ?3)
-             ON CONFLICT DO UPDATE SET last_seen = ?3",
+             ON CONFLICT DO UPDATE SET last_seen = ?3 WHERE last_seen < ?3 - 60000",
             params![name, level, crate::now()],
         )?;
         Ok(())

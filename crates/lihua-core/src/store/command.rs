@@ -5,7 +5,7 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
 
-use super::{Actor, Change, Store, ThreadRef, Write, activity, agents, drafts, people, threads};
+use super::{Actor, Change, Store, ThreadRef, Write, activity, agents, device, drafts, people, threads};
 use crate::{Error, Kind, Level, Result, ids, now};
 
 /// Something to do. A draft is named by its version, never by its id: what
@@ -101,7 +101,9 @@ impl Store {
     /// Does what `actor` asks for, and gives what the command answers. Of one
     /// that cannot be done nothing stays.
     pub fn order<T: DeserializeOwned>(&mut self, actor: &Actor, command: Command) -> Result<T> {
-        let answer = self.write(|tx| carry_out(tx, &By::now(actor), &command))?;
+        let (by, follows) = (By::now(actor), self.follows);
+        let answer =
+            self.write(|tx| if follows { device::preview(tx, &by, &command) } else { carry_out(tx, &by, &command) })?;
         if matches!(command, Command::RemoveAccount { .. }) {
             // What stays for now goes when the engine starts the next time.
             let _ = self.clear_files();
@@ -110,7 +112,7 @@ impl Store {
     }
 }
 
-fn carry_out(db: &Connection, by: &By, command: &Command) -> Result<Value> {
+pub(super) fn carry_out(db: &Connection, by: &By, command: &Command) -> Result<Value> {
     use Command as C;
     let for_the_user = matches!(
         command,

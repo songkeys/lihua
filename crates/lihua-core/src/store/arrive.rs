@@ -97,6 +97,9 @@ impl Store {
                 && state.place == Place::Inbox
                 && state.unread.contains(&id)
                 && matches!(mail.kind, Kind::Person | Kind::Code);
+            if notify {
+                tx.execute("UPDATE messages SET announce = 1 WHERE id = ?", [&id])?;
+            }
             Ok(Arrived { message_id: id, thread_id, fresh, notify })
         })
     }

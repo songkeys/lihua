@@ -413,7 +413,7 @@ fn what_was_attached_is_what_is_sent() {
     // As long as a draft has it, it stays, and for an hour longer.
     let kept = mail.store.file(&file.id).unwrap();
     let hours_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(7200);
-    std::fs::File::open(kept.parent().unwrap()).unwrap().set_modified(hours_ago).unwrap();
+    std::fs::set_times(kept.parent().unwrap(), std::fs::FileTimes::new().set_modified(hours_ago)).unwrap();
     mail.store.clear_files().unwrap();
     assert!(kept.exists());
     mail.order::<()>(&Actor::User, Command::Discard { draft: draft.version });

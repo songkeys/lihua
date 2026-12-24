@@ -66,8 +66,9 @@ CREATE TABLE messages (
   id TEXT NOT NULL UNIQUE,
   thread_id TEXT NOT NULL REFERENCES threads ON DELETE CASCADE,
   account_id TEXT NOT NULL,
-  rfc_id TEXT NOT NULL,
-  refs TEXT NOT NULL,
+  -- its Message-ID and those it mentions, which only answering it takes
+  rfc_id TEXT NOT NULL DEFAULT '',
+  refs TEXT NOT NULL DEFAULT '[]',
   from_name TEXT NOT NULL,
   from_address TEXT NOT NULL,
   recipients TEXT NOT NULL,
@@ -78,7 +79,9 @@ CREATE TABLE messages (
   snippet TEXT NOT NULL,
   unsubscribe TEXT,
   unread INTEGER NOT NULL,
-  outgoing INTEGER NOT NULL
+  outgoing INTEGER NOT NULL,
+  -- worth telling the user about when it came
+  announce INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 CREATE INDEX messages_by_thread ON messages (thread_id, date);
 CREATE INDEX messages_by_rfc_id ON messages (account_id, rfc_id);
@@ -128,6 +131,14 @@ CREATE TABLE wants (
   PRIMARY KEY (message_id, what)
 ) STRICT, WITHOUT ROWID;
 
+-- The accounts, each with what is wrong with it: the last sync failed, or the
+-- server refuses a change and did so again when it was asked once more.
+CREATE VIEW accounts_now AS
+  SELECT id, position, email, name, label, color, signature, aliases, agent_level, server, synced_at,
+    coalesce(error, (SELECT w.error FROM wants w WHERE w.tries > 1
+      AND (SELECT account_id FROM messages WHERE id = w.message_id) = accounts.id LIMIT 1)) AS error
+  FROM accounts;
+
 CREATE TABLE attachments (
   id TEXT PRIMARY KEY,
   message_id TEXT NOT NULL REFERENCES messages (id) ON DELETE CASCADE,
@@ -138,7 +149,7 @@ CREATE TABLE attachments (
   inline INTEGER NOT NULL,
   content_id TEXT,
   -- whether the file is on this machine
-  here INTEGER NOT NULL
+  here INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 CREATE INDEX attachments_by_message ON attachments (message_id);
 
@@ -164,7 +175,7 @@ CREATE TABLE written_to (
 CREATE TABLE drafts (
   id TEXT PRIMARY KEY,
   -- the command that last changed it
-  version TEXT NOT NULL UNIQUE,
+  version TEXT NOT NULL,
   account_id TEXT NOT NULL REFERENCES accounts ON DELETE CASCADE,
   kind TEXT NOT NULL,
   thread_id TEXT REFERENCES threads ON DELETE SET NULL,
@@ -186,6 +197,7 @@ CREATE TABLE drafts (
   rfc_id TEXT,
   updated_at INTEGER NOT NULL
 ) STRICT;
+CREATE INDEX drafts_by_version ON drafts (version);
 CREATE INDEX drafts_by_thread ON drafts (thread_id);
 
 CREATE TABLE activity (
@@ -205,6 +217,7 @@ CREATE TABLE activity (
   after TEXT,
   undone INTEGER NOT NULL DEFAULT 0
 ) STRICT;
+CREATE INDEX activity_by_time ON activity (at);
 CREATE INDEX activity_by_batch ON activity (batch);
 CREATE INDEX activity_by_thread ON activity (thread_id);
 

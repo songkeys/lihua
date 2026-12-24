@@ -191,29 +191,35 @@ impl Store {
     }
 
     fn read_activity(&self, condition: &str, params: impl rusqlite::Params) -> Result<Vec<Activity>> {
-        all(&self.db, &format!("SELECT * FROM activity WHERE {condition} ORDER BY row DESC LIMIT ?2"), params, |r| {
-            Ok(Activity {
-                id: r.get("id")?,
-                batch: r.get("batch")?,
-                at: r.get("at")?,
-                agent: r.get("agent")?,
-                verb: r.get("verb")?,
-                thread_id: r.get("thread_id")?,
-                draft_id: r.get("draft_id")?,
-                subject: r.get("subject")?,
-                who: r.get("who")?,
-                reason: r.get("reason")?,
-                undoable: r.get::<_, Option<String>>("before")?.is_some(),
-                undone: r.get("undone")?,
-            })
-        })
+        all(
+            &self.db,
+            &format!("SELECT * FROM activity WHERE {condition} ORDER BY at DESC, row DESC LIMIT ?2"),
+            params,
+            |r| {
+                Ok(Activity {
+                    id: r.get("id")?,
+                    batch: r.get("batch")?,
+                    at: r.get("at")?,
+                    agent: r.get("agent")?,
+                    verb: r.get("verb")?,
+                    thread_id: r.get("thread_id")?,
+                    draft_id: r.get("draft_id")?,
+                    subject: r.get("subject")?,
+                    who: r.get("who")?,
+                    reason: r.get("reason")?,
+                    undoable: r.get::<_, Option<String>>("before")?.is_some(),
+                    undone: r.get("undone")?,
+                })
+            },
+        )
     }
 
     /// The last thing `actor` did that can still be undone.
     pub fn last_batch(&self, actor: &Actor) -> Result<Option<String>> {
         one(
             &self.db,
-            "SELECT batch FROM activity WHERE agent IS ? AND before IS NOT NULL AND NOT undone ORDER BY row DESC LIMIT 1",
+            "SELECT batch FROM activity WHERE agent IS ? AND before IS NOT NULL AND NOT undone
+             ORDER BY at DESC, row DESC LIMIT 1",
             [actor.agent()],
             |r| r.get(0),
         )

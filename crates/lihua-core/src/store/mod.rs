@@ -6,8 +6,11 @@ mod activity;
 mod agents;
 mod arrive;
 mod command;
+mod device;
 mod drafts;
+mod feed;
 mod files;
+mod mirror;
 mod people;
 mod search;
 mod server;
@@ -23,14 +26,16 @@ use serde_json::{Map, Value};
 pub use activity::{Actor, Item, Outcome};
 pub use arrive::Arrived;
 pub use command::{By, Command};
+pub use device::News;
 pub use drafts::{Sending, Write};
+pub use feed::{Answer, Changed, Order, Page};
 pub use people::{Contact, Standing};
 pub use server::{Location, Mailbox, ServerChange, Want};
 pub use threads::{Change, Filter, Sweep, ThreadRef, View};
 
 use crate::{Account, Counts, Error, Level, Result, Server, Settings, ids};
 
-const SCHEMA: i64 = 3;
+const SCHEMA: i64 = 4;
 
 /// Whose mail a store holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -43,6 +48,8 @@ pub enum Whose {
 pub struct Store {
     pub(crate) db: Connection,
     dir: PathBuf,
+    /// Whether this is a device's copy of what a server has.
+    follows: bool,
 }
 
 /// Where this machine keeps the mail: `LIHUA_DATA_DIR`, or the platform's
@@ -88,7 +95,6 @@ impl Store {
         // Once a letter is marked as leaving it stays marked, even when the
         // power goes: otherwise it might leave twice.
         db.pragma_update(None, "synchronous", "full")?;
-        db.pragma_update(None, "foreign_keys", true)?;
         db.set_prepared_statement_cache_capacity(128);
 
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -105,8 +111,17 @@ impl Store {
                 )));
             }
         }
+        let follows = tx.table_exists(None, "link")?;
         tx.commit()?;
-        Ok(Store { db, dir })
+        let store = Store { db, dir, follows };
+        store.expect_foreign_keys()?;
+        Ok(store)
+    }
+
+    /// Has the rows that point at each other kept in order. On a device that is
+    /// up to the server, which tells of them one by one.
+    fn expect_foreign_keys(&self) -> Result<()> {
+        Ok(self.db.pragma_update(None, "foreign_keys", !self.follows)?)
     }
 
     pub fn dir(&self) -> &Path {
@@ -135,14 +150,14 @@ impl Store {
     }
 
     pub fn accounts(&self) -> Result<Vec<Account>> {
-        all(&self.db, &format!("{ACCOUNTS} ORDER BY position"), [], account)
+        all(&self.db, "SELECT * FROM accounts_now ORDER BY position", [], account)
     }
 
     /// An account by its id, label or one of its addresses.
     pub fn account(&self, name: &str) -> Result<Account> {
         let named = "id = ?1 OR email = lower(?1) OR lower(label) = lower(?1)
             OR EXISTS (SELECT 1 FROM json_each(aliases) WHERE value = lower(?1))";
-        one(&self.db, &format!("{ACCOUNTS} WHERE {named} ORDER BY position"), [name], account)?
+        one(&self.db, &format!("SELECT * FROM accounts_now WHERE {named} ORDER BY position"), [name], account)?
             .ok_or_else(|| Error::NotFound(format!("the account {name}")))
     }
 
@@ -254,13 +269,8 @@ fn remove_account(db: &Connection, id: &str) -> Result<()> {
     Ok(())
 }
 
-/// The accounts, each with what is wrong with it: the last sync failed, or the
-/// server refuses a change and did so again when it was asked once more.
-const ACCOUNTS: &str = "SELECT *, coalesce(error, (SELECT w.error FROM wants w WHERE w.tries > 1
-    AND (SELECT account_id FROM messages WHERE id = w.message_id) = accounts.id LIMIT 1)) AS trouble FROM accounts";
-
 fn find_account(db: &Connection, id: &str) -> Result<Account> {
-    one(db, &format!("{ACCOUNTS} WHERE id = ?"), [id], account)?.ok_or_else(|| Error::NotFound(id.to_owned()))
+    one(db, "SELECT * FROM accounts_now WHERE id = ?", [id], account)?.ok_or_else(|| Error::NotFound(id.to_owned()))
 }
 
 fn account(row: &Row) -> rusqlite::Result<Account> {
@@ -275,8 +285,16 @@ fn account(row: &Row) -> rusqlite::Result<Account> {
         agent_level: row.get("agent_level")?,
         server: json_or_none(row, "server")?,
         synced_at: row.get("synced_at")?,
-        error: json_or_none(row, "trouble")?,
+        error: json_or_none(row, "error")?,
     })
+}
+
+/// Does all of `work` or, when it fails, nothing.
+fn attempt<T>(db: &Connection, work: impl FnOnce() -> Result<T>) -> Result<T> {
+    db.execute_batch("SAVEPOINT attempt")?;
+    let result = work();
+    db.execute_batch(if result.is_ok() { "RELEASE attempt" } else { "ROLLBACK TO attempt; RELEASE attempt" })?;
+    result
 }
 
 fn all<T, P: rusqlite::Params>(
