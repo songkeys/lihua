@@ -98,6 +98,7 @@ said.declined: { en: "Sent back to %{agent}", zh: "已退回给 %{agent}" }
 
 later.title: { en: Bring it back, zh: 什么时候再看 }
 later.send: { en: Send it, zh: 什么时候发出 }
+later.send.note: { en: "If Lihua is closed then, it goes out next time you open it", zh: 到时 Lihua 没开着的话，下次打开时寄出 }
 later.back: { en: "back %{time}", zh: "%{time} 回来" }
 later.today: { en: Later today, zh: 晚些时候 }
 later.evening: { en: This evening, zh: 今晚 }
@@ -253,6 +254,8 @@ settings.appearance: { en: Appearance, zh: 外观 }
 settings.light: { en: Light, zh: 浅色 }
 settings.dark: { en: Dark, zh: 深色 }
 settings.language: { en: Language, zh: 语言 }
+settings.login: { en: Open at login, zh: 登录时打开 }
+settings.login.note: { en: Letters leave and come back on time only while Lihua is open, zh: Lihua 开着，信才能按时寄出、按时回来 }
 settings.off: { en: "Off", zh: 关闭 }
 settings.seconds: { en: "%{count} seconds", zh: "%{count} 秒" }
 settings.undoSend: { en: Take back a sent letter, zh: 发出后可撤回 }

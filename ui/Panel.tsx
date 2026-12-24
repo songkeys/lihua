@@ -47,6 +47,8 @@ export function Chooser(props: {
   choices: Choice[];
   empty: string;
   title?: string;
+  /** What to know before choosing. */
+  note?: string;
   onClose: () => void;
 }) {
   const find = (id: string) => props.choices.find((choice) => choice.id === id);
@@ -68,6 +70,11 @@ export function Chooser(props: {
       header={
         <If when={props.title}>
           <Text class="px-[18px] pt-3.5 text-xs font-medium text-faint">{props.title}</Text>
+        </If>
+      }
+      footer={
+        <If when={props.note}>
+          <Text class="border-t border-border px-[18px] py-2.5 text-xs text-faint">{props.note}</Text>
         </If>
       }
       searchBarClass="border-b border-border px-[18px]"

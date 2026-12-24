@@ -5,7 +5,17 @@ import { type TranslationKey, t } from "nsh/i18n";
 import { person } from "../src/letters";
 import { accounts, agents, attempt, mailbox, removeAccount, settings } from "../src/mail";
 import { type Account, type Agent, engine, type Level, type Settings } from "../src/native";
-import { type Appearance, appearance, type Language, language, setAppearance, setLanguage } from "../src/prefs";
+import {
+  type Appearance,
+  appearance,
+  atLogin,
+  type Language,
+  language,
+  readAtLogin,
+  setAppearance,
+  setAtLogin,
+  setLanguage,
+} from "../src/prefs";
 import { ago, trouble } from "../src/text";
 import { type Section, section, settingsOpen, signingIn } from "../src/windows";
 import { Button, IconButton } from "../ui/Button";
@@ -88,6 +98,7 @@ export function SettingsWindow() {
 const change = (what: Partial<Settings>) => attempt(() => engine.setSettings({ ...settings(), ...what }));
 
 function General() {
+  void readAtLogin();
   return (
     <>
       <Group>
@@ -114,6 +125,9 @@ function General() {
               { value: "zh", title: "简体中文" },
             ]}
           />
+        </Setting>
+        <Setting label={t("settings.login")} note={t("settings.login.note")}>
+          <Switch label={t("settings.login")} checked={atLogin()} onChange={setAtLogin} />
         </Setting>
       </Group>
       <If when={mailbox()}>

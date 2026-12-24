@@ -31,7 +31,7 @@ export function LaterPanel(props: { asking: Signal<Asking | null> }) {
 function Times(props: { ask: Asking; onClose: () => void }) {
   const text = signal("");
   // What was asked stays the same while the panel closes.
-  const { done, someday, title } = props.ask;
+  const { done, someday, title, note } = props.ask;
   const typed = (): Choice[] => {
     try {
       const at = engine.when(text());
@@ -59,6 +59,7 @@ function Times(props: { ask: Asking; onClose: () => void }) {
     <Chooser
       label={title}
       title={title}
+      note={note}
       placeholder={t("later.placeholder")}
       query={text()}
       onQuery={text.set}

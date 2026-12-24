@@ -4,7 +4,7 @@ import { t } from "nsh/i18n";
 import { inHand, later } from "./mail";
 
 /** Who is asking for a time, and what happens with it. */
-export type Asking = { title: string; someday: boolean; done: (until: number | null) => void };
+export type Asking = { title: string; note?: string; someday: boolean; done: (until: number | null) => void };
 export const asking = signal<Asking | null>(null);
 
 export function askLater(them = inHand()) {
@@ -13,7 +13,7 @@ export function askLater(them = inHand()) {
 
 /** Asks in the window the letter is in. */
 export function askSendTime(done: (at: number) => void, where: Signal<Asking | null> = asking) {
-  where.set({ title: t("later.send"), someday: false, done: (at) => at && done(at) });
+  where.set({ title: t("later.send"), note: t("later.send.note"), someday: false, done: (at) => at && done(at) });
 }
 
 export type Time = { id: string; label: string; at: number };
