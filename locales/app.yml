@@ -9,6 +9,7 @@ close: { en: Close, zh: 收起 }
 cancel: { en: Cancel, zh: 取消 }
 search: { en: Search, zh: 搜索 }
 compose: { en: New letter, zh: 写信 }
+fetch: { en: Get new mail, zh: 收取新邮件 }
 palette: { en: Commands, zh: 命令 }
 settings: { en: Settings, zh: 设置 }
 settings…: { en: Settings…, zh: 设置… }
@@ -85,6 +86,8 @@ said.machines: { en: "%{count} done", zh: "%{count} 封处理完了" }
 said.old: { en: "%{count} done", zh: "%{count} 封处理完了" }
 said.welcome: { en: "%{name} can write to you", zh: "以后收 %{name} 的信" }
 said.block: { en: "%{name} is blocked", zh: "不再收 %{name} 的信" }
+said.fetching: { en: Looking for new mail…, zh: 正在查收… }
+said.fetched: { en: Up to date, zh: 已是最新 }
 said.copied: { en: "Copied %{code}", zh: "已复制 %{code}" }
 said.unsubscribed: { en: "%{name} will stop writing", zh: "已退订 %{name}" }
 said.sending: { en: Sending…, zh: 正在发出… }
@@ -181,6 +184,7 @@ draft.now: { en: Send Now, zh: 现在就发 }
 
 menu.file: { en: File, zh: 文件 }
 menu.compose: { en: New Letter, zh: 写信 }
+menu.fetch: { en: Get New Mail, zh: 收取新邮件 }
 menu.edit: { en: Edit, zh: 编辑 }
 menu.view: { en: View, zh: 显示 }
 menu.message: { en: Message, zh: 邮件 }

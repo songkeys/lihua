@@ -40,6 +40,7 @@ import octagonAlert from "../assets/icons/octagon-alert.svg";
 import paperclip from "../assets/icons/paperclip.svg";
 import pin from "../assets/icons/pin.svg";
 import plus from "../assets/icons/plus.svg";
+import refreshCw from "../assets/icons/refresh-cw.svg";
 import reply from "../assets/icons/reply.svg";
 import replyAll from "../assets/icons/reply-all.svg";
 import search from "../assets/icons/search.svg";
@@ -97,6 +98,7 @@ export const icons = {
   paperclip,
   pin,
   plus,
+  "refresh-cw": refreshCw,
   reply,
   "reply-all": replyAll,
   search,

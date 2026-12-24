@@ -204,6 +204,29 @@ export function load() {
     }
     read(selected());
   });
+  if (asked) answered(asked);
+}
+
+/** When the user asked for new mail, and what takes the word about it away. */
+let asked: { at: number; hide: () => void } | null = null;
+
+/** The accounts that are not in trouble. The others have their own word in the sidebar. */
+const well = () => accounts().filter(({ error }) => !error);
+
+/** Looks for new mail now. It comes by itself, but some servers are a minute or two late to say so. */
+export function fetchMail() {
+  engine.refresh();
+  if (!well().length) return;
+  asked?.hide();
+  asked = { at: Date.now(), hide: toast(t("said.fetching"), undefined, 30_000) };
+}
+
+/** Says so once every account has been looked at. */
+function answered({ at, hide }: NonNullable<typeof asked>) {
+  if (well().some(({ syncedAt }) => (syncedAt ?? 0) < at)) return;
+  asked = null;
+  hide();
+  if (well().length === accounts().length) toast(t("said.fetched"), undefined, 2500);
 }
 
 /** Loads the open conversation. */

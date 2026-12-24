@@ -104,6 +104,12 @@ export const menuBar = () =>
         label: t("menu.file"),
         submenu: [
           { label: t("menu.compose"), shortcut: "mod+n", disabled: away, onSelect: () => compose() },
+          {
+            label: t("menu.fetch"),
+            shortcut: "mod+shift+n",
+            disabled: mail.mailbox() !== "own",
+            onSelect: mail.fetchMail,
+          },
           line,
           // Not by its role: the menu with that is where the system lists the windows.
           { label: t("menu.close"), shortcut: "mod+w", onSelect: () => Menu.perform("close") },

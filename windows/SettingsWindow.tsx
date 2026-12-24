@@ -427,6 +427,7 @@ const shortcuts: [string, TranslationKey, TranslationKey?][][] = [
     ["m", "keys.machines"],
     ["a", "page.activity"],
     ["/", "search"],
+    ["mod+shift+n", "fetch"],
     ["mod+k", "palette"],
   ],
 ];
