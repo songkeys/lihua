@@ -23,8 +23,8 @@ const back = () => rows().flatMap((row) => ("thread" in row ? [row.thread.laterU
 /** The reader with nothing open: what is left to do and the keys that do it, or nobody's hurry at all. */
 export function Desk() {
   const clear = () => page() === "inbox" && query() === null && rows().length === 0;
-  // Only what is still to be dealt with is worked through one by one.
-  const worked = () => rows().length > 0 && ["inbox", "later", "screener"].includes(page());
+  // Only what is still to be dealt with is worked through one by one, not what was looked for.
+  const worked = () => query() === null && rows().length > 0 && ["inbox", "later", "screener"].includes(page());
   const left = () => {
     if (query() !== null) return "";
     const say = (key: "strangers" | "agents" | "drafts" | "unread" | "left", count: number) =>
