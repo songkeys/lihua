@@ -67,6 +67,7 @@ impl Mail {
             account_id: self.account.clone(),
             kind: DraftKind::New,
             message_id: None,
+            from: "hua@lihua.example".into(),
             to: vec![Person::new("", to)],
             cc: vec![],
             bcc: vec![],
@@ -346,6 +347,7 @@ fn what_was_attached_is_what_is_sent() {
         account_id: mail.account.clone(),
         kind: DraftKind::New,
         message_id: None,
+        from: "hua@lihua.example".into(),
         to: vec![Person::new("", "tom@x.example")],
         cc: vec![],
         bcc: vec![],
@@ -431,7 +433,7 @@ fn a_letter_that_was_put_off_is_not_taken() {
     // Before it is taken, the user sends it tomorrow and from elsewhere.
     let work = mail.store.add_account("hua@work.example", "Li Hua", "Work", None).unwrap().id;
     mail.store.unsend_draft(&Actor::User, &draft).unwrap();
-    let write = Write { account_id: work.clone(), ..mail.letter("mei@pens.example") };
+    let write = Write { account_id: work.clone(), from: "hua@work.example".into(), ..mail.letter("mei@pens.example") };
     mail.store.write_draft(&Actor::User, Some(&draft), &write).unwrap();
     mail.store.send_draft(&Actor::User, &draft, None, Some(at + DAY), None).unwrap();
     assert_eq!(mail.store.take_draft(&mail.account, at + DAY).unwrap(), None);
@@ -484,8 +486,7 @@ fn what_is_sent_joins_its_conversation() {
     mail.know("mei@pens.example");
     let thread = mail.receive("1", "Mei <mei@pens.example>", "", "Lunch?");
     let question = mail.store.messages(&thread).unwrap().remove(0);
-    let own = ["hua@lihua.example".to_owned()];
-    let write = Write { body: "Yes!\nAt *noon*".into(), ..Write::reply(&question, true, &own) };
+    let write = Write { body: "Yes!\nAt *noon*".into(), ..mail.store.reply(&question, true).unwrap() };
     assert_eq!((write.subject.as_str(), write.to[0].address.as_str()), ("Re: About 1", "mei@pens.example"));
     let draft = mail.store.write_draft(&Actor::User, None, &write).unwrap().id;
     mail.send_and_take(&draft);
@@ -537,10 +538,12 @@ fn a_forward_takes_the_pictures_along_and_an_answer_names_them() {
         mime::read(&mail.store.compose(&draft).unwrap().raw, mail.clock, false).unwrap()
     };
 
-    let forward = sent(&mut mail, Write::forward(&message));
+    let start = mail.store.forward(&message).unwrap();
+    let forward = sent(&mut mail, start);
     let files: Vec<_> = forward.files.iter().map(|f| (f.content_id.as_deref(), f.inline, &*f.data)).collect();
     assert_eq!(files, [(Some("cat@pens"), true, &b"png"[..])]);
-    let answer = sent(&mut mail, Write::reply(&message, false, &[]));
+    let start = mail.store.reply(&message, false).unwrap();
+    let answer = sent(&mut mail, start);
     assert!(answer.files.is_empty() && answer.history.contains("Look: [image: a cat]"), "{}", answer.history);
     assert!(!answer.html.unwrap().contains("cid:"));
 }
@@ -751,4 +754,48 @@ fn a_removed_account_leaves_nothing_behind() {
     let left = std::fs::read(file).unwrap();
     assert!(!left.windows(12).any(|bytes| bytes == b"blue bicycle"));
     assert!(left.len() < 400_000, "{} bytes are left", left.len());
+}
+
+#[test]
+fn an_answer_leaves_from_the_address_its_letter_came_to() {
+    let mut mail = mail();
+    let raw = |id: &str, from: &str, to: &str| {
+        let raw = format!("From: {from}\r\nTo: {to}\r\nMessage-ID: <{id}>\r\nSubject: Boats\r\n\r\nHello\r\n");
+        mime::read(raw.as_bytes(), lihua_core::now() - DAY, false).unwrap()
+    };
+    // What the user has written from before is an address of theirs. Whoever
+    // mostly writes to them is not, even when they pass that mail on as it is.
+    for n in 0..3 {
+        for (role, id, from, to) in [
+            (Role::Sent, "boats", "Li Hua <Hua@boats.example>", "mei@pens.example"),
+            (Role::Sent, "passed", "Tom <tom@pens.example>", "mei@pens.example"),
+            (Role::Inbox, "came", "Tom <tom@pens.example>", "hua@lihua.example"),
+        ] {
+            mail.store.arrive(&mail.account, role, None, true, true, &raw(&format!("{id}{n}"), from, to)).unwrap();
+        }
+    }
+    mail.store.synced(&mail.account, None).unwrap();
+    let mut account = mail.store.account("hua@boats.example").unwrap();
+    assert_eq!((account.id == mail.account, &account.aliases[..]), (true, &["hua@boats.example".to_owned()][..]));
+
+    let letter = raw("1", "Mei <mei@pens.example>", "hua@boats.example, tom@pens.example");
+    let came = mail.store.arrive(&mail.account, Role::Inbox, None, false, false, &letter).unwrap();
+    let write = mail.store.reply(&mail.store.message(&came.message_id).unwrap(), true).unwrap();
+    let to: Vec<_> = write.to.iter().map(|person| person.address.as_str()).collect();
+    assert_eq!((write.from.as_str(), to), ("hua@boats.example", vec!["mei@pens.example", "tom@pens.example"]));
+    let write = Write { body: "Yes".into(), ..write };
+    let draft = mail.store.write_draft(&Actor::User, None, &write).unwrap().id;
+    let outgoing = mail.store.compose(&draft).unwrap();
+    assert_eq!(outgoing.from, "hua@boats.example");
+    assert!(String::from_utf8(outgoing.raw).unwrap().contains("<hua@boats.example>"));
+
+    // Nobody writes from an address that is not the user's.
+    let agent = Actor::Agent("codex".into());
+    let other = Write { from: "tom@pens.example".into(), ..write };
+    assert!(mail.store.write_draft(&agent, None, &other).is_err());
+    account.aliases = vec!["not an address".into()];
+    assert!(mail.store.update_account(&account).is_err());
+    account.aliases.clear();
+    mail.store.update_account(&account).unwrap();
+    assert_eq!(mail.store.draft(&draft).unwrap().from, "hua@lihua.example");
 }

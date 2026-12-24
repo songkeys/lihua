@@ -59,7 +59,7 @@ pub(super) fn find(db: &Connection, address: &str) -> Result<Option<Contact>> {
 
 /// Whether an address is one of the user's own.
 pub(super) fn is_user(db: &Connection, address: &str) -> Result<bool> {
-    let sql = "SELECT EXISTS (SELECT 1 FROM accounts WHERE email = ?)";
+    let sql = "SELECT EXISTS (SELECT 1 FROM own WHERE address = ?)";
     Ok(db.prepare_cached(sql)?.query_row([address], |r| r.get(0))?)
 }
 
@@ -79,7 +79,7 @@ pub(super) fn heard_from(db: &Connection, person: &Person, date: i64, known: boo
 pub(super) fn wrote_to<'a>(db: &Connection, people: impl Iterator<Item = &'a Person>, date: i64) -> Result<()> {
     let mut wrote = db.prepare_cached(
         "INSERT INTO people (address, name, sent, last_at, standing) SELECT ?1, ?2, 1, ?3, 'known'
-           WHERE NOT EXISTS (SELECT 1 FROM accounts WHERE email = ?1)
+           WHERE NOT EXISTS (SELECT 1 FROM own WHERE address = ?1)
          ON CONFLICT DO UPDATE SET sent = sent + 1, last_at = max(last_at, ?3), name = iif(name = '', ?2, name),
            standing = iif(standing = 'new', 'known', standing)",
     )?;
@@ -121,7 +121,7 @@ impl Store {
             "SELECT * FROM people
              WHERE (address LIKE ?1 OR name LIKE ?1 OR name LIKE '% ' || ?1 OR address LIKE '%@' || ?1)
                AND standing <> 'blocked' AND (kind IS NULL OR kind = 'person')
-               AND address NOT IN (SELECT email FROM accounts)
+               AND address NOT IN (SELECT address FROM own)
              ORDER BY sent DESC,
                EXISTS (SELECT 1 FROM threads t WHERE t.address = people.address AND t.kind <> 'person'),
                received DESC, last_at DESC

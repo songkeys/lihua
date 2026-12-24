@@ -616,7 +616,7 @@ impl Sample<'_> {
                    early. It is two hours away and worth every minute.\n\nI will be at Terminal 3, holding a sign with your name spelled \
                    correctly this time.\n\nYours,\nLi Hua"
                 .into(),
-            ..Write::reply(&tom, false, &[])
+            ..self.store.reply(&tom, false)?
         };
         let draft = self.store.write_draft(&claude, None, &answer)?;
         self.store.send_draft(
@@ -629,7 +629,7 @@ impl Sample<'_> {
 
         let invoice = Write {
             body: "Dear Jonas,\n\nHere it is again with both numbers on it: VAT DE 118 204 773 and order WD-2291. Sorry for the extra round.\n\nLi Hua".into(),
-            ..Write::reply(&jonas, false, &[])
+            ..self.store.reply(&jonas, false)?
         };
         let draft = self.store.write_draft(&codex, None, &invoice)?;
         self.store.send_draft(
@@ -649,6 +649,7 @@ impl Sample<'_> {
                 account_id: account,
                 kind: DraftKind::New,
                 message_id: None,
+                from: HOME.into(),
                 to: vec![Person::new("Amy Clarke", "amy@clarke.example")],
                 cc: vec![],
                 bcc: vec![],

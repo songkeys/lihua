@@ -6,11 +6,17 @@ CREATE TABLE accounts (
   label TEXT NOT NULL,
   color INTEGER NOT NULL,
   signature TEXT NOT NULL DEFAULT '',
+  -- other addresses its mail comes to, and may be written from
+  aliases TEXT NOT NULL DEFAULT '[]',
   agent_level TEXT NOT NULL DEFAULT 'send',
   server TEXT,
   synced_at INTEGER,
   error TEXT
 ) STRICT;
+
+-- Every address that is the user's own.
+CREATE VIEW own (address) AS
+  SELECT email FROM accounts UNION ALL SELECT value FROM accounts, json_each(aliases);
 
 -- A mailbox on the server. `uid_validity` and `uid_next` say how far it has
 -- been read (RFC 4549).
@@ -144,6 +150,7 @@ CREATE TABLE drafts (
   kind TEXT NOT NULL,
   thread_id TEXT REFERENCES threads ON DELETE SET NULL,
   message_id TEXT REFERENCES messages (id) ON DELETE SET NULL,
+  from_address TEXT NOT NULL,
   recipients TEXT NOT NULL,
   subject TEXT NOT NULL,
   body TEXT NOT NULL,

@@ -75,6 +75,8 @@ export type Account = {
   label: string;
   color: number;
   signature: string;
+  /** Other addresses its mail comes to, which the user may write from too. */
+  aliases: string[];
   agentLevel: Level;
   server: Server | null;
   syncedAt: number | null;
@@ -155,6 +157,8 @@ export type Write = {
   accountId: string;
   kind: "new" | "reply" | "forward";
   messageId: string | null;
+  /** Which of the account's addresses it is written from. */
+  from: string;
   to: Person[];
   cc: Person[];
   bcc: Person[];

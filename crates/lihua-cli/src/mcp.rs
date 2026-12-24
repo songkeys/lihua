@@ -123,7 +123,7 @@ struct WriteDraft {
     reply_all: bool,
     /// The conversation or message to pass on
     forward: Option<String>,
-    /// For a new letter, the account it goes out from: its address or name
+    /// For a new letter, the account it goes out from: its name, or one of its addresses
     from: Option<String>,
     /// Addresses, or "Name <address>". A reply already knows who it goes to
     #[serde(default)]

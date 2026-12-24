@@ -25,6 +25,8 @@ pub struct Write {
     pub kind: DraftKind,
     /// The message it answers or forwards.
     pub message_id: Option<String>,
+    /// Which of the account's addresses it is written from.
+    pub from: String,
     #[serde(default)]
     pub to: Vec<Person>,
     #[serde(default)]
@@ -40,10 +42,17 @@ pub struct Write {
 }
 
 impl Write {
+    fn recipients(&self) -> impl Iterator<Item = &Person> {
+        self.to.iter().chain(&self.cc).chain(&self.bcc)
+    }
+}
+
+impl Store {
     /// The start of a reply to `message`: to its author, or for `all` also to
     /// everyone else who got it. A reply to one's own message goes to the
     /// people it went to.
-    pub fn reply(message: &Message, all: bool, own: &[String]) -> Write {
+    pub fn reply(&self, message: &Message, all: bool) -> Result<Write> {
+        let own: Vec<String> = super::all(&self.db, "SELECT address FROM own", [], |r| r.get(0))?;
         let not_me = |p: &&Person| !own.contains(&p.address);
         let mut to: Vec<Person> = match () {
             _ if message.outgoing => message.to.clone(),
@@ -58,41 +67,50 @@ impl Write {
         let mut seen = HashSet::new();
         to.retain(|p| seen.insert(p.address.clone()));
         cc.retain(|p| seen.insert(p.address.clone()));
-        Write {
+        Ok(Write {
             account_id: message.account_id.clone(),
             kind: DraftKind::Reply,
             message_id: Some(message.id.clone()),
+            from: self.met_at(message)?,
             to,
             cc,
             bcc: vec![],
             subject: prefixed("Re: ", &["re:", "回复:", "回复："], &message.subject),
             body: String::new(),
             files: vec![],
-        }
+        })
     }
 
     /// The start of passing `message` on, with its files.
-    pub fn forward(message: &Message) -> Write {
+    pub fn forward(&self, message: &Message) -> Result<Write> {
         let files = message
             .attachments
             .iter()
             .filter(|a| !a.inline)
             .filter_map(|a| Some(DraftFile { name: a.name.clone(), path: a.path.clone()?, size: a.size }));
-        Write {
+        Ok(Write {
             account_id: message.account_id.clone(),
             kind: DraftKind::Forward,
             message_id: Some(message.id.clone()),
+            from: self.met_at(message)?,
             to: vec![],
             cc: vec![],
             bcc: vec![],
             subject: prefixed("Fwd: ", &["fwd:", "fw:", "转发:", "转发："], &message.subject),
             body: String::new(),
             files: files.collect(),
-        }
+        })
     }
 
-    fn recipients(&self) -> impl Iterator<Item = &Person> {
-        self.to.iter().chain(&self.cc).chain(&self.bcc)
+    /// The address of the user's that `message` came to or went out from,
+    /// which is the one its people know.
+    fn met_at(&self, message: &Message) -> Result<String> {
+        let account = self.account(&message.account_id)?;
+        let met = |address: &&String| match message.outgoing {
+            true => message.from.address == **address,
+            false => message.to.iter().chain(&message.cc).any(|p| p.address == **address),
+        };
+        Ok(account.addresses().find(met).unwrap_or(&account.email).clone())
     }
 }
 
@@ -119,6 +137,7 @@ fn read(row: &Row) -> rusqlite::Result<Draft> {
         kind: row.get("kind")?,
         thread_id: row.get("thread_id")?,
         message_id: row.get("message_id")?,
+        from: row.get("from_address")?,
         to: recipients.to,
         cc: recipients.cc,
         bcc: recipients.bcc,
@@ -185,6 +204,10 @@ impl Store {
     /// Writes a draft: a new one, or over the one named by `id`.
     pub fn write_draft(&mut self, actor: &Actor, id: Option<&str>, write: &Write) -> Result<Draft> {
         self.check(actor, Level::Draft, Some(&write.account_id))?;
+        let account = self.account(&write.account_id)?;
+        if !account.addresses().any(|address| *address == write.from) {
+            return Err(Error::Refused(format!("{} is no address of {}", write.from, account.email)));
+        }
         for person in write.recipients() {
             valid(&person.address)?;
         }
@@ -203,9 +226,11 @@ impl Store {
                 }
             }
             tx.execute(
-                "INSERT INTO drafts (id, account_id, kind, thread_id, message_id, recipients, subject, body, files, state, agent, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'editing', ?10, ?11)
+                "INSERT INTO drafts (id, account_id, kind, thread_id, message_id, recipients, subject, body, files, state,
+                   agent, updated_at, from_address)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'editing', ?10, ?11, ?12)
                  ON CONFLICT DO UPDATE SET account_id = ?2, recipients = ?6, subject = ?7, body = ?8, files = ?9,
+                   from_address = ?12,
                    updated_at = max(updated_at + 1, ?11),
                    state = CASE state WHEN 'waiting' THEN 'waiting' ELSE 'editing' END, error = NULL",
                 params![
@@ -219,7 +244,8 @@ impl Store {
                     write.body,
                     to_json(&files)?,
                     actor.agent(),
-                    crate::now()
+                    crate::now(),
+                    write.from
                 ],
             )?;
             let draft = find(tx, &id)?;
@@ -466,7 +492,7 @@ impl Store {
     }
 }
 
-fn valid(address: &str) -> Result<()> {
+pub(super) fn valid(address: &str) -> Result<()> {
     let fits = address.split_once('@').is_some_and(|(local, domain)| {
         !local.is_empty() && domain.contains('.') && !domain.starts_with('.') && !domain.ends_with('.')
     }) && !address

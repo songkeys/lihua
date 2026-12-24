@@ -37,7 +37,7 @@ export function DraftView(props: { draft: Draft; first?: boolean }) {
     // With some room under it, or the edge of the page would fade its buttons when it is revealed.
     <View ref={place} class={`pb-7 ${props.first ? "" : "border-t border-border"}`}>
       <View class="flex-row items-center gap-3 py-4">
-        <Stamp name={account()?.name || account()?.email || ""} address={account()?.email ?? ""} />
+        <Stamp name={account()?.name || draft().from} address={draft().from} />
         <View class="min-w-0 flex-1">
           <Text class="text-sm font-semibold text-foreground">{t("me")}</Text>
           <Text class="truncate text-xs text-faint">

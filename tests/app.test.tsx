@@ -116,6 +116,22 @@ test("who a letter goes to is typed, and nothing typed is passed over", async ()
   expect(letter()?.to.map(({ address }) => address)).toEqual(["tom@whitfield.example", "mei@paperboat.example"]);
 });
 
+test("a letter goes out from another address of its account", async () => {
+  const app = await start();
+  await app.keyboard.press("mod+,");
+  await app.press("label:Accounts");
+  await app.press(`label:${engine.accounts()[0].email}`);
+  await app.type("label:Other addresses", "hua@boats.example");
+  await app.keyboard.press("mod+n");
+  await app.press("label:From");
+  await app.press("text:hua@boats.example");
+  await app.type("label:Subject", "boats");
+  await app.type("label:To", "mei@paperboat.example");
+  await app.type("label:Write…", "Yes.");
+  await app.keyboard.press("mod+enter");
+  expect(engine.drafts().find((draft) => draft.subject === "boats")?.from).toBe("hua@boats.example");
+});
+
 test("a link opens in the browser", async () => {
   const app = await start();
   await app.setViewport(1240, 1600);

@@ -138,7 +138,7 @@ pub enum Command {
     Drafts,
     /// Write a new letter
     Compose {
-        /// The account it goes out from: its address or name
+        /// The account it goes out from: its name, or one of its addresses
         #[arg(long, value_name = "ACCOUNT")]
         from: Option<String>,
         #[command(flatten)]

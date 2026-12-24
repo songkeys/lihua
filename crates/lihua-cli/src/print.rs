@@ -226,8 +226,8 @@ pub fn draft(draft: &Draft, accounts: &[Account]) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "{}", amber(format!("{}  draft by {by}, {state}", draft.id)));
     let mut head = vec![];
-    if let [_, _, ..] = accounts {
-        head.extend(accounts.iter().find(|a| a.id == draft.account_id).map(|a| format!("from {}", a.email)));
+    if accounts.iter().flat_map(Account::addresses).nth(1).is_some() {
+        head.push(format!("from {}", draft.from));
     }
     // All of them, so that nobody is written to unnoticed.
     for (how, people) in [("to", &draft.to), ("cc", &draft.cc), ("bcc", &draft.bcc)] {

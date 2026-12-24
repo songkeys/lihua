@@ -17,6 +17,8 @@ One SQLite database on the user's machine holds the mail. The app, the `lihua` c
 
 **Done never hides unread mail.** Whoever changes a conversation says how many of its messages they saw (`thr_8k2m.4`). If more have come since, the change is refused.
 
+**An account has addresses.** One to sign in with, and others its mail comes to. The first sync finds those in the mail the user has sent, and the settings can change them. An answer goes out from the address its letter came to, and nobody, agents included, can write from an address that is not on the list.
+
 **What the server still has to hear.** The store compares where each message should be with where the server last had it, and keeps the difference in `wants`. Changing something twice leaves one row, and undoing it in time leaves none. What the user did here wins over what the server says until the server has heard of it.
 
 **The log.** Every change is written down with who made it, why, and how things were before and after. Undo puts back each part that nobody has changed since.

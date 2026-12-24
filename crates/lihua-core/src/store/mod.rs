@@ -137,9 +137,10 @@ impl Store {
         all(&self.db, &format!("{ACCOUNTS} ORDER BY position"), [], account)
     }
 
-    /// An account by its id, address or label.
+    /// An account by its id, label or one of its addresses.
     pub fn account(&self, name: &str) -> Result<Account> {
-        let named = "id = ?1 OR email = lower(?1) OR lower(label) = lower(?1)";
+        let named = "id = ?1 OR email = lower(?1) OR lower(label) = lower(?1)
+            OR EXISTS (SELECT 1 FROM json_each(aliases) WHERE value = lower(?1))";
         one(&self.db, &format!("{ACCOUNTS} WHERE {named} ORDER BY position"), [name], account)?
             .ok_or_else(|| Error::NotFound(format!("the account {name}")))
     }
@@ -162,19 +163,37 @@ impl Store {
     }
 
     pub fn update_account(&mut self, account: &Account) -> Result<()> {
-        self.db.execute(
-            "UPDATE accounts SET name = ?2, label = ?3, color = ?4, signature = ?5, agent_level = ?6, server = ?7 WHERE id = ?1",
-            params![
-                account.id,
-                account.name,
-                account.label,
-                account.color,
-                account.signature,
-                account.agent_level,
-                account.server.as_ref().map(serde_json::to_string).transpose()?
-            ],
-        )?;
-        Ok(())
+        let mut aliases: Vec<String> = vec![];
+        for alias in &account.aliases {
+            let alias = alias.trim().to_lowercase();
+            drafts::valid(&alias)?;
+            if alias != account.email && !aliases.contains(&alias) {
+                aliases.push(alias);
+            }
+        }
+        self.write(|tx| {
+            tx.execute(
+                "UPDATE accounts SET name = ?2, label = ?3, color = ?4, signature = ?5, agent_level = ?6, server = ?7,
+                   aliases = ?8 WHERE id = ?1",
+                params![
+                    account.id,
+                    account.name,
+                    account.label,
+                    account.color,
+                    account.signature,
+                    account.agent_level,
+                    account.server.as_ref().map(serde_json::to_string).transpose()?,
+                    to_json(&aliases)?
+                ],
+            )?;
+            // Nothing leaves from an address that was taken off.
+            tx.execute(
+                "UPDATE drafts SET from_address = (SELECT email FROM accounts WHERE id = ?1)
+                 WHERE account_id = ?1 AND from_address NOT IN (SELECT address FROM own)",
+                [&account.id],
+            )?;
+            Ok(())
+        })
     }
 
     /// Forgets an account and its mail on this machine. The mail on the
@@ -257,6 +276,7 @@ fn account(row: &Row) -> rusqlite::Result<Account> {
         label: row.get("label")?,
         color: row.get("color")?,
         signature: row.get("signature")?,
+        aliases: json(row, "aliases")?,
         agent_level: row.get("agent_level")?,
         server: json_or_none(row, "server")?,
         synced_at: row.get("synced_at")?,

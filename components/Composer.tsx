@@ -1,12 +1,14 @@
-import { cleanup, effect, type Signal, Text, View } from "nsh";
+import { batch, cleanup, effect, type Signal, Text, View } from "nsh";
 import { t } from "nsh/i18n";
 import { attach, attachDropped } from "../src/files";
 import { type Asking, askSendTime } from "../src/later";
 import { close, discard, type Letter, popOut, ready, save, send } from "../src/letters";
-import { accountOf, conversation } from "../src/mail";
+import { accountOf, accounts, conversation } from "../src/mail";
+import type { Account } from "../src/native";
 import { nameOf } from "../src/text";
 import { Button, IconButton } from "../ui/Button";
 import { Icon } from "../ui/Icon";
+import { Select } from "../ui/Select";
 import { LetterFiles } from "./LetterFiles";
 import { Writing } from "./Writing";
 
@@ -18,6 +20,33 @@ export function keepSaved(letter: Letter) {
     return () => clearTimeout(timer);
   });
   cleanup(() => save(letter));
+}
+
+/** The address a letter goes out from, where there are several. */
+export function From(props: { letter: Letter; among: Account[] }) {
+  const { letter } = props;
+  const addresses = () =>
+    props.among.flatMap(({ id, email, aliases, color }) =>
+      [email, ...aliases].map((title) => ({ value: `${id} ${title}`, title, dot: `bg-account-${color + 1}` })),
+    );
+  const choose = (value: string) => {
+    const [accountId, address] = value.split(" ");
+    batch(() => {
+      letter.accountId.set(accountId);
+      letter.from.set(address);
+    });
+  };
+  return (
+    <If when={addresses().length > 1}>
+      <Select
+        quiet
+        label={t("compose.from")}
+        value={`${letter.accountId()} ${letter.from()}`}
+        options={addresses()}
+        onChange={choose}
+      />
+    </If>
+  );
 }
 
 /** Sends a letter. One that answers the open conversation can settle it with the same press. */
@@ -106,6 +135,7 @@ export function Composer(props: { letter: Letter }) {
           <Text class="flex-1 truncate text-xs text-faint">
             {[...letter.to(), ...letter.cc()].map(nameOf).join(", ")}
           </Text>
+          <From letter={letter} among={accounts().filter(({ id }) => id === letter.accountId())} />
           <If when={letter.agent}>
             <Icon name="bot" class="size-3.5 tint-agent" />
             <Text class="text-xs text-agent">{letter.agent}</Text>

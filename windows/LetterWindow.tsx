@@ -2,7 +2,7 @@ import { keymap, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { Window } from "nsh/desktop";
 import { t } from "nsh/i18n";
-import { keepSaved, LetterActions, Signature } from "../components/Composer";
+import { From, keepSaved, LetterActions, Signature } from "../components/Composer";
 import { LaterPanel } from "../components/LaterPanel";
 import { LetterFiles } from "../components/LetterFiles";
 import { Recipients } from "../components/Recipients";
@@ -11,7 +11,6 @@ import { attachDropped } from "../src/files";
 import type { Asking } from "../src/later";
 import { close, type Letter, letters, send } from "../src/letters";
 import { accounts } from "../src/mail";
-import { Select } from "../ui/Select";
 import { Tip } from "../ui/Tip";
 import { Toaster } from "../ui/Toast";
 
@@ -48,15 +47,7 @@ function Paper(props: { letter: Letter }) {
   return (
     <View class="flex-1 bg-background" onFileDrop={(e) => void attachDropped(letter.files, e)}>
       <View class="h-11 shrink-0 flex-row items-center justify-end pr-2.5 pl-24" desktop={{ windowDrag: true }}>
-        <If when={accounts().length > 1}>
-          <Select
-            quiet
-            label={t("compose.from")}
-            value={letter.accountId()}
-            options={accounts().map((a) => ({ value: a.id, title: a.email, dot: `bg-account-${a.color + 1}` }))}
-            onChange={letter.accountId.set}
-          />
-        </If>
+        <From letter={letter} among={accounts()} />
       </View>
       <View class="shrink-0 px-6">
         <View class="flex-row items-start border-b border-border">

@@ -76,13 +76,13 @@ pub fn compose(draft: &Draft, account: &Account, original: Option<&Message>) -> 
         body = MimePart::new("multipart/mixed", parts);
     }
 
-    let domain = account.email.split_once('@').map_or("localhost", |(_, domain)| domain);
+    let domain = draft.from.split_once('@').map_or("localhost", |(_, domain)| domain);
     let mut message = MessageBuilder::new()
         // A resend of the same draft carries the same id, so servers and
         // clients can tell it is the same message.
         .message_id(format!("{}@{domain}", ids::derived("lihua", &[&draft.id])))
         .date(crate::now() / 1000)
-        .from((account.name.as_str(), account.email.as_str()))
+        .from((account.name.as_str(), draft.from.as_str()))
         .to(addresses(&draft.to))
         .subject(draft.subject.as_str())
         .body(body);
@@ -96,7 +96,7 @@ pub fn compose(draft: &Draft, account: &Account, original: Option<&Message>) -> 
     }
     Ok(Outgoing {
         raw: message.write_to_vec()?,
-        from: account.email.clone(),
+        from: draft.from.clone(),
         recipients: draft.to.iter().chain(&draft.cc).chain(&draft.bcc).map(|p| p.address.clone()).collect(),
     })
 }

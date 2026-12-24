@@ -2,6 +2,7 @@ import { Clipboard, Scroll, signal, Text, View } from "nsh";
 import { AlertDialog } from "nsh/base";
 import { Menu, Window } from "nsh/desktop";
 import { type TranslationKey, t } from "nsh/i18n";
+import { person } from "../src/letters";
 import { accounts, agents, attempt, mailbox, removeAccount, settings } from "../src/mail";
 import { type Account, type Agent, engine, type Level, type Settings } from "../src/native";
 import { type Appearance, appearance, type Language, language, setAppearance, setLanguage } from "../src/prefs";
@@ -14,7 +15,7 @@ import type { IconName } from "../ui/icons";
 import { Key } from "../ui/Key";
 import { Select } from "../ui/Select";
 import { Switch } from "../ui/Switch";
-import { toast } from "../ui/Toast";
+import { complain, toast } from "../ui/Toast";
 
 const sections: Record<Section, IconName> = {
   general: "settings",
@@ -206,6 +207,7 @@ function AccountCard(props: { account: Account }) {
           <Setting label={t("account.name")}>
             <Field label={t("account.name")} value={account().name} onChange={(name) => edit({ name })} class="w-56" />
           </Setting>
+          <Aliases of={account()} onChange={(aliases) => edit({ aliases })} />
           <Setting label={t("account.color")}>
             <View class="flex-row gap-2">
               <Each of={colors}>
@@ -247,6 +249,34 @@ function AccountCard(props: { account: Account }) {
         </View>
       </If>
     </Group>
+  );
+}
+
+/** The other addresses of an account, one on each line. */
+function Aliases(props: { of: Account; onChange: (aliases: string[]) => void }) {
+  const typed = signal<string | null>(null);
+  const lines = () => (typed() ?? "").split("\n").filter((line) => line.trim());
+  const stray = () => lines().find((line) => !person(line));
+  const change = (text: string) => {
+    typed.set(text);
+    if (!stray()) props.onChange(lines().map((line) => person(line)!.address));
+  };
+  const leave = () => {
+    if (stray()) complain(t("recipient.unknown", { text: stray()!.trim() }));
+    else typed.set(null);
+  };
+  return (
+    <Setting label={t("account.aliases")} note={t("account.aliases.note")}>
+      <Field
+        multiline
+        label={t("account.aliases")}
+        value={typed() ?? props.of.aliases.join("\n")}
+        placeholder={t("account.aliases.each")}
+        onChange={change}
+        onBlur={leave}
+        class="w-56"
+      />
+    </Setting>
   );
 }
 

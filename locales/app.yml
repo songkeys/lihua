@@ -134,7 +134,7 @@ file.save: { en: Save As…, zh: 存储为… }
 file.reveal: { en: Show in Finder, zh: 在访达中显示 }
 
 reply.to: { en: "Reply to %{name}", zh: "回复 %{name}" }
-compose.from: { en: From, zh: 发件账户 }
+compose.from: { en: From, zh: 发件地址 }
 compose.to: { en: To, zh: 收件人 }
 compose.cc: { en: Cc, zh: 抄送 }
 compose.bcc: { en: Bcc, zh: 密送 }
@@ -287,6 +287,9 @@ account.remove.title: { en: "Remove %{email}?", zh: "移除 %{email}？" }
 account.remove.note: { en: Its mail and drafts are deleted from this computer. What is on the server stays there., zh: 它的邮件和草稿会从这台电脑上删除，服务器上的邮件不受影响。 }
 account.label: { en: Label, zh: 显示名称 }
 account.name: { en: Your name on letters, zh: 信上的署名 }
+account.aliases: { en: Other addresses, zh: 其他地址 }
+account.aliases.note: { en: "Write from them as well, if your mail service allows it", zh: 也可以用它们写信，需邮箱服务商允许 }
+account.aliases.each: { en: One on each line, zh: 每行一个 }
 account.color: { en: Color, zh: 颜色 }
 account.signature: { en: Signature, zh: 签名 }
 account.agents: { en: Agents may, zh: Agent 权限上限 }

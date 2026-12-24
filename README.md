@@ -20,7 +20,7 @@ The name: for decades every Chinese student has written letters for a boy called
 - **New senders wait** until you let them in, or don't.
 - **Later** brings a letter back on the day you choose, or sooner if someone writes.
 - **Letters that read well.** All mail is set in the same type at a comfortable width. The sender's own layout is one click away; it runs no scripts, and loads pictures from the internet only when you ask.
-- **Writing** with formatting and attachments, now or on Friday at three, and a few seconds to take a sent letter back.
+- **Writing** with formatting and attachments, now or on Friday at three, and a few seconds to take a sent letter back. An answer leaves from the address its letter came to.
 - **Search** through everything: `from:lin has:file newer_than:30d`.
 - **Keys** for all of it, and ⌘K for what you don't use every day.
 - English and Chinese, light and dark.

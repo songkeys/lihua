@@ -273,6 +273,8 @@ pub struct Account {
     /// Which of the theme's account colors marks it.
     pub color: u32,
     pub signature: String,
+    /// Other addresses its mail comes to, which the user may write from too.
+    pub aliases: Vec<String>,
     /// The most any agent may do with this account.
     pub agent_level: Level,
     /// `None` for an account of the sample mailbox: nothing leaves the machine.
@@ -280,6 +282,13 @@ pub struct Account {
     pub synced_at: Option<i64>,
     /// Why the last sync failed, or why the server does not take a change.
     pub error: Option<Problem>,
+}
+
+impl Account {
+    /// Every address of this account, the one it signs in with first.
+    pub fn addresses(&self) -> impl Iterator<Item = &String> {
+        std::iter::once(&self.email).chain(&self.aliases)
+    }
 }
 
 /// What there is to know about a conversation, in one line.
@@ -405,6 +414,8 @@ pub struct Draft {
     pub thread_id: Option<String>,
     /// The message it answers or forwards.
     pub message_id: Option<String>,
+    /// Which of the account's addresses it is written from.
+    pub from: String,
     pub to: Vec<Person>,
     pub cc: Vec<Person>,
     pub bcc: Vec<Person>,

@@ -38,7 +38,8 @@ export const lettering = {
   textStyle: "text-xs text-faint",
 };
 
-const mine = (person: Person) => accounts().some((a) => a.email.toLowerCase() === person.address.toLowerCase());
+const mine = ({ address }: Person) =>
+  accounts().some(({ email, aliases }) => [email, ...aliases].includes(address.toLowerCase()));
 const named = (person: Person) => (mine(person) ? t("you") : nameOf(person));
 
 export function MessageView(props: { message: Message; first: boolean; open: boolean; onToggle?: () => void }) {

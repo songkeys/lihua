@@ -46,6 +46,8 @@ export type Letter = Record<Field, Signal<Person[]>> & {
   /** The agent that wrote it first. */
   agent: string | null;
   accountId: Signal<string>;
+  /** Which of the account's addresses it goes out from. */
+  from: Signal<string>;
   /** What is typed after the people in a field and is nobody yet. */
   typed: Record<Field, Signal<string>>;
   subject: Signal<string>;
@@ -101,6 +103,7 @@ function letter(from: Write | Draft, threadId: string | null = null): Letter {
     id: signal("id" in from ? from.id : null),
     agent: "agent" in from ? from.agent : null,
     accountId: signal(from.accountId),
+    from: signal(from.from),
     to: signal(from.to),
     cc: signal(from.cc),
     bcc: signal(from.bcc),
@@ -146,6 +149,7 @@ const written = (letter: Letter): Write => ({
   accountId: letter.accountId(),
   kind: letter.kind,
   messageId: letter.messageId,
+  from: letter.from(),
   to: letter.to(),
   cc: letter.cc(),
   bcc: letter.bcc(),
@@ -342,10 +346,11 @@ export async function forward(message: Message | undefined = conversation()?.mes
 }
 
 export function compose(start: Partial<Write> = {}) {
-  const accountId = account() ?? accounts()[0]?.id;
-  if (!accountId) return;
+  const by = accounts().find(({ id }) => id === account()) ?? accounts()[0];
+  if (!by) return;
   const blank = { to: [], cc: [], bcc: [], subject: "", body: "", files: [] };
-  letters.set([...letters(), letter({ accountId, kind: "new", messageId: null, ...blank, ...start })]);
+  const from = { accountId: by.id, from: by.email };
+  letters.set([...letters(), letter({ ...from, kind: "new", messageId: null, ...blank, ...start })]);
 }
 
 /** Starts the letter a `mailto:` link asks for. */

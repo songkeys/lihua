@@ -108,7 +108,8 @@ pub fn status(session: &Session) -> Result {
     for account in &accounts {
         let counts = session.store.counts(Some(&account.id))?;
         lines.push(String::new());
-        lines.push(format!("{}  {}", print::bold(&account.label), account.email));
+        let addresses: Vec<_> = account.addresses().map(String::as_str).collect();
+        lines.push(format!("{}  {}", print::bold(&account.label), addresses.join(", ")));
         lines.push(format!("  {}", tally(&counts)));
         if let Some(limit) = level.filter(|level| account.agent_level < *level).map(|_| account.agent_level) {
             lines.push(format!("  Here an agent may go no further than \"{limit}\"."));
@@ -119,7 +120,7 @@ pub fn status(session: &Session) -> Result {
             (None, None) => {}
         }
         counted.push(json!({
-            "id": account.id, "email": account.email, "name": account.name, "label": account.label,
+            "id": account.id, "email": account.email, "aliases": account.aliases, "name": account.name, "label": account.label,
             "agentLevel": account.agent_level, "syncedAt": account.synced_at, "error": account.error,
             "counts": counts,
         }));
@@ -379,16 +380,19 @@ fn typed(mut letter: Letter) -> Result<Letter> {
 }
 
 pub fn compose(session: &mut Session, from: Option<&str>, letter: Letter) -> Result {
-    let account_id = match (from, &session.accounts()?[..]) {
-        (Some(from), _) => session.store.account(from)?.id,
-        (None, [only]) => only.id.clone(),
+    let account = match (from, &session.accounts()?[..]) {
+        (Some(from), _) => session.store.account(from)?,
+        (None, [only]) => only.clone(),
         (None, accounts) => {
             let names: Vec<_> = accounts.iter().map(|account| account.email.as_str()).collect();
             return refuse(format!("say which account it goes out from: {}", names.join(", ")));
         }
     };
+    // The account goes by a name as well, which is no address to write from.
+    let named = |address: &&String| from.is_some_and(|from| from.eq_ignore_ascii_case(address));
     let blank = Write {
-        account_id,
+        from: account.addresses().find(named).unwrap_or(&account.email).clone(),
+        account_id: account.id.clone(),
         kind: DraftKind::New,
         message_id: None,
         to: vec![],
@@ -402,9 +406,8 @@ pub fn compose(session: &mut Session, from: Option<&str>, letter: Letter) -> Res
 }
 
 pub fn answer(session: &mut Session, to: &str, all: bool, letter: Letter) -> Result {
-    let message = session.message(to)?;
-    let own: Vec<_> = session.store.accounts()?.into_iter().map(|account| account.email).collect();
-    write(session, None, Write::reply(&message, all, &own), letter)
+    let start = session.store.reply(&session.message(to)?, all)?;
+    write(session, None, start, letter)
 }
 
 pub fn forward(session: &mut Session, id: &str, letter: Letter) -> Result {
@@ -413,7 +416,8 @@ pub fn forward(session: &mut Session, id: &str, letter: Letter) -> Result {
         lihua_sync::download(session.store.dir(), &message.id)?;
         message = session.store.message(&message.id)?;
     }
-    write(session, None, Write::forward(&message), letter)
+    let start = session.store.forward(&message)?;
+    write(session, None, start, letter)
 }
 
 pub fn edit(session: &mut Session, id: &str, letter: Letter) -> Result {
@@ -422,6 +426,7 @@ pub fn edit(session: &mut Session, id: &str, letter: Letter) -> Result {
         account_id: draft.account_id,
         kind: draft.kind,
         message_id: draft.message_id,
+        from: draft.from,
         to: draft.to,
         cc: draft.cc,
         bcc: draft.bcc,

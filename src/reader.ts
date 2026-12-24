@@ -24,10 +24,11 @@ export function openLink(url: string) {
 export async function unsubscribe(message: Message) {
   try {
     const { page } = await engine.unsubscribe(message.id);
-    // Some lists want a letter, from the address they write to. What it says is up to them.
-    if (page?.startsWith("mailto:"))
-      composeTo(page, { accountId: message.accountId, subject: "unsubscribe", body: "unsubscribe" });
-    else if (page) openLink(page);
+    if (page?.startsWith("mailto:")) {
+      // Some lists want a letter, from the address they write to. What it says is up to them.
+      const { accountId, from } = engine.reply(message.id, false);
+      composeTo(page, { accountId, from, subject: "unsubscribe", body: "unsubscribe" });
+    } else if (page) openLink(page);
     else toast(spaced(t("said.unsubscribed", { name: nameOf(message.from) })));
   } catch (error) {
     complain((error as Error).message);

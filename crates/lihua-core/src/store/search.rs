@@ -77,7 +77,7 @@ impl Query {
             ("from", who) => self.require(not, "lower(m.from_name || ' ' || m.from_address) LIKE ?", [like(who)]),
             ("to" | "cc", "me") => self.require(
                 not,
-                "EXISTS (SELECT 1 FROM accounts a WHERE lower(m.recipients) LIKE '%' || a.email || '%')",
+                "EXISTS (SELECT 1 FROM own WHERE lower(m.recipients) LIKE '%' || own.address || '%')",
                 [],
             ),
             ("to" | "cc", who) => self.require(not, "lower(m.recipients) LIKE ?", [like(who)]),

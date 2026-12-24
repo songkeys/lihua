@@ -210,6 +210,7 @@ impl Desk {
 pub fn send(store: &mut Store, account_id: &str, to: &str, subject: &str, body: &str, files: Vec<DraftFile>) -> String {
     let letter = Letter {
         account_id: account_id.to_owned(),
+        from: store.account(account_id).unwrap().email,
         kind: DraftKind::New,
         message_id: None,
         to: vec![Person::new("", to)],

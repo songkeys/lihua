@@ -492,11 +492,27 @@ impl Store {
 
     /// Notes how the last sync of an account went.
     pub fn synced(&mut self, account_id: &str, error: Option<&Problem>) -> Result<()> {
-        self.db.execute(
-            "UPDATE accounts SET error = ?2, synced_at = CASE WHEN ?2 IS NULL THEN ?3 ELSE synced_at END WHERE id = ?1",
-            params![account_id, error.map(to_json).transpose()?, crate::now()],
-        )?;
-        Ok(())
+        self.write(|tx| {
+            if error.is_none() {
+                // The first time shows what other addresses the user writes
+                // from. One that mostly writes to them is somebody else's:
+                // there are clients that pass a letter on in its author's name.
+                tx.execute(
+                    "UPDATE accounts SET aliases = (SELECT json_group_array(from_address) FROM
+                       (SELECT from_address FROM messages
+                        WHERE account_id = ?1 AND from_address NOT IN (SELECT address FROM own)
+                        GROUP BY from_address HAVING sum(outgoing) > 2 AND 2 * sum(outgoing) > count(*)
+                        ORDER BY sum(outgoing) DESC))
+                     WHERE id = ?1 AND synced_at IS NULL",
+                    [account_id],
+                )?;
+            }
+            tx.execute(
+                "UPDATE accounts SET error = ?2, synced_at = CASE WHEN ?2 IS NULL THEN ?3 ELSE synced_at END WHERE id = ?1",
+                params![account_id, error.map(to_json).transpose()?, crate::now()],
+            )?;
+            Ok(())
+        })
     }
 }
 

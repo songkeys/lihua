@@ -365,11 +365,8 @@ fn answer(store: &mut Store, call: Call) -> Answer {
         Call::Contacts { text } => json(store.contacts(&text, 6)),
         Call::Drafts => json(store.drafts()),
         Call::Draft { id } => json(store.draft(&id)),
-        Call::Reply { message, all } => json(store.message(&message).and_then(|message| {
-            let own: Vec<String> = store.accounts()?.into_iter().map(|a| a.email).collect();
-            Ok(Write::reply(&message, all, &own))
-        })),
-        Call::Forward { message } => json(store.message(&message).map(|m| Write::forward(&m))),
+        Call::Reply { message, all } => json(store.message(&message).and_then(|message| store.reply(&message, all))),
+        Call::Forward { message } => json(store.message(&message).and_then(|message| store.forward(&message))),
         Call::Write { id, write } => json(store.write_draft(me, id.as_deref(), &write)),
         Call::Send { id, seen, at } => json(store.send_draft(me, &id, Some(seen), at, None)),
         Call::Decline { id, feedback } => json(store.decline_draft(&id, &feedback)),
