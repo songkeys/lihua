@@ -109,9 +109,7 @@ impl Document {
         // A quote that ends the message, under a line that says who wrote it.
         if let Some(Block::Quote(_)) = document.blocks.last() {
             let mut start = document.blocks.len() - 1;
-            if let Some(Block::Paragraph(line)) = start.checked_sub(1).and_then(|i| document.blocks.get(i))
-                && plain(line).trim_end().ends_with([':', '：'])
-            {
+            if start > 0 && introduces(&document.blocks[start - 1..]) {
                 start -= 1;
             }
             document.split_history(start, document.blocks.len());
@@ -173,33 +171,27 @@ impl Document {
         [self.text(), self.history_text()].join("\n\n").trim().to_owned()
     }
 
-    /// The opening words, for a list. Lines that are only a link ("View in
-    /// browser") say nothing.
+    /// The opening words, for a list: the author's own, unless there are none.
     pub fn snippet(&self) -> String {
-        let mut snippet = String::new();
-        for block in &self.blocks {
-            if let Block::Paragraph(line) = block
-                && line.iter().all(|i| !matches!(i, Inline::Text { link: None, text, .. } if !text.trim().is_empty()))
-            {
-                continue;
-            }
-            let text = text_of(std::slice::from_ref(block));
-            for word in text.split_whitespace() {
-                if !snippet.is_empty() {
-                    snippet.push(' ');
-                }
-                snippet.push_str(word);
-            }
-            if snippet.chars().count() > 240 {
-                return snippet.chars().take(240).collect();
-            }
+        let opening = |all| words_of(&self.blocks, all).split_whitespace().collect::<Vec<_>>().join(" ");
+        let mut snippet = opening(false);
+        if snippet.is_empty() {
+            snippet = opening(true);
         }
-        snippet
+        snippet.chars().take(240).collect()
     }
 }
 
 fn is_empty(blocks: &[Block]) -> bool {
     blocks.iter().all(|block| *block == Block::Rule)
+}
+
+/// Whether the first of these blocks is only there to say whose words come
+/// next, the way mail programs put it above what they quote or pass on.
+fn introduces(blocks: &[Block]) -> bool {
+    let Some(Block::Paragraph(line)) = blocks.first() else { return false };
+    let line = plain(line);
+    line.starts_with("---") || matches!(blocks.get(1), Some(Block::Quote(_))) && line.trim_end().ends_with([':', '：'])
 }
 
 /// How many elements deep a page is read. What is deeper is taken as text: no
@@ -829,6 +821,7 @@ fn text_blocks(lines: &[&str], insets: usize) -> Vec<Block> {
         rest = after;
         match kind {
             LineKind::Blank => {}
+            LineKind::Rule => blocks.push(Block::Rule),
             LineKind::Quote => {
                 let last = insets + 1 == INSETS;
                 let inner: Vec<&str> = part.iter().map(|line| unquoted(line, last)).collect();
@@ -884,6 +877,7 @@ enum LineKind {
     Text,
     Quote,
     Item,
+    Rule,
 }
 
 impl LineKind {
@@ -891,10 +885,17 @@ impl LineKind {
         match line.trim_start() {
             "" => LineKind::Blank,
             text if text.starts_with('>') => LineKind::Quote,
+            text if is_rule(text) => LineKind::Rule,
             text if item_text(text).is_some() => LineKind::Item,
             _ => LineKind::Text,
         }
     }
+}
+
+/// A row of one sign, which people draw across a letter.
+fn is_rule(line: &str) -> bool {
+    let mut signs = line.chars().filter(|c| !c.is_whitespace());
+    signs.next().is_some_and(|sign| "-=_*#—─━═".contains(sign) && signs.clone().count() > 1 && signs.all(|c| c == sign))
 }
 
 fn item_text(line: &str) -> Option<&str> {
@@ -1046,6 +1047,41 @@ fn text_of(blocks: &[Block]) -> String {
         })
         .collect();
     parts.join("\n\n")
+}
+
+/// Only the words: no signs for lists and quotes, no pictures, and not where
+/// links lead. Without `all` it leaves out what is quoted, small print, which
+/// pictures are named in too, and lines that are only a link ("View in
+/// browser").
+fn words_of(blocks: &[Block], all: bool) -> String {
+    let words = |line: &Vec<Inline>| -> String {
+        let (mut words, mut says) = (String::new(), all);
+        for inline in line {
+            match inline {
+                Inline::Text { marks, .. } if marks & SMALL != 0 && !all => {}
+                Inline::Text { text, link, .. } => {
+                    words.push_str(text);
+                    says |= link.is_none() && !text.trim().is_empty();
+                }
+                Inline::Break | Inline::Image { .. } => words.push(' '),
+            }
+        }
+        if says { words } else { String::new() }
+    };
+    let mut parts = vec![];
+    for (i, block) in blocks.iter().enumerate() {
+        parts.push(match block {
+            Block::Quote(_) if !all => continue,
+            Block::Paragraph(_) if !all && introduces(&blocks[i..]) => continue,
+            Block::Paragraph(line) | Block::Heading(_, line) => words(line),
+            Block::Quote(blocks) => words_of(blocks, all),
+            Block::List { items, .. } => items.iter().map(|item| words_of(item, all)).collect::<Vec<_>>().join(" "),
+            Block::Table { rows, .. } => rows.iter().flatten().map(words).collect::<Vec<_>>().join(" "),
+            Block::Code(code) => code.clone(),
+            Block::Rule => continue,
+        });
+    }
+    parts.join(" ")
 }
 
 /// The text of a line. A link shows where it goes when its words do not say.
@@ -1287,10 +1323,35 @@ mod tests {
     }
 
     #[test]
-    fn the_snippet_skips_view_in_browser() {
-        let document =
-            Document::from_html("<p><a href='https://a.example'>View in browser</a></p><h1>Hello</h1><p>there</p>");
-        assert_eq!(document.snippet(), "Hello there");
+    fn a_row_of_signs_is_a_line() {
+        assert_eq!(
+            Document::from_text("Hours\n=====\nTen to five\n* * *\n--\nMei").html(),
+            "<p>Hours</p><hr><p>Ten to five</p><hr><p>--<br>Mei</p>"
+        );
+    }
+
+    #[test]
+    fn the_snippet_is_what_the_author_says() {
+        let snippet = |html| Document::from_html(html).snippet();
+        assert_eq!(
+            snippet("<p><a href='https://a.example'>View in browser</a></p><h1>Hello</h1><p>there</p>"),
+            "Hello there"
+        );
+        assert_eq!(
+            snippet(
+                "<p>See <a href='https://a.example/1'>the plan</a><img src='https://a.example/map.png' alt='Map'>:</p>\
+                 <ul><li>one</li><li>two</li></ul>"
+            ),
+            "See the plan: one two"
+        );
+        assert_eq!(
+            snippet("<p><a href='https://a.example/song'>https://a.example/song</a></p>"),
+            "https://a.example/song"
+        );
+
+        let snippet = |text| Document::from_text(text).snippet();
+        assert_eq!(snippet("On 3 May, Mei wrote:\n> Lunch?\n\nYes!\n\n> Where?\n\nAt Tom's."), "Yes! At Tom's.");
+        assert_eq!(snippet("---------- Forwarded message ---------\nFrom: Mei <mei@a.example>\n\nLunch?"), "Lunch?");
     }
 
     #[test]

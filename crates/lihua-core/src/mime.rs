@@ -77,6 +77,9 @@ pub fn read(raw: &[u8], received: i64, partial: bool) -> Option<Incoming> {
         }
     }
 
+    let history = document.history_text();
+    let snippet = document.without_title(&subject).snippet();
+
     Some(Incoming {
         rfc_id,
         sent_as: sent_as(&message),
@@ -91,8 +94,8 @@ pub fn read(raw: &[u8], received: i64, partial: bool) -> Option<Incoming> {
         written,
         kind,
         code,
-        snippet: document.snippet(),
-        history: document.history_text(),
+        snippet,
+        history,
         text,
         html,
         unsubscribe: unsubscribe(&message),
