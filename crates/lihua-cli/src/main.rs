@@ -2,22 +2,30 @@ mod args;
 mod mcp;
 mod print;
 mod run;
+mod server;
 mod session;
 mod skill;
 
-use std::{io::Write, process::ExitCode};
+use std::{
+    io::{IsTerminal, Write, stderr},
+    process::ExitCode,
+};
 
-use args::{Cli, Command, SkillAction};
+use args::{Cli, Command, ServerAction, SkillAction};
 use clap::Parser;
 use run::Reply;
 use serde_json::json;
 use session::Session;
+use tracing_subscriber::{filter::LevelFilter, fmt, prelude::*, registry};
 
 fn main() -> ExitCode {
-    // What goes wrong while nobody waits for the answer.
-    let warnings = tracing_subscriber::fmt().with_max_level(tracing::Level::WARN).with_writer(std::io::stderr);
-    warnings.without_time().with_target(false).init();
     let cli = Cli::parse();
+    // What goes wrong while nobody waits for the answer.
+    let log = fmt::layer().with_writer(stderr).with_ansi(stderr().is_terminal()).with_target(false);
+    match &cli.command {
+        Command::Server(ServerAction::Run(serving)) => registry().with(log).with(serving.log.clone()).init(),
+        _ => registry().with(log.without_time()).with(LevelFilter::WARN).init(),
+    }
     let json = cli.json;
     let Reply { text, json: value, done } = match answer(cli) {
         Ok(reply) => reply,
@@ -40,6 +48,8 @@ fn answer(cli: Cli) -> run::Result {
     match cli.command {
         Command::Mcp => mcp::serve(cli.agent, cli.demo).map_err(wrong)?,
         Command::Watch => run::watch(&Session::open(session::who(cli.agent), cli.demo)?, cli.json)?,
+        Command::Server(ServerAction::Run(serving)) => server::run(serving)?,
+        Command::Server(ServerAction::Invite) => return server::invite(),
         Command::Skill { action: None } => return Ok(Reply { text: skill::SKILL.into(), ..nothing }),
         Command::Skill { action: Some(SkillAction::Install { to }) } => {
             let files = skill::install(to.as_deref()).map_err(wrong)?;

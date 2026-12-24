@@ -343,6 +343,12 @@ fn carry_one(db: &Connection, order: &Order) -> Result<Answer> {
     let Ok(command) = serde_json::from_value::<Command>(order.command.clone()) else {
         return Ok(Answer::Refused("this server cannot do that; it may be an older version".into()));
     };
+    // The mailbox that somebody signs in with says who they are.
+    if let Command::UpdateAccount { change, .. } = &command
+        && change.contains_key("server")
+    {
+        return Ok(Answer::Refused("sign in to the account again to change its servers".into()));
+    }
     let actor = order.agent.clone().map_or(Actor::User, Actor::Agent);
     if let Some(name) = actor.agent() {
         agents::meet(db, name)?;

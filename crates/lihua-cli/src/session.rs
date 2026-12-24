@@ -6,6 +6,7 @@ use lihua_core::{
     Account, Draft, Error, Level, Message, Result, Store, Thread, sample,
     store::{self, Actor, Command, ThreadRef, Whose},
 };
+use lihua_server::Caller;
 use lihua_sync::Machine;
 use serde::de::DeserializeOwned;
 
@@ -53,11 +54,19 @@ impl Session {
                 Error::Refused("there is no mail here yet; add an account in Lihua, or look around with --demo".into())
             })?
         };
-        let mut session = Session { store: Store::open(dir)?, machine: Machine::Own, actor, whose };
-        if session.actor != Actor::User {
-            session.order::<()>(Command::Meet)?;
+        Session::start(Session { store: Store::open(dir)?, machine: Machine::Own, actor, whose })
+    }
+
+    /// For an agent that has come to the server this is.
+    pub fn of(Caller { agent, dir, machine }: Caller) -> Result<Session> {
+        Session::start(Session { store: Store::open(dir)?, machine, actor: Actor::Agent(agent), whose: Whose::Own })
+    }
+
+    fn start(mut self) -> Result<Session> {
+        if self.actor != Actor::User {
+            self.order::<()>(Command::Meet)?;
         }
-        Ok(session)
+        Ok(self)
     }
 
     /// Has something done for whoever is asking.

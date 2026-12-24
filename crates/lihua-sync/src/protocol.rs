@@ -1,0 +1,159 @@
+//! What a device and its server say to each other: JSON over HTTPS, with a
+//! token that says who is asking. Most of it is made of [`Page`]s, which tell
+//! what is new, and [`Order`]s, which say what to do.
+//!
+//! It only ever grows. Whoever hears of something they do not know leaves it
+//! alone.
+
+use std::collections::BTreeMap;
+
+use lihua_core::{
+    Problem, ProblemKind, Server,
+    store::{Answer, Order, Words},
+};
+use serde::{Deserialize, Serialize};
+
+#[cfg(doc)]
+use lihua_core::store::Page;
+
+/// What a server says of itself, to anybody who asks.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct About {
+    /// The version of Lihua it runs.
+    pub lihua: String,
+    /// Whether it takes new people without an invitation.
+    pub open: bool,
+}
+
+/// Somebody comes with a mailbox and its password. The first mailbox they
+/// brought is the one that lets them in from then on.
+#[derive(Deserialize, Serialize)]
+pub struct Enter {
+    pub email: String,
+    pub name: String,
+    pub password: String,
+    /// Its servers, where the address alone does not tell.
+    pub server: Option<Server>,
+    /// An invitation, for someone new where one is needed.
+    pub code: Option<String>,
+    /// What the user calls the device.
+    pub device: String,
+}
+
+/// A further device of somebody who is there already, with a code that was
+/// shown on another one.
+#[derive(Deserialize, Serialize)]
+pub struct Join {
+    pub code: String,
+    pub device: String,
+}
+
+/// What lets a device in, or an agent, from now on.
+#[derive(Deserialize, Serialize)]
+pub struct Entered {
+    pub token: String,
+}
+
+/// A code to come in with, until a certain time and only once.
+#[derive(Deserialize, Serialize)]
+pub struct Code {
+    pub code: String,
+    pub until: i64,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Orders {
+    pub orders: Vec<Order>,
+}
+
+/// What became of the orders, up to the first that lacks a file.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Answers {
+    pub answers: Vec<Answer>,
+    /// The number of the last change once they were carried out.
+    pub at: i64,
+}
+
+/// Asks what these letters say.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Wanted {
+    pub ids: Vec<String>,
+    /// All of it: what the server lacks it fetches first.
+    #[serde(default)]
+    pub whole: bool,
+}
+
+/// What some letters say. There are no words to be had of one that is not
+/// named at all.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Letters {
+    pub letters: BTreeMap<String, Words>,
+    /// Those that did not fit into one answer.
+    pub later: Vec<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Unsubscribe {
+    pub message: String,
+    /// The agent that wants it, if it is not the user.
+    pub agent: Option<String>,
+    pub reason: Option<String>,
+}
+
+/// Where the user has to do it themselves, if the sender wants that.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Unsubscribed {
+    pub by_hand: Option<String>,
+}
+
+/// What is known of a token: the device or the agent it lets in.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct Token {
+    pub id: String,
+    pub name: String,
+    pub agent: bool,
+    pub since: i64,
+    /// When it was last used, to within an hour.
+    pub used: i64,
+    /// Whether it is the one that asks.
+    pub this: bool,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Tokens {
+    pub tokens: Vec<Token>,
+}
+
+/// Asks for a token for an agent.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct NewAgent {
+    pub name: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Id {
+    pub id: String,
+}
+
+/// Why something was not done, as `application/problem+json` (RFC 9457).
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Refusal {
+    pub status: u16,
+    pub title: String,
+    /// The same as [`Problem::text`].
+    pub detail: String,
+    #[serde(default)]
+    pub kind: Option<String>,
+    /// The mail server it was about, and what that said.
+    #[serde(default)]
+    pub host: Option<String>,
+    #[serde(default)]
+    pub said: Option<String>,
+}
+
+impl From<Refusal> for Problem {
+    fn from(refusal: Refusal) -> Problem {
+        let kind = refusal.kind.and_then(|kind| kind.parse().ok()).unwrap_or(ProblemKind::Other);
+        Problem { kind, host: refusal.host, said: refusal.said, text: refusal.detail }
+    }
+}

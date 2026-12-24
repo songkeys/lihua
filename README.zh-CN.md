@@ -84,6 +84,7 @@ LIHUA_DATA_DIR=$(mktemp -d) nsh test       # App 和引擎一起测
 
 - `crates/lihua-core`：本地存储、邮件的解析和生成、搜索，以及 Agent 要遵守的规则
 - `crates/lihua-sync`：IMAP、SMTP 和钥匙串
+- `crates/lihua-server`：服务器，设备都关着时替很多人收发信；应用现在还连不上它
 - `crates/lihua-cli`：`lihua` 命令和 MCP 服务
 - `ext/lihua-native`：把引擎接进 App 的模块
 - `App.tsx`、`src`、`components`、`windows`、`ui`：App 本身

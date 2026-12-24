@@ -1,0 +1,78 @@
+//! A server that looks after the mail of many people: it is there when their
+//! devices are not. Each has a folder of their own, with a store and an engine
+//! that keeps it in step with their mailboxes, just as on a single computer.
+//! Devices follow that store, and agents work in it.
+
+mod api;
+mod desk;
+mod failure;
+mod home;
+mod house;
+mod people;
+
+use std::{
+    io,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
+
+pub use axum;
+use axum::Router;
+pub use house::House;
+use lihua_core::Result;
+use lihua_sync::{Machine, protocol::Code};
+use tokio::{net::TcpListener, select, time::sleep};
+
+pub struct Options {
+    /// Where the server keeps everything.
+    pub dir: PathBuf,
+    /// The file with the key that passwords are sealed with. It is best kept
+    /// apart from the rest, and lies with it if nothing else is said.
+    pub key: Option<PathBuf>,
+    /// Whether anybody with a mailbox can come and live here, or only who has
+    /// an invitation.
+    pub open: bool,
+    /// Whether it may connect to mail servers on its own network.
+    pub anywhere: bool,
+}
+
+/// The agent a request to `/mcp` comes from, and the mail it is let to. It is
+/// in the request's extensions.
+#[derive(Clone)]
+pub struct Caller {
+    pub agent: String,
+    pub dir: PathBuf,
+    pub machine: Machine,
+}
+
+/// Answers until `stop` is over, and stops the engines then. Agents find
+/// `agents` at `/mcp`.
+pub async fn serve(
+    house: Arc<House>,
+    listener: TcpListener,
+    agents: Router,
+    stop: impl Future<Output = ()> + Send + 'static,
+) -> io::Result<()> {
+    let (closing, mut closed) = (house.clone(), house.closing.subscribe());
+    let stop = async move {
+        stop.await;
+        closing.closing.send_replace(true);
+    };
+    select! {
+        served = axum::serve(listener, api::router(house.clone(), agents)).with_graceful_shutdown(stop) => served?,
+        // Whoever is not done by then asks again later.
+        () = async {
+            let _ = closed.wait_for(|closed| *closed).await;
+            sleep(Duration::from_secs(5)).await;
+        } => {}
+    }
+    house.stop().await;
+    Ok(())
+}
+
+/// Makes an invitation for somebody new. The server in `dir` can be running
+/// meanwhile.
+pub fn invite(dir: &Path) -> Result<Code> {
+    house::invite(dir)
+}

@@ -1,0 +1,136 @@
+//! `lihua server run`, and an agent that comes to it over HTTP.
+
+#[path = "../../lihua-sync/tests/support/mod.rs"]
+mod support;
+
+use std::{
+    io::{BufRead, BufReader, Read, Write},
+    net::TcpStream,
+    process::{Child, Command, Stdio},
+};
+
+use serde_json::{Value, json};
+use support::{
+    MEI, Manner, Post, letter, plain,
+    services::{Imap, Service},
+};
+use tempfile::TempDir;
+
+/// Stops the server when the test is over, however it ends.
+struct Running(Child);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn lihua(dir: &TempDir) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_lihua"));
+    command.env("LIHUA_DATA_DIR", dir.path());
+    command
+}
+
+/// Where the server listens, by its log. The rest of the log goes along with the test's own output.
+fn address(log: impl Read + Send + 'static) -> String {
+    let mut lines = BufReader::new(log).lines().map(Result::unwrap);
+    let at = lines.find_map(|line| line.split_once("http://").map(|(_, at)| at.to_owned())).unwrap();
+    std::thread::spawn(move || lines.for_each(|line| eprintln!("{line}")));
+    at
+}
+
+fn ask(at: &str, path: &str, token: &str, body: &Value) -> (u16, Value) {
+    let mut stream = TcpStream::connect(at).unwrap();
+    let body = body.to_string();
+    let length = body.len();
+    write!(
+        stream,
+        "POST {path} HTTP/1.1\r\nHost: mail.lihua.example\r\nConnection: close\r\nAuthorization: Bearer {token}\r\n\
+         Accept: application/json, text/event-stream\r\nContent-Type: application/json\r\nContent-Length: {length}\r\n\r\n{body}"
+    )
+    .unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    let (head, body) = answer.split_once("\r\n\r\n").unwrap();
+    let status = head.split(' ').nth(1).unwrap().parse().unwrap();
+    (status, if body.is_empty() { Value::Null } else { serde_json::from_str(body).expect(&answer) })
+}
+
+#[test]
+fn an_agent_works_in_the_mail_of_a_server() {
+    let dir = TempDir::new().unwrap();
+    let run = ["server", "run", "--listen", "127.0.0.1:0", "--any-address"];
+    let mut server = lihua(&dir).args(run).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    let (log, invited) = (server.stderr.take().unwrap(), server.stdout.take().unwrap());
+    let mut server = Running(server);
+    let at = address(log);
+    let mut invitation = BufReader::new(invited).lines().map(Result::unwrap);
+    let code = invitation.find_map(|line| Some(line.split_once("  It is good once")?.0.to_owned())).unwrap();
+
+    let (imap, smtp) = (Imap::new(Service::Gmail), Post::new(Manner::Takes));
+    let page = "--part\r\nContent-Type: text/plain\r\n\r\nSee the file.\r\n--part\r\nContent-Type: application/pdf\r\n\
+        Content-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename=\"plan.pdf\"\r\n\r\nJVBERv8=\r\n--part--";
+    let headers = "MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"part\"\r\nSubject:";
+    imap.put(&["INBOX"], &letter("1@pens.example", MEI, "The plan", page).replacen("Subject:", headers, 1));
+    let email = "hua@lihua.example";
+    let reach = json!({ "username": email, "imap": plain(imap.at), "smtp": plain(smtp.at), "keepsSent": true });
+    let enter = json!({
+        "email": email, "name": "Li Hua", "password": "letters", "server": reach, "code": code, "device": "Phone"
+    });
+    let (status, entered) = ask(&at, "/v1/sign-in", "", &enter);
+    assert_eq!(status, 200, "{entered}");
+    let phone = entered["token"].as_str().unwrap();
+    let (_, entered) = ask(&at, "/v1/tokens", phone, &json!({ "name": "claude" }));
+    let token = entered["token"].as_str().unwrap();
+
+    let mcp = |method: &str, params: Value| {
+        let (status, answer) =
+            ask(&at, "/mcp", token, &json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }));
+        assert_eq!(status, 200, "{answer}");
+        answer["result"].clone()
+    };
+    let client = json!({ "name": "test", "version": "1" });
+    let hello = mcp("initialize", json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": client }));
+    assert_eq!(hello["serverInfo"]["name"], "lihua");
+    let call = |tool: &str, arguments: Value| {
+        let result = mcp("tools/call", json!({ "name": tool, "arguments": arguments }));
+        (result["isError"] == true, result["content"].clone())
+    };
+    let (_, content) = call("status", json!({}));
+    assert!(content[0]["text"].as_str().unwrap().starts_with("You are the agent claude."), "{content}");
+    let mut listed = String::new();
+    for _ in 0..100 {
+        listed = call("search_mail", json!({ "query": "plan" })).1[0]["text"].as_str().unwrap().to_owned();
+        if listed.contains("thr_") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let thread = listed.split_whitespace().find(|word| word.starts_with("thr_")).unwrap_or_else(|| panic!("{listed}"));
+
+    // It gets files, and not the ones of the server.
+    let (_, shown) = call("read_thread", json!({ "id": thread }));
+    let shown = shown[0]["text"].as_str().unwrap();
+    let file = shown.split_whitespace().find(|word| word.starts_with("att_")).unwrap_or_else(|| panic!("{shown}"));
+    let (_, content) = call("get_attachment", json!({ "id": file }));
+    assert!(content[0]["text"].as_str().unwrap().starts_with("plan.pdf (application/pdf"), "{content}");
+    assert_eq!(content[1]["resource"]["blob"], "JVBERv8=", "{content}");
+    let key = dir.path().join("server/key");
+    let (refused, why) = call("write_draft", json!({ "reply_to": thread, "body": "Here", "attach": [key] }));
+    assert!(refused && why[0]["text"].as_str().unwrap().contains("cannot see your files"), "{why}");
+
+    // Without a token nobody gets that far.
+    assert_eq!(ask(&at, "/mcp", phone, &json!({})).0, 401);
+
+    // More people can be asked in while it runs.
+    let invited = lihua(&dir).args(["server", "invite", "--json"]).output().unwrap();
+    let invited: Value = serde_json::from_slice(&invited.stdout).unwrap();
+    assert_eq!(invited["code"].as_str().unwrap().len(), 11);
+
+    #[cfg(unix)]
+    {
+        let told = Command::new("kill").arg(server.0.id().to_string()).status().unwrap();
+        assert!(told.success() && server.0.wait().unwrap().success(), "it stops when it is told to");
+    }
+}

@@ -1,0 +1,325 @@
+//! What a server can be asked. `lihua_sync::protocol` has the words for it.
+
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
+
+use axum::{
+    Json, Router,
+    body::Body,
+    extract::{DefaultBodyLimit, FromRequestParts, Path, Query, Request, State},
+    http::{StatusCode, request::Parts},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+    routing::{delete, get, post},
+};
+use futures_util::StreamExt;
+use lihua_core::{
+    Store, ids,
+    store::{Actor, Answer as Carried, Page},
+};
+use lihua_sync::{
+    SignIn, Unsubscribed as Asked,
+    protocol::{
+        About, Answers, Code, Enter, Entered, Id, Join, Letters, NewAgent, Orders, Tokens, Unsubscribe, Unsubscribed,
+        Wanted,
+    },
+};
+use serde::Deserialize;
+use tokio::{
+    io::AsyncWriteExt,
+    select,
+    time::{Instant, sleep_until},
+};
+use tower_http::{compression::CompressionLayer, services::ServeFile, trace::TraceLayer};
+use tracing::info_span;
+
+use crate::{Caller, failure::Failure, home::Home, house::House};
+
+/// How many rows a page of the feed has.
+const PAGE: usize = 500;
+/// The longest a device can wait for something new. Proxies on the way often
+/// give up after thirty seconds.
+const WAIT: u64 = 25;
+/// The most that is read into memory of what a device sends.
+const MESSAGE: usize = 10 << 20;
+/// The same for what it is told: letters that do not fit come the next time.
+const ANSWER: usize = 4 << 20;
+/// The largest file that can go out with a letter.
+const FILE: usize = 50 << 20;
+
+type Here = State<Arc<House>>;
+type Answer<T> = Result<Json<T>, Failure>;
+type Done = Result<StatusCode, Failure>;
+
+/// Everything the server answers. `agents` is what is behind `/mcp`.
+pub fn router(house: Arc<House>, agents: Router) -> Router {
+    let words = Router::new()
+        .route("/", get(async || "This is a Lihua server. Enter its address in the Lihua app.\n"))
+        .route("/v1", get(about))
+        .route("/v1/sign-in", post(sign_in))
+        .route("/v1/pair", post(pair))
+        .route("/v1/codes", post(code))
+        .route("/v1/changes", get(changes))
+        .route("/v1/commands", post(commands))
+        .route("/v1/letters", post(letters))
+        .route("/v1/accounts", post(add_account))
+        .route("/v1/unsubscribe", post(unsubscribe))
+        .route("/v1/refresh", post(refresh))
+        .route("/v1/tokens", get(tokens).post(let_agent_in))
+        .route("/v1/tokens/{id}", delete(revoke))
+        .route("/v1/person", delete(move_out))
+        .layer(CompressionLayer::new());
+    let agents = agents.layer(middleware::from_fn_with_state(house.clone(), only_agents));
+    // What stands in the query is nobody's business: names of files, say.
+    let span = |request: &Request| info_span!("request", method = %request.method(), path = request.uri().path());
+    words
+        .route("/v1/files/{id}", get(file).put(keep_file))
+        .nest("/mcp", agents.with_state(()))
+        .layer(DefaultBodyLimit::max(MESSAGE))
+        // What went wrong is told where it did.
+        .layer(TraceLayer::new_for_http().make_span_with(span).on_failure(()))
+        .with_state(house)
+}
+
+/// A device that has shown its token.
+struct Device {
+    home: Arc<Home>,
+    /// The id of its token.
+    token: String,
+}
+
+impl FromRequestParts<Arc<House>> for Device {
+    type Rejection = Failure;
+
+    async fn from_request_parts(parts: &mut Parts, house: &Arc<House>) -> Result<Device, Failure> {
+        let (bearer, home) = house.who(&parts.headers).await?;
+        if bearer.agent { Err(Failure::NoToken) } else { Ok(Device { home, token: bearer.token }) }
+    }
+}
+
+/// Lets agents through to their tools, and says which one it is.
+async fn only_agents(State(house): Here, mut request: Request, next: Next) -> Result<Response, Failure> {
+    let (bearer, home) = house.who(request.headers()).await?;
+    if !bearer.agent {
+        return Err(Failure::NoToken);
+    }
+    let caller = Caller { agent: bearer.name, dir: home.dir.clone(), machine: house.machine.clone() };
+    request.extensions_mut().insert(caller);
+    Ok(next.run(request).await)
+}
+
+async fn about(State(house): Here) -> Json<About> {
+    Json(About { lihua: env!("CARGO_PKG_VERSION").into(), open: house.open })
+}
+
+async fn sign_in(State(house): Here, Json(enter): Json<Enter>) -> Answer<Entered> {
+    Ok(Json(Entered { token: house.sign_in(enter).await? }))
+}
+
+async fn pair(State(house): Here, Json(Join { code, device }): Json<Join>) -> Answer<Entered> {
+    Ok(Json(Entered { token: house.pair(code, device).await? }))
+}
+
+async fn code(State(house): Here, Device { home, .. }: Device) -> Answer<Code> {
+    Ok(Json(house.code(&home.id).await?))
+}
+
+#[derive(Deserialize)]
+struct Since {
+    /// The `next` of the last page, or nothing for the first look.
+    after: Option<String>,
+    /// How many seconds to wait until there is something to tell.
+    #[serde(default)]
+    wait: u64,
+}
+
+async fn changes(
+    State(house): Here,
+    Device { home, .. }: Device,
+    Query(Since { after, wait }): Query<Since>,
+) -> Answer<Page> {
+    let until = Instant::now() + Duration::from_secs(wait.min(WAIT));
+    let (mut bell, mut closing) = (home.listen(), house.closing.subscribe());
+    loop {
+        let after = after.clone();
+        let page = home.store.with(move |store| store.page(after.as_deref(), PAGE)).await?;
+        let page = page.ok_or(Failure::StartOver)?;
+        if !page.changes.is_empty() || page.more {
+            return Ok(Json(page));
+        }
+        select! {
+            biased;
+            _ = sleep_until(until) => return Ok(Json(page)),
+            _ = closing.wait_for(|closing| *closing) => return Ok(Json(page)),
+            _ = bell.changed() => {}
+        }
+    }
+}
+
+async fn commands(
+    State(house): Here,
+    Device { home, .. }: Device,
+    Json(Orders { orders }): Json<Orders>,
+) -> Answer<Answers> {
+    let (orders, (answers, at)) = home
+        .store
+        .with(move |store| {
+            let carried = store.carry(&orders)?;
+            Ok((orders, carried))
+        })
+        .await?;
+    home.changed();
+    for (order, answer) in orders.iter().zip(&answers) {
+        match (order.command["do"].as_str(), answer) {
+            (Some("removeAccount"), Carried::Done(_)) => house.settle(&home).await?,
+            (Some("forgetAgent"), Carried::Done(_)) => {
+                let (person, name) = (home.id.clone(), order.command["name"].as_str().unwrap_or_default().to_owned());
+                house.people.with(move |people| people.revoke_agent(&person, &name)).await?;
+            }
+            _ => {}
+        }
+    }
+    Ok(Json(Answers { answers, at }))
+}
+
+async fn letters(
+    State(house): Here,
+    Device { home, .. }: Device,
+    Json(Wanted { ids, whole }): Json<Wanted>,
+) -> Answer<Letters> {
+    if whole {
+        let (ids, machine) = (ids.clone(), house.machine.clone());
+        let fetch = move |store: &mut Store| {
+            Ok(ids.iter().try_for_each(|id| lihua_sync::download(store.dir(), &machine, id))?)
+        };
+        home.errand(fetch).await?;
+    }
+    let read = move |store: &mut Store| {
+        let (mut letters, mut size) = (BTreeMap::new(), 0);
+        let mut ids = ids.into_iter();
+        while size < ANSWER
+            && let Some(id) = ids.next()
+        {
+            if let Some(words) = store.words(&id)? {
+                size += words.text.len() + words.history.len() + words.html.as_ref().map_or(0, String::len);
+                letters.insert(id, words);
+            }
+        }
+        Ok(Letters { letters, later: ids.collect() })
+    };
+    Ok(Json(home.store.with(read).await?))
+}
+
+async fn file(
+    State(house): Here,
+    Device { home, .. }: Device,
+    Path(id): Path<String>,
+    request: Request,
+) -> Result<Response, Failure> {
+    let (wanted, machine) = (id.clone(), house.machine.clone());
+    let here = home.store.with(move |store| Ok(store.file(&wanted).ok())).await?;
+    let path = match here {
+        Some(path) => path,
+        None => {
+            let fetch = move |store: &mut Store| {
+                let message = store.attachment(&id)?.message_id;
+                lihua_sync::download(store.dir(), &machine, &message)?;
+                Ok(store.file(&id)?)
+            };
+            home.errand(fetch).await?
+        }
+    };
+    Ok(ServeFile::new(path).try_call(request).await?.into_response())
+}
+
+#[derive(Deserialize)]
+struct Named {
+    name: String,
+}
+
+/// Takes a file that goes out with a draft, before the draft itself comes.
+async fn keep_file(
+    Device { home, .. }: Device,
+    Path(id): Path<String>,
+    Query(Named { name }): Query<Named>,
+    content: Body,
+) -> Done {
+    if !id.starts_with("fil_") || !ids::is_id(&id) {
+        return Err(Failure::Refused(format!("{id:?} is not the id of a file")));
+    }
+    let (file, path) = home.store.with(|store| store.blank_file()).await?.into_parts();
+    let (mut file, mut content, mut size) = (tokio::fs::File::from_std(file), content.into_data_stream(), 0);
+    while let Some(part) = content.next().await {
+        let part = part.map_err(|error| Failure::Refused(format!("the file did not get here: {error}")))?;
+        size += part.len();
+        if size > FILE {
+            return Err(Failure::TooLarge);
+        }
+        file.write_all(&part).await?;
+    }
+    file.sync_all().await?;
+    drop(file);
+    home.store.with(move |store| store.keep_file(&id, &name, path)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Adds a mailbox, or signs in to one again.
+async fn add_account(State(house): Here, Device { home, .. }: Device, Json(new): Json<SignIn>) -> Answer<Id> {
+    house.may_try(&new.server)?;
+    let machine = house.machine.clone();
+    let id = home.errand(move |store| Ok(lihua_sync::sign_in(store, &machine, &new)?)).await?;
+    home.refresh();
+    house.settle(&home).await?;
+    Ok(Json(Id { id }))
+}
+
+async fn unsubscribe(
+    State(house): Here,
+    Device { home, .. }: Device,
+    Json(Unsubscribe { message, agent, reason }): Json<Unsubscribe>,
+) -> Answer<Unsubscribed> {
+    let machine = house.machine.clone();
+    let ask = move |store: &mut Store| {
+        let message = store.message(&message)?;
+        let actor = agent.map_or(Actor::User, Actor::Agent);
+        Ok(lihua_sync::unsubscribe(store, &machine, &actor, &message, reason.as_deref())?)
+    };
+    let by_hand = match home.errand(ask).await? {
+        Asked::Done => None,
+        Asked::Page(url) | Asked::Mail(url) => Some(url),
+    };
+    Ok(Json(Unsubscribed { by_hand }))
+}
+
+async fn refresh(Device { home, .. }: Device) -> StatusCode {
+    home.refresh();
+    StatusCode::NO_CONTENT
+}
+
+async fn tokens(State(house): Here, Device { home, token }: Device) -> Answer<Tokens> {
+    let person = home.id.clone();
+    Ok(Json(Tokens { tokens: house.people.with(move |people| people.tokens(&person, &token)).await? }))
+}
+
+async fn let_agent_in(
+    State(house): Here,
+    Device { home, .. }: Device,
+    Json(NewAgent { name }): Json<NewAgent>,
+) -> Answer<Entered> {
+    let (person, name) = (home.id.clone(), name.trim().to_lowercase());
+    if name.is_empty() {
+        return Err(Failure::Refused("the agent needs a name".into()));
+    }
+    let token = house.people.with(move |people| people.let_in(&person, true, &name)).await?;
+    Ok(Json(Entered { token }))
+}
+
+async fn revoke(State(house): Here, Device { home, .. }: Device, Path(id): Path<String>) -> Done {
+    let person = home.id.clone();
+    house.people.with(move |people| people.revoke(&person, &id)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn move_out(State(house): Here, Device { home, .. }: Device) -> Done {
+    house.move_out(&home).await?;
+    Ok(StatusCode::NO_CONTENT)
+}

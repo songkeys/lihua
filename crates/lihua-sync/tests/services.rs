@@ -2,7 +2,7 @@
 
 mod support;
 
-use lihua_core::{DraftState, Endpoint, Place, ProblemKind, Server, store::Change};
+use lihua_core::{Endpoint, Place, ProblemKind, Server, store::Change};
 use lihua_sync::{Machine, check};
 use support::{
     Desk, MEI, PASSWORD, id_of, letter, plain, reply,
@@ -66,7 +66,7 @@ fn gmail_may_show_new_mail_in_all_mail_first() {
 
     // Gmail puts what is sent into Sent itself.
     let draft = desk.send("mei@pens.example", "Sunday", "Or Sunday");
-    desk.until("it is sent", |desk| desk.store.draft(&draft).unwrap().state == DraftState::Sent);
+    desk.until_sent(&draft);
     gmail.put(&["[Gmail]/Sent Mail"], &desk.smtp.taken()[0]);
     desk.refresh();
     desk.until("it is found", |desk| {
@@ -309,7 +309,7 @@ fn qq_mail_renames_what_is_sent() {
     qq.put(&["INBOX"], &letter("1@pens.example", MEI, "Friday", "Hello"));
     desk.start_and_sync();
     let draft = desk.send("mei@pens.example", "Saturday", "Or Saturday?");
-    desk.until("it is sent", |desk| desk.store.draft(&draft).unwrap().state == DraftState::Sent);
+    desk.until_sent(&draft);
     let raw = desk.smtp.taken().remove(0);
     let (mine, theirs) = (format!("Message-ID: <{}>", id_of(&raw)), "Message-ID: <tencent_1@qq.com>");
     qq.put_hidden(

@@ -156,6 +156,14 @@ impl Desk {
         }
     }
 
+    /// Waits until a letter has gone out and is among the messages here.
+    pub fn until_sent(&mut self, draft: &str) {
+        self.until("it is sent", |desk| {
+            desk.store.draft(draft).unwrap().state == DraftState::Sent
+                && desk.store.unfiled_drafts().unwrap().is_empty()
+        });
+    }
+
     /// Waits until the server has heard of everything the user did.
     pub fn until_told(&mut self) {
         self.until("the server has heard it all", |desk| desk.store.wants(&desk.account.id).unwrap().is_empty());

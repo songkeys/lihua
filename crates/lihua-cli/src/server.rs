@@ -1,0 +1,64 @@
+//! `lihua server`.
+
+use std::path::PathBuf;
+
+use lihua_core::store;
+use lihua_server::{House, Options};
+use lihua_sync::protocol::Code;
+use serde_json::json;
+use tokio::{net::TcpListener, runtime, signal};
+use tracing::info;
+
+use crate::{
+    args::Serving,
+    mcp, print,
+    run::{Reply, Result},
+};
+
+fn dir() -> lihua_core::Result<PathBuf> {
+    Ok(store::data_dir()?.join("server"))
+}
+
+/// Runs until somebody stops it.
+pub fn run(Serving { listen, open, any_address, key_file, .. }: Serving) -> lihua_core::Result<()> {
+    let options = Options { dir: dir()?, key: key_file, open, anywhere: any_address };
+    runtime::Builder::new_multi_thread().enable_all().build()?.block_on(async {
+        let listener = TcpListener::bind(listen).await?;
+        let house = House::open(&options)?;
+        info!("Lihua listens at http://{}", listener.local_addr()?);
+        if house.is_empty() && !open {
+            anstream::println!(
+                "Nobody lives here yet. Come in with this invitation:\n\n{}\n",
+                told(&lihua_server::invite(&options.dir)?)
+            );
+        }
+        Ok(lihua_server::serve(house, listener, mcp::router(), stopped()).await?)
+    })
+}
+
+/// Waits for Ctrl-C, or for what systemd and Docker send.
+async fn stopped() {
+    #[cfg(unix)]
+    let terminated = async {
+        match signal::unix::signal(signal::unix::SignalKind::terminate()) {
+            Ok(mut terminated) => _ = terminated.recv().await,
+            Err(_) => std::future::pending().await,
+        }
+    };
+    #[cfg(not(unix))]
+    let terminated = std::future::pending::<()>();
+    tokio::select! {
+        _ = signal::ctrl_c() => {}
+        () = terminated => {}
+    }
+    info!("Lihua stops");
+}
+
+pub fn invite() -> Result {
+    let code = lihua_server::invite(&dir()?)?;
+    Ok(Reply { text: told(&code), json: json!(code), done: true })
+}
+
+fn told(Code { code, until }: &Code) -> String {
+    format!("{}  It is good once, until {}.", print::bold(code), print::date(*until))
+}

@@ -6,7 +6,8 @@ One SQLite database on the user's machine holds the mail. The app, the `lihua` c
   app (TypeScript, Native Shell)      lihua (command line, MCP)
         │ ext/lihua-native                  │
         ├──────────── lihua-core ───────────┤   store, search, messages, rules
-        └──────────── lihua-sync ───────────┘   IMAP, SMTP, keychain
+        └──────────── lihua-sync ───────────┤   IMAP, SMTP, passwords
+                      lihua-server ─────────┘   many people, HTTP
 ```
 
 ## The store
@@ -37,7 +38,7 @@ Each account has one IMAP connection, which goes round in a loop. It tells the s
 
 Servers differ from the standards and from each other. Lihua asks for little, so that little can go wrong, and what it has to know about Gmail's labels, QQ Mail's late counting or NetEase's demand to be introduced stands next to the code that deals with it. A server that lists a message and then will not hand it over does not keep the others from coming.
 
-Signing in takes an address and a password. The server is known by the address, or by who receives the domain's mail. Anyone on the way can forge that second answer, so it only chooses among the services listed in `providers.rs`; any other server has to answer under the domain's own name with a certificate the system trusts. Passwords are in the system's keychain, never in the database, and are only ever sent over an encrypted connection, unless the server is this machine.
+Signing in takes an address and a password. The server is known by the address, or by who receives the domain's mail. Anyone on the way can forge that second answer, so it only chooses among the services listed in `providers.rs`; any other server has to answer under the domain's own name with a certificate the system trusts. Passwords are only ever sent over an encrypted connection, unless the server is this machine. On the user's computer they are in the system's keychain. A Lihua server has none, so there they are in the store, sealed with a key from a file that can be kept somewhere else, and each opens only for the servers it was given for.
 
 ## One store, several devices
 
@@ -48,6 +49,24 @@ A store can be a server's, and other stores can follow it. Then only the server 
 **A device runs the same commands.** What the user does there is done to the copy at once, by the code the server will run, and waits in a queue. Whenever the server tells something new, the device takes its own changes back, puts in the server's, and does again what is still in the queue. An order leaves the queue once the server's changes show it. The server has the last word, and what it refuses is taken back. An order has an id and is carried out once, however often it is handed over.
 
 This is the model [Replicache describes](https://doc.replicache.dev/concepts/how-it-works), and the taking back is what SQLite's documentation [proposes for undo](https://www.sqlite.org/undoredo.html). The engines there are to do it for us did not fit in December 2026: PowerSync, Electric and Zero sit on Postgres, Turso Sync is in beta and lets the last push win, and Syncular's server is written in TypeScript. Lihua's has to be a file and a program that anyone can run at home, and the same engine has to work on a computer without any server.
+
+## A server for many people
+
+`lihua server run` looks after people's mail while their devices are off. It is one program and one folder.
+
+**Everybody has a home of their own:** a folder with a store and an engine, the same as on a single computer. Nothing that one person asks for can reach the mail of another, nobody waits for what another one writes, and when somebody leaves, a folder is deleted. All they share is `server.db`, which knows who lives there and what lets them in.
+
+**Whoever has the password of a mailbox is let in.** There is nothing else to sign up for. The first mailbox somebody brings is what they sign in with from then on, and the others come along with it. Somebody new needs an invitation (`lihua server invite`), unless the server is open to all. A device that is in already can show a code for the next one.
+
+**A device has a token** of 200 random bits, of which the server keeps only a hash, and which can be taken away again. The token of a device opens `/v1` and that of an agent `/mcp`, and it says which it is in its first letters, [as GitHub's do](https://github.blog/engineering/behind-githubs-new-authentication-token-formats/), so that one that has leaked can be recognised.
+
+**They speak JSON over HTTP** (`protocol.rs`). The server answers `GET /v1/changes` once there is something to tell, or after 25 seconds. That is [long polling](https://www.rfc-editor.org/info/rfc6202/): it gets through every proxy, and there is no open stream whose end nobody notices. The text of letters and their files are sent when a device asks for them.
+
+**Agents need no device either.** Behind `/mcp` are the tools of `lihua mcp`, for the mail of the person whose agent it is.
+
+**People say what the server connects to,** so it could be used against others. It connects only to public addresses, and tries passwords for the same mailbox only so often.
+
+It speaks plain HTTP, and something in front of it has to do the encryption. What every server needs comes from axum, tower-http, governor and rmcp. Whoever runs one can read the mail on it, sealed passwords or not, because it has to get into the mailboxes by itself.
 
 ## Mail as text
 

@@ -1,9 +1,10 @@
 //! What can be typed.
 
-use std::path::PathBuf;
+use std::{net::SocketAddr, path::PathBuf};
 
 use clap::{Args, Parser, Subcommand};
 use lihua_core::{Kind, store::View};
+use tracing_subscriber::filter::Targets;
 
 /// Your mail, on the command line
 ///
@@ -184,6 +185,9 @@ pub enum Command {
     Watch,
     /// Serve these commands to an agent over MCP
     Mcp,
+    /// Look after the mail of people whose devices are off
+    #[command(subcommand)]
+    Server(ServerAction),
     /// Print what an agent has to know to use this command
     Skill {
         #[command(subcommand)]
@@ -199,6 +203,38 @@ pub enum SkillAction {
         #[arg(long, value_name = "FOLDER")]
         to: Option<PathBuf>,
     },
+}
+
+#[derive(Subcommand)]
+pub enum ServerAction {
+    /// Run the server until it is told to stop
+    ///
+    /// Everything it keeps is in the folder `server` in LIHUA_DATA_DIR. It
+    /// speaks plain HTTP: put something in front of it that speaks HTTPS.
+    Run(Serving),
+    /// Make an invitation for somebody new. It is good once and for a week
+    Invite,
+}
+
+#[derive(Args)]
+pub struct Serving {
+    /// Where to listen
+    #[arg(long, value_name = "ADDRESS", default_value = "127.0.0.1:8420", env = "LIHUA_LISTEN")]
+    pub listen: SocketAddr,
+    /// Take in everybody who has a mailbox, not only who has an invitation
+    #[arg(long, env = "LIHUA_OPEN")]
+    pub open: bool,
+    /// Connect to mail servers in private networks too. Whoever lives here can
+    /// then reach the machines beside this one
+    #[arg(long, env = "LIHUA_ANY_ADDRESS")]
+    pub any_address: bool,
+    /// The file with the key that seals people's passwords. It is made if there
+    /// is none. Keep it apart from the data and from the backups of it
+    #[arg(long, value_name = "FILE", env = "LIHUA_KEY_FILE")]
+    pub key_file: Option<PathBuf>,
+    /// What to log, by where it comes from: warn,lihua=debug, say
+    #[arg(long, value_name = "LEVELS", default_value = "warn,lihua=info", env = "LIHUA_LOG")]
+    pub log: Targets,
 }
 
 #[derive(Args)]

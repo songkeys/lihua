@@ -385,7 +385,7 @@ fn what_is_sent_is_in_sent_once() {
     let Some(mut desk) = desk_with("sent", "Friday") else { return };
     desk.start_and_sync();
     let draft = desk.send("mei@pens.example", "Saturday", "Let us say .Saturday\n\n.\n\nfine?");
-    desk.until("it is sent", |desk| desk.store.draft(&draft).unwrap().state == DraftState::Sent);
+    desk.until_sent(&draft);
     let taken = desk.smtp.taken();
     assert_eq!(taken.len(), 1);
     assert!(!taken[0].contains("hidden@pens.example") && taken[0].contains("\r\n.\r\n"), "{}", taken[0]);
@@ -401,7 +401,7 @@ fn what_is_sent_is_in_sent_once() {
 
     // This time the server files it itself, as some do.
     let draft = desk.send("mei@pens.example", "Sunday", "Or Sunday");
-    desk.until("it is sent", |desk| desk.store.draft(&draft).unwrap().state == DraftState::Sent);
+    desk.until_sent(&draft);
     desk.other.append(&folder, "\\Seen", &desk.smtp.taken()[1]);
     desk.until("nothing is left to file", |desk| desk.all_filed());
     assert_eq!(desk.other.count(&folder, "Sunday"), 1);
@@ -517,6 +517,6 @@ fn a_real_server_takes_and_delivers_it() {
     let mut her = Client::login(server, &mei);
     desk.start_and_sync();
     let draft = desk.send(&mei, "你好", "很高兴认识你。");
-    desk.until("it is sent", |desk| desk.store.draft(&draft).unwrap().state == DraftState::Sent);
+    desk.until_sent(&draft);
     desk.until("she has it", |_| her.uids("INBOX", "ALL").len() == 1);
 }

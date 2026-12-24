@@ -25,17 +25,18 @@ pub fn fresh(prefix: &str) -> String {
     encode(prefix, &Sha256::digest(random.map(u64::to_le_bytes).concat()))
 }
 
+/// Random bytes as characters that are easy to read out: five bits of each.
+pub fn spelled(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| ALPHABET[(b & 31) as usize] as char).collect()
+}
+
 /// Whether `text` could be an id. Whatever else it is, it names no other folder.
 pub fn is_id(text: &str) -> bool {
     text.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
 fn encode(prefix: &str, bytes: &[u8]) -> String {
-    let mut id = String::with_capacity(prefix.len() + 13);
-    id.push_str(prefix);
-    id.push('_');
-    id.extend(bytes.iter().take(12).map(|b| ALPHABET[(b & 31) as usize] as char));
-    id
+    format!("{prefix}_{}", spelled(&bytes[..12]))
 }
 
 #[cfg(test)]

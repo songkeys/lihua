@@ -14,6 +14,7 @@ mod machine;
 mod mailboxes;
 mod net;
 mod outbox;
+pub mod protocol;
 pub mod providers;
 mod sign_in;
 mod smtp;

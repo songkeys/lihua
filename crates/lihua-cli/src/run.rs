@@ -9,11 +9,11 @@ use std::{
 };
 
 use lihua_core::{
-    Counts, Draft, DraftKind, DraftState, Held, Kind, Level, Person, now,
+    Attachment, Counts, Draft, DraftKind, DraftState, Held, Kind, Level, Person, now,
     store::{Actor, Change, Command as Order, Filter, Outcome, Sending, Whose, Write},
     when,
 };
-use lihua_sync::{Engine, Unsubscribed};
+use lihua_sync::{Engine, Machine, Unsubscribed};
 use serde_json::{Value, json};
 
 use crate::{
@@ -77,7 +77,7 @@ pub fn run(session: &mut Session, command: Command) -> Result {
         Command::Unsend { draft } => unsend(session, &draft),
 
         Command::Sync => sync(session),
-        Command::Watch | Command::Mcp | Command::Skill { .. } => unreachable!("run by main"),
+        Command::Watch | Command::Mcp | Command::Server(_) | Command::Skill { .. } => unreachable!("run by main"),
     }
 }
 
@@ -243,15 +243,7 @@ pub fn show(session: &Session, ids: &[String], quotes: bool) -> Result {
 pub fn attachments(session: &Session, ids: &[String], to: Option<&Path>) -> Result {
     let mut files = vec![];
     for id in ids {
-        let mut file = session.store.attachment(id)?;
-        let message = session.message(&file.message_id)?;
-        if file.path.is_none() {
-            lihua_sync::download(session.store.dir(), &session.machine, &message.id)?;
-            file = session.store.attachment(id)?;
-        }
-        let Some(here) = file.path.clone() else {
-            return refuse(format!("{} is not on this computer and cannot be fetched", file.name));
-        };
+        let (mut file, here) = attachment(session, id)?;
         if let Some(folder) = to {
             let there = free(folder, &file.name)?;
             fs::copy(&here, &there).map_err(lihua_core::Error::from)?;
@@ -261,6 +253,20 @@ pub fn attachments(session: &Session, ids: &[String], to: Option<&Path>) -> Resu
     }
     let paths: Vec<_> = files.iter().filter_map(|file| file.path.clone()).collect();
     reply(paths.join("\n"), json!(files))
+}
+
+/// An attachment and where it is, fetched if it was not here.
+pub fn attachment(session: &Session, id: &str) -> Result<(Attachment, String)> {
+    let mut file = session.store.attachment(id)?;
+    let message = session.message(&file.message_id)?;
+    if file.path.is_none() {
+        lihua_sync::download(session.store.dir(), &session.machine, &message.id)?;
+        file = session.store.attachment(id)?;
+    }
+    match file.path.clone() {
+        Some(path) => Ok((file, path)),
+        None => refuse(format!("{} is not here and cannot be fetched", file.name)),
+    }
 }
 
 /// Where `name` can go in `folder` without taking the place of another file.
@@ -452,6 +458,10 @@ fn write(session: &mut Session, over: Option<String>, mut write: Write, letter: 
     if let Some(body) = letter.body {
         write.body = body;
     }
+    // On a server these are not the files of whoever asks.
+    if let (Machine::Serving { .. }, [_, ..]) = (&session.machine, &letter.attach[..]) {
+        return refuse("Lihua runs on another computer here, which cannot see your files");
+    }
     for path in &letter.attach {
         write.files.push(session.store.attach(path)?);
     }
@@ -500,10 +510,13 @@ pub fn send(session: &mut Session, id: &str, leaving: &Leaving) -> Result {
         let _ = writeln!(anstream::stderr(), "It leaves at {}. {back}.", print::clock(at));
         return leave(session, id, at);
     }
-    reply(
-        format!("{id} leaves {}; {back}. Lihua sends it if it is open then, or `lihua sync` does.", print::date(at)),
-        json!({ "id": id, "state": draft.state, "at": at }),
-    )
+    // A server is always there.
+    let who = if let Machine::Own = session.machine {
+        " Lihua sends it if it is open then, or `lihua sync` does."
+    } else {
+        ""
+    };
+    reply(format!("{id} leaves {}; {back}.{who}", print::date(at)), json!({ "id": id, "state": draft.state, "at": at }))
 }
 
 /// Shows somebody at the terminal what is about to leave, and asks.
@@ -555,7 +568,7 @@ fn leave(session: &Session, id: &str, at: i64) -> Result {
     }
 }
 
-fn unsend(session: &mut Session, id: &str) -> Result {
+pub fn unsend(session: &mut Session, id: &str) -> Result {
     let draft = session.store.draft(id)?.version;
     let draft: Draft = session.order(Order::Unsend { draft })?;
     reply(format!("Taken back.\n{}", print::draft(&draft, &session.accounts()?)), json!(draft))
