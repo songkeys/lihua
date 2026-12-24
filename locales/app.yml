@@ -173,11 +173,13 @@ draft.unsure.note: { en: It may still have arrived. Ask before you send it again
 draft.again: { en: Send Again, zh: 重新发送 }
 draft.now: { en: Send Now, zh: 现在就发 }
 
-menu.app: { en: Lihua, zh: Lihua }
 menu.file: { en: File, zh: 文件 }
+menu.edit: { en: Edit, zh: 编辑 }
 menu.view: { en: View, zh: 显示 }
 menu.message: { en: Message, zh: 邮件 }
+menu.window: { en: Window, zh: 窗口 }
 menu.help: { en: Help, zh: 帮助 }
+menu.close: { en: Close Window, zh: 关闭窗口 }
 menu.source: { en: Lihua on GitHub, zh: Lihua 的 GitHub }
 
 later.placeholder: { en: "Or type a time: friday 15:00, 3d", zh: 也可以输入时间：明天下午三点、3天后 }

@@ -80,7 +80,7 @@ export function bindKeys() {
   });
   // These work while writing too, before the editor's own.
   const always = { when: "always", overFocused: true } as const;
-  keymap.bind("mod+k", () => paletteOpen.update((open) => !open), always);
+  keymap.bind("mod+k", () => mail.mailbox() && paletteOpen.update((open) => !open), always);
   keymap.bind("mod+enter", () => !covered() && approve(false), always);
   keymap.bind("mod+shift+enter", () => !covered() && approve(true), always);
   keymap.bind("escape", back, always);

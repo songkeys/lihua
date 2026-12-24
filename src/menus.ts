@@ -8,14 +8,15 @@ import * as mail from "./mail";
 import { filed } from "./mail";
 import type { Message, Thread } from "./native";
 import { openOriginal, unsubscribe } from "./reader";
-import { openSettings, paletteOpen } from "./windows";
+import { openSettings, paletteOpen, showMain } from "./windows";
 
 const line = { type: "separator" } as const;
 
 /** Everything that can be done to threads. */
 export function threadItems(them: Thread[], reading = false): MenuItem[] {
+  const all = (are: (one: Thread) => boolean) => them.length > 0 && them.every(are);
   return [
-    ...(them.every(filed)
+    ...(all(filed)
       ? [{ label: t("act.inbox"), symbol: "tray", onSelect: () => mail.toInbox(them) }]
       : [
           { label: t("act.done"), symbol: "checkmark.circle", shortcut: "e", onSelect: () => mail.finish(them) },
@@ -23,7 +24,7 @@ export function threadItems(them: Thread[], reading = false): MenuItem[] {
         ]),
     line,
     {
-      label: t(them.every((one) => one.pinned) ? "act.unpin" : "act.pin"),
+      label: t(all((one) => one.pinned) ? "act.unpin" : "act.pin"),
       symbol: "pin",
       shortcut: "p",
       onSelect: () => mail.togglePin(them),
@@ -35,7 +36,7 @@ export function threadItems(them: Thread[], reading = false): MenuItem[] {
       onSelect: () => mail.toggleRead(them),
     },
     {
-      label: t(them.every((one) => one.muted) ? "act.unmute" : "act.mute"),
+      label: t(all((one) => one.muted) ? "act.unmute" : "act.mute"),
       symbol: "bell.slash",
       onSelect: () => mail.toggleMute(them),
     },
@@ -82,12 +83,43 @@ export function messageItems(message: Message): MenuItem[] {
 export const menuBar = () =>
   effect(() => {
     const them = mail.inHand();
+    const away = !mail.mailbox();
     const none = !mail.conversation();
     Menu.setApplicationMenu([
-      { label: t("menu.app"), submenu: [{ label: t("settings…"), shortcut: "mod+,", onSelect: () => openSettings() }] },
+      {
+        label: "Lihua",
+        submenu: [
+          { role: "about" },
+          line,
+          { label: t("settings…"), shortcut: "mod+,", onSelect: () => openSettings() },
+          line,
+          { role: "hide" },
+          { role: "hideOthers" },
+          { role: "showAll" },
+          line,
+          { role: "quit" },
+        ],
+      },
       {
         label: t("menu.file"),
-        submenu: [{ label: t("compose"), shortcut: "mod+n", onSelect: () => compose() }, line, { role: "close" }],
+        submenu: [
+          { label: t("compose"), shortcut: "mod+n", disabled: away, onSelect: () => compose() },
+          line,
+          // Not by its role: the menu with that is where the system lists the windows.
+          { label: t("menu.close"), shortcut: "mod+w", onSelect: () => Menu.perform("close") },
+        ],
+      },
+      {
+        label: t("menu.edit"),
+        submenu: [
+          { role: "undo" },
+          { role: "redo" },
+          line,
+          { role: "cut" },
+          { role: "copy" },
+          { role: "paste" },
+          { role: "selectAll" },
+        ],
       },
       {
         label: t("menu.view"),
@@ -97,13 +129,19 @@ export const menuBar = () =>
               label: t(`page.${page}`),
               checked: mail.page() === page,
               shortcut: `mod+${index + 1}`,
+              disabled: away,
               onSelect: () => mail.go(page),
             }),
           ),
           line,
-          { label: t("search"), shortcut: "mod+f", onSelect: () => mail.search("") },
-          { label: t("palette"), shortcut: "mod+k", onSelect: () => paletteOpen.set(true) },
-          { label: t("page.activity"), checked: mail.page() === "activity", onSelect: () => mail.go("activity") },
+          { label: t("search"), shortcut: "mod+f", disabled: away, onSelect: () => mail.search("") },
+          { label: t("palette"), shortcut: "mod+k", disabled: away, onSelect: () => paletteOpen.set(true) },
+          {
+            label: t("page.activity"),
+            checked: mail.page() === "activity",
+            disabled: away,
+            onSelect: () => mail.go("activity"),
+          },
           line,
           { role: "toggleFullScreen" },
         ],
@@ -115,7 +153,16 @@ export const menuBar = () =>
           { label: t("act.replyAll"), shortcut: "mod+shift+r", disabled: none, onSelect: () => answer(true) },
           { label: t("act.forward"), shortcut: "mod+shift+f", disabled: none, onSelect: () => forward() },
           line,
-          ...(them.length ? threadItems(them, !none).map(plain) : [{ label: t("act.done"), disabled: true }]),
+          ...threadItems(them, !none).map((item) => named(item, !them.length)),
+        ],
+      },
+      {
+        label: t("menu.window"),
+        submenu: [
+          { role: "minimize" },
+          { role: "zoom" },
+          line,
+          { label: "Lihua", shortcut: "mod+0", onSelect: showMain },
         ],
       },
       {
@@ -123,7 +170,9 @@ export const menuBar = () =>
         submenu: [{ label: t("menu.source"), onSelect: () => openUrl("https://github.com/songkeys/lihua") }],
       },
     ]);
+    Menu.setDockMenu([{ label: t("compose"), disabled: away, onSelect: () => compose() }]);
   });
 
-/** The app's own keys handle plain letters; the menu bar only names them. */
-const plain = (item: MenuItem): MenuItem => ("shortcut" in item ? { ...item, shortcut: undefined } : item);
+/** The app's own keys handle plain letters; the menu bar only names what they do. */
+const named = (item: MenuItem, disabled: boolean): MenuItem =>
+  "label" in item ? { ...item, shortcut: undefined, disabled } : item;
