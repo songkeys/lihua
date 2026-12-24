@@ -158,6 +158,17 @@ fn an_agent_works_in_the_mail_of_a_server() {
     let (_, shown) = call("read_thread", json!({ "id": id("thr_", &search("subject:ink")) }));
     assert!(shown[0]["text"].as_str().unwrap().contains("two bottles"), "{shown}");
 
+    // The time it means is the time where the user is, by what their devices say.
+    let travel = |id: &str, zone: &str| {
+        let order = json!({ "id": id, "agent": null, "age": 0, "command": { "do": "setSettings", "change": {} } });
+        server.told("/v1/commands", &json!({ "orders": [order], "zone": zone }));
+    };
+    travel("cmd_there", "Pacific/Kiritimati");
+    let (_, moved) = call("file_threads", json!({ "ids": [thread], "to": "later", "until": "2040-01-04 9:00" }));
+    travel("cmd_back", "UTC");
+    let (_, listed) = call("list_mail", json!({ "place": "later" }));
+    assert!(listed[0]["text"].as_str().unwrap().contains("later, until 2040-01-03 19:00"), "{moved}{listed}");
+
     // Without a token nobody gets that far.
     assert_eq!(server.ask("/mcp", &server.phone, &json!({})).0, 401);
 

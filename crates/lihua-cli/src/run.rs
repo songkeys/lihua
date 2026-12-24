@@ -53,7 +53,10 @@ pub fn run(session: &mut Session, command: Command) -> Result {
 
         Command::Done(threads) => change(session, Change::Done, threads),
         Command::Inbox(threads) => change(session, Change::Inbox, threads),
-        Command::Later { threads, until } => change(session, Change::Later { until: time(until.as_deref())? }, threads),
+        Command::Later { threads, until } => {
+            let until = time(session, until.as_deref())?;
+            change(session, Change::Later { until }, threads)
+        }
         Command::Note { thread, text } => note(session, thread, &text.join(" ")),
         Command::Read(threads) => change(session, Change::Read, threads),
         Command::Unread(threads) => change(session, Change::Unread, threads),
@@ -90,8 +93,8 @@ pub fn run(session: &mut Session, command: Command) -> Result {
     }
 }
 
-pub fn time(text: Option<&str>) -> Result<Option<i64>> {
-    Ok(text.map(|text| when::parse(text, now())).transpose()?)
+pub fn time(session: &Session, text: Option<&str>) -> Result<Option<i64>> {
+    Ok(text.map(|text| when::parse(text, now(), &session.zone)).transpose()?)
 }
 
 pub fn status(session: &Session) -> Result {
@@ -131,11 +134,11 @@ pub fn status(session: &Session) -> Result {
         match (&account.error, account.synced_at) {
             (Some(error), _) => lines.push(format!("  {}", print::red(&error.text))),
             (None, Some(at)) => {
-                lines.push(print::dim(format!("  in step with its mail server at {}", print::date(at))))
+                lines.push(print::dim(format!("  in step with its mail server at {}", print::date(at, &session.zone))))
             }
             (None, None) => {}
         }
-        let reach = print::reach(slice::from_ref(account), session.machine.keeps_since());
+        let reach = print::reach(slice::from_ref(account), &session.zone, session.machine.keeps_since());
         lines.extend(reach.map(|reach| format!("  {reach}")));
         counted.push(json!({
             "id": account.id, "email": account.email, "aliases": account.aliases, "name": account.name, "label": account.label,
@@ -146,7 +149,7 @@ pub fn status(session: &Session) -> Result {
     let drafts = session.mine(session.store.drafts()?);
     if !drafts.is_empty() && session.actor != Actor::User {
         lines.push(String::new());
-        lines.push(print::drafts(&drafts, &accounts));
+        lines.push(print::drafts(&drafts, &accounts, &session.zone));
     }
     reply(
         lines.join("\n"),
@@ -211,7 +214,8 @@ pub fn search(session: &Session, search: Search) -> Result {
     let mut found = listing(session, &threads, &search.show, true)?;
     let mut accounts = session.accounts()?;
     accounts.retain(|it| account.as_ref().is_none_or(|id| it.id == *id));
-    if let Some(reach) = print::reach(&accounts, session.machine.keeps_since()).filter(|_| !search.show.ids) {
+    let reach = print::reach(&accounts, &session.zone, session.machine.keeps_since());
+    if let Some(reach) = reach.filter(|_| !search.show.ids) {
         found.text = format!("{}\n\n{reach}", found.text.trim_end());
     }
     Ok(found)
@@ -221,7 +225,7 @@ fn listing(session: &Session, threads: &[lihua_core::Thread], show: &Listing, pl
     let mut text = if show.ids {
         threads.iter().map(print::seen).collect::<Vec<_>>().join("\n")
     } else {
-        print::threads(threads, &session.accounts()?, place)
+        print::threads(threads, &session.accounts()?, &session.zone, place)
     };
     if !show.ids && !threads.is_empty() && threads.len() as u32 == show.limit {
         text.push_str(&print::dim(format!("The first {}; there may be more.", show.limit)));
@@ -250,7 +254,8 @@ pub fn show(session: &Session, ids: &[String], quotes: bool) -> Result {
             messages = session.messages(id)?;
         }
         let drafts = session.mine(session.store.thread_drafts(&thread.id)?);
-        let about = print::Shown { thread: &thread, messages: &messages, drafts: &drafts, cut: why.as_deref() };
+        let (zone, cut) = (&session.zone, why.as_deref());
+        let about = print::Shown { thread: &thread, messages: &messages, drafts: &drafts, zone, cut };
         texts.push(print::conversation(&about, &accounts, &session.actor, quotes));
         let messages = messages.iter().map(|message| {
             let mut value = json!(message);
@@ -304,7 +309,7 @@ pub fn change(session: &mut Session, change: Change, threads: Threads) -> Result
     let done = match &change {
         Change::Done => "Done".into(),
         Change::Inbox => "Back in the inbox".into(),
-        Change::Later { until: Some(until) } => format!("Out of the way until {}", print::date(*until)),
+        Change::Later { until: Some(until) } => format!("Out of the way until {}", print::date(*until, &session.zone)),
         Change::Later { until: None } => "Out of the way until someone answers".into(),
         Change::Spam => "Reported as spam".into(),
         Change::Trash => "In the trash".into(),
@@ -345,7 +350,7 @@ fn log(session: &Session, all: bool, limit: u32) -> Result {
     if session.actor != Actor::User {
         items.retain(|item| item.thread_id.as_deref().is_none_or(|id| session.thread(id).is_ok()));
     }
-    reply(print::log(&items), json!(items))
+    reply(print::log(&items, &session.zone), json!(items))
 }
 
 /// The address someone goes by, or the one a conversation came from.
@@ -392,7 +397,7 @@ pub fn unsubscribe(session: &mut Session, id: &str, reason: Option<&str>) -> Res
 fn drafts(session: &Session) -> Result {
     session.store.check(&session.actor, Level::Read, None)?;
     let drafts = session.mine(session.store.drafts()?);
-    reply(print::drafts(&drafts, &session.accounts()?), json!(drafts))
+    reply(print::drafts(&drafts, &session.accounts()?, &session.zone), json!(drafts))
 }
 
 /// A letter as it was typed, with its text read from standard input for "-".
@@ -488,7 +493,7 @@ fn write(session: &mut Session, over: Option<String>, mut write: Write, letter: 
     if letter.send || letter.leaving.at.is_some() {
         return send(session, &draft.id, &letter.leaving);
     }
-    let shown = print::draft(&draft, &session.accounts()?);
+    let shown = print::draft(&draft, &session.accounts()?, &session.zone);
     let text = format!("{shown}{}", print::dim(format!("`lihua send {}` sends it", draft.id)));
     reply(text, json!(draft))
 }
@@ -508,9 +513,9 @@ fn discard(session: &mut Session, id: &str) -> Result {
 }
 
 pub fn send(session: &mut Session, id: &str, leaving: &Leaving) -> Result {
-    let at = time(leaving.at.as_deref())?;
+    let at = time(session, leaving.at.as_deref())?;
     let draft = session.store.draft(id)?;
-    if session.actor == Actor::User && !sure(&print::draft(&draft, &session.accounts()?)) {
+    if session.actor == Actor::User && !sure(&print::draft(&draft, &session.accounts()?, &session.zone)) {
         return refuse("not sent");
     }
     // The yes is to what was shown.
@@ -526,12 +531,13 @@ pub fn send(session: &mut Session, id: &str, leaving: &Leaving) -> Result {
     let back = format!("`lihua unsend {id}` takes it back until then");
     // Someone who has just pressed return stays to see it go.
     if session.sends()? && session.actor == Actor::User && at - now() <= 60_000 {
-        let _ = writeln!(anstream::stderr(), "It leaves at {}. {back}.", print::clock(at));
+        let _ = writeln!(anstream::stderr(), "It leaves at {}. {back}.", print::clock(at, &session.zone));
         return see_off(session, id, at);
     }
     // A server is always there.
     let who = if session.sends()? { " Lihua sends it if it is open then, or `lihua sync` does." } else { "" };
-    reply(format!("{id} leaves {}; {back}.{who}", print::date(at)), json!({ "id": id, "state": draft.state, "at": at }))
+    let leaves = print::date(at, &session.zone);
+    reply(format!("{id} leaves {leaves}; {back}.{who}"), json!({ "id": id, "state": draft.state, "at": at }))
 }
 
 /// Shows somebody at the terminal what is about to leave, and asks.
@@ -586,7 +592,8 @@ fn see_off(session: &Session, id: &str, at: i64) -> Result {
 pub fn unsend(session: &mut Session, id: &str) -> Result {
     let draft = session.store.draft(id)?.version;
     let draft: Draft = session.order(Order::Unsend { draft })?;
-    reply(format!("Taken back.\n{}", print::draft(&draft, &session.accounts()?)), json!(draft))
+    let shown = print::draft(&draft, &session.accounts()?, &session.zone);
+    reply(format!("Taken back.\n{shown}"), json!(draft))
 }
 
 fn sync(session: &Session) -> Result {
@@ -596,9 +603,9 @@ fn sync(session: &Session) -> Result {
     }
     let arrived = session.store.arrived_after(&session.actor, session.last)?;
     let arrived: Vec<_> = arrived.into_iter().map(|(_, message)| message).collect();
-    let mut text: Vec<_> = arrived.iter().map(print::arrival).collect();
+    let mut text: Vec<_> = arrived.iter().map(|message| print::arrival(message, &session.zone)).collect();
     text.push(if arrived.is_empty() { "Nothing new.".into() } else { format!("{} new.", arrived.len()) });
-    text.extend(print::reach(&session.accounts()?, session.machine.keeps_since()));
+    text.extend(print::reach(&session.accounts()?, &session.zone, session.machine.keeps_since()));
     reply(text.join("\n"), json!({ "arrived": arrived }))
 }
 
@@ -637,7 +644,7 @@ pub fn watch(session: &Session, json: bool) -> Result<()> {
         if version.replace(now) != Some(now) {
             for (row, message) in session.store.arrived_after(&session.actor, last)? {
                 last = row;
-                let line = if json { json!(message).to_string() } else { print::arrival(&message) };
+                let line = if json { json!(message).to_string() } else { print::arrival(&message, &session.zone) };
                 if writeln!(out, "{line}").and_then(|()| out.flush()).is_err() {
                     return Ok(());
                 }

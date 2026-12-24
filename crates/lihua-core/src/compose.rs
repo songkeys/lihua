@@ -20,8 +20,15 @@ pub struct Outgoing {
     pub recipients: Vec<String>,
 }
 
-/// `files` are where the draft's files are, in their order.
-pub fn compose(draft: &Draft, account: &Account, original: Option<&Message>, files: &[PathBuf]) -> Result<Outgoing> {
+/// `files` are where the draft's files are, in their order, and `zone` is where
+/// its author is.
+pub fn compose(
+    draft: &Draft,
+    account: &Account,
+    original: Option<&Message>,
+    files: &[PathBuf],
+    zone: &TimeZone,
+) -> Result<Outgoing> {
     let body = markdown(&draft.body);
     let mut text = body.text();
     let mut html =
@@ -47,11 +54,13 @@ pub fn compose(draft: &Draft, account: &Account, original: Option<&Message>, fil
             document = document.without_pictures();
         }
         let whole = document.whole_text();
+        let at = Timestamp::from_millisecond(message.date).unwrap_or_default().to_zoned_datetime(zone.clone());
+        let date = at.strftime("%a, %b %-d, %Y at %H:%M").to_string();
         let (intro, quote_text) = match draft.kind {
-            DraftKind::Forward => (forward_intro(message), whole),
+            DraftKind::Forward => (forward_intro(message, &date), whole),
             _ => {
                 let quoted: Vec<_> = whole.lines().map(|l| format!("> {l}").trim_end().to_owned()).collect();
-                (format!("On {}, {} wrote:", date(message.date), message.from), quoted.join("\n"))
+                (format!("On {date}, {} wrote:", message.from), quoted.join("\n"))
             }
         };
         text.push_str(&format!("\n\n{intro}\n{quote_text}"));
@@ -133,18 +142,11 @@ fn addresses(people: &[Person]) -> Address<'_> {
     Address::new_list(people.iter().map(|p| Address::from((p.name.as_str(), p.address.as_str()))).collect())
 }
 
-fn date(at: i64) -> String {
-    let at = Timestamp::from_millisecond(at).unwrap_or_default().to_zoned_datetime(TimeZone::system());
-    at.strftime("%a, %b %-d, %Y at %H:%M").to_string()
-}
-
-fn forward_intro(message: &Message) -> String {
+fn forward_intro(message: &Message, date: &str) -> String {
     let to = message.to.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
     format!(
-        "---------- Forwarded message ---------\nFrom: {}\nDate: {}\nSubject: {}\nTo: {to}",
-        message.from,
-        date(message.date),
-        message.subject
+        "---------- Forwarded message ---------\nFrom: {}\nDate: {date}\nSubject: {}\nTo: {to}",
+        message.from, message.subject
     )
 }
 

@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use jiff::tz::TimeZone;
 use lihua_core::store;
 use lihua_server::{House, Options};
 use lihua_sync::protocol::Code;
@@ -60,5 +61,5 @@ pub fn invite() -> Result {
 }
 
 fn told(Code { code, until }: &Code) -> String {
-    format!("{}  It is good once, until {}.", print::bold(code), print::date(*until))
+    format!("{}  It is good once, until {}.", print::bold(code), print::date(*until, &TimeZone::system()))
 }

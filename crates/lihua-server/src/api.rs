@@ -175,11 +175,14 @@ async fn changes(
 async fn commands(
     State(house): Here,
     Device { home, .. }: Device,
-    Json(Orders { orders }): Json<Orders>,
+    Json(Orders { orders, zone }): Json<Orders>,
 ) -> Answer<Answers> {
     let (orders, (answers, at)) = home
         .store
         .with(move |store| {
+            if let Some(zone) = zone {
+                store.set_zone(&zone)?;
+            }
             let carried = store.carry(&orders)?;
             Ok((orders, carried))
         })

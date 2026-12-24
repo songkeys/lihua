@@ -201,7 +201,7 @@ pub fn order<T: DeserializeOwned>(store: &mut Store, actor: &Actor, command: Com
     if *actor != Actor::User || matches!(command, Command::RemoveAccount { .. }) {
         let order = Order { id: by.id, agent: actor.agent().map(str::to_owned), age: 0, command: json!(command) };
         let answer = follow::with_server(store, async |follower| {
-            let answers = follower.carry(&protocol::Orders { orders: vec![order] }).await?;
+            let answers = follower.carry(&protocol::Orders::from_here(vec![order])).await?;
             follower.reach(answers.at).await;
             Ok(answers.answers.into_iter().next())
         });

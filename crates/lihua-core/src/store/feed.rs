@@ -2,6 +2,7 @@
 //! can ask what is new since it last did, and carries out what devices hand
 //! over.
 
+use jiff::tz::TimeZone;
 use rusqlite::{Connection, ErrorCode, ToSql, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -16,8 +17,9 @@ use crate::{Error, Result, ids, now};
 
 const TABLES: &str = "
 -- What this feed is called. After the store was put back to an earlier day it
--- is another one, whose numbers mean something else.
-CREATE TABLE feed (epoch TEXT NOT NULL) STRICT;
+-- is another one, whose numbers mean something else. And where the user is, as
+-- their devices say.
+CREATE TABLE feed (epoch TEXT NOT NULL, zone TEXT) STRICT;
 
 -- The last change of each row. Its number is higher than any before.
 CREATE TABLE changes (
@@ -133,7 +135,7 @@ impl Store {
                 return Ok(());
             }
             tx.execute_batch(TABLES)?;
-            tx.execute("INSERT INTO feed VALUES (?)", [ids::fresh("feed")])?;
+            tx.execute("INSERT INTO feed (epoch) VALUES (?)", [ids::fresh("feed")])?;
             KINDS.iter().try_for_each(|kind| tx.execute_batch(&triggers(kind)))?;
             // What a mail server refuses shows on the account.
             let its = |row: &str| {
@@ -147,6 +149,23 @@ impl Store {
             ))?;
             Ok(())
         })
+    }
+
+    /// The time zone of the user, which times are read and written in. A server
+    /// goes by what their devices say, and all others by this machine.
+    pub fn zone(&self) -> Result<TimeZone> {
+        let told: Option<String> = if self.db.table_exists(None, "feed")? {
+            self.db.query_row("SELECT zone FROM feed", [], |r| r.get(0))?
+        } else {
+            None
+        };
+        Ok(told.and_then(|name| TimeZone::get(&name).ok()).unwrap_or_else(TimeZone::system))
+    }
+
+    /// Notes the name of the time zone the user is in now.
+    pub fn set_zone(&mut self, name: &str) -> Result<()> {
+        self.db.execute("UPDATE feed SET zone = ?1 WHERE zone IS NOT ?1", [name])?;
+        Ok(())
     }
 
     /// The number of the last change.

@@ -18,11 +18,10 @@ enum Part {
     Evening = 19,
 }
 
-/// Reads a time to bring mail back or send it at, after `now`, in this
-/// machine's time zone. A day without a time means its morning.
-pub fn parse(text: &str, now: i64) -> Result<i64> {
-    let zone = TimeZone::system();
-    let now = Timestamp::from_millisecond(now).map_err(bad_time)?.to_zoned_datetime(zone);
+/// Reads a time to bring mail back or send it at, after `now`, in the time zone
+/// of the user. A day without a time means its morning.
+pub fn parse(text: &str, now: i64, zone: &TimeZone) -> Result<i64> {
+    let now = Timestamp::from_millisecond(now).map_err(bad_time)?.to_zoned_datetime(zone.clone());
     let at = read(&text.trim().to_lowercase(), &now).ok_or_else(|| {
         Error::Refused(format!(
             "cannot read {text:?} as a time; try \"tomorrow\", \"fri 15:00\", \"3d\" or \"2026-03-04 14:30\""

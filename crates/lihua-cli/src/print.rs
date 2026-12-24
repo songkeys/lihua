@@ -37,17 +37,17 @@ fn line(text: &str, most: usize) -> String {
     }
 }
 
-fn written(at: i64, how: &str) -> String {
-    let zoned = |at: Timestamp| at.to_zoned_datetime(TimeZone::system()).strftime(how).to_string();
+fn written(at: i64, zone: &TimeZone, how: &str) -> String {
+    let zoned = |at: Timestamp| at.to_zoned_datetime(zone.clone()).strftime(how).to_string();
     Timestamp::from_millisecond(at).map(zoned).unwrap_or_default()
 }
 
-pub fn date(at: i64) -> String {
-    written(at, "%Y-%m-%d %H:%M")
+pub fn date(at: i64, zone: &TimeZone) -> String {
+    written(at, zone, "%Y-%m-%d %H:%M")
 }
 
-pub fn clock(at: i64) -> String {
-    written(at, "%H:%M:%S")
+pub fn clock(at: i64, zone: &TimeZone) -> String {
+    written(at, zone, "%H:%M:%S")
 }
 
 fn size(bytes: u64) -> String {
@@ -80,27 +80,27 @@ fn note(note: &Note) -> String {
     amber(format!("note: {} ({})", line(&note.text, 300), note.agent.as_deref().unwrap_or("the user")))
 }
 
-fn whereabouts(thread: &Thread) -> String {
+fn whereabouts(thread: &Thread, zone: &TimeZone) -> String {
     match (thread.place, thread.later_until) {
-        (Place::Later, Some(until)) => format!("later, until {}", date(until)),
+        (Place::Later, Some(until)) => format!("later, until {}", date(until, zone)),
         (place, _) => place.to_string(),
     }
 }
 
 /// One conversation in a list: who and what, then the facts, a glance at what
 /// it says, and what was noted about it.
-fn row(out: &mut String, thread: &Thread, accounts: &[Account], place: bool) {
+fn row(out: &mut String, thread: &Thread, accounts: &[Account], zone: &TimeZone, place: bool) {
     let mark = if thread.unread { blue("●") } else { " ".into() };
     let who = if thread.unread { bold(people(thread)) } else { people(thread) };
     let many = if thread.count > 1 { format!(" ({})", thread.count) } else { String::new() };
     let _ = writeln!(out, "{mark} {who}{many}  {}", line(&thread.subject, 100));
 
-    let mut facts = vec![seen(thread), date(thread.date)];
+    let mut facts = vec![seen(thread), date(thread.date, zone)];
     if accounts.len() > 1 {
         facts.push(label(accounts, &thread.account_id).to_owned());
     }
     if place || thread.place == Place::Later {
-        facts.push(whereabouts(thread));
+        facts.push(whereabouts(thread, zone));
     }
     if thread.kind != Kind::Person {
         facts.push(thread.kind.to_string());
@@ -125,19 +125,19 @@ fn row(out: &mut String, thread: &Thread, accounts: &[Account], place: bool) {
     }
 }
 
-pub fn threads(threads: &[Thread], accounts: &[Account], place: bool) -> String {
+pub fn threads(threads: &[Thread], accounts: &[Account], zone: &TimeZone, place: bool) -> String {
     let mut out = String::new();
     for thread in threads {
-        row(&mut out, thread, accounts, place);
+        row(&mut out, thread, accounts, zone, place);
     }
     if out.is_empty() { "Nothing here.".into() } else { out }
 }
 
 /// How far back all mail is here, as long as there is older mail to come, or
 /// where only what is newer is kept.
-pub fn reach(accounts: &[Account], keeps_since: Option<i64>) -> Option<String> {
+pub fn reach(accounts: &[Account], zone: &TimeZone, keeps_since: Option<i64>) -> Option<String> {
     let at = accounts.iter().filter_map(|account| account.reaches).max()?;
-    let day = |at| written(at, "%Y-%m-%d");
+    let day = |at| written(at, zone, "%Y-%m-%d");
     Some(dim(match keeps_since.filter(|since| at < *since) {
         Some(since) => format!(
             "What letters say is kept here since {}. Look for older ones by sender or subject; reading one fetches it.",
@@ -148,9 +148,9 @@ pub fn reach(accounts: &[Account], keeps_since: Option<i64>) -> Option<String> {
 }
 
 /// A letter that has just come.
-pub fn arrival(message: &Message) -> String {
+pub fn arrival(message: &Message, zone: &TimeZone) -> String {
     let code = message.code.as_ref().map(|code| amber(format!("  code {code}"))).unwrap_or_default();
-    let about = dim(format!("{}  {}", message.thread_id, date(message.date)));
+    let about = dim(format!("{}  {}", message.thread_id, date(message.date, zone)));
     format!("{}  {}{code}  {about}", bold(message.from.display()), line(&message.subject, 100))
 }
 
@@ -177,12 +177,13 @@ pub struct Shown<'a> {
     pub thread: &'a Thread,
     pub messages: &'a [Message],
     pub drafts: &'a [Draft],
+    pub zone: &'a TimeZone,
     /// Why the rest of a long message could not be fetched.
     pub cut: Option<&'a str>,
 }
 
 pub fn conversation(shown: &Shown, accounts: &[Account], actor: &Actor, quotes: bool) -> String {
-    let Shown { thread, messages, drafts, cut } = shown;
+    let Shown { thread, messages, drafts, zone, cut } = shown;
     let fence = lihua_core::ids::fresh("mail");
     let mut out = String::new();
     let _ = writeln!(out, "{}", bold(&thread.subject));
@@ -191,7 +192,7 @@ pub fn conversation(shown: &Shown, accounts: &[Account], actor: &Actor, quotes: 
         if label == email { email.clone() } else { format!("{label} <{email}>") }
     };
     let account = account.map(name).unwrap_or_default();
-    let _ = writeln!(out, "{}", dim([seen(thread), whereabouts(thread), account].join("  ")));
+    let _ = writeln!(out, "{}", dim([seen(thread), whereabouts(thread, zone), account].join("  ")));
     if let Some(about) = &thread.note {
         let _ = writeln!(out, "{}", note(about));
     }
@@ -209,7 +210,7 @@ pub fn conversation(shown: &Shown, accounts: &[Account], actor: &Actor, quotes: 
         }
         let new = if message.unread { format!(" {}", blue("●")) } else { String::new() };
         let _ = writeln!(out, "\n{} to {to}{new}", bold(from));
-        let _ = writeln!(out, "{}\n", dim(format!("{}  {}", message.id, date(message.date))));
+        let _ = writeln!(out, "{}\n", dim(format!("{}  {}", message.id, date(message.date, zone))));
         let _ = writeln!(out, "{}", fenced(message.text.trim(), actor, &fence));
         let missing = match message.held {
             Held::Whole => None,
@@ -233,18 +234,18 @@ pub fn conversation(shown: &Shown, accounts: &[Account], actor: &Actor, quotes: 
         }
     }
     for draft in *drafts {
-        let _ = write!(out, "\n{}", self::draft(draft, accounts));
+        let _ = write!(out, "\n{}", self::draft(draft, accounts, zone));
     }
     out
 }
 
-pub fn draft(draft: &Draft, accounts: &[Account]) -> String {
+pub fn draft(draft: &Draft, accounts: &[Account], zone: &TimeZone) -> String {
     let by = draft.agent.as_deref().unwrap_or("the user");
     let state = match (draft.state, draft.send_at) {
         (DraftState::Editing, _) => "not sent".to_owned(),
         (DraftState::Waiting, _) => "waits for the user".to_owned(),
         (DraftState::Queued, _) if draft.error.is_some() => "waits for a connection".to_owned(),
-        (DraftState::Queued, Some(at)) => format!("leaves {}", date(at)),
+        (DraftState::Queued, Some(at)) => format!("leaves {}", date(at, zone)),
         (DraftState::Declined, _) => "sent back by the user".to_owned(),
         (DraftState::Unsure, _) => "may have been sent; ask the user".to_owned(),
         (state, _) => state.to_string(),
@@ -279,11 +280,11 @@ pub fn draft(draft: &Draft, accounts: &[Account]) -> String {
     out
 }
 
-pub fn drafts(drafts: &[Draft], accounts: &[Account]) -> String {
+pub fn drafts(drafts: &[Draft], accounts: &[Account], zone: &TimeZone) -> String {
     if drafts.is_empty() {
         return "No drafts.".into();
     }
-    drafts.iter().map(|one| draft(one, accounts)).collect::<Vec<_>>().join("\n")
+    drafts.iter().map(|one| draft(one, accounts, zone)).collect::<Vec<_>>().join("\n")
 }
 
 /// What a command did, thing by thing, and how to take it back.
@@ -316,7 +317,7 @@ pub fn outcome(done: &str, outcome: &Outcome) -> String {
 }
 
 /// The log, one command after the other with what it touched.
-pub fn log(items: &[Activity]) -> String {
+pub fn log(items: &[Activity], zone: &TimeZone) -> String {
     let mut out = String::new();
     for batch in items.chunk_by(|a, b| a.batch == b.batch) {
         let head = &batch[0];
@@ -324,7 +325,7 @@ pub fn log(items: &[Activity]) -> String {
         let _ = writeln!(
             out,
             "{}  {}  {}{}",
-            date(head.at),
+            date(head.at, zone),
             amber(head.agent.as_deref().unwrap_or("the user")),
             dim(&head.batch),
             dim(undone)

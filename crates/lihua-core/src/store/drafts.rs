@@ -316,7 +316,7 @@ impl Store {
         let account = self.account(&draft.account_id)?;
         let original = draft.message_id.as_deref().map(|id| self.message(id)).transpose()?;
         let files = draft.files.iter().map(|file| self.file(&file.id)).collect::<Result<Vec<_>>>()?;
-        crate::compose::compose(&draft, &account, original.as_ref(), &files)
+        crate::compose::compose(&draft, &account, original.as_ref(), &files, &self.zone()?)
     }
 }
 

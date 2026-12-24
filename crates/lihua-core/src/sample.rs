@@ -281,7 +281,7 @@ impl Sample<'_> {
             "小李，房子二月底到期，房租不涨，想续的话一月中旬前告诉我就行，合同我带过去。暖气片还漏水吗？漏我顺便带师傅来。\n\n陈师傅") })?;
         let photos = self.put(Letter { read: true, ..Letter::new("photos-1", PETER, HOME, "The photos from Chengdu", 6 * DAY,
             "All 214 of them, once my brother gives me the disk back. Remind me if you do not hear from me.\n\nPeter") })?;
-        let morning = when::parse(&self.day(11, "%Y-%m-%d 9:00"), self.now)?;
+        let morning = when::parse(&self.day(11, "%Y-%m-%d 9:00"), self.now, &TimeZone::system())?;
         self.act(&Actor::User, Change::Later { until: Some(morning) }, &[&lease], None)?;
         self.act(&Actor::User, Change::Later { until: None }, &[&photos], None)?;
         self.act(&Actor::User, Change::Pin, &[&mei], None)?;

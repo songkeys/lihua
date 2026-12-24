@@ -2,6 +2,7 @@
 
 use std::{env, io::IsTerminal};
 
+use jiff::tz::TimeZone;
 use lihua_core::{
     Account, Draft, Error, Level, Message, Result, Store, Thread, now, sample,
     store::{self, Actor, Command, Following, ThreadRef, Whose},
@@ -17,6 +18,8 @@ pub struct Session {
     pub machine: Machine,
     pub actor: Actor,
     pub whose: Whose,
+    /// Where the user is, and with them the times they mean.
+    pub zone: TimeZone,
     /// The last message there was before this command.
     pub last: i64,
 }
@@ -59,16 +62,16 @@ impl Session {
             })?
         };
         let store = Store::open(&dir)?;
-        let last = store.last_row()?;
+        let (zone, last) = (store.zone()?, store.last_row()?);
         lihua_sync::catch_up(&dir)?;
-        Session { store, machine: Machine::Own, actor, whose, last }.start()
+        Session { store, machine: Machine::Own, actor, whose, zone, last }.start()
     }
 
     /// For an agent that has come to the server this is.
     pub fn of(Caller { agent, dir, machine }: Caller) -> lihua_sync::Result<Session> {
         let store = Store::open(dir)?;
-        let last = store.last_row()?;
-        Session { store, machine, actor: Actor::Agent(agent), whose: Whose::Own, last }.start()
+        let (zone, last) = (store.zone()?, store.last_row()?);
+        Session { store, machine, actor: Actor::Agent(agent), whose: Whose::Own, zone, last }.start()
     }
 
     fn start(mut self) -> lihua_sync::Result<Session> {
@@ -105,7 +108,7 @@ impl Session {
         let Some(Following { heard_at, trouble: Some(trouble), waiting, .. }) = self.store.following()? else {
             return Ok(None);
         };
-        let since = heard_at.map(|at| format!(" since {}", print::date(at))).unwrap_or_default();
+        let since = heard_at.map(|at| format!(" since {}", print::date(at, &self.zone))).unwrap_or_default();
         let later = if waiting == 0 { "" } else { " What was done here is handed over later." };
         Ok(Some(format!("The mail here is not up to date{since}: {}.{later}", trouble.text)))
     }

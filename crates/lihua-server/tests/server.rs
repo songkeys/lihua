@@ -57,7 +57,7 @@ impl Device {
 
     async fn order(&self, id: &str, command: Command) -> (Vec<Answer>, i64) {
         let order = Order { id: id.into(), agent: None, age: 0, command: json!(command) };
-        let Answers { answers, at } = self.post("/v1/commands", Orders { orders: vec![order] }).await;
+        let Answers { answers, at } = self.post("/v1/commands", Orders { orders: vec![order], zone: None }).await;
         (answers, at)
     }
 

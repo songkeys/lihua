@@ -264,22 +264,24 @@ impl Lihua {
         Parameters(p): Parameters<FileThreads>,
         context: RequestContext<RoleServer>,
     ) -> Result<String, String> {
-        let change = match &*p.to {
-            "done" => Change::Done,
-            "inbox" => Change::Inbox,
-            "later" => Change::Later { until: run::time(p.until.as_deref()).map_err(|e| e.to_string())? },
-            "spam" => Change::Spam,
-            "trash" => Change::Trash,
-            "read" => Change::Read,
-            "unread" => Change::Unread,
-            "pin" => Change::Pin,
-            "unpin" => Change::Unpin,
-            "mute" => Change::Mute,
-            "unmute" => Change::Unmute,
-            other => return Err(format!("conversations cannot go to {other:?}")),
-        };
-        let threads = Threads { ids: p.ids, reason: p.reason };
-        self.run(context, move |session| run::change(session, change, threads)).await
+        self.run(context, move |session| {
+            let change = match &*p.to {
+                "done" => Change::Done,
+                "inbox" => Change::Inbox,
+                "later" => Change::Later { until: run::time(session, p.until.as_deref())? },
+                "spam" => Change::Spam,
+                "trash" => Change::Trash,
+                "read" => Change::Read,
+                "unread" => Change::Unread,
+                "pin" => Change::Pin,
+                "unpin" => Change::Unpin,
+                "mute" => Change::Mute,
+                "unmute" => Change::Unmute,
+                other => return run::refuse(format!("conversations cannot go to {other:?}")),
+            };
+            run::change(session, change, Threads { ids: p.ids, reason: p.reason })
+        })
+        .await
     }
 
     #[tool(

@@ -77,7 +77,8 @@ struct Query {
 }
 
 impl Query {
-    fn parse(text: &str) -> Result<Query> {
+    /// `zone` says when a day begins.
+    fn parse(text: &str, zone: &TimeZone) -> Result<Query> {
         let mut query = Query::default();
         for term in terms(text) {
             let (not, term) = match term.strip_prefix('-') {
@@ -86,7 +87,7 @@ impl Query {
             };
             match term.split_once(':') {
                 Some((operator, value))
-                    if !value.is_empty() && query.operator(not, &operator.to_lowercase(), value)? => {}
+                    if !value.is_empty() && query.operator(not, &operator.to_lowercase(), value, zone)? => {}
                 _ => query.word(not, "", term),
             }
         }
@@ -108,7 +109,7 @@ impl Query {
     }
 
     /// Whether `operator` is one; anything else is text with a colon in it.
-    fn operator(&mut self, not: &str, operator: &str, value: &str) -> Result<bool> {
+    fn operator(&mut self, not: &str, operator: &str, value: &str, zone: &TimeZone) -> Result<bool> {
         let like = |text: &str| Value::Text(format!("%{}%", text.to_lowercase().replace(['%', '_'], "")));
         match (operator, &*value.to_lowercase()) {
             ("from", "me") => self.message.require(not, "m.outgoing", []),
@@ -148,8 +149,12 @@ impl Query {
             }
             ("in", "sent") => self.message.require(not, "m.outgoing", []),
             ("in", "anywhere" | "all") => self.place_given = true,
-            ("before" | "until", day) => self.message.require(not, "m.date < ?", [Value::Integer(start_of(day)?)]),
-            ("after" | "since", day) => self.message.require(not, "m.date >= ?", [Value::Integer(start_of(day)?)]),
+            ("before" | "until", day) => {
+                self.message.require(not, "m.date < ?", [Value::Integer(start_of(day, zone)?)])
+            }
+            ("after" | "since", day) => {
+                self.message.require(not, "m.date >= ?", [Value::Integer(start_of(day, zone)?)])
+            }
             ("older_than", span) => self.message.require(not, "m.date < ?", [Value::Integer(ago(span)?)]),
             ("newer_than", span) => self.message.require(not, "m.date >= ?", [Value::Integer(ago(span)?)]),
             ("in" | "is" | "has", other) => {
@@ -176,10 +181,10 @@ fn terms(text: &str) -> Vec<String> {
     terms
 }
 
-fn start_of(day: &str) -> Result<i64> {
+fn start_of(day: &str, zone: &TimeZone) -> Result<i64> {
     let date: Date =
         day.replace('/', "-").parse().map_err(|_| Error::Refused(format!("{day:?} is no date; write 2026-03-04")))?;
-    date.to_zoned_datetime(TimeZone::system())
+    date.to_zoned_datetime(zone.clone())
         .map(|at| at.timestamp().as_millisecond())
         .map_err(|e| Error::Refused(e.to_string()))
 }
@@ -222,7 +227,7 @@ impl Store {
         many: usize,
     ) -> Result<Vec<Thread>> {
         const WITH_WORDS: &str = "m.row IN (SELECT rowid FROM search WHERE search MATCH ?)";
-        let Query { with, without, mut thread, mut message, place_given } = Query::parse(text)?;
+        let Query { with, without, mut thread, mut message, place_given } = Query::parse(text, &self.zone()?)?;
         if [&with, &without, &thread.sql, &message.sql].iter().all(|asked| asked.is_empty()) {
             return Ok(vec![]);
         }
@@ -311,8 +316,9 @@ mod tests {
 
     #[test]
     fn unknown_operators_are_text_and_wrong_values_are_errors() {
-        assert_eq!(Query::parse("re: http://a.example").unwrap().with, ["\"re:\"", "\"http://a.example\"*"]);
-        assert!(Query::parse("is:sunny").is_err());
-        assert!(Query::parse("before:someday").is_err());
+        let parse = |text| Query::parse(text, &TimeZone::UTC);
+        assert_eq!(parse("re: http://a.example").unwrap().with, ["\"re:\"", "\"http://a.example\"*"]);
+        assert!(parse("is:sunny").is_err());
+        assert!(parse("before:someday").is_err());
     }
 }

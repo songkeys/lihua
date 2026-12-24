@@ -376,7 +376,7 @@ fn answer(store: &mut Store, call: Call) -> Answer {
         Call::Activity { agents, limit } => json(store.activity(agents, limit)),
         Call::Agents => json(store.agents()),
         Call::Settings => json(store.settings()),
-        Call::When { text } => json(when::parse(&text, lihua_core::now())),
+        Call::When { text } => json(store.zone().and_then(|zone| when::parse(&text, lihua_core::now(), &zone))),
         Call::Refresh => Ok(Value::Null),
     }
 }

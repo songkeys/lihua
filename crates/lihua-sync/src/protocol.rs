@@ -7,6 +7,7 @@
 
 use std::collections::BTreeMap;
 
+use jiff::tz::TimeZone;
 use lihua_core::{
     Problem, ProblemKind, Server,
     store::{Answer, Order, Words},
@@ -64,6 +65,18 @@ pub struct Code {
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Orders {
     pub orders: Vec<Order>,
+    /// The name of the time zone the user is in, if any of these are theirs.
+    #[serde(default)]
+    pub zone: Option<String>,
+}
+
+impl Orders {
+    /// Orders that were given on this computer.
+    pub fn from_here(orders: Vec<Order>) -> Orders {
+        let by_user = orders.iter().any(|order| order.agent.is_none());
+        let zone = TimeZone::system().iana_name().filter(|_| by_user).map(str::to_owned);
+        Orders { orders, zone }
+    }
 }
 
 /// What became of the orders, up to the first that lacks a file.

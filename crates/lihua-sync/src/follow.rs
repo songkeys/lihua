@@ -90,7 +90,7 @@ impl Follower {
     /// back, and told.
     pub async fn hand_over(&self) -> Result<()> {
         loop {
-            let orders = Orders { orders: self.shared.store().queued()? };
+            let orders = Orders::from_here(self.shared.store().queued()?);
             if orders.orders.is_empty() {
                 return Ok(());
             }
