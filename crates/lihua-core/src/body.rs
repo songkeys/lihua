@@ -1080,6 +1080,10 @@ fn says_where(text: &str, link: &str) -> bool {
 /// nothing but what `images` allows. `inline` gives the `data:` URL of a
 /// picture the message carries, by its content id.
 pub fn original(html: &str, images: bool, inline: impl Fn(&str) -> Option<String> + Send + Sync + 'static) -> String {
+    let page = Dom::from(html);
+    for picture in page.select("img").nodes().iter().filter(|picture| is_within(picture, 2.0)) {
+        picture.remove_attr("src");
+    }
     let mut cleaner = ammonia::Builder::default();
     cleaner
         .clean_content_tags(HashSet::from(["script", "title"]))
@@ -1116,9 +1120,9 @@ pub fn original(html: &str, images: bool, inline: impl Fn(&str) -> Option<String
         "<!doctype html><html><head><meta charset=\"utf-8\">\
          <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src {sources}\">\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
-         <style>html{{background:#fff;color:#1c1b19;font:15px/1.55 -apple-system,system-ui,sans-serif}}body{{margin:0;overflow-wrap:break-word}}img{{max-width:100%}}</style>\
+         <style>html{{background:#fff;color:#1c1b19;font:15px/1.55 -apple-system,system-ui,sans-serif}}body{{margin:20px 24px;overflow-wrap:break-word}}img{{max-width:100%}}</style>\
          </head><body>{}</body></html>",
-        cleaner.clean(html)
+        cleaner.clean(&page.html())
     )
 }
 
@@ -1293,13 +1297,15 @@ mod tests {
     fn the_original_cannot_run_or_load_anything() {
         let page = original(
             "<title>Mail</title><style>p{color:red}</style><p onclick='x()' style='margin:0'>Hi</p><script>x()</script><iframe src='https://a.example'></iframe>\
-             <img src='cid:logo'><img src='cid:gone'>",
+             <img src='cid:logo'><img src='cid:gone'><img width='1' height='1' src='https://a.example/opened'>",
             false,
             |id| (id == "logo").then(|| "data:image/png;base64,AA==".to_owned()),
         );
         assert!(page.contains("img-src data:\""));
         assert!(page.contains("<style>p{color:red}</style><p style=\"margin:0\">Hi</p>"));
         assert!(page.contains("<img src=\"data:image/png;base64,AA==\"><img>"));
-        assert!(!page.contains("x()") && !page.contains("iframe") && !page.contains("Mail"));
+        for gone in ["x()", "iframe", "Mail", "opened"] {
+            assert!(!page.contains(gone), "{gone}");
+        }
     }
 }
