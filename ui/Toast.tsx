@@ -44,10 +44,11 @@ export const complain = (text: string) => show({ text, bad: true }, 8000);
 export function Toaster(props: { class: string; onlyBad?: boolean }) {
   const entries = () => shown().filter((entry) => !props.onlyBad || said.get(entry.id)?.bad);
   return (
-    <Overlay class={`items-center ${props.class}`}>
+    // Only the toasts themselves are in the way of what is under them.
+    <Overlay class={`pointer-events-box-none items-center ${props.class}`}>
       <ToastStack
         placement="bottomCenter"
-        class="w-full"
+        class="pointer-events-box-none w-full"
         onExpandedChange={(e) => expanded.set(e.expanded)}
         onCancel={() => {
           const newest = shown().findLast((entry) => entry.status !== "ending");
