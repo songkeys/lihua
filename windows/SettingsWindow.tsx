@@ -400,6 +400,7 @@ const shortcuts: [string, TranslationKey][][] = [
   [
     ["j", "keys.next"],
     ["k", "keys.previous"],
+    ["space", "keys.on"],
     ["e", "act.done"],
     ["h", "act.later"],
     ["z", "undo"],

@@ -69,6 +69,16 @@ test("what an agent wrote leaves with the user's word, and can be taken back", a
   expect(app.value("label:Write…")).toContain("WD-2291");
 });
 
+test("the keys that send lead to a letter nobody has seen yet first", async () => {
+  const app = await start();
+  const answer = () => engine.drafts().find((draft) => draft.subject === "Re: Come to Beijing")!;
+  await app.press("text:Three questions. A draft answer is waiting for you");
+  await app.keyboard.press("mod+enter");
+  expect(answer().state).toBe("waiting");
+  await app.keyboard.press("mod+enter");
+  expect(answer().state).toBe("queued");
+});
+
 test("a letter that was rewritten since it was shown stays", async () => {
   const app = await start();
   await app.press("text:Re: Invoice 118 >> nth=0");

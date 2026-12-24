@@ -1,5 +1,5 @@
-import type { JSX } from "nsh";
-import { Scroll, signal, Text, View } from "nsh";
+import type { JSX, ScrollRef } from "nsh";
+import { cleanup, effect, keymap, Scroll, signal, Text, View } from "nsh";
 import { Menu } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { askLater } from "../src/later";
@@ -12,6 +12,7 @@ import {
   finish,
   picks,
   selected,
+  sought,
   toggleMute,
   togglePin,
   toInbox,
@@ -23,7 +24,7 @@ import { moment } from "../src/text";
 import { Button, IconButton } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { Desk } from "./Desk";
-import { DraftCard } from "./DraftCard";
+import { DraftBar, DraftCard } from "./DraftCard";
 import { DraftView } from "./DraftView";
 import { MessageView } from "./MessageView";
 import { Original } from "./Original";
@@ -61,12 +62,32 @@ function Letters(props: { open: Conversation }) {
   );
 }
 
-/** The column letters are read in. */
-const Sheet = (props: { children: JSX.Element }) => (
-  <Scroll class="flex-1" contentClass="items-center px-10 pt-3 pb-10" fadingEdgeLength={{ start: 10, end: 28 }}>
-    <View class="w-full max-w-[680px]">{props.children}</View>
-  </Scroll>
-);
+/** The column letters are read in. `onView` hears how far down it can be seen. */
+function Sheet(props: { children: JSX.Element; onView?: (bottom: number) => void }) {
+  let scroll!: ScrollRef;
+  let top = 0;
+  let height = 0;
+  const turn = (by: number) => () => !reply() && scroll.scrollTo({ y: top + by * height, animated: true });
+  keymap.bind({ space: turn(0.85), "shift+space": turn(-0.85) }, { repeat: true });
+  return (
+    <Scroll
+      ref={scroll}
+      class="flex-1"
+      contentClass="items-center px-10 pt-3 pb-10"
+      fadingEdgeLength={{ start: 10, end: 28 }}
+      onScroll={(e) => {
+        top = e.offset.y;
+        props.onView?.(top + height);
+      }}
+      onLayout={(e) => {
+        height = e.bounds.size.height;
+        props.onView?.(top + height);
+      }}
+    >
+      <View class="w-full max-w-[680px]">{props.children}</View>
+    </Scroll>
+  );
+}
 
 const Subject = (props: { of: string }) => (
   <Text class="select-text font-letter text-2xl font-semibold text-foreground">{props.of || t("draft.untitled")}</Text>
@@ -99,6 +120,9 @@ function Alone(props: { draft: Draft }) {
   );
 }
 
+/** How much of a draft has to be in view to say it can be seen: who wrote it, and how it begins. */
+const ENOUGH = 120;
+
 function Conversed(props: { open: Conversation }) {
   const thread = () => props.open.thread;
   const messages = () => props.open.messages;
@@ -108,6 +132,17 @@ function Conversed(props: { open: Conversation }) {
   // A draft that is being changed is in the composer, not twice on the page.
   const written = () => drafts().filter((draft) => draft.threadId === thread().id && draft.id !== reply()?.id());
   const waiting = () => written().filter((draft) => draft.state === "waiting");
+  // One that waits further down than can be seen is led to from the bottom of
+  // the page, and by the keys that would send it: the user's word is on what
+  // they could read.
+  const bottom = signal(Infinity);
+  const start = signal(0);
+  const below = () => (!reply() && start() > bottom() - ENOUGH ? waiting()[0] : undefined);
+  const show = () => sought.set(below()!.id);
+  effect(() => {
+    if (!below()) return;
+    cleanup(keymap.bind({ "mod+enter": show, "mod+shift+enter": show }, { when: "always", overFocused: true }));
+  });
   const leaving = () => written().filter((draft) => draft.kind === "reply" && sentOff(draft));
   // What was read already waits as one line each, up to the newest message.
   const folded = signal(
@@ -125,7 +160,7 @@ function Conversed(props: { open: Conversation }) {
     });
   return (
     <View class="flex-1">
-      <Sheet>
+      <Sheet onView={bottom.set}>
         <View class="flex-row items-start gap-4">
           <View class="flex-1">
             <Subject of={thread().subject} />
@@ -186,12 +221,16 @@ function Conversed(props: { open: Conversation }) {
         <Each of={leaving()} key={(draft) => draft.id}>
           {(draft) => <DraftView draft={draft()} />}
         </Each>
-        <Each of={waiting()} key={(draft) => draft.id}>
-          {(draft) => <DraftCard draft={draft()} />}
-        </Each>
+        <View onLayout={(e) => start.set(e.bounds.origin.y)}>
+          <Each of={waiting()} key={(draft) => draft.id}>
+            {(draft) => <DraftCard draft={draft()} />}
+          </Each>
+        </View>
         <Trace activity={props.open.activity} />
       </Sheet>
-      <ReplyBar open={props.open} />
+      <If when={below()} else={<ReplyBar open={props.open} />}>
+        {(draft) => <DraftBar draft={draft()} onPress={show} />}
+      </If>
     </View>
   );
 }

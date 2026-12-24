@@ -2,7 +2,7 @@ import { Text, View } from "nsh";
 import { t } from "nsh/i18n";
 import { answer, forward, reply } from "../src/letters";
 import { drafts } from "../src/mail";
-import type { Conversation } from "../src/native";
+import type { Conversation, DraftState } from "../src/native";
 import { nameOf, spaced } from "../src/text";
 import { IconButton } from "../ui/Button";
 import { Icon } from "../ui/Icon";
@@ -15,14 +15,16 @@ export function ReplyBar(props: { open: Conversation }) {
     const message = to();
     return message !== undefined && message.to.length + message.cc.length > 1;
   };
+  const written = (state: DraftState) =>
+    drafts().find((d) => d.threadId === props.open.thread.id && d.kind === "reply" && d.state === state);
   /** What was begun and left waits here, not for the list to show it. */
-  const begun = () =>
-    drafts().find((d) => d.threadId === props.open.thread.id && d.kind === "reply" && d.state === "editing");
+  const begun = () => written("editing");
   return (
     <If
       when={reply()}
       else={
-        <If when={to()?.kind === "person"}>
+        // An answer an agent wrote is on the page already.
+        <If when={to()?.kind === "person" && (begun() || !written("waiting"))}>
           <View class="items-center px-10 pt-1 pb-5">
             <View class="h-11 w-full max-w-[680px] flex-row items-center gap-1 rounded-[12px] border border-input bg-card pr-2 shadow-xs">
               <View

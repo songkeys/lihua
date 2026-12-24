@@ -11,10 +11,11 @@ import { seek } from "./DraftView";
 import { DraftFiles } from "./LetterFiles";
 import { lettering } from "./MessageView";
 
+const by = (draft: Draft) => t(`draft.by.${draft.kind}`, { agent: draft.agent ?? "" });
+
 /** A letter an agent wrote, waiting for the user's word. */
 export function DraftCard(props: { draft: Draft }) {
   const draft = () => props.draft;
-  const by = () => t(`draft.by.${draft().kind}`, { agent: draft().agent ?? "" });
   let card!: ViewRef;
   seek(
     () => draft().id,
@@ -25,12 +26,12 @@ export function DraftCard(props: { draft: Draft }) {
     <View ref={card} class="pt-2 pb-7">
       <View
         role="group"
-        accessibilityLabel={by()}
+        accessibilityLabel={by(draft())}
         class="overflow-hidden rounded-[14px] border border-agent-line bg-agent-solid"
       >
         <View class="flex-row items-center gap-2 border-b border-agent-line px-4 py-2.5">
           <Icon name="bot" class="tint-agent" />
-          <Text class="text-sm font-medium text-agent">{by()}</Text>
+          <Text class="text-sm font-medium text-agent">{by(draft())}</Text>
           <Text class="truncate min-w-0 flex-1 text-sm text-muted-foreground">{draft().reason}</Text>
         </View>
         <View class="gap-3 px-4 pt-3 pb-4">
@@ -49,6 +50,26 @@ export function DraftCard(props: { draft: Draft }) {
             <Button kind="quiet" label={t("draft.decline")} onPress={() => decline(draft())} />
           </View>
         </View>
+      </View>
+    </View>
+  );
+}
+
+/** Leads to a draft that waits below what is in view. */
+export function DraftBar(props: { draft: Draft; onPress: () => void }) {
+  const draft = () => props.draft;
+  return (
+    <View class="items-center px-10 pt-1 pb-5">
+      <View
+        role="button"
+        accessibilityLabel={by(draft())}
+        onPress={props.onPress}
+        class="h-11 w-full max-w-[680px] flex-row items-center gap-2.5 rounded-[12px] border border-agent-line bg-agent-solid px-3.5 shadow-xs"
+      >
+        <Icon name="bot" class="tint-agent" />
+        <Text class="text-sm font-medium text-agent">{by(draft())}</Text>
+        <Text class="min-w-0 flex-1 truncate text-sm text-muted-foreground">{draft().body.replace(/\s+/g, " ")}</Text>
+        <Icon name="chevron-down" class="tint-agent" />
       </View>
     </View>
   );
