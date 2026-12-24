@@ -64,7 +64,8 @@ export function commands(): Choice[] {
 
   for (const [page, icon, shortcut] of pages) {
     if (page !== "screener" || mail.settings().screener) {
-      add(t("palette.go"), page, t(`page.${page}`), icon, () => mail.go(page), shortcut);
+      // Done is something to do with a letter as well as somewhere to go.
+      add(t("palette.go"), `go ${page}`, t(`page.${page}`), icon, () => mail.go(page), shortcut);
     }
   }
   return out;

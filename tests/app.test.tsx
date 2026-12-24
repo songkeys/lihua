@@ -132,6 +132,16 @@ test("a letter goes out from another address of its account", async () => {
   expect(engine.drafts().find((draft) => draft.subject === "boats")?.from).toBe("hua@boats.example");
 });
 
+test("the palette goes to Done and leaves the open letter where it is", async () => {
+  const app = await start();
+  await app.press("text:Table manners (urgent)");
+  await app.keyboard.press("mod+k");
+  await app.type("label:Commands", "go done");
+  await app.keyboard.press("enter");
+  expect(app.shows("text:Thank you for the tea")).toBe(true);
+  expect(placeOf("Table manners (urgent)")).toBe("inbox");
+});
+
 test("a link opens in the browser", async () => {
   const app = await start();
   await app.setViewport(1240, 1600);
