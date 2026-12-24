@@ -280,6 +280,8 @@ impl Store {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::*;
 
     #[test]
@@ -296,9 +298,11 @@ mod tests {
         for text in
             ["the", "th -friday", "-the", "is:unread", "has:file the", "in:sent the", "newer_than:7d in:anywhere a"]
         {
+            // Threads of the same moment come in any order.
             let found = |many| {
-                let threads = store.find(&Actor::User, text, None, 100, many).unwrap();
-                threads.into_iter().map(|t| t.subject).collect::<Vec<_>>()
+                let threads = store.find(&Actor::User, text, None, 1000, many).unwrap();
+                assert!(threads.is_sorted_by_key(|t| -t.date), "{text}");
+                threads.into_iter().map(|t| (t.date, t.subject)).collect::<BTreeSet<_>>()
             };
             assert_eq!(found(0), found(MANY), "{text}");
             assert!(!found(0).is_empty(), "{text}");
