@@ -73,7 +73,8 @@ function Sheet(props: { children: JSX.Element; onView?: (bottom: number) => void
     <Scroll
       ref={scroll}
       class="flex-1"
-      contentClass="items-center px-10 pt-3 pb-10"
+      // As much room at the end as the reply bar takes: a letter can be brought into view while the bar comes in.
+      contentClass="items-center px-10 pt-3 pb-17"
       fadingEdgeLength={{ start: 10, end: 28 }}
       onScroll={(e) => {
         top = e.offset.y;
