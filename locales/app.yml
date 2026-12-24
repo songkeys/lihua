@@ -111,7 +111,7 @@ desk.unread: { en: "%{count} unread", zh: "%{count} 封未读" }
 desk.left: { en: "%{count} to deal with", zh: "还有 %{count} 封没处理" }
 desk.back: { en: "The next one comes back %{time}", zh: "下一封%{time} 回来" }
 desk.strangers: { en: "%{count} wrote for the first time", zh: "%{count} 位第一次来信" }
-desk.agents: { en: "Agents handled %{count} letters today", zh: "Agent 今天经手 %{count} 封信" }
+desk.agents: { en: "%{count} handled by agents today", zh: "Agent 今天经手 %{count} 封信" }
 desk.drafts: { en: "%{count} not sent yet", zh: "%{count} 封还没寄出" }
 desk.next: { en: Next, zh: 下一封 }
 desk.old: { en: "%{count} have been here for over two weeks", zh: "有 %{count} 封放了两周以上" }
@@ -226,13 +226,13 @@ did.mute: { en: "%{count} muted", zh: "静音 %{count} 封" }
 did.unmute: { en: "%{count} unmuted", zh: "取消静音 %{count} 封" }
 did.note: { en: "%{count} with a note", zh: "写了 %{count} 条备注" }
 did.draft: { en: "%{count} drafted", zh: "起草了 %{count} 封" }
-did.ask: { en: "Asked you about %{count}", zh: "请你过目 %{count} 封" }
+did.ask: { en: "%{count} for you to approve", zh: "请你过目 %{count} 封" }
 did.send: { en: "%{count} sent", zh: "发出 %{count} 封" }
 did.decline: { en: "%{count} sent back", zh: "退回 %{count} 封" }
-did.welcome: { en: "%{count} senders let in", zh: "放行 %{count} 位发件人" }
-did.block: { en: "%{count} senders blocked", zh: "拒收 %{count} 位发件人" }
+did.welcome: { en: "%{count} let in", zh: "放行 %{count} 位发件人" }
+did.block: { en: "%{count} blocked", zh: "拒收 %{count} 位发件人" }
 did.unsubscribe: { en: "%{count} unsubscribed", zh: "退订 %{count} 个" }
-did.sort: { en: "%{count} senders sorted", zh: "归类 %{count} 位发件人" }
+did.sort: { en: "%{count} sorted", zh: "归类 %{count} 位发件人" }
 
 search.placeholder: { en: Search all mail, zh: 搜索全部邮件 }
 search.hint: { en: "Words, names, or from:tom has:file is:unread", zh: "关键词、人名，或 from:tom has:file is:unread" }
@@ -281,12 +281,12 @@ agents.on: { en: Let agents work with this mail, zh: 允许 Agent 使用这个�
 agents.on.note: { en: "Through the lihua command, on this computer only", zh: 只在这台电脑上，通过 lihua 命令 }
 agents.level: { en: What they may do, zh: 允许做什么 }
 agents.known: { en: Agents seen here, zh: 来过的 Agent }
-agents.seen: { en: "%{ago}, %{count} changes this week", zh: "%{ago}来过，本周改动 %{count} 次" }
+agents.seen: { en: "%{ago}, changes this week: %{count}", zh: "%{ago}来过，本周改动 %{count} 次" }
 agents.forget: { en: Forget This Agent, zh: 移除这个 Agent }
 agents.connect: { en: Connect an agent, zh: 接入 Agent }
 agents.connect.note: { en: Run one of these in a terminal. Any agent that can run commands or speaks MCP will do, zh: 在终端里运行其中一条。能执行命令或支持 MCP 的 Agent 都可以 }
 agents.command: { en: The lihua command, zh: lihua 命令 }
-agents.command.note: { en: "Linked from ~/.local/bin", zh: 链接到 ~/.local/bin }
+agents.command.note: { en: "A link in ~/.local/bin", zh: 链接到 ~/.local/bin }
 agents.install: { en: Install, zh: 安装 }
 agents.installed: { en: Installed, zh: 已安装 }
 agents.skill: { en: "Claude Code, Codex and others", zh: Claude Code、Codex 等 }
