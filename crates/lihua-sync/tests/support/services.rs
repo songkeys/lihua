@@ -111,7 +111,7 @@ impl Imap {
                 let state = state.clone();
                 let stream = BufReader::new(stream);
                 let hides = state.lock().unwrap().hides;
-                let connection = Connection { stream, state, open: None, shows_from: HashMap::new(), hides };
+                let connection = Connection { stream, state, open: None, told: 0, shows_from: HashMap::new(), hides };
                 thread::spawn(move || connection.serve());
             }
         });
@@ -232,6 +232,8 @@ struct Connection {
     stream: BufReader<TcpStream>,
     state: Arc<Mutex<State>>,
     open: Option<String>,
+    /// How many messages it was told are in there.
+    told: usize,
     /// The first uid Yahoo shows in each mailbox.
     shows_from: HashMap<String, u32>,
     /// Whether QQ Mail hides the user's own mailboxes from it.
@@ -317,6 +319,7 @@ impl Connection {
                     state.put(&["INBOX"], &late, Shown::Whole);
                 }
                 self.open = Some(quoted[0].to_owned());
+                self.told = state.mailbox(quoted[0]).holds.len();
                 let exists = self.holds(&mut state)?.len();
                 let (mod_seq, next) = (state.mod_seq, state.mailbox(quoted[0]).next);
                 self.say(&format!("* {exists} EXISTS"))?;
@@ -396,13 +399,11 @@ impl Connection {
         Some(end)
     }
 
-    /// Says how many messages there are whenever that changes, until DONE.
+    /// Says how many messages there are whenever that changes, until DONE. It
+    /// may have since the mailbox was opened.
     fn idle(&mut self) -> Option<()> {
         self.say("+ idling")?;
-        let state = self.state.clone();
-        let count = |open: &str| state.lock().unwrap().mailbox(open).holds.len();
         let open = self.open.clone()?;
-        let mut known = count(&open);
         self.stream.get_mut().set_read_timeout(Some(Duration::from_millis(20))).ok()?;
         let mut line = String::new();
         loop {
@@ -412,10 +413,10 @@ impl Connection {
                 Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
                 Err(_) => return None,
             }
-            let now = count(&open);
-            if now != known {
+            let now = self.state.lock().unwrap().mailbox(&open).holds.len();
+            if now != self.told {
                 self.say(&format!("* {now} EXISTS"))?;
-                known = now;
+                self.told = now;
             }
         }
         self.stream.get_mut().set_read_timeout(None).ok()
