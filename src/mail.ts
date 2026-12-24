@@ -21,7 +21,7 @@ import {
   type Thread,
   type View,
 } from "./native";
-import { clock, day, daysAgo, month, spaced, when } from "./text";
+import { clock, day, daysAgo, moment, month, spaced, when } from "./text";
 
 export type Page = View | "drafts" | "activity";
 
@@ -436,7 +436,7 @@ export const toInbox = (them?: Thread[]) => file({ to: "inbox" }, t("said.inbox"
 export const trash = (them?: Thread[]) => file({ to: "trash" }, t("said.trash"), them);
 export const spam = (them?: Thread[]) => file({ to: "spam" }, t("said.spam"), them);
 export const later = (until: number | null, them?: Thread[]) =>
-  file({ to: "later", until }, until ? t("said.later", { day: day(until, true) }) : t("said.someday"), them);
+  file({ to: "later", until }, until ? t("said.later", { time: moment(until, true) }) : t("said.someday"), them);
 
 /** Changes threads where they are. */
 function mark(change: Change, them: Thread[]) {

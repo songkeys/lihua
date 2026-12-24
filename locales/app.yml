@@ -79,7 +79,7 @@ said.done: { en: Done, zh: 处理完了 }
 said.inbox: { en: Back in the inbox, zh: 已放回收件箱 }
 said.trash: { en: Moved to trash, zh: 已移到废纸篓 }
 said.spam: { en: Reported as spam, zh: 已标为垃圾邮件 }
-said.later: { en: "Back %{day}", zh: "%{day}再回来" }
+said.later: { en: "Back %{time}", zh: "%{time} 回来" }
 said.someday: { en: Kept for someday, zh: 先放着 }
 said.machines: { en: "%{count} done", zh: "%{count} 封处理完了" }
 said.old: { en: "%{count} done", zh: "%{count} 封处理完了" }
