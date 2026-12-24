@@ -2,15 +2,15 @@
 //! the rest (`from:mei is:unread has:attachment newer_than:7d`).
 
 use jiff::{Timestamp, ToSpan, civil::Date, tz::TimeZone};
-use rusqlite::{params_from_iter, types::Value};
+use rusqlite::{Connection, params, params_from_iter, types::Value};
 
-use super::{Actor, Store, all, threads};
-use crate::{Error, Level, Result, Thread};
+use super::{Actor, Store, all, json, threads};
+use crate::{Error, Level, Person, Result, Thread};
 
 /// Puts Chinese, Japanese and Korean characters each on their own, since
 /// nothing marks where their words end. A query is spaced the same way and
 /// its characters looked for next to each other.
-pub(super) fn spaced(text: &str) -> String {
+fn spaced(text: &str) -> String {
     let mut out = String::with_capacity(text.len() * 5 / 4);
     for c in text.chars() {
         if matches!(c, '\u{3040}'..='\u{30ff}' | '\u{3400}'..='\u{9fff}' | '\u{ac00}'..='\u{d7af}' | '\u{f900}'..='\u{faff}' | '\u{20000}'..='\u{323af}')
@@ -23,6 +23,33 @@ pub(super) fn spaced(text: &str) -> String {
         }
     }
     out
+}
+
+/// Has the message in `row` found by what is here of it now: who it is from and
+/// to, its subject, its words and the names of its files.
+pub(super) fn index(db: &Connection, row: i64) -> Result<()> {
+    let (subject, who, body) = db
+        .prepare_cached(
+            "SELECT m.subject, m.from_name, m.from_address, m.recipients, ifnull(b.text, '') AS text,
+               (SELECT ifnull(group_concat(name, ' '), '') FROM attachments WHERE message_id = m.id AND NOT inline) AS files
+             FROM messages m LEFT JOIN bodies b ON b.row = m.row WHERE m.row = ?",
+        )?
+        .query_row([row], |r| {
+            let from = Person::new(r.get::<_, String>("from_name")?, r.get::<_, String>("from_address")?);
+            let recipients: threads::Recipients = json(r, "recipients")?;
+            let people = std::iter::once(&from).chain(&recipients.to).chain(&recipients.cc);
+            let who: Vec<_> = people.map(ToString::to_string).collect();
+            let body = format!("{} {}", r.get::<_, String>("text")?, r.get::<_, String>("files")?);
+            Ok((r.get::<_, String>("subject")?, who.join(" "), body))
+        })?;
+    db.prepare_cached("DELETE FROM search WHERE rowid = ?")?.execute([row])?;
+    db.prepare_cached("INSERT INTO search (rowid, subject, who, body) VALUES (?1, ?2, ?3, ?4)")?.execute(params![
+        row,
+        spaced(&subject),
+        spaced(&who),
+        spaced(&body)
+    ])?;
+    Ok(())
 }
 
 #[derive(Default)]

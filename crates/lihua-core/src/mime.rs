@@ -2,7 +2,7 @@
 
 use mail_parser::{AddressList, HeaderName, Message as Parsed, MessageParser, MessagePart, PartKind};
 
-use crate::{Attachment, Kind, Person, Unsubscribe, body::Document, classify, ids};
+use crate::{Attachment, Held, Kind, Person, Unsubscribe, body::Document, classify, ids};
 
 /// The header fields that tell a message from all others.
 pub const IDENTITY: &str = "MESSAGE-ID X-OQ-MSGID FROM SENDER DATE";
@@ -109,6 +109,10 @@ impl Incoming {
     /// Its id in the store of an account.
     pub fn id(&self, account_id: &str) -> String {
         id(account_id, self.sent_as.as_ref().unwrap_or(&self.rfc_id), &self.from, self.written)
+    }
+
+    pub(crate) fn held(&self) -> Held {
+        if self.partial { Held::Beginning } else { Held::Whole }
     }
 }
 

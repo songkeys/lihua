@@ -22,7 +22,7 @@ use std::{
 };
 
 use lihua_core::{
-    DraftState, Place, ProblemKind, Role,
+    DraftState, Held, Place, ProblemKind, Role,
     store::{Actor, Change},
 };
 use lihua_sync::{Error, Event, check, download, flush, secrets};
@@ -372,11 +372,11 @@ fn a_large_message_comes_in_two_parts() {
     for subject in ["Photos", "More"] {
         let thread = desk.thread(subject).unwrap().id;
         let message = desk.store.messages(&thread).unwrap().remove(0);
-        assert!(message.partial && message.text.contains("Look"));
+        assert!(message.held == Held::Beginning && message.text.contains("Look"));
         assert_eq!(message.attachments[0].path, None);
         download(desk.dir(), &message.id).unwrap();
         let messages = desk.store.messages(&thread).unwrap();
-        assert_eq!((messages.len(), messages[0].partial), (1, false));
+        assert_eq!((messages.len(), messages[0].held), (1, Held::Whole));
         let path = messages[0].attachments[0].path.clone().unwrap();
         assert_eq!(std::fs::metadata(path).unwrap().len(), 20_000 * 57);
     }

@@ -1597,6 +1597,7 @@ dependencies = [
  "linkify",
  "mail-builder",
  "mail-parser",
+ "miniz_oxide",
  "pulldown-cmark",
  "rusqlite",
  "serde",

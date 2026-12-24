@@ -146,7 +146,7 @@ export function MessageView(props: { message: Message; first: boolean; open: boo
               />
             </If>
           </If>
-          <If when={message().partial}>
+          <If when={message().held !== "whole"}>
             <Rest of={message().id} />
           </If>
           <Attachments files={message().attachments} />
@@ -162,7 +162,7 @@ function Blank(props: { message: Message }) {
     <If
       when={props.message.remoteImages}
       else={
-        <If when={!props.message.attachments.length && !props.message.partial}>
+        <If when={!props.message.attachments.length && props.message.held === "whole"}>
           <Text class="text-sm text-faint">{t("blank")}</Text>
         </If>
       }
@@ -175,7 +175,7 @@ function Blank(props: { message: Message }) {
   );
 }
 
-/** Stands at the end of a long letter while the rest of it comes in. */
+/** Stands at the end of a letter while the rest of it comes in. */
 function Rest(props: { of: string }) {
   const failed = signal<string | null>(null);
   const fetch = () => engine.download(props.of).catch((error: Error) => failed.set(error.message));

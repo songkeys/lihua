@@ -1,7 +1,7 @@
 //! What the store promises, tried the way the app, an agent and sync use it.
 
 use lihua_core::{
-    DraftFile, DraftKind, DraftState, Kind, Level, Person, Place, Problem, ProblemKind, Role, Store, mime,
+    DraftFile, DraftKind, DraftState, Held, Kind, Level, Person, Place, Problem, ProblemKind, Role, Store, mime,
     store::{Actor, Change, Filter, Sending, ServerChange, Standing, Sweep, ThreadRef, View, Want, Write},
 };
 
@@ -258,6 +258,22 @@ fn only_what_was_sent_is_the_users_own() {
     let message = mail.store.message(&came.message_id).unwrap();
     assert!(message.outgoing && !message.unread);
     assert!(matches!(asked(&mut mail), Sending::Queued { .. }));
+}
+
+#[test]
+fn a_long_letter_is_there_as_far_as_it_was_fetched() {
+    let mut mail = mail();
+    let mut fetch = |body: &str, partial| {
+        let raw = format!("From: mei@pens.example\r\nMessage-ID: <1>\r\nContent-Type: text/html\r\n\r\n<p>{body}");
+        let letter = mime::read(raw.as_bytes(), mail.clock, partial).unwrap();
+        let id = mail.store.arrive(&mail.account, Role::Inbox, None, false, true, &letter).unwrap().message_id;
+        let message = mail.store.message(&id).unwrap();
+        let found = mail.store.search(&Actor::User, "ink", None, 10).unwrap().len();
+        (message.held, message.html.unwrap(), found)
+    };
+    assert_eq!(fetch("Nibs", true), (Held::Beginning, "<p>Nibs".into(), 0));
+    assert_eq!(fetch("Nibs and ink", false), (Held::Whole, "<p>Nibs and ink".into(), 1));
+    assert_eq!(fetch("Nibs", true).0, Held::Whole, "less does not take the place of more");
 }
 
 #[test]

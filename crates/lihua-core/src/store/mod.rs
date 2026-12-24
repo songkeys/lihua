@@ -10,6 +10,7 @@ mod people;
 mod search;
 mod server;
 mod threads;
+mod words;
 
 use std::path::{Path, PathBuf};
 
@@ -25,7 +26,7 @@ pub use threads::{Change, Filter, Sweep, ThreadRef, View};
 
 use crate::{Account, Counts, Error, Level, Result, Server, Settings, ids};
 
-const SCHEMA: i64 = 2;
+const SCHEMA: i64 = 3;
 
 /// Whose mail a store holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -80,7 +81,9 @@ impl Store {
         db.pragma_update(None, "auto_vacuum", "full")?;
         db.pragma_update(None, "secure_delete", "fast")?;
         db.pragma_update(None, "journal_mode", "wal")?;
-        db.pragma_update(None, "synchronous", "normal")?;
+        // Once a letter is marked as leaving it stays marked, even when the
+        // power goes: otherwise it might leave twice.
+        db.pragma_update(None, "synchronous", "full")?;
         db.pragma_update(None, "foreign_keys", true)?;
         db.set_prepared_statement_cache_capacity(128);
 

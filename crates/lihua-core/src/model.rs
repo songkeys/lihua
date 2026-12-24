@@ -128,6 +128,16 @@ named! {
 }
 
 named! {
+    /// How much of a message is on this machine, beside the facts about it.
+    Held {
+        Nothing = "nothing",
+        /// The rest of a long one was not fetched yet.
+        Beginning = "beginning",
+        Whole = "whole",
+    }
+}
+
+named! {
     DraftKind {
         New = "new",
         Reply = "reply",
@@ -386,8 +396,8 @@ pub struct Message {
     pub unread: bool,
     /// The user wrote it.
     pub outgoing: bool,
-    /// Only its beginning has been downloaded.
-    pub partial: bool,
+    /// How much of its words is here.
+    pub held: Held,
     pub attachments: Vec<Attachment>,
     pub unsubscribe: Option<Unsubscribe>,
     /// Its Message-ID and the ids it refers to, oldest first.

@@ -350,7 +350,7 @@ export function answer(all: boolean, to: Message | undefined = last()) {
 export async function forward(message: Message | undefined = conversation()?.messages.at(-1)) {
   if (!message) return;
   try {
-    if (message.partial) {
+    if (message.held !== "whole") {
       toast(t("rest.coming"));
       await engine.download(message.id);
     }

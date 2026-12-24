@@ -2,8 +2,11 @@ use std::{fs, path::Path};
 
 use rusqlite::{Connection, params};
 
-use super::{Store, all, json, one, people, search, server, settings, threads, to_json};
-use crate::{Attachment, Kind, Level, Person, Place, Result, Role, ids, mime::Incoming};
+use super::{
+    Store, all, json, one, people, search, server, settings, threads, to_json,
+    words::{self, Words},
+};
+use crate::{Attachment, Held, Kind, Level, Person, Place, Result, Role, ids, mime::Incoming};
 
 /// What became of a message that came in.
 #[derive(Clone, Debug, PartialEq)]
@@ -37,12 +40,15 @@ impl Store {
             // from outside is read like the rest.
             let own = people::is_user(tx, &mail.from.address)?;
             let outgoing = role == Role::Sent || own && !matches!(role, Role::Inbox | Role::Spam);
-            let known = one(tx, "SELECT thread_id, partial FROM messages WHERE id = ?", [&id], |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?))
-            })?;
+            let known = one(
+                tx,
+                "SELECT m.thread_id, b.held FROM messages m LEFT JOIN bodies b ON b.row = m.row WHERE m.id = ?",
+                [&id],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<Held>>(1)?.unwrap_or(Held::Nothing))),
+            )?;
             let (thread_id, fresh) = match known {
-                Some((thread_id, partial)) => {
-                    if partial && !mail.partial {
+                Some((thread_id, held)) => {
+                    if held < mail.held() {
                         write_message(tx, &id, &thread_id, account_id, mail, &attachments, None)?;
                         threads::refresh(tx, &thread_id)?;
                     }
@@ -141,35 +147,38 @@ fn write_message(
         reply_to: mail.reply_to.clone(),
     };
     let (unread, outgoing) = flags.unwrap_or_default();
-    db.prepare_cached(
-        "INSERT INTO messages (id, thread_id, account_id, rfc_id, refs, from_name, from_address, recipients, subject, date,
-           kind, code, snippet, text, history, html, unsubscribe, unread, outgoing, partial)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)
-         ON CONFLICT (id) DO UPDATE SET kind = ?11, code = ?12, snippet = ?13, text = ?14, history = ?15, html = ?16, partial = ?20",
-    )?
-    .execute(params![
-        id,
-        thread_id,
-        account_id,
-        mail.rfc_id,
-        to_json(&mail.references)?,
-        mail.from.name,
-        mail.from.address,
-        to_json(&recipients)?,
-        mail.subject,
-        mail.date,
-        mail.kind,
-        mail.code,
-        mail.snippet,
-        mail.text,
-        mail.history,
-        mail.html,
-        mail.unsubscribe.as_ref().map(to_json).transpose()?,
-        unread,
-        outgoing,
-        mail.partial,
-    ])?;
-    let row: i64 = db.query_row("SELECT row FROM messages WHERE id = ?", [id], |r| r.get(0))?;
+    let row: i64 = db
+        .prepare_cached(
+            "INSERT INTO messages (id, thread_id, account_id, rfc_id, refs, from_name, from_address, recipients, subject, date,
+               kind, code, snippet, unsubscribe, unread, outgoing)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+             ON CONFLICT (id) DO UPDATE SET kind = ?11, code = ?12, snippet = ?13
+             RETURNING row",
+        )?
+        .query_row(
+            params![
+                id,
+                thread_id,
+                account_id,
+                mail.rfc_id,
+                to_json(&mail.references)?,
+                mail.from.name,
+                mail.from.address,
+                to_json(&recipients)?,
+                mail.subject,
+                mail.date,
+                mail.kind,
+                mail.code,
+                mail.snippet,
+                mail.unsubscribe.as_ref().map(to_json).transpose()?,
+                unread,
+                outgoing,
+            ],
+            |r| r.get(0),
+        )?;
+    let words =
+        Words { held: mail.held(), text: mail.text.clone(), history: mail.history.clone(), html: mail.html.clone() };
+    words::keep(db, row, &words)?;
 
     db.execute("DELETE FROM attachments WHERE message_id = ?", [id])?;
     for (i, file) in attachments.iter().enumerate() {
@@ -189,19 +198,7 @@ fn write_message(
             file.path
         ])?;
     }
-
-    let mut who = vec![&mail.from];
-    who.extend(recipients.to.iter().chain(&recipients.cc));
-    let who = who.iter().map(ToString::to_string).collect::<Vec<_>>().join(" ");
-    let files = attachments.iter().filter(|f| !f.inline).map(|f| &*f.name).collect::<Vec<_>>().join(" ");
-    db.execute("DELETE FROM search WHERE rowid = ?", [row])?;
-    db.prepare_cached("INSERT INTO search (rowid, subject, who, body) VALUES (?1, ?2, ?3, ?4)")?.execute(params![
-        row,
-        search::spaced(&mail.subject),
-        search::spaced(&who),
-        search::spaced(&format!("{} {files}", mail.text)),
-    ])?;
-    Ok(())
+    search::index(db, row)
 }
 
 /// The conversation a message belongs to, by the ids it mentions. Subjects

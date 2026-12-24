@@ -9,7 +9,7 @@ use std::{
 };
 
 use lihua_core::{
-    Counts, Draft, DraftFile, DraftKind, DraftState, Kind, Level, Person, now,
+    Counts, Draft, DraftFile, DraftKind, DraftState, Held, Kind, Level, Person, now,
     store::{Actor, Change, Filter, Outcome, Sending, Whose, Write},
     when,
 };
@@ -219,7 +219,7 @@ pub fn show(session: &Session, ids: &[String], quotes: bool) -> Result {
         let thread = session.thread(id)?;
         let mut messages = session.messages(id)?;
         let mut cut = None;
-        for message in messages.iter_mut().filter(|message| message.partial) {
+        for message in messages.iter_mut().filter(|message| message.held != Held::Whole) {
             match lihua_sync::download(session.store.dir(), &message.id) {
                 Ok(()) => *message = session.store.message(&message.id)?,
                 Err(error) => cut = Some(error.to_string()),
@@ -412,7 +412,7 @@ pub fn answer(session: &mut Session, to: &str, all: bool, letter: Letter) -> Res
 
 pub fn forward(session: &mut Session, id: &str, letter: Letter) -> Result {
     let mut message = session.message(id)?;
-    if message.partial {
+    if message.held != Held::Whole {
         lihua_sync::download(session.store.dir(), &message.id)?;
         message = session.store.message(&message.id)?;
     }

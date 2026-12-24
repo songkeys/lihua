@@ -1,4 +1,4 @@
-//! Fetches the rest of a message of which only the beginning is here.
+//! Fetches a message of which not everything is here.
 
 use lihua_core::{Message, Store, mime};
 

@@ -140,7 +140,8 @@ export type Message = {
   text: string;
   unread: boolean;
   outgoing: boolean;
-  partial: boolean;
+  /** How much of its words is on this machine. */
+  held: "nothing" | "beginning" | "whole";
   attachments: Attachment[];
   unsubscribe: Unsubscribe | null;
   /** Clean HTML for the text view, and the mail it quotes. */

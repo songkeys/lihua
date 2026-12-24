@@ -5,7 +5,7 @@ use std::fmt::{Display, Write};
 
 use jiff::{Timestamp, tz::TimeZone};
 use lihua_core::{
-    Account, Activity, Attachment, Draft, DraftState, Kind, Message, Note, Person, Place, Thread,
+    Account, Activity, Attachment, Draft, DraftState, Held, Kind, Message, Note, Person, Place, Thread,
     store::{Actor, Outcome},
 };
 
@@ -193,9 +193,14 @@ pub fn conversation(shown: &Shown, accounts: &[Account], actor: &Actor, quotes: 
         let _ = writeln!(out, "\n{} to {to}{new}", bold(from));
         let _ = writeln!(out, "{}\n", dim(format!("{}  {}", message.id, date(message.date))));
         let _ = writeln!(out, "{}", fenced(message.text.trim(), actor, &fence));
-        if message.partial {
+        let missing = match message.held {
+            Held::Whole => None,
+            Held::Beginning => Some("only the beginning of this message is here"),
+            Held::Nothing => Some("what this message says is not here"),
+        };
+        if let Some(missing) = missing {
             let why = cut.map(|why| format!(": {why}")).unwrap_or_default();
-            let _ = writeln!(out, "{}", dim(format!("[only the beginning of this message is here{why}]")));
+            let _ = writeln!(out, "{}", dim(format!("[{missing}{why}]")));
         }
         let quoted = message.history.trim();
         if quotes && !quoted.is_empty() {

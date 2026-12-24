@@ -76,17 +76,25 @@ CREATE TABLE messages (
   kind TEXT NOT NULL,
   code TEXT,
   snippet TEXT NOT NULL,
-  -- what its author wrote, and the earlier mail quoted under it
-  text TEXT NOT NULL,
-  history TEXT NOT NULL,
-  html TEXT,
   unsubscribe TEXT,
   unread INTEGER NOT NULL,
-  outgoing INTEGER NOT NULL,
-  partial INTEGER NOT NULL
+  outgoing INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX messages_by_thread ON messages (thread_id, date);
 CREATE INDEX messages_by_rfc_id ON messages (account_id, rfc_id);
+
+-- The words of a message, by its row. They take most of the room, and a
+-- message can be here without them.
+CREATE TABLE bodies (
+  row INTEGER PRIMARY KEY REFERENCES messages ON DELETE CASCADE,
+  -- 'beginning' as long as the rest of a long one is missing
+  held TEXT NOT NULL,
+  -- what its author wrote, and the earlier mail quoted under it
+  text TEXT NOT NULL,
+  history TEXT NOT NULL,
+  -- as its sender laid it out, compressed
+  html BLOB
+) STRICT;
 
 -- Every Message-ID a conversation contains or mentions, so a message finds
 -- its conversation whichever of them arrives first.

@@ -3,7 +3,9 @@ use std::str::FromStr;
 use rusqlite::{Connection, Row, params};
 use serde::{Deserialize, Serialize};
 
-use super::{Actor, Item, Outcome, Store, activity::Batch, all, json, json_or_none, one, people, server, to_json};
+use super::{
+    Actor, Item, Outcome, Store, activity::Batch, all, json, json_or_none, one, people, server, to_json, words,
+};
 use crate::{Attachment, DraftState, Error, Kind, Level, Message, Note, Person, Place, Result, Thread, Verb, now};
 
 /// The most conversations an agent may change with one command.
@@ -381,18 +383,20 @@ impl Store {
 
     /// Its messages, oldest first.
     pub fn messages(&self, thread_id: &str) -> Result<Vec<Message>> {
-        self.read_messages("SELECT * FROM messages WHERE thread_id = ? ORDER BY date, row", thread_id)
+        self.read_messages("thread_id = ? ORDER BY date, m.row", thread_id)
     }
 
     pub fn message(&self, id: &str) -> Result<Message> {
-        self.read_messages("SELECT * FROM messages WHERE id = ?", id)?
-            .pop()
-            .ok_or_else(|| Error::NotFound(id.to_owned()))
+        self.read_messages("id = ?", id)?.pop().ok_or_else(|| Error::NotFound(id.to_owned()))
     }
 
-    fn read_messages(&self, sql: &str, id: &str) -> Result<Vec<Message>> {
-        let mut messages = all(&self.db, sql, [id], |r| {
+    fn read_messages(&self, which: &str, id: &str) -> Result<Vec<Message>> {
+        let sql = format!(
+            "SELECT m.*, b.held, b.text, b.history, b.html FROM messages m LEFT JOIN bodies b ON b.row = m.row WHERE {which}"
+        );
+        let mut messages = all(&self.db, &sql, [id], |r| {
             let recipients: Recipients = json(r, "recipients")?;
+            let words = words::read(r)?;
             Ok(Message {
                 id: r.get("id")?,
                 thread_id: r.get("thread_id")?,
@@ -407,12 +411,12 @@ impl Store {
                 kind: r.get("kind")?,
                 code: r.get("code")?,
                 snippet: r.get("snippet")?,
-                text: r.get("text")?,
-                history: r.get("history")?,
-                html: r.get("html")?,
+                text: words.text,
+                history: words.history,
+                html: words.html,
                 unread: r.get("unread")?,
                 outgoing: r.get("outgoing")?,
-                partial: r.get("partial")?,
+                held: words.held,
                 attachments: vec![],
                 unsubscribe: json_or_none(r, "unsubscribe")?,
                 rfc_id: r.get("rfc_id")?,

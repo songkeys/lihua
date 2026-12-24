@@ -30,7 +30,7 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-use lihua_core::{Draft, DraftState, Problem, Server, Store};
+use lihua_core::{Draft, DraftState, Held, Problem, Server, Store};
 use tokio::{
     runtime::{Builder, LocalOptions},
     sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
@@ -173,11 +173,11 @@ pub fn flush(dir: impl Into<PathBuf>) -> Result<bool> {
     })
 }
 
-/// Fetches the rest of a message of which only the beginning is here.
+/// Fetches a message again of which not everything is here.
 pub fn download(dir: impl Into<PathBuf>, message_id: &str) -> Result<()> {
     let mut store = Store::open(dir)?;
     let message = store.message(message_id)?;
-    if message.partial { block_on(download::download(&mut store, message)) } else { Ok(()) }
+    if message.held == Held::Whole { Ok(()) } else { block_on(download::download(&mut store, message)) }
 }
 
 /// Runs `work` to its end on this thread.
