@@ -1,6 +1,6 @@
 # Architecture
 
-One SQLite database on the user's machine holds the mail. The app, the `lihua` command and the MCP server all open it through `lihua-core`, so they see the same mail, obey the same rules and write the same log.
+One SQLite database on the user's machine holds the mail. The app, the `lihua` command and the MCP server all open it through `lihua-core`, so they see the same mail, obey the same rules and write the same log. When one of them changes something, the others notice within a moment and show it.
 
 ```
   app (TypeScript, Native Shell)      lihua (command line, MCP)
@@ -21,16 +21,26 @@ One SQLite database on the user's machine holds the mail. The app, the `lihua` c
 
 **The log.** Every change is written down with who made it, why, and how things were before and after. Undo puts back each part that nobody has changed since.
 
+## In step with a server
+
+One process looks after a store at a time: the app while it runs, otherwise the `lihua` command for as long as it takes. A lock on `sync.lock` says who.
+
+Each account has one IMAP connection, which goes round in a loop. It tells the server what is in `wants`, looks at the mailboxes that are due, downloads what is new with the newest first, and then waits for the server to speak up (IDLE) or for something to change here. The first time it takes up to 5,000 messages from the inbox, and the last 90 days of Sent and Archive. Of a message over 1 MB only the beginning comes; the rest is fetched when somebody opens it.
+
+Servers differ from the standards and from each other. Lihua asks for little, so that little can go wrong, and what it has to know about Gmail's labels, QQ Mail's late counting or NetEase's demand to be introduced stands next to the code that deals with it. A server that lists a message and then will not hand it over does not keep the others from coming.
+
+Signing in takes an address and a password. The server is known by the address, or by who receives the domain's mail. Anyone on the way can forge that second answer, so it only chooses among the services listed in `providers.rs`; any other server has to answer under the domain's own name with a certificate the system trusts. Passwords are in the system's keychain, never in the database, and are only ever sent over an encrypted connection, unless the server is this machine.
+
 ## Mail as text
 
-Mail is hostile input. `body::Document` rebuilds a message from the structure it recognises (paragraphs, lists, quotes, links) and drops everything else, including text the sender hid. The reader and the agents get the same document, so nobody can write to an agent behind the user's back. The sender's own layout is available in a web view that runs no scripts and loads nothing from the network until the user allows it.
+Mail is hostile input. `body::Document` rebuilds a message from the structure it recognises (paragraphs, lists, quotes, links) and drops everything else, including text the sender hid. The reader and the agents get the same document, so nobody can write to an agent behind the user's back. The sender's own layout is available in a web view that runs no scripts and loads nothing from the network until the user allows it. The interface itself has no permission to use the network at all.
 
 ## Agents
 
-An agent is a name with a level: read, triage, draft or send. Each account can set a lower limit of its own, and one switch turns all agents off. An agent's draft waits for the user's approval, unless the agent may send by itself and the user has written to every recipient before.
+An agent is a name with a level: read, triage, draft or send. Each account can set a lower limit of its own, and one switch turns all agents off. An agent's draft waits for the user's approval, unless the agent may send by itself and the user has written to every recipient before. The approval is for the version the user was looking at: if the agent rewrites the letter in the meantime, it stays where it is.
 
 These rules keep an honest agent within what the user allowed, and a misled one from doing lasting harm through Lihua. They do not contain a hostile program running as the same user, which could read the database directly.
 
 ## Sending
 
-A draft goes from editing to queued, waits out the time the user has to take it back, and is then sent once. If the connection breaks while the server is taking it, nobody can know whether it went out, so it stops at "unsure" and the user decides. Lihua never sends such a message again by itself.
+A draft goes from editing to queued, waits out the time the user has to take it back, and is then sent once. The moment the server has taken it, that is written down, and only then is the letter filed. If the connection breaks while the server is taking it, nobody can know whether it went out, so it stops at "unsure" and the user decides. Neither Lihua nor an agent sends such a letter again.

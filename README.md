@@ -1,30 +1,91 @@
-# Lihua
+<p align="center"><img src="assets/icon.svg" width="120" alt=""></p>
+<h1 align="center">Lihua</h1>
+<p align="center">A mail client you share with your agents</p>
+<p align="center">English · <a href="README.zh-CN.md">中文</a></p>
 
-A mail client you share with your agents. Every account in one inbox, three places for mail (Inbox, Later, Done), and a command line that lets Claude Code, Codex or any other agent read, sort and draft for you. Agents work under limits you set, everything they do is in a log you can undo, and nothing is sent in your name until you say so.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/inbox-dark.png">
+  <img src="docs/images/inbox-light.png" alt="Lihua's inbox: letters from people on top, mail from machines folded into one row, and an open letter with a reply an agent drafted">
+</picture>
+
+All your mailboxes come together in one inbox, and a letter is in one of three places: Inbox, Later or Done. Deal with it and it is out of sight.
+
+Agents work on the same mail through the `lihua` command. Claude Code, Codex or anything else that runs commands or speaks MCP can read, sort and draft for you. You decide how far they may go, everything they do can be undone, and nothing is sent in your name until you say so.
 
 The name: for decades every Chinese student has written letters for a boy called Li Hua, because the English exam always begins "Suppose you are Li Hua". Now Lihua writes the letters, and you approve them. It is also how you say 狸花, the tabby cat.
 
-[中文说明](README.zh-CN.md)
+## What it does
 
-> Early days. The app runs on macOS and is built with [Native Shell](https://nsh.dev), so Windows and Linux are meant to follow.
+- **People first.** Letters from people are on top. Newsletters, receipts and notices share one row at the bottom, and one press finishes them all. Sign-in codes are there to copy.
+- **New senders wait** until you let them in, or don't.
+- **Later** brings a letter back on the day you choose, or sooner if someone writes.
+- **Letters that read well.** All mail is set in the same type at a comfortable width. The sender's own layout is one click away; it runs no scripts, and loads pictures from the internet only when you ask.
+- **Writing** with formatting and attachments, now or on Friday at three, and a few seconds to take a sent letter back.
+- **Search** through everything: `from:lin has:file newer_than:30d`.
+- **Keys** for all of it, and ⌘K for what you don't use every day.
+- English and Chinese, light and dark.
+
+## Status
+
+It is young, and runs on macOS. It signs in with IMAP and SMTP, which covers Gmail, iCloud, Fastmail, Yahoo, QQ Mail, 163 and most others, with a password you make for it on the service's website. Sync and sending are tested against real server software and against stand-ins for Gmail and QQ Mail, but it has not lived with many real mailboxes yet, so keep your other client around.
+
+What is missing:
+
+- Outlook.com and Microsoft 365, which let apps in only through a sign-in page of their own
+- Windows and Linux. The app is built with [Native Shell](https://nsh.dev), which runs on both
+- a download; for now you build it yourself
+- opening `mailto:` links from other apps, which Native Shell does not offer yet
 
 ## Try it
 
-You need macOS 14 or later, [nsh](https://nsh.dev) and Rust.
+You need macOS 14 or later, [nsh](https://nsh.dev) 0.11 and [Rust](https://rustup.rs).
 
 ```sh
 git clone https://github.com/songkeys/lihua
 cd lihua
-nsh run
+scripts/package.sh --run
 ```
 
-The welcome screen offers a sample mailbox, so you can look around without an account.
+This builds `.nsh/out/Lihua.app` and opens it. The first build takes a few minutes. The welcome page has a sample mailbox, so you can look around without an account.
 
-## How it is put together
+## Working with an agent
 
-- `crates/lihua-core`: the engine. A local SQLite store, reading and writing messages, search, and the rules agents work under.
-- `crates/lihua-cli`: the `lihua` command, and an MCP server on `lihua mcp`.
-- `ext/lihua-native`: the engine as a module the app calls.
-- `src`, `App.tsx`, `theme.json`: the app.
+Settings › Agents installs the `lihua` command. Then show your agent how to use it:
 
-[Architecture](docs/ARCHITECTURE.md) says how the parts work together.
+```sh
+lihua skill install                  # Claude Code, Codex and others that read skills
+claude mcp add lihua -- lihua mcp    # or over MCP
+```
+
+After that, ask it what needs you today, or to tell Tom that Thursday works.
+
+| Level | What agents may do |
+| --- | --- |
+| Read | read and search |
+| Read and sort | also file mail and leave mailing lists |
+| Read, sort and draft | also write letters, which wait for your word |
+| Send as well | also send by themselves to people you have written to before |
+
+Read, sort and draft is where it starts. Each account can have a lower level of its own, and one switch turns all agents off.
+
+These levels keep an honest agent within what you allowed, and keep a letter that talks it into something from doing lasting harm through Lihua. They are not a sandbox: a program that runs as you could read the mail on your disk directly.
+
+## Your mail stays yours
+
+Mail is in a SQLite database on your computer and goes straight between it and your mail server. Passwords are in the system keychain. There is no server of ours in between, no sign-up and no telemetry.
+
+## Working on it
+
+```sh
+nsh run                                    # the app, reloading as you edit
+cargo test --workspace                     # the store, mail formats, sync and the command
+LIHUA_DATA_DIR=$(mktemp -d) nsh test       # the app together with its engine
+```
+
+- `crates/lihua-core`: the local store, reading and writing mail, search, and the rules agents work under
+- `crates/lihua-sync`: IMAP, SMTP and the keychain
+- `crates/lihua-cli`: the `lihua` command, and the MCP server
+- `ext/lihua-native`: the engine as a module the app calls
+- `App.tsx`, `src`, `components`, `windows`, `ui`: the app
+
+[Architecture](docs/ARCHITECTURE.md) says how the parts work together, and [Design](docs/DESIGN.md) why it looks the way it does.
