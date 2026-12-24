@@ -69,6 +69,8 @@ enum Shown {
     Whole,
     /// Counted, and not listed yet.
     NotYet,
+    /// Neither counted nor listed.
+    LeftOut,
     /// Listed, but it cannot be read.
     Broken,
 }
@@ -133,6 +135,14 @@ impl Imap {
     /// Leaves everything out of its lists for a while.
     pub fn hide(&self) {
         self.with(|state| state.mails.iter_mut().for_each(|mail| mail.shown = Shown::NotYet));
+    }
+
+    /// Acts as if letters about these were not there.
+    pub fn leave_out(&self, subjects: &[&str]) {
+        self.with(|state| {
+            let is_one = |mail: &&mut Mail| subjects.contains(&field(&mail.raw, "Subject"));
+            state.mails.iter_mut().filter(is_one).for_each(|mail| mail.shown = Shown::LeftOut);
+        });
     }
 
     /// Lists a message in the inbox that nobody can read.
@@ -243,6 +253,7 @@ impl Connection {
     fn holds(&mut self, state: &mut State) -> Option<Vec<(u32, usize)>> {
         let open = self.open.clone()?;
         let mut holds = state.mailbox(&open).holds.clone();
+        holds.retain(|(_, mail)| state.mails[*mail].shown != Shown::LeftOut);
         if state.service == Service::Yahoo && state.hides {
             let from = self.shows_from.entry(open).or_default();
             if let Some((uid, _)) = holds.iter().rev().nth(LIMIT - 1) {

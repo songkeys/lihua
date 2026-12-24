@@ -340,6 +340,19 @@ impl Store {
         })
     }
 
+    /// Which of these messages in a mailbox are in another one as well. A copy
+    /// in Sent or Drafts says nothing: those never move.
+    pub fn elsewhere(&self, mailbox_id: i64, uids: &[u32]) -> Result<Vec<u32>> {
+        all(
+            &self.db,
+            "SELECT uid FROM locations l WHERE mailbox_id = ?1 AND uid IN (SELECT value FROM json_each(?2))
+               AND EXISTS (SELECT 1 FROM locations o JOIN mailboxes b ON b.id = o.mailbox_id
+                 WHERE o.message_id = l.message_id AND b.id <> ?1 AND b.role NOT IN ('sent', 'drafts'))",
+            params![mailbox_id, to_json(&uids)?],
+            |r| r.get(0),
+        )
+    }
+
     /// Notes that messages are no longer in a mailbox. Where that leaves their
     /// conversations is for [`Store::settle`], once every mailbox was read:
     /// they may have moved to one that comes later.

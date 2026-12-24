@@ -231,6 +231,44 @@ fn qq_mail_counts_new_mail_before_it_hands_it_over() {
 }
 
 #[test]
+fn qq_mail_may_leave_out_mail_that_is_there() {
+    let (mut desk, qq) = desk("left-out", Service::QqMail);
+    put(&qq, &["One", "Two", "Three", "Four"]);
+    desk.start_and_sync();
+    let here = Some((Place::Inbox, true, 1));
+    desk.act(Change::Done, "One");
+    desk.until_told();
+
+    // Something was moved, and now others are missing too. One of them is new.
+    // Only what has turned up elsewhere is really gone.
+    desk.other.run("SELECT \"INBOX\"");
+    desk.other.run("UID MOVE 4 \"Deleted Messages\"");
+    put(&qq, &["Five", "Six"]);
+    qq.leave_out(&["Two", "Three", "Five"]);
+    desk.refresh();
+    desk.until("what shows is known", |desk| {
+        desk.about("Six") == here && desk.about("Four") == Some((Place::Trash, true, 1))
+    });
+    assert_eq!((desk.about("Two"), desk.about("Three"), desk.about("Five")), (here, here, None));
+    // What the user does with one of them waits, and leaves the server alone.
+    desk.act(Change::Done, "Two");
+    desk.stop();
+    desk.start_and_sync();
+    let said = qq.commands("").len();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert!(qq.commands("").len() < said + 10, "it is asked again and again");
+    assert_eq!((desk.about("Two"), desk.about("Three")), (Some((Place::Done, false, 1)), here));
+
+    qq.mend();
+    desk.refresh();
+    desk.until("the new one is here", |desk| desk.about("Five") == here);
+    desk.until_told();
+    assert_eq!(qq.subjects("INBOX"), ["Three", "Five", "Six"]);
+    assert_eq!(qq.subjects("&UXZO1mWHTvZZOQ-/Archive"), ["One", "Two"]);
+    assert_eq!((desk.about("Three"), desk.told()), (here, 2));
+}
+
+#[test]
 fn what_a_list_leaves_out_comes_later() {
     for (test, service) in [("gap-qq", Service::QqMail), ("gap-gmail", Service::Gmail)] {
         let (mut desk, imap) = desk(test, service);

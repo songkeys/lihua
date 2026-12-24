@@ -151,6 +151,10 @@ struct Folder {
     behind: Option<Instant>,
     /// Messages with a lower uid may be there without the server showing them.
     hidden_below: u32,
+    /// Messages QQ Mail has stopped listing, lowest first. After something was
+    /// moved out of a mailbox it may leave out others, for minutes or for
+    /// hours, and does not count them either.
+    left_out: Vec<u32>,
     /// When to look again.
     due: Instant,
     /// New mail that has not been downloaded, the newest at the end.
@@ -172,10 +176,15 @@ impl Folder {
             count: 0,
             behind: None,
             hidden_below: 0,
+            left_out: vec![],
             due: Instant::now(),
             queue: vec![],
             missed: vec![],
         }
+    }
+
+    fn leaves_out(&self, uid: u32) -> bool {
+        self.left_out.binary_search(&uid).is_ok()
     }
 }
 
@@ -351,7 +360,13 @@ impl<'a> Session<'a> {
             }
         }
         // Every mailbox has been read, so what is missing now has not just
-        // moved from one to another.
+        // moved from one to another. What QQ Mail leaves out may be back any
+        // moment: it is gone only if it has turned up somewhere else.
+        for folder in self.folders.iter_mut().filter(|f| !f.left_out.is_empty()) {
+            let moved = self.shared.store().elsewhere(folder.id, &folder.left_out)?;
+            self.shared.store().server_gone(folder.id, &moved)?;
+            folder.left_out.retain(|uid| !moved.contains(uid));
+        }
         let wants = self.shared.store().wants(&self.account.id)?;
         for want in wants.iter().filter(|w| w.locations.is_empty()) {
             self.shared.store().drop_want(want)?;
@@ -373,11 +388,11 @@ impl<'a> Session<'a> {
         }
         let round = self.folders.iter().map(|f| f.due).chain(self.again).min().unwrap_or_else(Instant::now);
         let round = if self.imap.can_idle() { round } else { round.min(Instant::now() + POLL) };
-        let (shared, account, signal) = (self.shared, self.account, self.signal);
+        let (shared, account, signal, folders) = (self.shared, self.account, self.signal, &self.folders);
         let until = async {
             tokio::select! {
                 () = sleep_until(round) => {}
-                () = called(shared, account, signal) => {}
+                () = called(shared, account, signal, folders) => {}
             }
         };
         if !self.imap.can_idle() {
@@ -424,11 +439,12 @@ impl<'a> Session<'a> {
         let behind = (missing > 0).then(|| behind.unwrap_or_else(Instant::now)).filter(|at| at.elapsed() < ROUND);
         let whole = whole.filter(|_| behind.is_none());
 
-        let (mut flags, mut gone) = (vec![], vec![]);
+        let (mut flags, mut gone, mut left_out) = (vec![], vec![], vec![]);
         for (uid, seen) in &known {
             match listed.binary_search_by_key(uid, |mail| mail.uid).map(|at| listed[at].flags) {
                 Ok(now) if now.deleted => gone.push(*uid),
                 Ok(now) if now.seen != *seen => flags.push((*uid, now.seen)),
+                Err(_) if self.imap.tencent => left_out.push(*uid),
                 Err(_) if whole.is_some_and(|from| *uid >= from) => gone.push(*uid),
                 _ => {}
             }
@@ -436,12 +452,17 @@ impl<'a> Session<'a> {
         self.shared.store().server_flags(id, &flags)?;
         if !gone.is_empty() {
             self.shared.store().server_gone(id, &gone)?;
+        }
+        if !gone.is_empty() || left_out.iter().any(|uid| !self.folders[i].leaves_out(*uid)) {
             // They may have moved to any of the others.
             self.folders.iter_mut().filter(|f| f.id != id).for_each(|f| f.due = Instant::now());
         }
+        self.folders[i].left_out = left_out;
 
         let recent = lihua_core::now() - DAYS * DAY;
         let is_new = |mail: &&Fetched| match next {
+            // One that QQ Mail has left out so far may have a low uid.
+            Some(_) if self.imap.tencent && role == Role::Inbox => !(mail.flags.deleted || mail.flags.draft),
             Some(next) => mail.uid >= next,
             None => role == Role::Inbox || mail.received.is_none_or(|at| at >= recent),
         };
@@ -634,10 +655,11 @@ impl<'a> Session<'a> {
         for moves in [false, true] {
             let mut work: Vec<Batch> = vec![];
             let wants = self.shared.store().wants(&self.account.id)?;
-            for want in wants {
+            for mut want in wants {
                 let its_turn = matches!(want.change, ServerChange::Move(_)) == moves && (want.tries == 0 || retry);
                 // Without a place, it was moved on another device. Where to is
                 // known after a full round.
+                want.locations.retain(|at| shows(&self.folders, at));
                 if !its_turn || want.locations.is_empty() {
                     continue;
                 }
@@ -798,12 +820,18 @@ impl<'a> Session<'a> {
     }
 }
 
+/// Whether the server lists a message where it was, so that it can be told to
+/// change it.
+fn shows(folders: &[Folder], at: &Location) -> bool {
+    !folders.iter().any(|f| f.id == at.mailbox_id && f.leaves_out(at.uid))
+}
+
 /// Ends when there is something for the server to hear, or the user asks for
 /// new mail.
-async fn called(shared: &Shared, account: &Account, signal: &Signal) {
+async fn called(shared: &Shared, account: &Account, signal: &Signal, folders: &[Folder]) {
     loop {
         let wants = shared.store().wants(&account.id).unwrap_or_default();
-        let news = wants.iter().any(|want| want.tries == 0 && !want.locations.is_empty());
+        let news = wants.iter().any(|want| want.tries == 0 && want.locations.iter().any(|at| shows(folders, at)));
         if news || signal.refresh.get() {
             return;
         }
