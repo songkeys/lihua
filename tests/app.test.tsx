@@ -85,6 +85,17 @@ test("what an agent wrote leaves with the user's word, and can be taken back", a
   expect(app.value("label:Write…")).toContain("WD-2291");
 });
 
+test("a draft goes back to its agent with a word on what to change", async () => {
+  const app = await start();
+  await app.press("text:Re: Invoice 118 >> nth=0");
+  await app.press("label:Send back…");
+  await app.type("label:What should codex change? You can leave this empty", "Thank him for his patience");
+  // The keys that send a letter must not send this one.
+  await app.keyboard.press("mod+enter");
+  const { state, feedback } = engine.drafts().find((draft) => draft.subject === "Re: Invoice 118")!;
+  expect([state, feedback]).toEqual(["declined", "Thank him for his patience"]);
+});
+
 test("the keys that send lead to a letter nobody has seen yet first", async () => {
   const app = await start();
   const answer = () => engine.drafts().find((draft) => draft.subject === "Re: Come to Beijing")!;

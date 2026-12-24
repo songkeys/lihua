@@ -10,7 +10,7 @@ Lihua should feel like a tidy desk with letters on it: warm paper, blue-black in
 
 **Undo, don't ask.** Everything that can be taken back happens at once and offers the way back for a few seconds. A dialog is only for what cannot be undone, such as removing an account.
 
-**Agents are colleagues.** Whatever an agent did is marked in amber, carries its name and its reason, and has an undo next to it. A draft waits as a letter would, on the page it belongs to, not in a chat. If it is further down than the page shows, the bottom of the page leads to it, and so do the keys that would send it: nobody should say yes to what they have not seen.
+**Agents are colleagues.** Whatever an agent did is marked in amber, carries its name and its reason, and has an undo next to it. A draft waits as a letter would, on the page it belongs to, not in a chat, and goes back with a word on what to change. If it is further down than the page shows, the bottom of the page leads to it, and so do the keys that would send it: nobody should say yes to what they have not seen.
 
 **Say it once, quietly.** An empty page is one sentence. Nothing pulses, nothing congratulates, nothing sells.
 

@@ -57,7 +57,7 @@ lihua skill install                  # Claude Code、Codex 等支持 skill 的 A
 claude mcp add lihua -- lihua mcp    # 或者通过 MCP
 ```
 
-然后就可以问它今天有哪些信要处理，或者让它告诉小林周四可以。
+然后就可以问它今天有哪些信要处理，或者让它告诉小林周四可以。它写好的信会在 App 里等你：直接发送、自己修改，或者附上一句话退回去让它重写。
 
 | 权限 | Agent 能做什么 |
 | --- | --- |

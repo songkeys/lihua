@@ -1,10 +1,11 @@
-import { Text, View, type ViewRef } from "nsh";
+import { keymap, signal, Text, View, type ViewRef } from "nsh";
 import { TextView } from "nsh/base";
 import { t } from "nsh/i18n";
 import { decline } from "../src/approval";
 import { edit, post, reply } from "../src/letters";
 import type { Draft } from "../src/native";
 import { Button } from "../ui/Button";
+import { Field } from "../ui/Form";
 import { Icon } from "../ui/Icon";
 import { SendButtons } from "./Composer";
 import { seek } from "./DraftView";
@@ -16,6 +17,7 @@ export const by = (draft: Draft) => t(`draft.by.${draft.kind}`, { agent: draft.a
 /** A letter an agent wrote, waiting for the user's word. */
 export function DraftCard(props: { draft: Draft }) {
   const draft = () => props.draft;
+  const declining = signal(false);
   let card!: ViewRef;
   seek(
     () => draft().id,
@@ -44,14 +46,39 @@ export function DraftCard(props: { draft: Draft }) {
           />
           <DraftFiles files={draft().files} class="border-agent-line" />
           <View class="mt-1 flex-row items-center gap-2">
-            <SendButtons answers keys={!reply()} onSend={(done) => post(draft(), { done })} />
-            <Button label={t("draft.edit")} onPress={() => edit(draft())} />
-            <View class="flex-1" />
-            <Button kind="quiet" label={t("draft.decline")} onPress={() => decline(draft())} />
+            <If when={!declining()} else={<Declining draft={draft()} onClose={() => declining.set(false)} />}>
+              <SendButtons answers keys={!reply()} onSend={(done) => post(draft(), { done })} />
+              <Button label={t("draft.edit")} onPress={() => edit(draft())} />
+              <View class="flex-1" />
+              <Button kind="quiet" label={t("draft.decline…")} onPress={() => declining.set(true)} />
+            </If>
           </View>
         </View>
       </View>
     </View>
+  );
+}
+
+/** Sends a draft back to the agent, with a word on what to change if the user has one. */
+function Declining(props: { draft: Draft; onClose: () => void }) {
+  const why = signal("");
+  const go = () => decline(props.draft, why());
+  // Here the keys that send a letter must not send this one.
+  keymap.bind({ "mod+enter": go, "mod+shift+enter": go, escape: props.onClose }, { when: "always", overFocused: true });
+  return (
+    <>
+      <Field
+        autoFocus
+        label={t("draft.why", { agent: props.draft.agent ?? "" })}
+        placeholder={t("draft.why", { agent: props.draft.agent ?? "" })}
+        value={why()}
+        onChange={why.set}
+        onSubmit={go}
+        class="flex-1"
+      />
+      <Button kind="primary" label={t("draft.decline")} onPress={go} />
+      <Button label={t("cancel")} onPress={props.onClose} />
+    </>
   );
 }
 

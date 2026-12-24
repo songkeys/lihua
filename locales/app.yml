@@ -169,6 +169,9 @@ draft.by.new: { en: "%{agent} wrote a letter", zh: "%{agent} 起草的信" }
 draft.by.forward: { en: "%{agent} wants to forward this", zh: "%{agent} 想转发这封信" }
 draft.edit: { en: Edit, zh: 修改 }
 draft.decline: { en: Send back, zh: 退回 }
+draft.decline…: { en: Send back…, zh: 退回… }
+draft.declined: { en: Sent back, zh: 已退回 }
+draft.why: { en: "What should %{agent} change? You can leave this empty", zh: "想让 %{agent} 怎么改？不写也行" }
 draft.offline: { en: Leaves when there is a connection, zh: 联网后发出 }
 draft.failed: { en: Not sent, zh: 没有寄出 }
 draft.unsure: { en: May not have been sent, zh: 不确定是否寄出 }

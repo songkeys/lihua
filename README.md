@@ -57,7 +57,7 @@ lihua skill install                  # Claude Code, Codex and others that read s
 claude mcp add lihua -- lihua mcp    # or over MCP
 ```
 
-After that, ask it what needs you today, or to tell Tom that Thursday works.
+After that, ask it what needs you today, or to tell Tom that Thursday works. What it writes waits for you in the app: send it, change it, or send it back with a word on what to change.
 
 | Level | What agents may do |
 | --- | --- |

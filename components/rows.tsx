@@ -272,7 +272,10 @@ export function DraftRow(props: { draft: Draft }) {
   const draft = () => props.draft;
   const names = () => draft().to.map(nameOf).join(", ") || t("draft.nobody");
   const on = () => selected() === draft().id;
-  const at = () => (sending(draft()) ? t("said.sending") : when(draft().sendAt ?? draft().updatedAt));
+  const at = () => {
+    if (sending(draft())) return t("said.sending");
+    return draft().state === "declined" ? t("draft.declined") : when(draft().sendAt ?? draft().updatedAt);
+  };
   const under = () => {
     const { state, error, body } = draft();
     if (state === "unsure") return t("draft.unsure");
