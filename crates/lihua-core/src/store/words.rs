@@ -10,8 +10,8 @@ use serde::{Deserialize, Serialize};
 use super::{Store, all, one, search};
 use crate::{Held, Result};
 
-/// The words of one message.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+/// The words of one message. The default are none.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Words {
     pub held: Held,
     pub text: String,
@@ -57,9 +57,7 @@ impl Store {
 
 /// Reads the words that were joined to a message, if there were any.
 pub(super) fn read(row: &Row) -> rusqlite::Result<Words> {
-    let Some(held) = row.get("held")? else {
-        return Ok(Words { held: Held::Nothing, text: String::new(), history: String::new(), html: None });
-    };
+    let Some(held) = row.get("held")? else { return Ok(Words::default()) };
     Ok(Words {
         held,
         text: row.get("text")?,

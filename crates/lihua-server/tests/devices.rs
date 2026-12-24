@@ -1,0 +1,462 @@
+//! Computers that follow a server: with the app open, with nothing but
+//! commands, and while the server is out of reach.
+
+mod running;
+#[path = "../../lihua-sync/tests/support/mod.rs"]
+mod support;
+
+use std::{
+    fs,
+    net::SocketAddr,
+    path::Path,
+    sync::{Arc, Mutex},
+    thread::sleep,
+    time::{Duration, Instant},
+};
+
+use lihua_core::{
+    Draft, DraftKind, DraftState, Event, Held, Person, Place, ProblemKind, Store, Thread,
+    store::{Actor, Change, Command, Filter, Outcome, Sending, View, Write},
+};
+use lihua_sync::{
+    Engine, Error, Machine, SignIn, Unsubscribed,
+    protocol::{Code, Tokens},
+};
+use reqwest::Method;
+use running::{Device, Mailbox, Running};
+use serde::de::DeserializeOwned;
+use serde_json::json;
+use support::{MEI, PASSWORD, Wire, letter, send};
+use tempfile::TempDir;
+use tokio::runtime::Runtime;
+
+/// A server that looks after Hua's mail.
+struct World {
+    runtime: Runtime,
+    server: Option<Running>,
+    at: SocketAddr,
+    hua: Mailbox,
+    dir: TempDir,
+}
+
+impl World {
+    fn new() -> World {
+        let (runtime, dir) = (Runtime::new().unwrap(), TempDir::new().unwrap());
+        let server = runtime.block_on(Running::new(dir.path()));
+        let hua = Mailbox::new("hua@lihua.example");
+        hua.imap.put(&["INBOX"], &letter("1@pens.example", MEI, "Friday", "Does Friday work?"));
+        World { runtime, at: server.at, server: Some(server), hua, dir }
+    }
+
+    /// The first computer, which comes in with the password of the mailbox.
+    fn first(&self, server: SocketAddr) -> Computer {
+        let Code { code, .. } = lihua_server::invite(self.dir.path()).unwrap();
+        let dir = TempDir::new().unwrap();
+        lihua_sync::enter(dir.path(), &server.to_string(), &self.hua.enter("Laptop", Some(&code))).unwrap();
+        Computer::new(dir)
+    }
+
+    /// Another one, which comes in with a code from the first.
+    fn another(&self, first: &Computer) -> Computer {
+        let dir = TempDir::new().unwrap();
+        lihua_sync::join(dir.path(), &self.at.to_string(), &self.code(first)).unwrap();
+        Computer::new(dir)
+    }
+
+    fn code(&self, from: &Computer) -> String {
+        self.runtime.block_on(self.device(from).post::<Code>("/v1/codes", ())).code
+    }
+
+    /// The names of the devices that the server lets in, with their tokens' ids.
+    fn devices(&self, one: &Computer) -> Vec<(String, String)> {
+        let Tokens { tokens } = self.runtime.block_on(self.device(one).get("/v1/tokens"));
+        tokens.into_iter().map(|token| (token.name, token.id)).collect()
+    }
+
+    fn revoke(&self, one: &Computer, token: &str) {
+        self.runtime.block_on(self.device(one).status(Method::DELETE, &format!("/v1/tokens/{token}")));
+    }
+
+    fn device(&self, computer: &Computer) -> Device {
+        Device { at: self.at, token: computer.store.followed().unwrap().unwrap().token }
+    }
+}
+
+impl Drop for World {
+    fn drop(&mut self) {
+        if let Some(server) = self.server.take().filter(|_| !std::thread::panicking()) {
+            self.runtime.block_on(server.stop());
+        }
+    }
+}
+
+struct Computer {
+    store: Store,
+    events: Arc<Mutex<Vec<Event>>>,
+    app: Option<Engine>,
+    dir: TempDir,
+}
+
+impl Computer {
+    fn new(dir: TempDir) -> Computer {
+        Computer { store: Store::open(dir.path()).unwrap(), events: Arc::default(), app: None, dir }
+    }
+
+    fn dir(&self) -> &Path {
+        self.dir.path()
+    }
+
+    /// The user opens the app.
+    fn open(&mut self) {
+        let events = self.events.clone();
+        let on_event = move |event| {
+            if event != Event::Changed {
+                events.lock().unwrap().push(event);
+            }
+        };
+        self.app = Some(Engine::start(self.dir(), Machine::Own, on_event).unwrap());
+    }
+
+    fn close(&mut self) {
+        self.app = None;
+    }
+
+    /// Nothing has its files open any more.
+    fn put_away(self) -> TempDir {
+        self.dir
+    }
+
+    /// Whether the app is ready, so that nobody else does its work.
+    fn is_looked_after(&self) -> bool {
+        lihua_sync::flush(self.dir(), &Machine::Own).is_ok_and(|flushed| !flushed)
+    }
+
+    /// The user does something in the app.
+    fn order<T: DeserializeOwned>(&mut self, command: Command) -> T {
+        let answer = self.store.order(&Actor::User, command).unwrap();
+        self.app.as_ref().unwrap().poke();
+        answer
+    }
+
+    /// Somebody gives a command, as `lihua` does.
+    fn command<T: DeserializeOwned>(&mut self, actor: &Actor, command: Command) -> Result<T, Error> {
+        lihua_sync::order(&mut self.store, actor, command)
+    }
+
+    /// What a command does first, a while after the last one.
+    fn catch_up(&mut self) {
+        self.store.heard(Some(0), None).unwrap();
+        lihua_sync::catch_up(self.dir.path()).unwrap();
+    }
+
+    /// What the user was told, apart from changes.
+    fn events(&self) -> Vec<Event> {
+        self.events.lock().unwrap().clone()
+    }
+
+    fn until(&mut self, what: &str, mut is: impl FnMut(&mut Computer) -> bool) {
+        let start = Instant::now();
+        while !is(self) {
+            let (following, queued) = (self.store.following(), self.store.queued());
+            assert!(start.elapsed() < Duration::from_secs(12), "still waiting for: {what}\n{following:?}\n{queued:?}");
+            sleep(Duration::from_millis(30));
+        }
+    }
+
+    /// What keeps it from the server.
+    fn trouble(&self) -> Option<ProblemKind> {
+        self.store.following().unwrap().unwrap().trouble.map(|trouble| trouble.kind)
+    }
+
+    fn thread(&self, subject: &str) -> Option<Thread> {
+        let views = [View::Inbox, View::Done, View::Screener];
+        let list = |view| self.store.threads(&Filter { view, limit: 100, ..Filter::default() }).unwrap();
+        views.into_iter().flat_map(list).find(|thread| thread.subject == subject)
+    }
+
+    fn place(&self, subject: &str) -> Option<Place> {
+        self.thread(subject).map(|thread| thread.place)
+    }
+
+    /// What the letter about something says, if that is here.
+    fn says(&self, subject: &str) -> Option<String> {
+        let message = self.store.messages(&self.thread(subject)?.id).unwrap().remove(0);
+        (message.held == Held::Whole).then(|| message.text.trim().to_owned())
+    }
+
+    fn account(&self) -> String {
+        self.store.accounts().unwrap()[0].id.clone()
+    }
+}
+
+fn act(computer: &Computer, change: Change, subject: &str) -> Command {
+    Command::Act { change, threads: vec![(&*computer.thread(subject).unwrap().id).into()], reason: None }
+}
+
+fn note(text: &str) -> Change {
+    Change::Note { text: text.into() }
+}
+
+fn draft(computer: &Computer, body: &str) -> Write {
+    Write {
+        account_id: computer.account(),
+        from: "hua@lihua.example".into(),
+        kind: DraftKind::New,
+        message_id: None,
+        to: vec![Person::new("Mei", "mei@pens.example")],
+        cc: vec![],
+        bcc: vec![],
+        subject: "Tea".into(),
+        body: body.into(),
+        files: vec![],
+    }
+}
+
+#[test]
+fn computers_keep_up_with_their_server() {
+    let world = World::new();
+    let mut laptop = world.first(world.at);
+    laptop.open();
+    laptop.until("what was there is here", |it| it.says("Friday").as_deref() == Some("Does Friday work?"));
+    let mut desk = world.another(&laptop);
+    desk.open();
+    desk.until("it is there too", |it| it.says("Friday").is_some());
+
+    let drawing = "A house\r\n".repeat(50);
+    let parts = format!(
+        "--part\r\nContent-Type: text/plain\r\n\r\nSee the file.\r\n--part\r\nContent-Type: text/csv\r\n\
+         Content-Disposition: attachment; filename=\"house.csv\"\r\n\r\n{drawing}--part--"
+    );
+    let headers = "MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"part\"\r\nSubject:";
+    let raw = letter("2@pens.example", MEI, "The house", &parts).replacen("Subject:", headers, 1);
+    world.hua.imap.put(&["INBOX"], &raw);
+    for computer in [&mut laptop, &mut desk] {
+        computer.until("new mail is told", |it| it.says("The house").is_some());
+        // Old mail was not, and new mail is once.
+        let [Event::Arrived { thread_id, .. }] = &computer.events()[..] else { panic!("{:?}", computer.events()) };
+        assert_eq!(*thread_id, computer.thread("The house").unwrap().id);
+    }
+
+    // What is done on one shows there at once, and on the other soon.
+    let done = act(&laptop, Change::Done, "Friday");
+    laptop.order::<Outcome>(done);
+    assert_eq!(laptop.place("Friday"), Some(Place::Done));
+    desk.until("it is done there too", |it| it.place("Friday") == Some(Place::Done));
+    laptop.until("nothing waits for the server", |it| it.store.queued().unwrap().is_empty());
+
+    // Files come when somebody wants them.
+    let house = laptop.store.messages(&laptop.thread("The house").unwrap().id).unwrap().remove(0);
+    assert_eq!(house.attachments[0].path, None);
+    let file = lihua_sync::file(laptop.dir(), &Machine::Own, &house.attachments[0].id).unwrap();
+    assert_eq!(fs::read_to_string(file).unwrap().trim_end(), drawing.trim_end());
+}
+
+#[test]
+fn what_is_done_without_the_server_reaches_it_later() {
+    let world = World::new();
+    let wire = Wire::to(world.at);
+    let mut laptop = world.first(wire.at);
+    laptop.open();
+    laptop.until("the mail is here", |it| it.says("Friday").is_some());
+    let mut desk = world.another(&laptop);
+    desk.open();
+    let write = Command::Write { over: None, write: draft(&laptop, "At four?") };
+    let tea: Draft = laptop.order(write);
+    desk.until("the draft is there", |it| it.store.draft(&tea.id).is_ok());
+
+    wire.cut();
+    laptop.until("it says so", |it| it.trouble() == Some(ProblemKind::Lost));
+    let done = act(&laptop, Change::Done, "Friday");
+    laptop.order::<Outcome>(done);
+    let plan = laptop.dir().join("plan.txt");
+    fs::write(&plan, "First the walls").unwrap();
+    let file = laptop.store.attach(&plan).unwrap();
+    let account = laptop.account();
+    let sent = send(&mut laptop.store, &account, "tom@pens.example", "The plan", "Here it is.", vec![file]);
+    let too_late: Sending = laptop.order(Command::Send { draft: tea.version.clone(), at: None, reason: None });
+    assert_eq!((laptop.place("Friday"), too_late.draft.state), (Some(Place::Done), DraftState::Queued));
+
+    // Meanwhile that letter becomes another one.
+    let write = draft(&desk, "At five?");
+    let tea: Draft = desk.order(Command::Write { over: Some(tea.version), write });
+    desk.until("the server knows", |it| it.store.queued().unwrap().is_empty());
+
+    // Nobody waits for a server that is not there.
+    let start = Instant::now();
+    laptop.close();
+    assert!(start.elapsed() < Duration::from_secs(3), "{:?}", start.elapsed());
+    laptop.open();
+    assert!(world.hua.smtp.taken().is_empty());
+    wire.mend();
+    laptop.app.as_ref().unwrap().refresh();
+    laptop.until("the letter has left", |it| it.store.draft(&sent).unwrap().state == DraftState::Sent);
+    laptop.until("all is well", |it| it.trouble().is_none() && it.store.queued().unwrap().is_empty());
+    let taken = world.hua.smtp.taken();
+    assert!(taken.len() == 1 && taken[0].contains("plan.txt"), "{taken:?}");
+    desk.until("it is done there too", |it| it.place("Friday") == Some(Place::Done));
+    // What the user had not seen does not go out, and they hear of it.
+    laptop.until("the draft is what it became", |it| it.store.draft(&tea.id).is_ok_and(|now| now.body == "At five?"));
+    assert_eq!(laptop.store.draft(&tea.id).unwrap().state, DraftState::Editing);
+    let refused = laptop.events().into_iter().filter(|event| matches!(event, Event::Refused { .. })).count();
+    assert_eq!(refused, 1, "{:?}", laptop.events());
+}
+
+#[test]
+fn commands_do_without_the_app() {
+    let world = World::new();
+    let wire = Wire::to(world.at);
+    let (user, claude) = (&Actor::User, &Actor::Agent("claude".into()));
+    let mut laptop = world.first(wire.at);
+    laptop.until("the mail is here", |it| {
+        assert!(lihua_sync::flush(it.dir(), &Machine::Own).unwrap());
+        it.says("Friday").is_some()
+    });
+    let mut desk = world.another(&laptop);
+    lihua_sync::flush(desk.dir(), &Machine::Own).unwrap();
+
+    // Who gives a command sees what came of it, wherever that was done.
+    let pin = act(&laptop, Change::Pin, "Friday");
+    laptop.command::<Outcome>(user, pin).unwrap();
+    assert!(laptop.store.queued().unwrap().is_empty());
+    let noted = act(&laptop, note("He wants an answer"), "Friday");
+    laptop.command::<Outcome>(claude, noted).unwrap();
+    assert_eq!(laptop.thread("Friday").unwrap().note.unwrap().agent.as_deref(), Some("claude"));
+    desk.catch_up();
+    let friday = desk.thread("Friday").unwrap();
+    assert!(friday.pinned && friday.note.is_some());
+
+    // The server says what goes.
+    let change = [("agentLevel".to_owned(), json!("read"))].into_iter().collect();
+    desk.command::<()>(user, Command::SetSettings { change }).unwrap();
+    desk.command::<()>(user, Command::AgentLevel { name: "claude".into(), level: lihua_core::Level::Read }).unwrap();
+    let noted = act(&laptop, note("Or not"), "Friday");
+    let why = laptop.command::<Outcome>(claude, noted).unwrap_err().to_string();
+    assert!(why.contains("this takes \"triage\""), "{why}");
+    let tea: Draft = laptop.command(user, Command::Write { over: None, write: draft(&laptop, "At four?") }).unwrap();
+    desk.catch_up();
+    let write = draft(&desk, "At five?");
+    desk.command::<Draft>(user, Command::Write { over: Some(tea.version.clone()), write }).unwrap();
+    let sending = laptop.command::<Sending>(user, Command::Send { draft: tea.version, at: None, reason: None });
+    assert!(matches!(sending, Err(Error::Store(lihua_core::Error::Refused(_)))), "{sending:?}");
+    assert_eq!(laptop.store.draft(&tea.id).unwrap().body, "At five?");
+
+    // Out of its reach the user can go on, and agents only read.
+    wire.cut();
+    laptop.catch_up();
+    assert_eq!(laptop.trouble(), Some(ProblemKind::Lost));
+    let unpin = act(&laptop, Change::Unpin, "Friday");
+    laptop.command::<Outcome>(user, unpin.clone()).unwrap();
+    assert_eq!(laptop.store.queued().unwrap().len(), 1);
+    assert!(matches!(laptop.command::<Outcome>(claude, unpin), Err(Error::Lost(..))));
+    wire.mend();
+    laptop.catch_up();
+    assert_eq!((laptop.trouble(), laptop.store.queued().unwrap().len()), (None, 0));
+    desk.catch_up();
+    assert!(!desk.thread("Friday").unwrap().pinned);
+
+    // While the app is open the news is for the app.
+    laptop.open();
+    laptop.until("the app looks after it", |it| it.is_looked_after());
+    world.hua.imap.put(&["INBOX"], &letter("2@pens.example", MEI, "Tea", "At four?"));
+    let account = laptop.account();
+    let change = [("label".to_owned(), json!("Letters"))].into_iter().collect();
+    laptop.command::<()>(user, Command::UpdateAccount { id: account, change }).unwrap();
+    laptop.until("the app has told of it", |it| it.events().iter().any(|it| matches!(it, Event::Arrived { .. })));
+    laptop.until("the server knows", |it| it.store.queued().unwrap().is_empty());
+}
+
+#[test]
+fn accounts_are_kept_by_the_server() {
+    let world = World::new();
+    let list = "List-Unsubscribe: <https://bakery.example/out>\r\nSubject:";
+    let news = letter("2@bakery.example", "Bakery <news@bakery.example>", "New bread", "Rye.");
+    world.hua.imap.put(&["INBOX"], &news.replacen("Subject:", list, 1));
+    let mut laptop = world.first(world.at);
+    laptop.open();
+    laptop.until("the mail is here", |it| it.says("New bread").is_some());
+
+    // Whether the app is open or not, what came of it is here at once.
+    laptop.close();
+    let work = Mailbox::new("hua@work.example");
+    let mut new = SignIn {
+        id: None,
+        email: work.email.into(),
+        name: "Li Hua".into(),
+        password: PASSWORD.into(),
+        server: work.server(),
+    };
+    let second = lihua_sync::sign_in(&mut laptop.store, &Machine::Own, &new).unwrap();
+    assert_eq!(laptop.store.account(&second).unwrap().email, work.email);
+    work.smtp.is(support::Manner::LetsNobodyIn);
+    new.id = Some(second.clone());
+    let problem = lihua_sync::sign_in(&mut laptop.store, &Machine::Own, &new).unwrap_err();
+    assert_eq!(problem.kind, ProblemKind::Password, "{problem:?}");
+    laptop.open();
+    lihua_sync::remove_account(&mut laptop.store, &Machine::Own, &second).unwrap();
+    assert!(laptop.store.account(&second).is_err());
+
+    let message = laptop.store.messages(&laptop.thread("New bread").unwrap().id).unwrap().remove(0);
+    let asked = lihua_sync::unsubscribe(&mut laptop.store, &Machine::Own, &Actor::User, &message, None).unwrap();
+    assert_eq!(asked, Unsubscribed::Page("https://bakery.example/out".into()));
+    assert_eq!(laptop.store.activity(false, 1).unwrap()[0].verb, lihua_core::Verb::Unsubscribe);
+}
+
+#[test]
+fn a_computer_comes_and_goes() {
+    let world = World::new();
+    let wire = Wire::to(world.at);
+    let mut laptop = world.first(wire.at);
+    laptop.open();
+    laptop.until("the mail is here", |it| it.says("Friday").is_some());
+    let mut desk = world.another(&laptop);
+    lihua_sync::flush(desk.dir(), &Machine::Own).unwrap();
+
+    // The laptop is lost. What is on it stays there, and goes nowhere.
+    let (name, token) = world.devices(&desk).remove(0);
+    assert_eq!(name, "Laptop");
+    world.revoke(&desk, &token);
+    laptop.app.as_ref().unwrap().refresh();
+    laptop.until("it is let in no more", |it| it.trouble() == Some(ProblemKind::SignedOut));
+    let done = act(&laptop, Change::Done, "Friday");
+    laptop.order::<Outcome>(done);
+    // It is found again, and goes on where it was.
+    lihua_sync::join(laptop.dir(), &wire.at.to_string(), &world.code(&desk)).unwrap();
+    laptop.until("all is well", |it| it.trouble().is_none() && it.store.queued().unwrap().is_empty());
+    desk.catch_up();
+    assert_eq!(desk.place("Friday"), Some(Place::Done));
+    assert_eq!(world.devices(&desk).len(), 2);
+
+    // One that has mail of its own, or is open, cannot come, and does not use
+    // up the code by trying.
+    let code = world.code(&desk);
+    let join = |dir: &TempDir| lihua_sync::join(dir.path(), &world.at.to_string(), &code).map_err(|e| e.to_string());
+    let alone = TempDir::new().unwrap();
+    Store::open(alone.path()).unwrap().add_account("hua@work.example", "Li Hua", "Work", None).unwrap();
+    assert!(join(&alone).unwrap_err().contains("mail of its own"));
+    let mut tablet = Computer::new(TempDir::new().unwrap());
+    tablet.open();
+    tablet.until("the app looks after it", |it| it.is_looked_after());
+    assert!(join(&tablet.dir).unwrap_err().contains("Lihua is open"));
+    let tablet = tablet.put_away();
+    join(&tablet).unwrap();
+
+    // It leaves for good, but not while something would be lost by that.
+    let leave = |dir: &Path, anyway| lihua_sync::leave(dir, anyway).map_err(|error| error.to_string());
+    assert!(leave(laptop.dir(), true).unwrap_err().contains("Lihua is open"));
+    laptop.close();
+    wire.cut();
+    assert!(leave(laptop.dir(), false).is_err());
+    wire.mend();
+    let laptop = laptop.put_away();
+    leave(laptop.path(), false).unwrap();
+    let left: Vec<_> = fs::read_dir(laptop.path()).unwrap().map(|file| file.unwrap().file_name()).collect();
+    assert_eq!(left, ["sync.lock"]);
+    let [_, (_, token)] = &world.devices(&desk)[..] else { panic!("{:?}", world.devices(&desk)) };
+    world.revoke(&desk, token);
+    leave(tablet.path(), false).unwrap();
+    // A server that is no more keeps nobody.
+    drop(world);
+    let desk = desk.put_away();
+    assert!(leave(desk.path(), false).is_err());
+    leave(desk.path(), true).unwrap();
+}

@@ -507,8 +507,12 @@ impl Store {
         )
     }
 
-    /// Brings back what was put off until now.
+    /// Brings back what was put off until now. On a device the server does that,
+    /// and tells of it.
     pub fn wake(&mut self, now: i64) -> Result<Vec<String>> {
+        if self.follows {
+            return Ok(vec![]);
+        }
         self.write(|tx| {
             let due: Vec<String> =
                 all(tx, "SELECT id FROM threads WHERE place = 'later' AND later_until <= ?", [now], |r| r.get(0))?;

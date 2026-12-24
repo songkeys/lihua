@@ -6,6 +6,7 @@
 use std::collections::BTreeSet;
 
 use rusqlite::{Connection, params};
+use serde::Serialize;
 use serde_json::Value;
 
 use super::{
@@ -13,10 +14,11 @@ use super::{
     command::carry_out,
     feed::{Answer, Changed, Order, Page},
     files::stays_inside,
+    json_or_none,
     mirror::{self, KINDS, Kind, Row},
     one, search, to_json,
 };
-use crate::{Error, Event, Result, now};
+use crate::{Error, Event, Problem, Result, now};
 
 const TABLES: &str = "
 CREATE TABLE link (
@@ -27,7 +29,10 @@ CREATE TABLE link (
   cursor TEXT,
   at INTEGER,
   -- whether a command is running ahead of the server
-  ahead INTEGER NOT NULL DEFAULT 0
+  ahead INTEGER NOT NULL DEFAULT 0,
+  -- when the server was last heard, and why it is not now
+  heard_at INTEGER,
+  trouble TEXT
 ) STRICT;
 
 -- What was ordered here and does not show in the feed yet.
@@ -60,6 +65,9 @@ CREATE TABLE stale (
 CREATE INDEX messages_by_date ON messages (date);
 ";
 
+/// The most of a queue that goes into one request, in bytes.
+const REQUEST: u32 = 4 << 20;
+
 /// The server that a store is a copy of, and what lets a device in there.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Link {
@@ -67,9 +75,38 @@ pub struct Link {
     pub token: String,
 }
 
+/// How far a copy can be relied on.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Following {
+    pub server: String,
+    /// When the server was last heard. As long as nothing is wrong it may have
+    /// been heard since.
+    pub heard_at: Option<i64>,
+    /// Why it is not heard now.
+    pub trouble: Option<Problem>,
+}
+
 impl Store {
-    /// Makes this empty store the copy of what a server has.
+    /// Whether this store can become the copy of what a server has: it must not
+    /// have mail of its own.
+    pub fn may_follow(&self) -> Result<()> {
+        if self.follows || self.accounts()?.is_empty() {
+            return Ok(());
+        }
+        Err(Error::Refused("this computer keeps mail of its own; remove the accounts here first".into()))
+    }
+
+    /// Makes this store the copy of what a server has. One that is a copy
+    /// already goes on with what lets it in from now on: if that is another
+    /// server, or somebody else there, the feed is another one too, and nothing
+    /// of the old one stays.
     pub fn follow(&mut self, Link { server, token }: &Link) -> Result<()> {
+        self.may_follow()?;
+        if self.follows {
+            self.db.execute("UPDATE link SET server = ?1, token = ?2, trouble = NULL", [server, token])?;
+            return Ok(());
+        }
         self.write(|tx| {
             tx.execute_batch(TABLES)?;
             tx.execute("INSERT INTO link (server, token) VALUES (?1, ?2)", [server, token])?;
@@ -85,6 +122,24 @@ impl Store {
             return Ok(None);
         }
         one(&self.db, "SELECT server, token FROM link", [], |r| Ok(Link { server: r.get(0)?, token: r.get(1)? }))
+    }
+
+    /// Notes when the server was last heard, if it was since the last time, and
+    /// why it is not now.
+    pub fn heard(&mut self, at: Option<i64>, trouble: Option<&Problem>) -> Result<()> {
+        let sql = "UPDATE link SET heard_at = ifnull(?1, heard_at), trouble = ?2";
+        self.db.execute(sql, params![at, trouble.map(to_json).transpose()?])?;
+        Ok(())
+    }
+
+    /// How this copy stands to its server, if it is one.
+    pub fn following(&self) -> Result<Option<Following>> {
+        if !self.follows {
+            return Ok(None);
+        }
+        one(&self.db, "SELECT server, heard_at, trouble FROM link", [], |r| {
+            Ok(Following { server: r.get(0)?, heard_at: r.get(1)?, trouble: json_or_none(r, "trouble")? })
+        })
     }
 
     /// What to ask the server with. `None` as long as it has told nothing.
@@ -112,14 +167,20 @@ impl Store {
         })
     }
 
-    /// Takes what the server tells, and lays what the user has done meanwhile
-    /// on top again. Gives what the user should hear about.
-    pub fn take(&mut self, page: &Page) -> Result<Vec<Event>> {
+    /// Takes what the server told when it was asked what is new since `after`,
+    /// and lays what the user has done meanwhile on top again. Gives what the
+    /// user should hear about.
+    pub fn take(&mut self, after: Option<&str>, page: &Page) -> Result<Vec<Event>> {
         let known = "SELECT 1 FROM link WHERE cursor = ?1 AND at = ?2";
         if one(&self.db, known, params![page.next, page.at], |_| Ok(()))?.is_some() {
             return Ok(vec![]);
         }
         self.write(|tx| {
+            // The app and a command may ask at the same time. Whoever is later
+            // brings what is here already, or was.
+            if tx.query_row("SELECT cursor FROM link", [], |r| r.get::<_, Option<String>>(0))?.as_deref() != after {
+                return Ok(vec![]);
+            }
             take_back(tx)?;
             let mut news = vec![];
             let mut to_index = BTreeSet::new();
@@ -149,6 +210,7 @@ impl Store {
                 let row = one(tx, "SELECT row FROM messages WHERE id = ?", [message], |r| r.get(0))?;
                 row.map_or(Ok(()), |row| search::index(tx, row))?;
             }
+            tx.execute("UPDATE link SET heard_at = ?", [now()])?;
             if page.more {
                 tx.execute("UPDATE link SET cursor = ?", [&page.next])?;
             } else {
@@ -176,10 +238,14 @@ impl Store {
         })
     }
 
-    /// What the server has not answered yet, oldest first.
+    /// What the server has not answered yet, oldest first and as much of it as
+    /// goes into one request.
     pub fn queued(&self) -> Result<Vec<Order>> {
         let now = now();
-        all(&self.db, "SELECT * FROM queue WHERE done_at IS NULL ORDER BY n", [], |r| {
+        let sql =
+            "SELECT * FROM (SELECT *, sum(octet_length(command)) OVER (ORDER BY n) - octet_length(command) AS before
+            FROM queue WHERE done_at IS NULL) WHERE before < ? ORDER BY n";
+        all(&self.db, sql, [REQUEST], |r| {
             let (id, at, command) = (r.get("id")?, r.get::<_, i64>("at")?, super::json(r, "command")?);
             Ok(Order { id, agent: None, age: now - at, command })
         })

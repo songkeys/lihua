@@ -6,7 +6,7 @@ use axum::{
     },
     response::{IntoResponse, Response},
 };
-use lihua_core::{Error, Problem};
+use lihua_core::{Error, Problem, ProblemKind};
 use lihua_sync::protocol::Refusal;
 use tracing::error;
 
@@ -64,7 +64,7 @@ impl From<std::io::Error> for Failure {
 impl IntoResponse for Failure {
     fn into_response(self) -> Response {
         let (status, detail) = match &self {
-            Failure::NoToken => (StatusCode::UNAUTHORIZED, "sign in first"),
+            Failure::NoToken => (StatusCode::UNAUTHORIZED, "this server does not know you; sign in first"),
             Failure::Uninvited => (StatusCode::FORBIDDEN, "this server takes new people by invitation only"),
             Failure::Slower => (StatusCode::TOO_MANY_REQUESTS, "too many tries; wait a minute"),
             Failure::StartOver => (StatusCode::GONE, "start over: this server cannot say what is new since then"),
@@ -77,17 +77,20 @@ impl IntoResponse for Failure {
                 (StatusCode::INTERNAL_SERVER_ERROR, "something went wrong on the server")
             }
         };
-        let mut refusal = Refusal {
-            status: status.as_u16(),
-            title: status.canonical_reason().unwrap_or_default().to_owned(),
-            detail: detail.to_owned(),
-            kind: None,
-            host: None,
-            said: None,
+        let kind = match &self {
+            Failure::NoToken => Some(ProblemKind::SignedOut),
+            Failure::Uninvited => Some(ProblemKind::Uninvited),
+            Failure::Slower => Some(ProblemKind::TooOften),
+            Failure::Mail(problem) => Some(problem.kind),
+            _ => None,
         };
-        if let Failure::Mail(Problem { kind, host, said, .. }) = self {
-            refusal = Refusal { kind: Some(kind.to_string()), host, said, ..refusal };
-        }
+        let (title, detail) = (status.canonical_reason().unwrap_or_default().to_owned(), detail.to_owned());
+        let (host, said) = match self {
+            Failure::Mail(Problem { host, said, .. }) => (host, said),
+            _ => (None, None),
+        };
+        let refusal =
+            Refusal { status: status.as_u16(), title, detail, kind: kind.map(|kind| kind.to_string()), host, said };
         let mut response = (status, Json(refusal)).into_response();
         let headers = response.headers_mut();
         headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/problem+json"));

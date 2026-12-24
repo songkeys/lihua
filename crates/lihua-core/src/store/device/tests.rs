@@ -1,6 +1,11 @@
 //! A server and its devices, with everything that may come between them.
 
-use std::{fs, io::Write as _, path::PathBuf};
+use std::{
+    fs,
+    io::Write as _,
+    path::PathBuf,
+    time::{Duration, SystemTime},
+};
 
 use serde::de::DeserializeOwned;
 use serde_json::json;
@@ -9,7 +14,7 @@ use tempfile::TempDir;
 use super::*;
 use crate::{
     Draft, DraftKind, DraftState, Held, Kind as What, Person, Place, Problem, ProblemKind, Role, mime,
-    store::{Change, Filter, Outcome, Sending, ThreadRef, View, Words, Write},
+    store::{Change, Filter, LARGEST_FILE, Outcome, Sending, ThreadRef, View, Words, Write},
 };
 
 const ME: &str = "hua@lihua.example";
@@ -104,17 +109,19 @@ impl Device {
 
     /// Hears one page of what is new, and whether there is more.
     fn listen(&mut self, server: &Server, size: usize) -> (bool, Vec<Event>) {
-        let page = match server.store.page(self.store.cursor().unwrap().as_deref(), size).unwrap() {
+        let mut after = self.store.cursor().unwrap();
+        let page = match server.store.page(after.as_deref(), size).unwrap() {
             Some(page) => page,
             None => {
                 self.store.start_over().unwrap();
                 self.idle.start_over().unwrap();
+                after = None;
                 server.store.page(None, size).unwrap().unwrap()
             }
         };
         let page: Page = serde_json::from_str(&serde_json::to_string(&page).unwrap()).unwrap();
-        self.idle.take(&page).unwrap();
-        let news = self.store.take(&page).unwrap();
+        self.idle.take(after.as_deref(), &page).unwrap();
+        let news = self.store.take(after.as_deref(), &page).unwrap();
         // Without what the user did, it is what the server told.
         let tx = self.store.db.transaction().unwrap();
         take_back(&tx).unwrap();
@@ -303,6 +310,34 @@ fn the_server_asks_for_the_files_it_lacks() {
     assert!(matches!(server.store.carry(&handed_over).unwrap().0[..], [Answer::Done(_), Answer::Done(_)]));
 }
 
+#[test]
+fn a_file_stays_until_the_server_has_no_more_use_for_it() {
+    let mut server = server();
+    let mut device = device_of(&server);
+    let path = device.dir.path().join("menu.txt");
+    fs::write(&path, "tea, cake").unwrap();
+    let file = device.store.attach(&path).unwrap();
+    let write = Write { files: vec![file.clone()], ..letter(&server.account, "The menu") };
+    let draft: Draft = device.order(Command::Write { over: None, write });
+    device.order::<()>(Command::Discard { draft: draft.version });
+
+    // No draft here has it any more, but the server hears of one that had.
+    let kept = device.store.file(&file.id).unwrap();
+    let hours_ago = SystemTime::now() - Duration::from_secs(7200);
+    fs::set_times(kept.parent().unwrap(), fs::FileTimes::new().set_modified(hours_ago)).unwrap();
+    device.store.tidy().unwrap();
+    assert!(kept.exists());
+    bring(&server.store, &file.id, "menu.txt", "tea, cake");
+    device.hand_over(&mut server);
+    device.listen_to_all(&server);
+    device.store.tidy().unwrap();
+    assert!(!kept.exists());
+
+    let film = device.dir.path().join("film.mov");
+    fs::File::create(&film).unwrap().set_len(LARGEST_FILE + 1).unwrap();
+    assert!(device.store.attach(&film).unwrap_err().to_string().contains("50 MB"));
+}
+
 /// A file comes from another machine.
 fn bring(store: &Store, id: &str, name: &str, content: &str) -> PathBuf {
     let mut file = store.blank_file().unwrap();
@@ -344,6 +379,31 @@ fn words_and_files_come_when_they_are_asked_for() {
     assert_eq!(device.store.attachment(&plan.id).unwrap().name, "plan.csv");
     let kept = bring(&device.store, "fil_x", "../../.profile", "");
     assert_eq!(kept, device.store.dir().join("drafts/fil_x/-..-.profile"));
+}
+
+#[test]
+fn a_long_queue_goes_out_bit_by_bit() {
+    let mut server = server();
+    let mut device = device_of(&server);
+    let long = "tea ".repeat(REQUEST as usize / 8);
+    (0..5).for_each(|_| _ = device.order::<Draft>(write(&server.account, &long)));
+    assert_eq!([(); 4].map(|()| device.hand_over(&mut server).len()), [2, 2, 1, 0]);
+    device.listen_to_all(&server);
+    device.same_as(&server);
+}
+
+#[test]
+fn what_was_told_too_late_changes_nothing() {
+    let mut server = server();
+    let mut device = device_of(&server);
+    // The app and a command ask at the same time, and one hears more.
+    let after = device.store.cursor().unwrap();
+    let thread = server.receive("mei@pens.example", None, Role::Archive);
+    let page = server.store.page(after.as_deref(), 100).unwrap().unwrap();
+    server.store.order::<Outcome>(&Actor::User, act(Change::Pin, &thread)).unwrap();
+    device.listen_to_all(&server);
+    assert_eq!(device.store.take(after.as_deref(), &page).unwrap(), []);
+    device.same_as(&server);
 }
 
 #[test]

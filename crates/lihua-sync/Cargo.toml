@@ -10,6 +10,7 @@ publish = false
 
 [dependencies]
 async-imap = { version = "0.12.0", default-features = false, features = ["runtime-tokio"] }
+backon = { version = "1.7.1", default-features = false, features = ["std"] }
 base64 = "0.22.1"
 chacha20poly1305 = "0.11.0"
 ipnet = "2.12.3"
@@ -29,6 +30,7 @@ thiserror = "2.0.24"
 tokio = { version = "1.55.0", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
 tracing = { version = "0.1.45", default-features = false, features = ["log", "std"] }
+whoami = { version = "2.1.3", default-features = false, features = ["std"] }
 
 [lints]
 workspace = true

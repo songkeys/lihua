@@ -7,7 +7,9 @@ use reqwest::{Url, header::CONTENT_TYPE, redirect::Policy};
 
 use crate::{
     Machine, block_on,
+    follow::with_server,
     net::{self, Error, Result},
+    protocol,
 };
 
 /// What came of asking to be taken off a list.
@@ -21,7 +23,7 @@ pub enum Unsubscribed {
 }
 
 /// Takes the user off the list a message came through, the way the message
-/// says, and writes that down.
+/// says, and writes that down. Of a copy, the server does this.
 pub fn unsubscribe(
     store: &mut Store,
     machine: &Machine,
@@ -29,6 +31,20 @@ pub fn unsubscribe(
     message: &Message,
     reason: Option<&str>,
 ) -> Result<Unsubscribed> {
+    let there = with_server(store, async |follower| {
+        let (message, agent) = (message.id.clone(), actor.agent().map(str::to_owned));
+        let wanted = protocol::Unsubscribe { message, agent, reason: reason.map(str::to_owned) };
+        let protocol::Unsubscribed { by_hand, at } = follower.remote.errand("v1/unsubscribe", &wanted).await?;
+        follower.reach(at).await;
+        Ok(match by_hand {
+            None => Unsubscribed::Done,
+            Some(address) if address.starts_with("mailto:") => Unsubscribed::Mail(address),
+            Some(page) => Unsubscribed::Page(page),
+        })
+    });
+    if let Some(answer) = there? {
+        return Ok(answer);
+    }
     store.check(actor, Level::Triage, Some(&message.account_id))?;
     let way = message.unsubscribe.as_ref().ok_or_else(no_way)?;
     // The sample asks nobody anything.

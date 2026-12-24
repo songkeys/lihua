@@ -1,4 +1,4 @@
-//! Connections to mail servers, and what to tell the user when one fails.
+//! Connections to servers, and what to tell the user when one fails.
 
 use std::{
     error::Error as StdError,
@@ -33,6 +33,8 @@ pub const CONNECT: Duration = Duration::from_secs(10);
 const HELLO: Duration = Duration::from_secs(30);
 /// How long a server may take over one answer.
 const ANSWER: Duration = Duration::from_secs(120);
+/// Why others may not.
+pub const ONLY_HERE: &str = "only a server on this machine may do without encryption";
 
 /// Why a server could not be used, in words the user can act on.
 #[derive(Debug, thiserror::Error)]
@@ -66,6 +68,11 @@ pub enum Error {
     Hidden(String, &'static str, String),
     #[error("the connection to {0} broke: {1}")]
     Lost(String, String),
+    #[error("{0} does not answer the way a Lihua server does; check the address")]
+    NotLihua(String),
+    /// A Lihua server did not do it, and said why.
+    #[error("{}", .0.text)]
+    Told(Problem),
     #[error(transparent)]
     Store(#[from] lihua_core::Error),
 }
@@ -87,6 +94,8 @@ impl From<&Error> for Problem {
             Error::Refused(host, said) => (ProblemKind::Refused, Some(host), Some(said)),
             Error::Hidden(host, ..) => (ProblemKind::Hidden, Some(host), None),
             Error::Lost(host, _) => (ProblemKind::Lost, Some(host), None),
+            Error::NotLihua(host) => (ProblemKind::NotLihua, Some(host), None),
+            Error::Told(problem) => return problem.clone(),
             Error::Store(_) => (ProblemKind::Other, None, None),
         };
         Problem { kind, host: host.cloned(), said: said.cloned(), text: error.to_string() }
@@ -107,11 +116,14 @@ pub trait Transport: AsyncRead + AsyncWrite + Unpin + Send + Debug {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send + Debug> Transport for T {}
 pub type Stream = Box<dyn Transport>;
 
+/// Whether a host is this machine itself.
+pub fn is_here(host: &str) -> bool {
+    host == "localhost" || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
+}
+
 pub async fn connect(at: &Endpoint, machine: &Machine) -> Result<TcpStream> {
-    let is_here = || at.host == "localhost" || at.host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback());
-    if at.security == Security::Plain && !is_here() {
-        let why = "only a server on this machine may do without encryption".into();
-        return Err(Error::Insecure(at.host.clone(), why));
+    if at.security == Security::Plain && !is_here(&at.host) {
+        return Err(Error::Insecure(at.host.clone(), ONLY_HERE.into()));
     }
     for address in look_up(&at.host, at.port, machine).await? {
         if let Ok(Ok(stream)) = timeout(CONNECT, TcpStream::connect(address)).await {

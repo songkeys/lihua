@@ -172,7 +172,10 @@ pub fn conversation(shown: &Shown, accounts: &[Account], actor: &Actor, quotes: 
     let mut out = String::new();
     let _ = writeln!(out, "{}", bold(&thread.subject));
     let account = accounts.iter().find(|a| a.id == thread.account_id);
-    let account = account.map(|a| format!("{} <{}>", a.label, a.email)).unwrap_or_default();
+    let name = |Account { label, email, .. }: &Account| {
+        if label == email { email.clone() } else { format!("{label} <{email}>") }
+    };
+    let account = account.map(name).unwrap_or_default();
     let _ = writeln!(out, "{}", dim([seen(thread), whereabouts(thread), account].join("  ")));
     if let Some(about) = &thread.note {
         let _ = writeln!(out, "{}", note(about));

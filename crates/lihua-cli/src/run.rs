@@ -9,8 +9,8 @@ use std::{
 };
 
 use lihua_core::{
-    Attachment, Counts, Draft, DraftKind, DraftState, Held, Kind, Level, Person, now,
-    store::{Actor, Change, Command as Order, Filter, Outcome, Sending, Whose, Write},
+    Attachment, Counts, Draft, DraftKind, DraftState, Held, Kind, Level, Person, Store, now,
+    store::{self, Actor, Change, Command as Order, Filter, Outcome, Sending, Whose, Write},
     when,
 };
 use lihua_sync::{Engine, Machine, Unsubscribed};
@@ -77,7 +77,12 @@ pub fn run(session: &mut Session, command: Command) -> Result {
         Command::Unsend { draft } => unsend(session, &draft),
 
         Command::Sync => sync(session),
-        Command::Watch | Command::Mcp | Command::Server(_) | Command::Skill { .. } => unreachable!("run by main"),
+        Command::Watch
+        | Command::Mcp
+        | Command::Join { .. }
+        | Command::Leave { .. }
+        | Command::Server(_)
+        | Command::Skill { .. } => unreachable!("run by main"),
     }
 }
 
@@ -104,19 +109,26 @@ pub fn status(session: &Session) -> Result {
     if session.whose == Whose::Sample {
         lines.push("This is the sample mailbox: nothing in it is real, and nothing leaves it.".into());
     }
+    let server = session.store.following()?;
+    if let Some(following) = &server {
+        lines.push(format!("The mail is looked after by the server at {}", following.server.trim_end_matches('/')));
+    }
     let mut counted = vec![];
     for account in &accounts {
         let counts = session.store.counts(Some(&account.id))?;
         lines.push(String::new());
-        let addresses: Vec<_> = account.addresses().map(String::as_str).collect();
-        lines.push(format!("{}  {}", print::bold(&account.label), addresses.join(", ")));
+        // Many an account is called what its address is.
+        let addresses: Vec<_> = account.addresses().filter(|it| **it != account.label).map(String::as_str).collect();
+        lines.push(format!("{}  {}", print::bold(&account.label), addresses.join(", ")).trim_end().to_owned());
         lines.push(format!("  {}", tally(&counts)));
         if let Some(limit) = level.filter(|level| account.agent_level < *level).map(|_| account.agent_level) {
             lines.push(format!("  Here an agent may go no further than \"{limit}\"."));
         }
         match (&account.error, account.synced_at) {
             (Some(error), _) => lines.push(format!("  {}", print::red(&error.text))),
-            (None, Some(at)) => lines.push(print::dim(format!("  in step with the server at {}", print::date(at)))),
+            (None, Some(at)) => {
+                lines.push(print::dim(format!("  in step with its mail server at {}", print::date(at))))
+            }
             (None, None) => {}
         }
         counted.push(json!({
@@ -133,7 +145,7 @@ pub fn status(session: &Session) -> Result {
     reply(
         lines.join("\n"),
         json!({
-            "agent": session.actor.agent(), "level": level, "mailbox": session.whose,
+            "agent": session.actor.agent(), "level": level, "mailbox": session.whose, "server": server,
             "accounts": counted, "drafts": drafts,
         }),
     )
@@ -243,12 +255,13 @@ pub fn show(session: &Session, ids: &[String], quotes: bool) -> Result {
 pub fn attachments(session: &Session, ids: &[String], to: Option<&Path>) -> Result {
     let mut files = vec![];
     for id in ids {
-        let (mut file, here) = attachment(session, id)?;
+        let (mut file, mut path) = attachment(session, id)?;
         if let Some(folder) = to {
             let there = free(folder, &file.name)?;
-            fs::copy(&here, &there).map_err(lihua_core::Error::from)?;
-            file.path = Some(there.display().to_string());
+            fs::copy(&path, &there).map_err(lihua_core::Error::from)?;
+            path = there;
         }
+        file.path = Some(path.display().to_string());
         files.push(file);
     }
     let paths: Vec<_> = files.iter().filter_map(|file| file.path.clone()).collect();
@@ -256,17 +269,11 @@ pub fn attachments(session: &Session, ids: &[String], to: Option<&Path>) -> Resu
 }
 
 /// An attachment and where it is, fetched if it was not here.
-pub fn attachment(session: &Session, id: &str) -> Result<(Attachment, String)> {
-    let mut file = session.store.attachment(id)?;
-    let message = session.message(&file.message_id)?;
-    if file.path.is_none() {
-        lihua_sync::download(session.store.dir(), &session.machine, &message.id)?;
-        file = session.store.attachment(id)?;
-    }
-    match file.path.clone() {
-        Some(path) => Ok((file, path)),
-        None => refuse(format!("{} is not here and cannot be fetched", file.name)),
-    }
+pub fn attachment(session: &Session, id: &str) -> Result<(Attachment, PathBuf)> {
+    let file = session.store.attachment(id)?;
+    // Whoever may read the letter may have it.
+    session.message(&file.message_id)?;
+    Ok((file, lihua_sync::file(session.store.dir(), &session.machine, id)?))
 }
 
 /// Where `name` can go in `folder` without taking the place of another file.
@@ -506,16 +513,12 @@ pub fn send(session: &mut Session, id: &str, leaving: &Leaving) -> Result {
     let at = draft.send_at.unwrap_or_else(now);
     let back = format!("`lihua unsend {id}` takes it back until then");
     // Someone who has just pressed return stays to see it go.
-    if session.actor == Actor::User && at - now() <= 60_000 {
+    if session.sends()? && session.actor == Actor::User && at - now() <= 60_000 {
         let _ = writeln!(anstream::stderr(), "It leaves at {}. {back}.", print::clock(at));
-        return leave(session, id, at);
+        return see_off(session, id, at);
     }
     // A server is always there.
-    let who = if let Machine::Own = session.machine {
-        " Lihua sends it if it is open then, or `lihua sync` does."
-    } else {
-        ""
-    };
+    let who = if session.sends()? { " Lihua sends it if it is open then, or `lihua sync` does." } else { "" };
     reply(format!("{id} leaves {}; {back}.{who}", print::date(at)), json!({ "id": id, "state": draft.state, "at": at }))
 }
 
@@ -531,7 +534,7 @@ fn sure(letter: &str) -> bool {
 }
 
 /// Waits until a letter has gone out, or did not.
-fn leave(session: &Session, id: &str, at: i64) -> Result {
+fn see_off(session: &Session, id: &str, at: i64) -> Result {
     // With an error it stays in the queue until there is a connection, which
     // may take hours.
     let leaves =
@@ -576,21 +579,44 @@ pub fn unsend(session: &mut Session, id: &str) -> Result {
 
 fn sync(session: &Session) -> Result {
     session.store.check(&session.actor, Level::Read, None)?;
-    let last = session.store.last_row()?;
     if !lihua_sync::flush(session.store.dir(), &session.machine)? {
         return reply("Lihua is open and keeps this mailbox in step.", json!({ "arrived": [] }));
     }
-    let arrived: Vec<_> = session.store.arrived_after(&session.actor, last)?.into_iter().map(|(_, m)| m).collect();
+    let arrived = session.store.arrived_after(&session.actor, session.last)?;
+    let arrived: Vec<_> = arrived.into_iter().map(|(_, message)| message).collect();
     let mut text: Vec<_> = arrived.iter().map(print::arrival).collect();
     text.push(if arrived.is_empty() { "Nothing new.".into() } else { format!("{} new.", arrived.len()) });
     reply(text.join("\n"), json!({ "arrived": arrived }))
+}
+
+/// Links this computer to a server, and fetches what that has.
+pub fn join(server: &str, code: &str) -> Result {
+    let dir = store::data_dir()?;
+    lihua_sync::join(&dir, server, code)?;
+    let _ = writeln!(anstream::stderr(), "This computer is linked. Fetching your mail…");
+    lihua_sync::flush(&dir, &Machine::Own)?;
+    let accounts: Vec<_> = Store::open(&dir)?.accounts()?.into_iter().map(|account| account.email).collect();
+    reply(format!("Your mail is here: {}", accounts.join(", ")), json!({ "accounts": accounts }))
+}
+
+pub fn leave(actor: &Actor, anyway: bool) -> Result {
+    if *actor != Actor::User {
+        return refuse("only the user can do this");
+    }
+    lihua_sync::leave(&store::data_dir()?, anyway).or_else(|error| match error {
+        lihua_sync::Error::Store(_) => Err(error),
+        _ => {
+            refuse(format!("{error}. With --anyway it goes without the server, and what that has not heard of is lost"))
+        }
+    })?;
+    reply("This computer is not linked any more. Your mail is still on the server.", json!({ "left": true }))
 }
 
 /// Says every new letter as it comes, until nobody listens any more.
 pub fn watch(session: &Session, json: bool) -> Result<()> {
     session.store.check(&session.actor, Level::Read, None)?;
     let _engine = Engine::start(session.store.dir(), session.machine.clone(), |_| {})?;
-    let mut last = session.store.last_row()?;
+    let mut last = session.last;
     let mut version = None;
     let mut out = anstream::stdout();
     loop {

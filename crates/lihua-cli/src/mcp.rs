@@ -371,7 +371,7 @@ impl Lihua {
         let content = self.with(context, move |session| {
             let (file, path) = run::attachment(session, &p.id)?;
             if let Machine::Own = session.machine {
-                return Ok(vec![ContentBlock::text(path)]);
+                return Ok(vec![ContentBlock::text(path.display().to_string())]);
             }
             let content = fs::read(path).map_err(lihua_core::Error::from)?;
             let about = format!("{} ({}, {} bytes)", file.name, file.mime, content.len());
@@ -415,7 +415,14 @@ impl Lihua {
         context: RequestContext<RoleServer>,
         command: impl FnOnce(&mut Session) -> run::Result + Send + 'static,
     ) -> Result<String, String> {
-        let Reply { text, done, .. } = self.with(context, command).await?;
+        let command = |session: &mut Session| {
+            let Reply { mut text, done, .. } = command(session)?;
+            if let Some(note) = session.note()? {
+                text = format!("{}\n\n{note}", text.trim_end());
+            }
+            Ok((text, done))
+        };
+        let (text, done) = self.with(context, command).await?;
         let text = anstream::adapter::strip_str(&text).to_string();
         if done { Ok(text) } else { Err(text) }
     }

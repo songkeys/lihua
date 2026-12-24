@@ -4,6 +4,7 @@
 
 use std::{
     fs,
+    io::ErrorKind,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -15,6 +16,9 @@ use tempfile::{NamedTempFile, TempPath};
 use super::{Store, mirror, one};
 use crate::{DraftFile, Error, Result, ids, mime, now};
 
+/// The largest file that a server takes from a device, in bytes. Few mail
+/// services take larger ones.
+pub const LARGEST_FILE: u64 = 50 << 20;
 /// How long a file that belongs to no draft may still be on its way into one.
 const ON_ITS_WAY: Duration = Duration::from_secs(3600);
 /// How long a device may be away and still hear what its commands were
@@ -27,6 +31,10 @@ impl Store {
     pub fn attach(&self, path: &Path) -> Result<DraftFile> {
         let refuse = |why: &dyn std::fmt::Display| Error::Refused(format!("cannot attach {}: {why}", path.display()));
         let name = path.file_name().filter(|_| path.is_file()).ok_or_else(|| refuse(&"it is no file"))?;
+        // Now, and not once it is in a letter that the server refuses.
+        if self.follows && path.metadata()?.len() > LARGEST_FILE {
+            return Err(refuse(&"it is larger than the server takes, which is 50 MB"));
+        }
         let id = ids::fresh("fil");
         let folder = self.dir.join("drafts").join(&id);
         fs::create_dir(&folder)?;
@@ -75,6 +83,13 @@ impl Store {
         Ok(path)
     }
 
+    /// What a file is called that came with a letter or goes out with a draft.
+    pub fn file_name(&self, id: &str) -> Result<String> {
+        let sql = "SELECT name FROM attachments WHERE id = ?1
+            UNION ALL SELECT value ->> 'name' FROM drafts, json_each(files) WHERE value ->> 'id' = ?1";
+        one(&self.db, sql, [id], |r| r.get(0))?.ok_or_else(|| Error::NotFound(id.to_owned()))
+    }
+
     /// Where the file of a letter is, or would be if it were here. Each has a
     /// folder of its own: two may have one name.
     pub(super) fn place(&self, message_id: &str, position: usize, name: &str) -> PathBuf {
@@ -89,6 +104,19 @@ impl Store {
     /// Where a draft is kept as the bytes that go to the server.
     pub fn letter_of(&self, draft_id: &str) -> PathBuf {
         self.dir.join("drafts").join(format!("{draft_id}.eml"))
+    }
+
+    /// Deletes the store and everything in it. Whoever else has it open has to
+    /// let go of it first: Windows deletes no file that is open.
+    pub fn erase(self) -> Result<()> {
+        let dir = self.dir.clone();
+        drop(self);
+        for name in ["lihua.db", "lihua.db-wal", "lihua.db-shm", "drafts", "files", "outbox"] {
+            let path = dir.join(name);
+            let gone = if path.is_dir() { fs::remove_dir_all(path) } else { fs::remove_file(path) };
+            gone.or_else(|error| if error.kind() == ErrorKind::NotFound { Ok(()) } else { Err(error) })?;
+        }
+        Ok(())
     }
 
     /// Deletes what nobody needs any more.
@@ -107,10 +135,16 @@ impl Store {
                 fs::remove_dir_all(folder.path())?;
             }
         }
-        let mut drafts = self.db.prepare(
-            "SELECT 1 FROM drafts WHERE (state <> 'sent' OR rfc_id IS NULL)
-               AND (id = ?1 OR EXISTS (SELECT 1 FROM json_each(files) WHERE value ->> 'id' = ?1))",
-        )?;
+        // On a device an order may still have to take them along.
+        let (sent, queued) = if self.follows {
+            ("state = 'sent'", "UNION ALL SELECT 1 FROM queue WHERE instr(command, ?1)")
+        } else {
+            ("state = 'sent' AND rfc_id IS NOT NULL", "")
+        };
+        let mut drafts = self.db.prepare(&format!(
+            "SELECT 1 FROM drafts WHERE NOT ({sent})
+               AND (id = ?1 OR EXISTS (SELECT 1 FROM json_each(files) WHERE value ->> 'id' = ?1)) {queued}"
+        ))?;
         for file in fs::read_dir(self.dir.join("drafts")).into_iter().flatten().flatten() {
             let path = file.path();
             let on_its_way = file.metadata()?.modified()?.elapsed().is_ok_and(|age| age < ON_ITS_WAY);

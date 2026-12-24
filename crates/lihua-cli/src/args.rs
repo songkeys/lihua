@@ -9,7 +9,8 @@ use tracing_subscriber::filter::Targets;
 /// Your mail, on the command line
 ///
 /// Lihua keeps your mail on this computer. The app and this command look at
-/// the same letters and follow the same rules.
+/// the same letters and follow the same rules. A Lihua server can look after
+/// them too, for all your devices.
 #[derive(Parser)]
 #[command(name = "lihua", version, max_term_width = 100, disable_help_subcommand = true)]
 pub struct Cli {
@@ -185,6 +186,19 @@ pub enum Command {
     Watch,
     /// Serve these commands to an agent over MCP
     Mcp,
+    /// Link this computer to a Lihua server, which looks after the mail then
+    Join {
+        /// Its address
+        server: String,
+        /// The code that another device shows, which is linked already
+        code: String,
+    },
+    /// Unlink this computer, and delete the copy of the mail that is here
+    Leave {
+        /// Even when the server is out of reach. What it has not heard of is lost
+        #[arg(long)]
+        anyway: bool,
+    },
     /// Look after the mail of people whose devices are off
     #[command(subcommand)]
     Server(ServerAction),

@@ -56,7 +56,16 @@ fn answer(cli: Cli) -> run::Result {
             let lines: Vec<_> = files.iter().map(|file| file.display().to_string()).collect();
             return Ok(Reply { text: lines.join("\n"), json: json!(files), ..nothing });
         }
-        command => return run::run(&mut Session::open(session::who(cli.agent), cli.demo)?, command),
+        Command::Join { server, code } => return run::join(&server, &code),
+        Command::Leave { anyway } => return run::leave(&session::who(cli.agent), anyway),
+        command => {
+            let mut session = Session::open(session::who(cli.agent), cli.demo)?;
+            let reply = run::run(&mut session, command);
+            if let Some(note) = session.note()? {
+                let _ = writeln!(anstream::stderr(), "{}", print::amber(note));
+            }
+            return reply;
+        }
     }
     Ok(nothing)
 }

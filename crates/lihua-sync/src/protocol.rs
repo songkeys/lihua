@@ -104,6 +104,8 @@ pub struct Unsubscribe {
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Unsubscribed {
     pub by_hand: Option<String>,
+    /// The number of the last change once it was written down.
+    pub at: i64,
 }
 
 /// What is known of a token: the device or the agent it lets in.
@@ -130,9 +132,12 @@ pub struct NewAgent {
     pub name: String,
 }
 
+/// The account that somebody has signed in to.
 #[derive(Debug, Deserialize, Serialize)]
-pub struct Id {
+pub struct Added {
     pub id: String,
+    /// The number of the last change once it was there.
+    pub at: i64,
 }
 
 /// Why something was not done, as `application/problem+json` (RFC 9457).

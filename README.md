@@ -83,8 +83,8 @@ LIHUA_DATA_DIR=$(mktemp -d) nsh test       # the app together with its engine
 ```
 
 - `crates/lihua-core`: the local store, reading and writing mail, search, and the rules agents work under
-- `crates/lihua-sync`: IMAP, SMTP and the keychain
-- `crates/lihua-server`: a server that keeps many people's mail while their devices are off; the app cannot connect to one yet
+- `crates/lihua-sync`: IMAP, SMTP and the keychain, and following a server
+- `crates/lihua-server`: a server that keeps many people's mail while their devices are off. `lihua join` links a computer to one; the app cannot do that yet
 - `crates/lihua-cli`: the `lihua` command, and the MCP server
 - `ext/lihua-native`: the engine as a module the app calls
 - `App.tsx`, `src`, `components`, `windows`, `ui`: the app

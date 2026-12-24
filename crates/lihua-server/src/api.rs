@@ -14,13 +14,13 @@ use axum::{
 use futures_util::StreamExt;
 use lihua_core::{
     Store, ids,
-    store::{Actor, Answer as Carried, Page},
+    store::{Actor, Answer as Carried, LARGEST_FILE, Page},
 };
 use lihua_sync::{
     SignIn, Unsubscribed as Asked,
     protocol::{
-        About, Answers, Code, Enter, Entered, Id, Join, Letters, NewAgent, Orders, Tokens, Unsubscribe, Unsubscribed,
-        Wanted,
+        About, Added, Answers, Code, Enter, Entered, Join, Letters, NewAgent, Orders, Tokens, Unsubscribe,
+        Unsubscribed, Wanted,
     },
 };
 use serde::Deserialize;
@@ -43,8 +43,6 @@ const WAIT: u64 = 25;
 const MESSAGE: usize = 10 << 20;
 /// The same for what it is told: letters that do not fit come the next time.
 const ANSWER: usize = 4 << 20;
-/// The largest file that can go out with a letter.
-const FILE: usize = 50 << 20;
 
 type Here = State<Arc<House>>;
 type Answer<T> = Result<Json<T>, Failure>;
@@ -219,14 +217,7 @@ async fn file(
     let here = home.store.with(move |store| Ok(store.file(&wanted).ok())).await?;
     let path = match here {
         Some(path) => path,
-        None => {
-            let fetch = move |store: &mut Store| {
-                let message = store.attachment(&id)?.message_id;
-                lihua_sync::download(store.dir(), &machine, &message)?;
-                Ok(store.file(&id)?)
-            };
-            home.errand(fetch).await?
-        }
+        None => home.errand(move |store| Ok(lihua_sync::file(store.dir(), &machine, &id)?)).await?,
     };
     Ok(ServeFile::new(path).try_call(request).await?.into_response())
 }
@@ -250,8 +241,8 @@ async fn keep_file(
     let (mut file, mut content, mut size) = (tokio::fs::File::from_std(file), content.into_data_stream(), 0);
     while let Some(part) = content.next().await {
         let part = part.map_err(|error| Failure::Refused(format!("the file did not get here: {error}")))?;
-        size += part.len();
-        if size > FILE {
+        size += part.len() as u64;
+        if size > LARGEST_FILE {
             return Err(Failure::TooLarge);
         }
         file.write_all(&part).await?;
@@ -263,13 +254,17 @@ async fn keep_file(
 }
 
 /// Adds a mailbox, or signs in to one again.
-async fn add_account(State(house): Here, Device { home, .. }: Device, Json(new): Json<SignIn>) -> Answer<Id> {
+async fn add_account(State(house): Here, Device { home, .. }: Device, Json(new): Json<SignIn>) -> Answer<Added> {
     house.may_try(&new.server)?;
     let machine = house.machine.clone();
-    let id = home.errand(move |store| Ok(lihua_sync::sign_in(store, &machine, &new)?)).await?;
+    let sign_in = move |store: &mut Store| {
+        let id = lihua_sync::sign_in(store, &machine, &new)?;
+        Ok(Added { id, at: store.last_change()? })
+    };
+    let added = home.errand(sign_in).await?;
     home.refresh();
     house.settle(&home).await?;
-    Ok(Json(Id { id }))
+    Ok(Json(added))
 }
 
 async fn unsubscribe(
@@ -281,13 +276,13 @@ async fn unsubscribe(
     let ask = move |store: &mut Store| {
         let message = store.message(&message)?;
         let actor = agent.map_or(Actor::User, Actor::Agent);
-        Ok(lihua_sync::unsubscribe(store, &machine, &actor, &message, reason.as_deref())?)
+        let by_hand = match lihua_sync::unsubscribe(store, &machine, &actor, &message, reason.as_deref())? {
+            Asked::Done => None,
+            Asked::Page(url) | Asked::Mail(url) => Some(url),
+        };
+        Ok(Unsubscribed { by_hand, at: store.last_change()? })
     };
-    let by_hand = match home.errand(ask).await? {
-        Asked::Done => None,
-        Asked::Page(url) | Asked::Mail(url) => Some(url),
-    };
-    Ok(Json(Unsubscribed { by_hand }))
+    Ok(Json(home.errand(ask).await?))
 }
 
 async fn refresh(Device { home, .. }: Device) -> StatusCode {
@@ -313,8 +308,9 @@ async fn let_agent_in(
     Ok(Json(Entered { token }))
 }
 
-async fn revoke(State(house): Here, Device { home, .. }: Device, Path(id): Path<String>) -> Done {
-    let person = home.id.clone();
+/// Takes a token away: one of a device or an agent, or `this` that asks.
+async fn revoke(State(house): Here, Device { home, token }: Device, Path(id): Path<String>) -> Done {
+    let (person, id) = (home.id.clone(), if id == "this" { token } else { id });
     house.people.with(move |people| people.revoke(&person, &id)).await?;
     Ok(StatusCode::NO_CONTENT)
 }

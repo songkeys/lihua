@@ -1,133 +1,34 @@
 //! A server as devices and agents know it: over HTTP.
 
+mod running;
 #[path = "../../lihua-sync/tests/support/mod.rs"]
 mod support;
 
-use std::{collections::BTreeMap, net::SocketAddr, path::Path, time::Duration};
+use std::collections::BTreeMap;
 
 use lihua_core::{
-    DraftFile, DraftKind, Person, Server,
+    DraftFile, DraftKind, Person,
     store::{Answer, Change, Changed, Command, Order, Page, Write},
-};
-use lihua_server::{
-    Caller, House, Options,
-    axum::{Extension, Router, routing::post},
 };
 use lihua_sync::{
     SignIn,
-    protocol::{Answers, Code, Enter, Entered, Id, Join, Letters, NewAgent, Orders, Tokens, Wanted},
+    protocol::{Added, Answers, Code, Entered, Join, Letters, NewAgent, Orders, Tokens, Wanted},
 };
-use reqwest::{Client, Method, StatusCode};
-use serde::{Serialize, de::DeserializeOwned};
+use reqwest::{Method, StatusCode};
+use running::{Device, Mailbox, Running};
 use serde_json::{Value, json};
-use support::{
-    MEI, Manner, Post, letter, plain,
-    services::{Imap, Service},
-};
+use support::{MEI, Manner, letter};
 use tempfile::TempDir;
-use tokio::{net::TcpListener, sync::oneshot, task::JoinHandle};
-
-struct Running {
-    at: SocketAddr,
-    stop: oneshot::Sender<()>,
-    ended: JoinHandle<std::io::Result<()>>,
-}
 
 impl Running {
-    /// Starts a server that takes new people by invitation.
-    async fn new(dir: &Path) -> Running {
-        // The HTTP client wants it, though nothing here is encrypted.
-        #[expect(deprecated, reason = "it is the one Lihua uses")]
-        let _ = rustls::crypto::ring::default_provider().install_default();
-        let options = Options { dir: dir.into(), key: None, open: false, anywhere: true };
-        let house = House::open(&options).unwrap();
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let (at, (stop, stopped)) = (listener.local_addr().unwrap(), oneshot::channel());
-        // In place of the tools: it says who has come.
-        let agents = Router::new().route("/", post(async |Extension(caller): Extension<Caller>| caller.agent));
-        let ended = tokio::spawn(lihua_server::serve(house, listener, agents, async { _ = stopped.await }));
-        Running { at, stop, ended }
-    }
-
-    async fn stop(self) {
-        self.stop.send(()).unwrap();
-        tokio::time::timeout(Duration::from_secs(3), self.ended).await.expect("it stops soon").unwrap().unwrap();
-    }
-
-    fn guest(&self) -> Device {
-        Device { at: self.at, token: String::new() }
-    }
-
     /// Lets a device in with the password of a mailbox.
     async fn sign_in(&self, mailbox: &Mailbox, code: Option<&str>) -> Result<Device, (StatusCode, Value)> {
-        let enter = Enter {
-            email: mailbox.email.into(),
-            name: "Li Hua".into(),
-            password: "letters".into(),
-            server: Some(mailbox.server()),
-            code: code.map(str::to_owned),
-            device: "Phone".into(),
-        };
-        let Entered { token } = self.guest().try_ask(Method::POST, "/v1/sign-in", enter).await?;
+        let Entered { token } = self.guest().try_ask(Method::POST, "/v1/sign-in", mailbox.enter("Phone", code)).await?;
         Ok(Device { at: self.at, token })
     }
 }
 
-/// An account at a mail service.
-struct Mailbox {
-    email: &'static str,
-    imap: Imap,
-    smtp: Post,
-}
-
-impl Mailbox {
-    fn new(email: &'static str) -> Mailbox {
-        Mailbox { email, imap: Imap::new(Service::Gmail), smtp: Post::new(Manner::Takes) }
-    }
-
-    fn server(&self) -> Server {
-        let (imap, smtp) = (plain(self.imap.at), plain(self.smtp.at));
-        Server { username: self.email.into(), imap, smtp, keeps_sent: true }
-    }
-}
-
-#[derive(Clone)]
-struct Device {
-    at: SocketAddr,
-    token: String,
-}
-
 impl Device {
-    async fn send(&self, method: Method, path: &str, body: impl Into<reqwest::Body>) -> reqwest::Response {
-        let request = Client::new().request(method, format!("http://{}{path}", self.at));
-        let request = request.bearer_auth(&self.token).header("Content-Type", "application/json");
-        request.body(body).send().await.unwrap()
-    }
-
-    async fn try_ask<T: DeserializeOwned>(
-        &self,
-        method: Method,
-        path: &str,
-        body: impl Serialize,
-    ) -> Result<T, (StatusCode, Value)> {
-        let answer = self.send(method, path, serde_json::to_vec(&body).unwrap()).await;
-        let (status, text) = (answer.status(), answer.text().await.unwrap());
-        let value = if text.is_empty() { json!(null) } else { serde_json::from_str(&text).expect(&text) };
-        if status.is_success() { Ok(serde_json::from_value(value).unwrap()) } else { Err((status, value)) }
-    }
-
-    async fn post<T: DeserializeOwned>(&self, path: &str, body: impl Serialize) -> T {
-        self.try_ask(Method::POST, path, body).await.unwrap()
-    }
-
-    async fn get<T: DeserializeOwned>(&self, path: &str) -> T {
-        self.try_ask(Method::GET, path, ()).await.unwrap()
-    }
-
-    async fn status(&self, method: Method, path: &str) -> StatusCode {
-        self.send(method, path, "").await.status()
-    }
-
     /// Reads all there is to tell, and gives where it goes on.
     async fn look(&self, after: Option<String>) -> (Vec<Changed>, String) {
         let (mut after, mut changes) = (after, vec![]);
@@ -359,7 +260,7 @@ async fn accounts_and_people_come_and_go() {
         password: "letters".into(),
         server: work.server(),
     };
-    let Id { id: second } = phone.post("/v1/accounts", new).await;
+    let Added { id: second, .. } = phone.post("/v1/accounts", new).await;
     let mut accounts = phone.accounts().await;
     assert_eq!((accounts.remove(&second).as_deref(), accounts.len()), (Some(work.email), 1));
     // It is not what they sign in with.

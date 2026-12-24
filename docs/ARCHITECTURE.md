@@ -42,11 +42,15 @@ Signing in takes an address and a password. The server is known by the address, 
 
 ## One store, several devices
 
-A store can be a server's, and other stores can follow it. Then only the server deals with the mailboxes, and each device has a copy of everything but the text of letters and their files.
+A store can be a server's, and other stores can follow it. Then only the server deals with the mailboxes, and each device has a copy of everything but the files, which come when somebody opens them.
 
 **The server numbers what changes.** Every row that devices have too (`mirror.rs` lists them) has one entry in `changes`, with the number of its last change. Triggers write it, so no code can forget to. A device asks for what came after the number it knows and gets those rows as they are now. The first time it gets everything, in the order the app has use for it: the settings, what waits in the inbox, then the rest. Entries are never removed, so a device may stay away for as long as it likes. It starts over only when the server was put back from a backup.
 
 **A device runs the same commands.** What the user does there is done to the copy at once, by the code the server will run, and waits in a queue. Whenever the server tells something new, the device takes its own changes back, puts in the server's, and does again what is still in the queue. An order leaves the queue once the server's changes show it. The server has the last word, and what it refuses is taken back. An order has an id and is carried out once, however often it is handed over.
+
+**Three tasks keep a device in step,** and none waits for the others. One hears what is new, one hands over what was done here, and one fetches what letters say, the newest first. When the connection breaks they try again after a second, and then after longer and longer pauses, up to half a minute. The pauses are a little random, [so that devices do not all come back at once](https://websocket.org/guides/reconnection/) to a server that was away; [backon](https://docs.rs/backon) works them out. When the computer has slept or the user asks for new mail, everything starts anew with a new connection, because a dead one can go unnoticed for minutes. What keeps a device from its server is noted in the store with the time the server was last heard, so whoever shows the mail can say how old it is.
+
+**The command works on a linked computer** whether the app is open or not. It catches up with the server first, within five seconds. What the user does is handed over before the command ends, or later if the server is out of reach. What an agent wants changed is left to the server, which knows what the agent may do, so without the server agents can only read.
 
 This is the model [Replicache describes](https://doc.replicache.dev/concepts/how-it-works), and the taking back is what SQLite's documentation [proposes for undo](https://www.sqlite.org/undoredo.html). The engines there are to do it for us did not fit in December 2026: PowerSync, Electric and Zero sit on Postgres, Turso Sync is in beta and lets the last push win, and Syncular's server is written in TypeScript. Lihua's has to be a file and a program that anyone can run at home, and the same engine has to work on a computer without any server.
 
@@ -66,7 +70,7 @@ This is the model [Replicache describes](https://doc.replicache.dev/concepts/how
 
 **People say what the server connects to,** so it could be used against others. It connects only to public addresses, and tries passwords for the same mailbox only so often.
 
-It speaks plain HTTP, and something in front of it has to do the encryption. What every server needs comes from axum, tower-http, governor and rmcp. Whoever runs one can read the mail on it, sealed passwords or not, because it has to get into the mailboxes by itself.
+It speaks plain HTTP, and something in front of it has to do the encryption: devices send nothing over an open line, except to a server on the same machine. A proxy there has to let 50 MB through at once for files, where nginx stops at 1 MB unless told otherwise. What every server needs comes from axum, tower-http, governor and rmcp. Whoever runs one can read the mail on it, sealed passwords or not, because it has to get into the mailboxes by itself.
 
 ## Mail as text
 

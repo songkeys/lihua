@@ -3,18 +3,22 @@
 use std::{env, io::IsTerminal};
 
 use lihua_core::{
-    Account, Draft, Error, Level, Message, Result, Store, Thread, sample,
-    store::{self, Actor, Command, ThreadRef, Whose},
+    Account, Draft, Error, Level, Message, Result, Store, Thread, now, sample,
+    store::{self, Actor, Command, Following, ThreadRef, Whose},
 };
 use lihua_server::Caller;
 use lihua_sync::Machine;
 use serde::de::DeserializeOwned;
+
+use crate::print;
 
 pub struct Session {
     pub store: Store,
     pub machine: Machine,
     pub actor: Actor,
     pub whose: Whose,
+    /// The last message there was before this command.
+    pub last: i64,
 }
 
 /// What agents set in the environment of the commands they run.
@@ -45,7 +49,7 @@ pub fn who(named: Option<String>) -> Actor {
 }
 
 impl Session {
-    pub fn open(actor: Actor, demo: bool) -> Result<Session> {
+    pub fn open(actor: Actor, demo: bool) -> lihua_sync::Result<Session> {
         let (whose, dir) = if demo {
             let chinese = ["LC_ALL", "LANG"].iter().any(|name| env::var(name).is_ok_and(|v| v.starts_with("zh")));
             (Whose::Sample, sample::open(chinese)?)
@@ -54,24 +58,56 @@ impl Session {
                 Error::Refused("there is no mail here yet; add an account in Lihua, or look around with --demo".into())
             })?
         };
-        Session::start(Session { store: Store::open(dir)?, machine: Machine::Own, actor, whose })
+        let store = Store::open(&dir)?;
+        let last = store.last_row()?;
+        lihua_sync::catch_up(&dir)?;
+        Session { store, machine: Machine::Own, actor, whose, last }.start()
     }
 
     /// For an agent that has come to the server this is.
-    pub fn of(Caller { agent, dir, machine }: Caller) -> Result<Session> {
-        Session::start(Session { store: Store::open(dir)?, machine, actor: Actor::Agent(agent), whose: Whose::Own })
+    pub fn of(Caller { agent, dir, machine }: Caller) -> lihua_sync::Result<Session> {
+        let store = Store::open(dir)?;
+        let last = store.last_row()?;
+        Session { store, machine, actor: Actor::Agent(agent), whose: Whose::Own, last }.start()
     }
 
-    fn start(mut self) -> Result<Session> {
-        if self.actor != Actor::User {
-            self.order::<()>(Command::Meet)?;
+    fn start(mut self) -> lihua_sync::Result<Session> {
+        const HOUR: i64 = 3_600_000;
+        if let Some(name) = self.actor.agent() {
+            match self.store.following()? {
+                None => self.order::<()>(Command::Meet)?,
+                // A server far away hears of an agent by what it does, and of
+                // one that only reads now and then.
+                Some(Following { trouble, .. }) => {
+                    let lately = self.store.met(name)?.is_some_and(|at| now() - at < HOUR);
+                    if trouble.is_none() && !lately {
+                        let _ = self.order::<()>(Command::Meet);
+                    }
+                }
+            }
         }
         Ok(self)
     }
 
     /// Has something done for whoever is asking.
-    pub fn order<T: DeserializeOwned>(&mut self, command: Command) -> Result<T> {
-        self.store.order(&self.actor, command)
+    pub fn order<T: DeserializeOwned>(&mut self, command: Command) -> lihua_sync::Result<T> {
+        lihua_sync::order(&mut self.store, &self.actor, command)
+    }
+
+    /// Whether it is up to this computer that letters go out.
+    pub fn sends(&self) -> Result<bool> {
+        Ok(matches!(self.machine, Machine::Own) && self.store.followed()?.is_none())
+    }
+
+    /// What to know about the mail here when the server it comes from is out of
+    /// reach.
+    pub fn note(&self) -> Result<Option<String>> {
+        let Some(Following { heard_at, trouble: Some(trouble), .. }) = self.store.following()? else {
+            return Ok(None);
+        };
+        let since = heard_at.map(|at| format!(" since {}", print::date(at))).unwrap_or_default();
+        let later = if self.store.queued()?.is_empty() { "" } else { " What was done here is handed over later." };
+        Ok(Some(format!("The mail here is not up to date{since}: {}.{later}", trouble.text)))
     }
 
     /// The accounts this command can see.

@@ -103,9 +103,14 @@ impl Store {
     /// Does what `actor` asks for, and gives what the command answers. Of one
     /// that cannot be done nothing stays.
     pub fn order<T: DeserializeOwned>(&mut self, actor: &Actor, command: Command) -> Result<T> {
-        let (by, follows) = (By::now(actor), self.follows);
+        self.order_as(&By::now(actor), command)
+    }
+
+    /// The same under an id that is known beforehand.
+    pub fn order_as<T: DeserializeOwned>(&mut self, by: &By, command: Command) -> Result<T> {
+        let follows = self.follows;
         let answer =
-            self.write(|tx| if follows { device::preview(tx, &by, &command) } else { carry_out(tx, &by, &command) })?;
+            self.write(|tx| if follows { device::preview(tx, by, &command) } else { carry_out(tx, by, &command) })?;
         if matches!(command, Command::RemoveAccount { .. }) {
             // What stays for now goes when the engine starts the next time.
             let _ = self.clear_files();

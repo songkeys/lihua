@@ -129,7 +129,9 @@ named! {
 
 named! {
     /// How much of a message is on this machine, beside the facts about it.
+    #[derive(Default)]
     Held {
+        #[default]
         Nothing = "nothing",
         /// The rest of a long one was not fetched yet.
         Beginning = "beginning",
@@ -229,8 +231,8 @@ pub struct Server {
     pub keeps_sent: bool,
 }
 
-/// What went wrong with a mail server, for the app to say in the user's
-/// language.
+/// What went wrong with a mail server or a Lihua server, for the app to say in
+/// the user's language.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Problem {
@@ -276,6 +278,14 @@ named! {
         Hidden = "hidden",
         /// Lihua stopped while the letter was being sent.
         Interrupted = "interrupted",
+        /// What answers there is no Lihua server.
+        NotLihua = "notLihua",
+        /// The Lihua server does not know this device any more.
+        SignedOut = "signedOut",
+        /// It takes new people only with an invitation.
+        Uninvited = "uninvited",
+        /// Somebody has tried too often to sign in to this mailbox.
+        TooOften = "tooOften",
         Other = "other",
     }
 }
@@ -306,6 +316,12 @@ pub enum Event {
     NotSent {
         draft_id: String,
         error: Problem,
+    },
+    /// The server did not do something that the user has done here, and it was
+    /// taken back. `id` is what it went by in the log.
+    Refused {
+        id: String,
+        why: String,
     },
 }
 

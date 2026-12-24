@@ -8,7 +8,7 @@ use lihua_core::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, json};
 
-use crate::{Machine, Result, block_on, imap::Imap, smtp::Smtp};
+use crate::{Machine, Result, block_on, follow::with_server, imap::Imap, order, protocol::Added, smtp::Smtp};
 
 /// What it takes to sign in to an account.
 #[derive(Deserialize, Serialize)]
@@ -32,8 +32,16 @@ pub fn check(server: &Server, password: &str, machine: &Machine) -> Result<(), P
 }
 
 /// Tries the password, and keeps the account when both servers take it. Gives
-/// its id.
+/// its id. Of a copy, the server does this.
 pub fn sign_in(store: &mut Store, machine: &Machine, new: &SignIn) -> Result<String, Problem> {
+    let there = with_server(store, async |follower| {
+        let Added { id, at } = follower.remote.errand("v1/accounts", new).await?;
+        follower.reach(at).await;
+        Ok(id)
+    });
+    if let Some(id) = there.map_err(|error| Problem::from(&error))? {
+        return Ok(id);
+    }
     check(&new.server, &new.password, machine)?;
     keep_account(store, machine, new).map_err(|error| Problem::from(&error))
 }
@@ -60,6 +68,8 @@ pub fn keep_account(store: &mut Store, machine: &Machine, new: &SignIn) -> Resul
 
 /// Forgets an account, its password and its mail.
 pub fn remove_account(store: &mut Store, machine: &Machine, id: &str) -> Result<()> {
-    machine.forget_password(&store.account(id)?)?;
-    Ok(store.order(&Actor::User, Command::RemoveAccount { id: id.to_owned() })?)
+    if store.followed()?.is_none() {
+        machine.forget_password(&store.account(id)?)?;
+    }
+    order(store, &Actor::User, Command::RemoveAccount { id: id.to_owned() })
 }
