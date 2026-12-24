@@ -174,6 +174,13 @@ impl Document {
             return self;
         };
         let start = self.introduced(start);
+        for at in start..self.blocks.len() {
+            match introduction(&self.blocks[at..]) {
+                Some(0) => self.blocks[at].shrink(),
+                _ if self.blocks[at] == Block::Rule => {}
+                _ => break,
+            }
+        }
         let quoted = start..self.blocks.len() - below;
         shrink_signature(&mut self.blocks, quoted.clone());
         if prefix != Some(Prefix::Forward)
@@ -299,8 +306,7 @@ fn last_quote(blocks: &[Block]) -> Option<(usize, usize)> {
 }
 
 /// At which line of the first of these blocks a program says whose words come
-/// next: between dashes, or above a quote with a time or an address, and a
-/// colon at the end.
+/// next: between dashes, or above a quote.
 fn introduction(blocks: &[Block]) -> Option<usize> {
     let text = match blocks.first()? {
         Block::Paragraph(line) => plain(line),
@@ -309,12 +315,15 @@ fn introduction(blocks: &[Block]) -> Option<usize> {
     };
     let lines: Vec<&str> = text.trim_end().lines().collect();
     let last = lines.len().checked_sub(1)?;
-    if let Some(line) = [0, last].into_iter().find(|line| lines[*line].starts_with("---")) {
-        return Some(line);
-    }
-    if !matches!(blocks.get(1), Some(Block::Quote(_))) || !lines[last].ends_with([':', '：']) {
-        return None;
-    }
+    let dashes = [0, last].into_iter().find(|line| lines[*line].starts_with("---"));
+    dashes.or_else(|| matches!(blocks.get(1), Some(Block::Quote(_))).then(|| attribution(&text))?)
+}
+
+/// At which line of a text it ends in saying whose words come next, as programs
+/// say it: with a time or an address, and a colon.
+fn attribution(text: &str) -> Option<usize> {
+    let lines: Vec<&str> = text.trim_end().lines().collect();
+    let last = lines.len().checked_sub(1).filter(|last| lines[*last].ends_with([':', '：']))?;
     // Plain text may break it into two lines.
     let says =
         |line: &usize| lines[*line].contains('@') || lines[*line].chars().filter(char::is_ascii_digit).count() >= 4;
@@ -559,6 +568,18 @@ impl Reader {
         matches!(self.quoted, Some((_, OPEN)))
     }
 
+    /// An iPhone puts what it says about a quote in one of its own, above it.
+    fn lift_introduction(&mut self) {
+        let Some(at) = self.blocks.len().checked_sub(2) else { return };
+        let Block::Quote(above) = &mut self.blocks[at] else { return };
+        let [Block::Paragraph(line)] = &above[..] else { return };
+        let text = plain(line);
+        if attribution(&text) == Some(0) || text.lines().filter_map(field).count() >= 3 {
+            let line = above.remove(0);
+            self.blocks[at] = line;
+        }
+    }
+
     /// Notes that these blocks are quoted. Some programs mark the line above a
     /// quote, or parts of it, on their own, so it goes on from the last ones.
     fn quote(&mut self, start: usize, end: usize) {
@@ -646,6 +667,7 @@ impl Reader {
                 let blocks = self.inset(node);
                 if !blocks.is_empty() {
                     self.blocks.push(Block::Quote(blocks));
+                    self.lift_introduction();
                 }
             }
             "pre" => {
@@ -1630,6 +1652,25 @@ mod tests {
         let head = "<p>From: Mei<br>To: Hua<br>Subject: Lunch</p>";
         let forward = Document::from_html(&format!("See below.<div id=Signature>Hua</div>{head}<p>Where?</p>"));
         assert!(forward.fold("Fwd: Lunch").html().ends_with("Subject: Lunch</font></p></aside><p>Where?</p>"));
+    }
+
+    #[test]
+    fn what_programs_say_about_a_quote_is_small_print() {
+        let small = |text| format!("<aside><p><font color=\"gray\">{text}</font></p></aside>");
+        let quote = |text| format!("<blockquote type=cite>{text}</blockquote>");
+        let on = "On 21 Dec 2026, Mei wrote:";
+        let quoted = small(on) + "<blockquote><p>Where?</p></blockquote>";
+
+        let iphone = Document::from_html(&format!("At Tom's.{}{}", quote(on), quote("Where?"))).fold("Re: Lunch");
+        assert_eq!(iphone.history_html(), quoted);
+        let answered =
+            Document::from_html(&format!("Yes.<div>{on}</div>{}At Tom's.", quote("Where?"))).fold("Re: Lunch");
+        assert_eq!(answered.html(), format!("<p>Yes.</p>{quoted}<p>At Tom's.</p>"));
+
+        let head = "<p>--- Forwarded ---</p>From: Mei<br>To: Hua<br>Subject: Lunch<p>Where?</p>";
+        let forward = Document::from_html(head).fold("Fwd: Lunch").html();
+        let lines = "From: Mei</font><br><font color=\"gray\">To: Hua</font><br><font color=\"gray\">Subject: Lunch";
+        assert_eq!(forward, small("--- Forwarded ---") + &small(lines) + "<p>Where?</p>");
     }
 
     #[test]
