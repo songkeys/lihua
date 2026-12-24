@@ -88,13 +88,13 @@ said.block: { en: "%{name} is blocked", zh: "不再收 %{name} 的信" }
 said.copied: { en: "Copied %{code}", zh: "已复制 %{code}" }
 said.unsubscribed: { en: "%{name} will stop writing", zh: "已退订 %{name}" }
 said.sending: { en: Sending…, zh: 正在发出… }
-said.scheduled: { en: "Leaves %{time}", zh: "%{time}发出" }
+said.scheduled: { en: "Leaves %{time}", zh: "%{time} 发出" }
 said.discarded: { en: Letter discarded, zh: 已丢弃这封信 }
 said.declined: { en: "Sent back to %{agent}", zh: "已退回给 %{agent}" }
 
 later.title: { en: Bring it back, zh: 什么时候再看 }
 later.send: { en: Send it, zh: 什么时候发出 }
-later.back: { en: "back %{time}", zh: "%{time}回来" }
+later.back: { en: "back %{time}", zh: "%{time} 回来" }
 later.today: { en: Later today, zh: 晚些时候 }
 later.evening: { en: This evening, zh: 今晚 }
 later.tomorrow: { en: Tomorrow, zh: 明天 }
@@ -103,6 +103,7 @@ later.week: { en: Next week, zh: 下周 }
 
 desk.unread: { en: "%{count} unread", zh: "%{count} 封未读" }
 desk.left: { en: "%{count} to deal with", zh: "还有 %{count} 封没处理" }
+desk.back: { en: "The next one comes back %{time}", zh: "下一封%{time} 回来" }
 desk.strangers: { en: "%{count} wrote for the first time", zh: "%{count} 位第一次来信" }
 desk.agents: { en: "Agents handled %{count} letters today", zh: "Agent 今天经手 %{count} 封信" }
 desk.drafts: { en: "%{count} not sent yet", zh: "%{count} 封还没寄出" }
@@ -135,7 +136,7 @@ file.reveal: { en: Show in Finder, zh: 在访达中显示 }
 
 reply.to: { en: "Reply to %{name}", zh: "回复 %{name}" }
 compose.from: { en: From, zh: 发件地址 }
-compose.to: { en: To, zh: 收件人 }
+compose.to: { en: To, zh: 发给 }
 compose.cc: { en: Cc, zh: 抄送 }
 compose.bcc: { en: Bcc, zh: 密送 }
 compose.copies: { en: Cc/Bcc, zh: 抄送/密送 }
@@ -186,7 +187,7 @@ menu.help: { en: Help, zh: 帮助 }
 menu.close: { en: Close Window, zh: 关闭窗口 }
 menu.source: { en: Lihua on GitHub, zh: Lihua 的 GitHub }
 
-later.placeholder: { en: "Or type a time: friday 15:00, 3d", zh: 也可以输入时间：明天下午三点、3天后 }
+later.placeholder: { en: "Type a time: friday 3pm, 3d", zh: 输入时间：明天下午三点、3天后 }
 later.unknown: { en: Not a time I can read, zh: 看不懂这个时间 }
 
 palette.placeholder: { en: Do something or find a letter, zh: 输入命令，或找一封信 }
@@ -261,7 +262,7 @@ level.send: { en: Send as well, zh: 可以直接发送 }
 level.off.note: { en: They cannot open your mail, zh: 完全不能访问邮件 }
 level.read.note: { en: They can read and search, zh: 能看、能搜，不能改动 }
 level.triage.note: { en: "They can also file mail, which you can undo, and unsubscribe from lists", zh: 还能处理、推迟邮件（都可以撤销），以及退订 }
-level.draft.note: { en: They can also write letters. None leaves without your word, zh: 还能起草信件，但不经你点头不会寄出 }
+level.draft.note: { en: They can also write letters. Only you can send them, zh: 还能起草信件，但不经你点头不会寄出 }
 level.send.note: { en: They can also send to people you have written to before, zh: 还能直接给你写过信的人发信 }
 
 agents.on: { en: Let agents work with this mail, zh: 允许 Agent 使用这个邮箱 }
@@ -292,8 +293,9 @@ account.aliases.note: { en: "Write from them as well, if your mail service allow
 account.aliases.each: { en: One on each line, zh: 每行一个 }
 account.color: { en: Color, zh: 颜色 }
 account.signature: { en: Signature, zh: 签名 }
-account.agents: { en: Agents may, zh: Agent 权限上限 }
-account.agents.note: { en: "At most this, for this account", zh: 对这个账户，最多到这一步 }
+account.agents: { en: Limit for agents, zh: Agent 权限上限 }
+account.agents.note: { en: The most they may do with this account, zh: 对这个账户，最多到这一步 }
+account.agents.none: { en: No extra limit, zh: 不另设限制 }
 
 signin.title: { en: Add an account, zh: 添加账户 }
 signin.again: { en: Sign in again, zh: 重新登录 }

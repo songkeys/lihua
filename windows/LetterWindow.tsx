@@ -46,7 +46,7 @@ function Paper(props: { letter: Letter }) {
   keymap.bind("mod+shift+c", () => copies.set(true), { when: "always", overFocused: true });
   return (
     <View class="flex-1 bg-background" onFileDrop={(e) => void attachDropped(letter.files, e)}>
-      <View class="h-11 shrink-0 flex-row items-center justify-end pr-2.5 pl-24" desktop={{ windowDrag: true }}>
+      <View class="h-11 shrink-0 flex-row items-center justify-end pr-[18px] pl-24" desktop={{ windowDrag: true }}>
         <From letter={letter} among={accounts()} />
       </View>
       <View class="shrink-0 px-6">
@@ -90,7 +90,7 @@ function Paper(props: { letter: Letter }) {
         {/* The rest of the page is the letter's too. */}
         <View class="min-h-10 flex-1 cursor-text" focusable={false} onPress={() => letter.editor.focus()} />
       </Scroll>
-      <View class="shrink-0 border-t border-border px-3">
+      <View class="shrink-0 border-t border-border pr-2 pl-3.5">
         <LetterFiles files={letter.files} />
         <LetterActions letter={letter} asking={asking} />
       </View>

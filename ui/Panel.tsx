@@ -6,7 +6,15 @@ import type { IconName } from "./icons";
 import { Key } from "./Key";
 
 /** One line of a panel: a command, a time, a letter. */
-export type Choice = Omit<CommandItem, "label"> & { label: string; icon?: IconName; hint?: string; run: () => void };
+export type Choice = Omit<CommandItem, "label"> & {
+  label: string;
+  icon?: IconName;
+  /** What more there is to say, after the label. */
+  hint?: string;
+  /** What it comes to, at the end of the line. */
+  aside?: string;
+  run: () => void;
+};
 
 /** A panel that floats over the window, for one thing at a time. */
 export function Panel(props: {
@@ -64,7 +72,8 @@ export function Chooser(props: {
       }
       searchBarClass="border-b border-border px-[18px]"
       searchClass={`${props.title ? "h-10" : "h-[52px]"} text-[16px] text-foreground placeholder:text-faint`}
-      listClass="max-h-[346px] p-2"
+      // With its headings, that ends between two rows.
+      listClass="max-h-[368px] p-2"
       groupClass="px-2.5 pt-2.5 pb-1 text-xs font-medium text-faint"
       separatorClass="h-1"
       itemClass="h-9 rounded-[9px] px-2.5 focus:bg-selected active:bg-press disabled:opacity-40"
@@ -78,6 +87,9 @@ export function Chooser(props: {
             </If>
             <Text class="min-w-0 shrink truncate text-sm text-foreground">{entry.label}</Text>
             <Text class="min-w-0 flex-1 truncate text-sm text-faint">{choice?.hint ?? ""}</Text>
+            <If when={choice?.aside}>
+              <Text class="text-sm text-faint">{choice!.aside!}</Text>
+            </If>
             <If when={entry.checked}>
               <Icon name="check" class="tint-primary" />
             </If>

@@ -250,7 +250,7 @@ function Bar(props: { open: Conversation }) {
     <View class="h-[52px] shrink-0 flex-row items-center gap-1 px-3" desktop={{ windowDrag: true }}>
       <View class="flex-1" />
       <IconButton
-        icon={thread().pinned ? "pin-off" : "pin"}
+        icon="pin"
         label={t(thread().pinned ? "act.unpin" : "act.pin")}
         shortcut="p"
         on={thread().pinned}

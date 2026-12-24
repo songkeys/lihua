@@ -1,7 +1,6 @@
 // The app's icons: Lucide, drawn a little lighter.
 import arrowUp from "../assets/icons/arrow-up.svg";
 import ban from "../assets/icons/ban.svg";
-import bell from "../assets/icons/bell.svg";
 import bellOff from "../assets/icons/bell-off.svg";
 import bold from "../assets/icons/bold.svg";
 import bot from "../assets/icons/bot.svg";
@@ -19,7 +18,6 @@ import copy from "../assets/icons/copy.svg";
 import download from "../assets/icons/download.svg";
 import ellipsis from "../assets/icons/ellipsis.svg";
 import externalLink from "../assets/icons/external-link.svg";
-import eye from "../assets/icons/eye.svg";
 import file from "../assets/icons/file.svg";
 import fileArchive from "../assets/icons/file-archive.svg";
 import filePen from "../assets/icons/file-pen.svg";
@@ -31,7 +29,6 @@ import inbox from "../assets/icons/inbox.svg";
 import infinity from "../assets/icons/infinity.svg";
 import italic from "../assets/icons/italic.svg";
 import keyboard from "../assets/icons/keyboard.svg";
-import layers from "../assets/icons/layers.svg";
 import link from "../assets/icons/link.svg";
 import list from "../assets/icons/list.svg";
 import listOrdered from "../assets/icons/list-ordered.svg";
@@ -41,9 +38,7 @@ import moon from "../assets/icons/moon.svg";
 import newspaper from "../assets/icons/newspaper.svg";
 import octagonAlert from "../assets/icons/octagon-alert.svg";
 import paperclip from "../assets/icons/paperclip.svg";
-import pencil from "../assets/icons/pencil.svg";
 import pin from "../assets/icons/pin.svg";
-import pinOff from "../assets/icons/pin-off.svg";
 import plus from "../assets/icons/plus.svg";
 import reply from "../assets/icons/reply.svg";
 import replyAll from "../assets/icons/reply-all.svg";
@@ -53,10 +48,7 @@ import settings from "../assets/icons/settings.svg";
 import sofa from "../assets/icons/sofa.svg";
 import squarePen from "../assets/icons/square-pen.svg";
 import strikethrough from "../assets/icons/strikethrough.svg";
-import sun from "../assets/icons/sun.svg";
 import sunrise from "../assets/icons/sunrise.svg";
-import sunset from "../assets/icons/sunset.svg";
-import terminal from "../assets/icons/terminal.svg";
 import textQuote from "../assets/icons/text-quote.svg";
 import trash2 from "../assets/icons/trash-2.svg";
 import undo2 from "../assets/icons/undo-2.svg";
@@ -66,7 +58,6 @@ import x from "../assets/icons/x.svg";
 export const icons = {
   "arrow-up": arrowUp,
   ban,
-  bell,
   "bell-off": bellOff,
   bold,
   bot,
@@ -84,7 +75,6 @@ export const icons = {
   download,
   ellipsis,
   "external-link": externalLink,
-  eye,
   file,
   "file-archive": fileArchive,
   "file-pen": filePen,
@@ -96,7 +86,6 @@ export const icons = {
   infinity,
   italic,
   keyboard,
-  layers,
   link,
   list,
   "list-ordered": listOrdered,
@@ -106,9 +95,7 @@ export const icons = {
   newspaper,
   "octagon-alert": octagonAlert,
   paperclip,
-  pencil,
   pin,
-  "pin-off": pinOff,
   plus,
   reply,
   "reply-all": replyAll,
@@ -118,10 +105,7 @@ export const icons = {
   sofa,
   "square-pen": squarePen,
   strikethrough,
-  sun,
   sunrise,
-  sunset,
-  terminal,
   "text-quote": textQuote,
   "trash-2": trash2,
   "undo-2": undo2,

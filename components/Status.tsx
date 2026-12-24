@@ -44,7 +44,7 @@ export function Status() {
     >
       <Card>
         <Text class="text-xs text-muted-foreground">{t("status.sample")}</Text>
-        <Button small label={t("account.add…")} onPress={() => signingIn.set({ account: null })} class="self-start" />
+        <Button small label={t("account.add…")} onPress={() => signingIn.set({ account: null })} class={onGlass} />
       </Card>
     </If>
   );
@@ -67,18 +67,21 @@ function Trouble(props: { account: Account }) {
       <Text class="line-clamp-6 text-xs text-muted-foreground">{trouble(problem())}</Text>
       <If
         when={signIn.includes(problem().kind)}
-        else={<Button small label={t("status.again")} onPress={() => engine.refresh()} class="self-start" />}
+        else={<Button small label={t("status.again")} onPress={() => engine.refresh()} class={onGlass} />}
       >
         <Button
           small
           label={t("signin.again…")}
           onPress={() => signingIn.set({ account: props.account })}
-          class="self-start"
+          class={onGlass}
         />
       </If>
     </Card>
   );
 }
+
+/** In the dark a button stands out from the glass by being lighter, not darker. */
+const onGlass = "self-start dark:bg-glass-selected dark:hover:bg-selected";
 
 const Card = (props: { children: JSX.Element }) => (
   <View class="mb-2 gap-2 rounded-[10px] border border-border bg-glass-hover px-3 py-2.5">{props.children}</View>

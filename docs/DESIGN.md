@@ -4,13 +4,13 @@ Lihua should feel like a tidy desk with letters on it: warm paper, blue-black in
 
 ## What decides the rest
 
-**People first.** A letter from a person gets a stamp, three lines and the top of the list. Mail from machines gets one line each, folded into one row at the bottom. Only letters from people count as unread or show on the Dock.
+**People first.** A letter from a person gets a stamp, three lines and the top of the list. Mail from machines gets one line each, folded into one row at the bottom. Only letters from people carry the unread dot, are counted, or show on the Dock.
 
 **A letter is somewhere, not something.** Inbox, Later or Done. There are no folders to file into and no labels to keep tidy, so there is one question per letter: am I finished with it?
 
 **Undo, don't ask.** Everything that can be taken back happens at once and offers the way back for a few seconds. A dialog is only for what cannot be undone, such as removing an account.
 
-**Agents are colleagues.** Whatever an agent did is amber, carries its name and its reason, and has an undo next to it. A draft waits as a letter would, on the page it belongs to, not in a chat. If it is further down than the page shows, the bottom of the page leads to it, and so do the keys that would send it: nobody should say yes to what they have not seen.
+**Agents are colleagues.** Whatever an agent did is marked in amber, carries its name and its reason, and has an undo next to it. A draft waits as a letter would, on the page it belongs to, not in a chat. If it is further down than the page shows, the bottom of the page leads to it, and so do the keys that would send it: nobody should say yes to what they have not seen.
 
 **Say it once, quietly.** An empty page is one sentence. Nothing pulses, nothing congratulates, nothing sells.
 
@@ -20,7 +20,7 @@ The tokens are in [`theme.json`](../theme.json), each with a light and a dark va
 
 | Colour | Token | Means |
 | --- | --- | --- |
-| Ink, blue-black | `primary` | what is new, links, and the one main action of a surface |
+| Ink, blue-black | `primary` | what is new, links, what is switched on, and the one main action of a surface |
 | Green | `done` | dealt with |
 | Amber | `agent` | an agent did or wrote this |
 | Red | `destructive` | something failed, or will be gone |
@@ -43,7 +43,7 @@ A letter that is on its way stands in its conversation from the moment it is sen
 
 ## Stamps and postmarks
 
-A person's letter carries a perforated stamp with their initial. A machine's mail carries a plain round mark, as printed post does. When a letter is done its stamp is cancelled with two wavy lines, and the letter gets a round green postmark with the day. The app's icon is the envelope itself: two ears, tabby stripes, and a wax seal for a nose.
+A person's letter carries a perforated stamp with their initial. A machine's mail carries a plain round mark, as printed post does. When a letter is done its stamp is cancelled with two wavy lines, and the letter gets a round green postmark with the day. The app's icon is the envelope itself: two ears, tabby stripes, and a wax seal for a nose. It is also the watermark of a page that has nothing to say.
 
 ## Motion
 

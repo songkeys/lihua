@@ -57,7 +57,9 @@ export function Button(props: {
       </If>
       <Text class={`${props.small ? "text-xs" : "text-sm"} font-medium ${label[kind()]}`}>{props.label}</Text>
       <If when={props.shortcut}>
-        <Text class={`text-xs ${label[kind()]} opacity-55`}>{keys(props.shortcut!)}</Text>
+        <Text class={`text-xs ${label[kind()]} ${kind() === "primary" ? "opacity-75" : "opacity-55"}`}>
+          {keys(props.shortcut!)}
+        </Text>
       </If>
     </Base>
   );

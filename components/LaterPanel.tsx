@@ -2,13 +2,16 @@ import { type Signal, signal } from "nsh";
 import { t } from "nsh/i18n";
 import { type Asking, choices } from "../src/later";
 import { engine } from "../src/native";
-import { moment } from "../src/text";
+import { clock, moment } from "../src/text";
 import { type Choice, Chooser, Panel } from "../ui/Panel";
 import type { IconName } from "../ui/icons";
 
+/** Times whose names say which day they are on. */
+const near = ["today", "evening", "tomorrow"];
+
 const icons: Record<string, IconName> = {
   today: "clock",
-  evening: "sunset",
+  evening: "moon",
   tomorrow: "sunrise",
   weekend: "sofa",
   week: "calendar",
@@ -19,7 +22,7 @@ export function LaterPanel(props: { asking: Signal<Asking | null> }) {
   const { asking } = props;
   const close = () => asking.set(null);
   return (
-    <Panel open={asking() !== null} label={asking()?.title ?? ""} onClose={close} class="w-[440px]">
+    <Panel open={asking() !== null} label={asking()?.title ?? ""} onClose={close} class="w-[400px]">
       <If when={asking()}>{(ask) => <Times ask={ask()} onClose={close} />}</If>
     </Panel>
   );
@@ -42,7 +45,7 @@ function Times(props: { ask: Asking; onClose: () => void }) {
       id,
       label,
       icon: icons[id],
-      hint: moment(at),
+      aside: near.includes(id) ? clock(at) : moment(at),
       run: () => done(at),
     })),
     ...(someday ? [{ id: "someday", label: t("time.someday"), icon: "infinity" as const, run: () => done(null) }] : []),

@@ -80,8 +80,14 @@ export function ThreadList() {
         </List>
         <If when={waiting()}>
           {(fold) => (
-            <View class="absolute inset-x-0 bottom-0 border-t border-border bg-list px-2 py-1">
-              <FoldRow threads={fold().threads} onPress={() => (machinesOpen() ? showMachines() : toggleMachines())} />
+            <View class="absolute inset-x-0 bottom-0">
+              <View class="pointer-events-none h-6 bg-linear-to-t from-list to-list/0" />
+              <View class="border-t border-border bg-list px-2 py-1">
+                <FoldRow
+                  threads={fold().threads}
+                  onPress={() => (machinesOpen() ? showMachines() : toggleMachines())}
+                />
+              </View>
             </View>
           )}
         </If>

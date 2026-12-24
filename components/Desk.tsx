@@ -2,7 +2,7 @@ import { Image, Text, View } from "nsh";
 import { t } from "nsh/i18n";
 import lihua from "../assets/lihua.svg";
 import { activity, counts, page, query, rows, sweep, unfinished } from "../src/mail";
-import { daysAgo } from "../src/text";
+import { daysAgo, moment } from "../src/text";
 import { Button } from "../ui/Button";
 import { Key } from "../ui/Key";
 
@@ -17,11 +17,14 @@ const handled = () =>
       .map((item) => item.threadId),
   ).size;
 
+/** When the first of the letters put off comes back, unless all are kept for someday. */
+const back = () => rows().flatMap((row) => ("thread" in row ? [row.thread.laterUntil] : []))[0];
+
 /** The reader with nothing open: what is left to do and the keys that do it, or nobody's hurry at all. */
 export function Desk() {
   const clear = () => page() === "inbox" && query() === null && rows().length === 0;
-  // Letters being written and what agents did are not worked through one by one.
-  const worked = () => rows().length > 0 && page() !== "drafts" && page() !== "activity";
+  // Only what is still to be dealt with is worked through one by one.
+  const worked = () => rows().length > 0 && ["inbox", "later", "screener"].includes(page());
   const left = () => {
     if (query() !== null) return "";
     const say = (key: "strangers" | "agents" | "drafts" | "unread" | "left", count: number) =>
@@ -35,6 +38,8 @@ export function Desk() {
         return say("drafts", unfinished().length);
       case "inbox":
         return say("unread", counts().unread) || say("left", counts().inbox);
+      case "later":
+        return back() ? t("desk.back", { time: moment(back()!, true) }) : "";
       default:
         return "";
     }
@@ -65,6 +70,10 @@ export function Desk() {
                 </If>
                 <Hint keys="mod+k" label={t("palette")} />
               </View>
+            </If>
+            {/* Good paper has a watermark. */}
+            <If when={!left() && !worked()}>
+              <Image src={lihua} class="h-[93px] w-[96px] opacity-[0.07] grayscale" accessibilityElementsHidden />
             </If>
             <If when={page() === "inbox" && query() === null && counts().old >= BACKLOG}>
               <View class="mt-10 max-w-[340px] items-center gap-1">

@@ -35,7 +35,7 @@ export function SettingsWindow() {
       onOpenChange={(e) => settingsOpen.set(e.open)}
       title={t("settings")}
       titleBar={{ style: "hidden", height: 52, controlsOffset: { x: 20, y: 19 } }}
-      defaultSize={{ width: 760, height: 560 }}
+      defaultSize={{ width: 760, height: 640 }}
       minSize={{ width: 680, height: 440 }}
       backdrop="sidebar"
     >
@@ -64,7 +64,7 @@ export function SettingsWindow() {
             <View class="h-[52px] shrink-0 justify-center px-7" desktop={{ windowDrag: true }}>
               <Text class="font-letter text-xl font-semibold text-foreground">{t(`settings.${section()}`)}</Text>
             </View>
-            <Scroll class="flex-1" contentClass="gap-6 px-7 pt-2 pb-8" fadingEdgeLength={{ start: 10 }}>
+            <Scroll class="flex-1" contentClass="gap-6 px-7 pt-2 pb-8" fadingEdgeLength={{ start: 10, end: 24 }}>
               {(() => {
                 switch (section()) {
                   case "general":
@@ -161,14 +161,14 @@ const levels = (): { value: Level; title: string }[] =>
 
 function Accounts() {
   return (
-    <>
+    <View class="gap-3">
       <Each of={accounts()} key={(account) => account.id}>
         {(account) => <AccountCard account={account()} />}
       </Each>
-      <View class="flex-row">
+      <View class="mt-1 flex-row">
         <Button icon="plus" label={t("account.add…")} onPress={() => signingIn.set({ account: null })} />
       </View>
-    </>
+    </View>
   );
 }
 
@@ -236,7 +236,8 @@ function AccountCard(props: { account: Account }) {
             <Select
               label={t("account.agents")}
               value={account().agentLevel}
-              options={levels()}
+              // Sending is as far as anything goes, so allowing it limits nothing.
+              options={[...levels().slice(0, -1), { value: "send", title: t("account.agents.none") }]}
               onChange={(agentLevel) => edit({ agentLevel })}
             />
           </Setting>

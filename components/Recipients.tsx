@@ -73,7 +73,7 @@ export function Recipients(props: { letter: Letter; field: Field; label: string;
         if (who) add(who);
       }}
     >
-      <Text class="w-12 shrink-0 self-start text-sm/[40px] text-faint">{props.label}</Text>
+      <Text class="w-7 shrink-0 self-start text-sm/[40px] text-faint">{props.label}</Text>
       <Popover
         class="flex-1"
         open={open()}

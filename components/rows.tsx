@@ -86,17 +86,14 @@ export function ThreadRow(props: { thread: Thread; at: string }) {
   return (
     <View
       role="button"
-      accessibilityLabel={`${senders(thread())}, ${thread().subject}`}
+      accessibilityLabel={`${thread().unread ? `${t("unread")}, ` : ""}${senders(thread())}, ${thread().subject}`}
       accessibilityState={{ selected: on() }}
       onPress={(e) => press(thread().id, e)}
       onContextMenu={() => void Menu.popup(threadItems(among(thread())))}
       class={`group flex-row gap-3 px-3 py-2.5 ${surface} ${on() ? "bg-selected hover:bg-selected" : ""}`}
     >
-      <If when={thread().unread}>
-        <View
-          class="absolute top-[27px] left-[3px] size-1.5 rounded-full bg-primary"
-          accessibilityLabel={t("unread")}
-        />
+      <If when={thread().unread && thread().kind === "person"}>
+        <View class="absolute top-[27px] left-[3px] size-1.5 rounded-full bg-primary" />
       </If>
       <If
         when={thread().kind === "person"}
@@ -140,7 +137,7 @@ export function ThreadRow(props: { thread: Thread; at: string }) {
         <If when={thread().note}>
           <View class="mt-1 flex-row items-center gap-1.5">
             <Icon name="bot" class="size-3 tint-agent" />
-            <Text class="truncate flex-1 text-xs text-agent">{thread().note!.text}</Text>
+            <Text class="truncate flex-1 text-xs text-muted-foreground">{thread().note!.text}</Text>
           </View>
         </If>
         <If when={page() === "screener"}>
@@ -170,9 +167,9 @@ export function FoldRow(props: { threads: Thread[]; onPress?: () => void }) {
       class={`group flex-row items-center gap-3 px-3 py-2 ${surface} ${on() ? "bg-selected hover:bg-selected" : ""}`}
     >
       <View class="w-8 flex-row justify-center">
-        <Mark name={names()[0]} class="size-5" />
+        <Mark name={names()[0]} class="size-[18px]" />
         <If when={names().length > 1}>
-          <Mark name={names()[1]} class="-ml-2 size-5" />
+          <Mark name={names()[1]} class="-ml-1 size-[18px]" />
         </If>
       </View>
       <View class="min-w-0 flex-1">
@@ -197,22 +194,18 @@ export function MachineRow(props: { thread: Thread; at: string }) {
   return (
     <View
       role="button"
-      accessibilityLabel={`${thread().senders[0]}, ${thread().subject}`}
+      accessibilityLabel={`${thread().unread ? `${t("unread")}, ` : ""}${thread().senders[0]}, ${thread().subject}`}
       accessibilityState={{ selected: on() }}
       onPress={(e) => press(thread().id, e)}
       onContextMenu={() => void Menu.popup(threadItems(among(thread())))}
       class={`group h-9 flex-row items-center gap-3 px-3 ${surface} ${on() ? "bg-selected hover:bg-selected" : ""}`}
     >
-      <If when={thread().unread}>
-        <View
-          class="absolute top-[15px] left-[3px] size-1.5 rounded-full bg-primary"
-          accessibilityLabel={t("unread")}
-        />
-      </If>
       <View class="w-8 items-center">
         <Mark name={thread().senders[0] || thread().address} />
       </View>
-      <Text class="truncate max-w-[140px] shrink-0 text-sm font-medium text-foreground">
+      <Text
+        class={`truncate max-w-[140px] shrink-0 text-sm ${thread().unread ? "font-medium text-foreground" : "text-muted-foreground"}`}
+      >
         {thread().senders[0] || thread().address}
       </Text>
       <Text class="truncate min-w-0 flex-1 text-sm text-faint">{thread().subject}</Text>
