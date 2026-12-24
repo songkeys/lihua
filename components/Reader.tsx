@@ -218,14 +218,16 @@ function Conversed(props: { open: Conversation }) {
             )}
           </Each>
         </View>
-        <Each of={leaving()} key={(draft) => draft.id}>
-          {(draft) => <DraftView draft={draft()} />}
+        <Each of={[...leaving(), ...waiting()]} key={(draft) => draft.id}>
+          {(draft) => (
+            // One that gets the user's word stays where it is and turns into the letter that leaves.
+            <View onLayout={(e) => draft().id === waiting()[0]?.id && start.set(e.bounds.origin.y)}>
+              <If when={draft().state === "waiting"} else={<DraftView draft={draft()} />}>
+                <DraftCard draft={draft()} />
+              </If>
+            </View>
+          )}
         </Each>
-        <View onLayout={(e) => start.set(e.bounds.origin.y)}>
-          <Each of={waiting()} key={(draft) => draft.id}>
-            {(draft) => <DraftCard draft={draft()} />}
-          </Each>
-        </View>
         <Trace activity={props.open.activity} />
       </Sheet>
       <If when={below()} else={<ReplyBar open={props.open} />}>

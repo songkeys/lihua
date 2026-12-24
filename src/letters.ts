@@ -21,6 +21,7 @@ import {
   attempt,
   conversation,
   drafts,
+  glide,
   load,
   offer,
   onHappened,
@@ -203,6 +204,7 @@ function throwAway(id: string, takeBack: () => void) {
     attempt(() => engine.discard(id));
   }, lasts);
   thrown.add(id);
+  glide();
   load();
   offer(
     t("said.discarded"),
@@ -270,6 +272,7 @@ export function post(draft: Draft, { at, done }: Sending = {}) {
     return complain(same ? (error as Error).message : t("said.changed"));
   }
   const filed = done ? put({ to: "done" }) : null;
+  glide();
   batch(() => {
     load();
     sought.set(id);
@@ -277,6 +280,7 @@ export function post(draft: Draft, { at, done }: Sending = {}) {
   const back = () => {
     const taken = engine.unsend(id);
     if (filed) engine.undo(filed);
+    glide();
     load();
     write(taken);
   };

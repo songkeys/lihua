@@ -11,9 +11,7 @@ export function Palette() {
   const close = () => paletteOpen.set(false);
   return (
     <Panel open={paletteOpen()} label={t("palette")} onClose={close}>
-      <If when={paletteOpen()}>
-        <Commands onClose={close} />
-      </If>
+      <Commands onClose={close} />
     </Panel>
   );
 }

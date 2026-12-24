@@ -28,9 +28,10 @@ const STILL = 140;
 /** … or if this many steps in a row got shorter, as they do when a push runs out by itself. */
 const ROLLING = 6;
 
-/** The one row that is being pushed, and how far. */
-const pushed = signal<{ id: string; to: "left" | "right"; armed: boolean } | null>(null, {
-  equals: (a, b) => a?.id === b?.id && a?.to === b?.to && a?.armed === b?.armed,
+/** The one row that is being pushed: which way, whether it would go, and whether it is on its way out. */
+type Push = { id: string; to: "left" | "right"; armed: boolean; gone?: boolean };
+const pushed = signal<Push | null>(null, {
+  equals: (a, b) => a?.id === b?.id && a?.to === b?.to && a?.armed === b?.armed && a?.gone === b?.gone,
 });
 const offset = createAnimatedValue(0);
 
@@ -62,12 +63,14 @@ function push(id: string, by: number, sides: Sides) {
 
 async function letGo(id: string, sides: Sides) {
   spent = true;
-  const side = Math.abs(at) < ARMED ? null : at < 0 ? sides.left! : sides.right;
+  const to = at < 0 ? "left" : "right";
+  const side = Math.abs(at) < ARMED ? null : sides[to]!;
   const rest = () => pushed()?.id === id && pushed.set(null);
   if (side && !side.asks) {
+    pushed.set({ id, to, armed: true, gone: true });
     await offset.timing(at < 0 ? -420 : 420, { duration: 160, easing: "easeOut" });
     side.run();
-    // The colour behind it stays until the other rows have closed the gap.
+    // It stays away until the other rows have closed the gap.
     setTimeout(rest, 240);
   } else {
     side?.run();
@@ -89,7 +92,7 @@ export function Swipe(props: { id: string; sides: Sides; children?: JSX.Element 
           const tone = () => tones[side().tone];
           return (
             <View
-              class={`absolute inset-0 justify-center rounded-[10px] px-[27px] transition-colors duration-120 ${push().to === "left" ? "items-end" : "items-start"} ${push().armed ? tone().armed : tone().bare}`}
+              class={`absolute inset-0 justify-center rounded-[10px] px-[27px] ${push().to === "left" ? "items-end" : "items-start"} ${push().armed ? tone().armed : tone().bare} ${push().gone ? "opacity-0 transition-opacity delay-80 duration-100" : "transition-colors duration-120"}`}
             >
               <View class={`transition-transform duration-120 ${push().armed ? "scale-110" : "scale-90"}`}>
                 <Icon name={side().icon} class={`size-[18px] ${push().armed ? "tint-background" : tone().icon}`} />

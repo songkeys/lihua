@@ -383,7 +383,7 @@ export { attempt };
 
 /** Takes back a logged change, or all of what one command did. */
 export function revert(id: string) {
-  settle();
+  glide();
   let restored: string | undefined;
   attempt(() => {
     const outcome = engine.undo(id);
@@ -393,8 +393,8 @@ export function revert(id: string) {
   if (restored && rows().some((row) => row.id === restored)) select(restored);
 }
 
-/** Rows glide to their new places in the update that follows. */
-const settle = () =>
+/** In the update that follows, what moves glides to its new place, and what comes or goes fades. */
+export const glide = () =>
   LayoutAnimation.configureNext({
     duration: 220,
     create: { type: "easeOut", property: "opacity" },
@@ -414,7 +414,7 @@ export function put(change: Change, them = inHand()) {
   const [{ id }] = them;
   const next = them.length > 1 ? null : id === selected() ? neighbour(id) : selected();
   let made: string | null = null;
-  settle();
+  glide();
   batch(() => {
     const work = () => {
       const outcome = engine.act(change, them);
@@ -454,14 +454,14 @@ export function toggleRead(them = inHand()) {
 export function sweep(what: "machines" | "old") {
   const count = counts()[what];
   if (!count) return;
-  settle();
+  glide();
   if (!attempt(() => engine.sweep(what, account()), t(`said.${what}`, { count }))) return;
   if (what === "machines") machinesOpen.set(false);
   if (page() === "inbox" && conversation()?.thread.place !== "inbox") select(null);
 }
 
 export const toggleMachines = () => {
-  settle();
+  glide();
   machinesOpen.update((open) => !open);
 };
 
@@ -471,7 +471,7 @@ function decide(change: "welcome" | "block", them = inHand()) {
   const addresses = [...new Set(them.map((thread) => thread.address))];
   const next = them.length > 1 ? null : neighbour(id);
   const made: string[] = [];
-  settle();
+  glide();
   const done = attempt(() => {
     for (const address of addresses) {
       const { batch } = engine[change](address);

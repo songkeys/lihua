@@ -56,6 +56,7 @@ Motion shows where something went. It is never there to be looked at, and it fol
 | Switches | 180 ms | the thumb slides, ease-out |
 | Pushing a row aside | the fingers' own | what lies behind it is pale until letting go would file it, then takes its full colour with a tick in the touchpad |
 | Filing a letter | 220 ms | its row fades in 140 ms, the others move up, the next letter fades in |
+| Sending a letter | 220 ms | where it was written fades, and the letter fades in where it now stands. A draft that gets the user's word turns into the letter in place |
 | Toasts | 240 ms | rise and fade |
 | Panels: the palette, Later | NSH's own | fade, the window behind them dims |
 
