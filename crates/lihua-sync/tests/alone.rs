@@ -14,7 +14,7 @@ use std::{
 };
 
 use lihua_core::{
-    DraftState, Level, Message, Place, Role, Server, Store, Verb, mime,
+    DraftFile, DraftState, Level, Message, Place, Role, Server, Store, Verb, mime,
     store::{Actor, Change},
 };
 use lihua_sync::{Engine, Event, Unsubscribed, flush, unsubscribe};
@@ -62,10 +62,35 @@ fn letters_come_back_and_go_out_without_a_server() {
     engine.poke();
     until("it is back in the inbox", || store.thread(&thread).unwrap().place == Place::Inbox);
 
-    let draft = send(&mut store, &account, "mei@pens.example", "Saturday", "Or Saturday?");
+    let draft = send(&mut store, &account, "mei@pens.example", "Saturday", "Or Saturday?", vec![]);
     engine.poke();
     until("it is sent", || store.draft(&draft).unwrap().state == DraftState::Sent);
     assert!(!dir.path().join("outbox").exists(), "there is no server to file it on");
+}
+
+#[test]
+#[cfg(unix)]
+fn a_letter_that_went_out_is_sent_even_if_it_cannot_be_filed() {
+    use std::{fs, os::unix::fs::PermissionsExt};
+    let dir = tempfile::tempdir().unwrap();
+    let (mut store, account, _) = mailbox(dir.path());
+    let (plan, files) = (dir.path().join("plan.txt"), dir.path().join("files"));
+    fs::write(&plan, "Tea at three").unwrap();
+    let attached = DraftFile { name: "plan.txt".into(), path: plan.display().to_string(), size: 0 };
+    let draft = send(&mut store, &account, "mei@pens.example", "Saturday", "Or Saturday?", vec![attached]);
+
+    // There is no room for the files of the message it becomes.
+    fs::set_permissions(&files, fs::Permissions::from_mode(0o500)).unwrap();
+    flush(dir.path()).unwrap();
+    let sent = store.draft(&draft).unwrap();
+    assert_eq!((sent.state, sent.error, sent.thread_id), (DraftState::Sent, None, None));
+    fs::set_permissions(&files, fs::Permissions::from_mode(0o700)).unwrap();
+    flush(dir.path()).unwrap();
+    flush(dir.path()).unwrap();
+    let sent = store.draft(&draft).unwrap();
+    let messages = store.messages(&sent.thread_id.unwrap()).unwrap();
+    assert_eq!((sent.state, messages.len(), messages[0].attachments.len()), (DraftState::Sent, 1, 1));
+    assert!(!store.files_of(&draft).exists());
 }
 
 #[test]

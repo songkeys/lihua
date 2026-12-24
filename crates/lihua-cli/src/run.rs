@@ -475,10 +475,13 @@ fn discard(session: &mut Session, id: &str) -> Result {
 
 pub fn send(session: &mut Session, id: &str, leaving: &Leaving) -> Result {
     let at = time(leaving.at.as_deref())?;
-    if session.actor == Actor::User && !sure(&print::draft(&session.store.draft(id)?, &session.accounts()?)) {
+    let draft = session.store.draft(id)?;
+    if session.actor == Actor::User && !sure(&print::draft(&draft, &session.accounts()?)) {
         return refuse("not sent");
     }
-    match session.store.send_draft(&session.actor, id, at, leaving.reason.as_deref())? {
+    // The yes is to what was shown.
+    let seen = Some(draft.updated_at);
+    match session.store.send_draft(&session.actor, id, seen, at, leaving.reason.as_deref())? {
         Sending::Waiting { why } => reply(
             format!("{id} waits for the user in Lihua, because {why}. `lihua status` tells you what they decide."),
             json!({ "id": id, "state": DraftState::Waiting, "why": why }),

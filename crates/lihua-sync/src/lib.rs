@@ -137,7 +137,7 @@ pub fn flush(dir: impl Into<PathBuf>) -> Result<bool> {
     let Some(_lock) = own(store.dir())? else { return Ok(false) };
     let shared = Shared::new(store, |_| {});
     block_on(async {
-        shared.store().recover_drafts()?;
+        outbox::recover(&shared)?;
         shared.store().wake(lihua_core::now())?;
         let accounts = shared.store().accounts()?;
         let visits = accounts.into_iter().map(|account| {
@@ -227,7 +227,7 @@ async fn run(shared: Rc<Shared>, mut calls: UnboundedReceiver<Call>) -> lihua_co
             return Ok(());
         }
     };
-    shared.store().recover_drafts()?;
+    outbox::recover(&shared)?;
 
     let mut work = Work::new(shared);
     loop {

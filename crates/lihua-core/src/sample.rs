@@ -623,6 +623,7 @@ impl Sample<'_> {
             &claude,
             &draft.id,
             None,
+            None,
             Some(if zh { "你让我把能答的都先答好" } else { "You asked me to answer what I can" }),
         )?;
 
@@ -634,6 +635,7 @@ impl Sample<'_> {
         self.store.send_draft(
             &codex,
             &draft.id,
+            None,
             None,
             Some(if zh { "赶得上他们这周的付款" } else { "In time for this week’s payments" }),
         )?;

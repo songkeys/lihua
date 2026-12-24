@@ -4,12 +4,12 @@ use rusqlite::{Connection, Row, params};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    Actor, Arrived, Store, activity::Batch, all, arrive, json, json_or_none, one, settings, threads::Recipients,
-    to_json,
+    Actor, Arrived, Store, activity::Batch, agents::check, all, arrive, json, json_or_none, one, settings,
+    threads::Recipients, to_json,
 };
 use crate::{
     Account, Draft, DraftFile, DraftKind, DraftState, Error, Level, Message, Person, Problem, ProblemKind, Result,
-    Role, Verb, ids, mime,
+    Role, Verb, ids, mime::Incoming,
 };
 
 /// How long a letter waits before it looks for a connection again.
@@ -145,7 +145,11 @@ fn step(db: &Connection, id: &str, from: &[DraftState], to: DraftState) -> Resul
     if !from.contains(&draft.state) {
         return Err(Error::Refused(format!("this draft is {} and cannot be changed that way", draft.state)));
     }
-    db.execute("UPDATE drafts SET state = ?2, updated_at = ?3 WHERE id = ?1", params![id, to, crate::now()])?;
+    // Never the same time twice: it tells one version of a draft from another.
+    db.execute(
+        "UPDATE drafts SET state = ?2, updated_at = max(updated_at + 1, ?3) WHERE id = ?1",
+        params![id, to, crate::now()],
+    )?;
     find(db, id)
 }
 
@@ -201,7 +205,8 @@ impl Store {
             tx.execute(
                 "INSERT INTO drafts (id, account_id, kind, thread_id, message_id, recipients, subject, body, files, state, agent, updated_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'editing', ?10, ?11)
-                 ON CONFLICT DO UPDATE SET account_id = ?2, recipients = ?6, subject = ?7, body = ?8, files = ?9, updated_at = ?11,
+                 ON CONFLICT DO UPDATE SET account_id = ?2, recipients = ?6, subject = ?7, body = ?8, files = ?9,
+                   updated_at = max(updated_at + 1, ?11),
                    state = CASE state WHEN 'waiting' THEN 'waiting' ELSE 'editing' END, error = NULL",
                 params![
                     id,
@@ -248,21 +253,37 @@ impl Store {
     /// take it back. An agent's draft goes to the user for approval, unless
     /// the agent may send by itself and the user has written to everyone it
     /// goes to before.
-    pub fn send_draft(&mut self, actor: &Actor, id: &str, at: Option<i64>, reason: Option<&str>) -> Result<Sending> {
-        let draft = self.draft(id)?;
-        self.check(actor, Level::Draft, Some(&draft.account_id))?;
-        owned(actor, &draft)?;
-        let recipients: Vec<&Person> = draft.to.iter().chain(&draft.cc).chain(&draft.bcc).collect();
-        if recipients.is_empty() {
-            return Err(Error::Refused("this draft goes to nobody yet".into()));
-        }
-        if draft.body.trim().is_empty() && draft.files.is_empty() && draft.kind != DraftKind::Forward {
-            return Err(Error::Refused("this draft is empty".into()));
-        }
-        if let Some(file) = draft.files.iter().find(|f| !Path::new(&f.path).is_file()) {
-            return Err(Error::Refused(format!("the file {} is gone", file.path)));
-        }
+    ///
+    /// `seen` is the `updated_at` of the draft someone looked at before they
+    /// said yes to it. If it says something else by now, it is not sent.
+    pub fn send_draft(
+        &mut self,
+        actor: &Actor,
+        id: &str,
+        seen: Option<i64>,
+        at: Option<i64>,
+        reason: Option<&str>,
+    ) -> Result<Sending> {
         self.write(|tx| {
+            let draft = find(tx, id)?;
+            check(tx, actor, Level::Draft, Some(&draft.account_id))?;
+            owned(actor, &draft)?;
+            if seen.is_some_and(|seen| seen != draft.updated_at) {
+                return Err(Error::Refused("this letter has changed since you looked at it".into()));
+            }
+            if draft.state == DraftState::Unsure && *actor != Actor::User {
+                return Err(Error::Refused("this letter may have gone out; only the user can send it again".into()));
+            }
+            let recipients: Vec<&Person> = draft.to.iter().chain(&draft.cc).chain(&draft.bcc).collect();
+            if recipients.is_empty() {
+                return Err(Error::Refused("this draft goes to nobody yet".into()));
+            }
+            if draft.body.trim().is_empty() && draft.files.is_empty() && draft.kind != DraftKind::Forward {
+                return Err(Error::Refused("this draft is empty".into()));
+            }
+            if let Some(file) = draft.files.iter().find(|f| !Path::new(&f.path).is_file()) {
+                return Err(Error::Refused(format!("the file {} is gone", file.path)));
+            }
             let now = crate::now();
             let why = match actor {
                 Actor::User => None,
@@ -325,12 +346,15 @@ impl Store {
     }
 
     pub fn discard_draft(&mut self, actor: &Actor, id: &str) -> Result<()> {
-        let draft = self.draft(id)?;
-        owned(actor, &draft)?;
-        if draft.state == DraftState::Sending {
-            return Err(Error::Refused("this draft is on its way".into()));
-        }
-        self.db.execute("DELETE FROM drafts WHERE id = ?", [id])?;
+        self.write(|tx| {
+            let draft = find(tx, id)?;
+            owned(actor, &draft)?;
+            if matches!(draft.state, DraftState::Sending | DraftState::Sent) {
+                return Err(Error::Refused(format!("this draft is {}", draft.state)));
+            }
+            tx.execute("DELETE FROM drafts WHERE id = ?", [id])?;
+            Ok(())
+        })?;
         let _ = fs::remove_dir_all(self.files_of(id));
         Ok(())
     }
@@ -340,21 +364,44 @@ impl Store {
         all(&self.db, "SELECT * FROM drafts WHERE state = 'queued' AND send_at <= ? ORDER BY send_at", [now], read)
     }
 
-    /// Takes a due draft to send it. False when it was taken back, or another
-    /// process has it.
-    pub fn take_draft(&mut self, id: &str) -> Result<bool> {
-        Ok(self.db.execute("UPDATE drafts SET state = 'sending' WHERE id = ? AND state = 'queued'", [id])? == 1)
+    /// Takes the next draft of an account whose time has come, to send it. It
+    /// stays as it is then: nobody can change it or take it back any more.
+    pub fn take_draft(&mut self, account_id: &str, now: i64) -> Result<Option<Draft>> {
+        self.write(|tx| {
+            one(
+                tx,
+                "UPDATE drafts SET state = 'sending' WHERE id =
+                   (SELECT id FROM drafts WHERE account_id = ?1 AND state = 'queued' AND send_at <= ?2
+                    ORDER BY send_at LIMIT 1)
+                 RETURNING *",
+                params![account_id, now],
+                read,
+            )
+        })
+    }
+
+    /// The server has taken the message. Nothing that goes wrong with the copy
+    /// here makes that uncertain again.
+    pub fn draft_sent(&mut self, id: &str) -> Result<()> {
+        self.db.execute(
+            "UPDATE drafts SET state = 'sent', error = NULL, updated_at = ?2 WHERE id = ?1",
+            params![id, crate::now()],
+        )?;
+        Ok(())
+    }
+
+    /// Drafts that went out and are not filed yet.
+    pub fn unfiled_drafts(&self) -> Result<Vec<Draft>> {
+        all(&self.db, "SELECT * FROM drafts WHERE state = 'sent' AND rfc_id IS NULL", [], read)
     }
 
     /// Files a draft that went out as the message it became.
-    pub fn draft_sent(&mut self, id: &str, raw: &[u8]) -> Result<Arrived> {
+    pub fn file_draft(&mut self, id: &str, mail: &Incoming) -> Result<Arrived> {
         let draft = self.draft(id)?;
-        let mail = mime::read(raw, crate::now(), false)
-            .ok_or_else(|| Error::Refused("the sent message cannot be read".into()))?;
-        let arrived = self.arrive(&draft.account_id, Role::Sent, None, true, false, &mail)?;
+        let arrived = self.arrive(&draft.account_id, Role::Sent, None, true, false, mail)?;
         self.db.execute(
-            "UPDATE drafts SET state = 'sent', rfc_id = ?2, thread_id = ?3, error = NULL, updated_at = ?4 WHERE id = ?1",
-            params![id, mail.rfc_id, arrived.thread_id, crate::now()],
+            "UPDATE drafts SET rfc_id = ?2, thread_id = ?3 WHERE id = ?1",
+            params![id, mail.rfc_id, arrived.thread_id],
         )?;
         let _ = fs::remove_dir_all(self.files_of(id));
         Ok(arrived)

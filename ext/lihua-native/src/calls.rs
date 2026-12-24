@@ -82,6 +82,8 @@ enum Call {
     },
     Send {
         id: String,
+        /// The `updatedAt` of the draft the user looked at.
+        seen: i64,
         at: Option<i64>,
     },
     Decline {
@@ -371,7 +373,7 @@ fn answer(store: &mut Store, call: Call) -> Answer {
         })),
         Call::Forward { message } => json(store.message(&message).map(|m| Write::forward(&m))),
         Call::Write { id, write } => json(store.write_draft(me, id.as_deref(), &write)),
-        Call::Send { id, at } => json(store.send_draft(me, &id, at, None)),
+        Call::Send { id, seen, at } => json(store.send_draft(me, &id, Some(seen), at, None)),
         Call::Decline { id, feedback } => json(store.decline_draft(&id, &feedback)),
         Call::Unsend { id } => json(store.unsend_draft(me, &id)),
         Call::Discard { id } => json(store.discard_draft(me, &id)),

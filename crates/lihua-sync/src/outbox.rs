@@ -6,7 +6,7 @@ use std::{
     time::Duration,
 };
 
-use lihua_core::{Account, Draft, Problem, compose::Outgoing};
+use lihua_core::{Account, Problem, mime};
 
 use crate::{
     Event, Shared,
@@ -19,46 +19,54 @@ use crate::{
 /// do that by themselves, and then Lihua must not do it again.
 pub const FILING: Duration = Duration::from_secs(5);
 
+/// What a letter goes out as. It stays with the draft's files until it is
+/// filed.
+const LETTER: &str = "letter.eml";
+
+/// Goes on where an earlier run stopped. Call it when no other process sends.
+pub fn recover(shared: &Shared) -> lihua_core::Result<()> {
+    shared.store().recover_drafts()?;
+    let unfiled = shared.store().unfiled_drafts()?;
+    for draft in unfiled {
+        let account = shared.store().account(&draft.account_id)?;
+        file(shared, &account, draft.id);
+    }
+    Ok(())
+}
+
 /// Sends an account's drafts whose time has come, one after the other. True
 /// when there is something to put into the server's Sent mailbox.
 pub async fn send_due(shared: &Shared, account: &Account) -> Result<bool> {
-    let due = || -> Result<Vec<Draft>> {
-        let mut due = shared.store().due_drafts(lihua_core::now())?;
-        due.retain(|draft| draft.account_id == account.id);
-        Ok(due)
+    let is_due = || -> Result<bool> {
+        let due = shared.store().due_drafts(lihua_core::now())?;
+        Ok(due.iter().any(|draft| draft.account_id == account.id))
     };
+    let take = || shared.store().take_draft(&account.id, lihua_core::now());
     let mut to_file = false;
-    while !due()?.is_empty() {
+    while is_due()? {
         // Until there is a connection they stay in the queue, where the user
         // can take them back.
-        let smtp = match connect(account).await {
+        let mut smtp = match connect(account).await {
             Ok(smtp) => smtp,
             Err(error) => {
                 // What keeps one from leaving keeps them all. A server may
                 // lock an account after many wrong passwords.
                 let failure = Failure::from(error);
-                for draft in due()? {
-                    if shared.store().take_draft(&draft.id)? {
-                        not_sent(shared, draft.id, &failure)?;
-                    }
+                while let Some(draft) = take()? {
+                    not_sent(shared, draft.id, &failure)?;
                 }
                 break;
             }
         };
-        let Some(draft) = due()?.into_iter().next() else { break };
-        if !shared.store().take_draft(&draft.id)? {
-            continue;
-        }
-        match send(shared, smtp, &draft.id).await {
-            Ok(mail) => {
-                let arrived = shared.store().draft_sent(&draft.id, &mail.raw)?;
-                if account.server.as_ref().is_some_and(|server| !server.keeps_sent) {
-                    let folder = folder(shared.store().dir(), &account.id);
-                    keep(&folder, &arrived.message_id, &mail.raw).map_err(lihua_core::Error::Io)?;
-                    to_file = true;
+        let Some(draft) = take()? else { break };
+        match send(shared, smtp.as_mut(), &draft.id).await {
+            Ok(()) => {
+                // That much is certain, whatever becomes of the copy.
+                shared.store().draft_sent(&draft.id)?;
+                to_file |= file(shared, account, draft.id);
+                if let Some(smtp) = smtp {
+                    smtp.quit().await;
                 }
-                shared.tell(Event::Sent { draft_id: draft.id, thread_id: arrived.thread_id });
-                shared.tell(Event::Changed);
             }
             Err(failure) => not_sent(shared, draft.id, &failure)?,
         }
@@ -73,12 +81,37 @@ async fn connect(account: &Account) -> Result<Option<Smtp>> {
     Ok(Some(Smtp::connect(server, &password(&account.id).await?).await?))
 }
 
-async fn send(shared: &Shared, smtp: Option<Smtp>, draft_id: &str) -> Result<Outgoing, Failure> {
+async fn send(shared: &Shared, smtp: Option<&mut Smtp>, draft_id: &str) -> Result<(), Failure> {
     let mail = shared.store().compose(draft_id).map_err(Error::Store)?;
+    let files = shared.store().files_of(draft_id);
+    let kept = fs::create_dir_all(&files).and_then(|()| fs::write(files.join(LETTER), &mail.raw));
+    kept.map_err(|error| Error::Store(error.into()))?;
     if let Some(smtp) = smtp {
         smtp.send(&mail).await?;
     }
-    Ok(mail)
+    Ok(())
+}
+
+/// Files a letter that went out: in its conversation, and, if the server
+/// leaves that to its clients, for the server's Sent mailbox. Then it is true.
+/// What cannot be filed now is tried again when Lihua starts the next time.
+fn file(shared: &Shared, account: &Account, draft_id: String) -> bool {
+    let ours = account.server.as_ref().is_some_and(|server| !server.keeps_sent);
+    let filed = || -> lihua_core::Result<String> {
+        let raw = fs::read(shared.store().files_of(&draft_id).join(LETTER))?;
+        let mail = mime::read(&raw, lihua_core::now(), false)
+            .ok_or_else(|| lihua_core::Error::Refused("it cannot be read".into()))?;
+        if ours {
+            keep(&folder(shared.store().dir(), &account.id), &mail.id(&account.id), &raw)?;
+        }
+        Ok(shared.store().file_draft(&draft_id, &mail)?.thread_id)
+    };
+    match filed() {
+        Ok(thread_id) => shared.tell(Event::Sent { draft_id, thread_id }),
+        Err(error) => eprintln!("lihua-sync: a letter that was sent is not filed: {error}"),
+    }
+    shared.tell(Event::Changed);
+    ours
 }
 
 /// Notes why a letter did not go out.

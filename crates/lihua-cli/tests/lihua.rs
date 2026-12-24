@@ -89,7 +89,7 @@ fn a_letter_that_waits_for_a_connection_says_so() {
     let draft = home.json(&["reply", id.trim(), "--body", "Yes", "--send"])["id"].as_str().unwrap().to_owned();
     // The user says yes in the app, on a train.
     let mut store = Store::open(home.0.path().join("sample")).unwrap();
-    store.send_draft(&Actor::User, &draft, None, None).unwrap();
+    store.send_draft(&Actor::User, &draft, None, None, None).unwrap();
     let text = "cannot find mail.lihua.example".to_owned();
     let offline = Problem { kind: ProblemKind::Unknown, host: Some("mail.lihua.example".into()), said: None, text };
     store.draft_waits(&draft, &offline).unwrap();

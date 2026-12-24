@@ -18,7 +18,7 @@ use std::{
 };
 
 use lihua_core::{
-    Account, DraftKind, DraftState, Endpoint, Person, Place, ProblemKind, Security, Server, Store, Thread,
+    Account, DraftFile, DraftKind, DraftState, Endpoint, Person, Place, ProblemKind, Security, Server, Store, Thread,
     store::{Actor, Change, Filter, Sending, ThreadRef, View, Write as Letter},
 };
 use lihua_sync::{Engine, Event, secrets};
@@ -188,7 +188,7 @@ impl Desk {
 
     /// The user sends a letter. Returns its draft.
     pub fn send(&mut self, to: &str, subject: &str, body: &str) -> String {
-        let draft = send(&mut self.store, &self.account.id, to, subject, body);
+        let draft = send(&mut self.store, &self.account.id, to, subject, body, vec![]);
         self.poke();
         draft
     }
@@ -207,7 +207,7 @@ impl Desk {
 }
 
 /// Sends a letter from an account, without the time to think again.
-pub fn send(store: &mut Store, account_id: &str, to: &str, subject: &str, body: &str) -> String {
+pub fn send(store: &mut Store, account_id: &str, to: &str, subject: &str, body: &str, files: Vec<DraftFile>) -> String {
     let letter = Letter {
         account_id: account_id.to_owned(),
         kind: DraftKind::New,
@@ -217,13 +217,13 @@ pub fn send(store: &mut Store, account_id: &str, to: &str, subject: &str, body: 
         bcc: vec![Person::new("", "hidden@pens.example")],
         subject: subject.into(),
         body: body.into(),
-        files: vec![],
+        files,
     };
     let draft = store.write_draft(&Actor::User, None, &letter).unwrap().id;
     let mut settings = store.settings().unwrap();
     settings.undo_send_seconds = 0;
     store.set_settings(&settings).unwrap();
-    assert!(matches!(store.send_draft(&Actor::User, &draft, None, None), Ok(Sending::Queued { .. })));
+    assert!(matches!(store.send_draft(&Actor::User, &draft, None, None, None), Ok(Sending::Queued { .. })));
     draft
 }
 

@@ -98,7 +98,7 @@ impl Smtp {
         Ok(Smtp { connection, host: at.host.clone() })
     }
 
-    pub async fn send(mut self, mail: &Outgoing) -> Result<(), Failure> {
+    pub async fn send(&mut self, mail: &Outgoing) -> Result<(), Failure> {
         self.address(mail).await?;
         // Once the last of it is on its way, only the server's answer tells
         // whether it took the message.
@@ -115,15 +115,11 @@ impl Smtp {
             if handed_over.get() { Failure::Unsure(error) } else { Failure::NotSent(error) }
         };
         match timeout(patience, self.connection.message_iter(parts)).await {
-            Ok(Ok(_)) => {}
-            Ok(Err(e)) if e.status().is_some() => {
-                return Err(Failure::NotSent(Error::Refused(self.host.clone(), said(&e))));
-            }
-            Ok(Err(e)) => return Err(lost(said(&e))),
-            Err(_) => return Err(lost("it stopped answering".into())),
+            Ok(Ok(_)) => Ok(()),
+            Ok(Err(e)) if e.status().is_some() => Err(Failure::NotSent(Error::Refused(self.host.clone(), said(&e)))),
+            Ok(Err(e)) => Err(lost(said(&e))),
+            Err(_) => Err(lost("it stopped answering".into())),
         }
-        let _ = timeout(CONNECT, self.connection.quit()).await;
-        Ok(())
     }
 
     /// Says who the message is from and for, until the server asks for it.
