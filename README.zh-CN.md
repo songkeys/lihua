@@ -32,9 +32,9 @@ Agent 通过 `lihua` 命令使用同一份邮件。Claude Code、Codex，或任�
 还没有的：
 
 - Outlook.com 和 Microsoft 365：它们只允许应用通过自己的登录页授权
-- Windows 和 Linux：App 用 [Native Shell](https://nsh.dev) 写成，这两个系统它都支持
+- Windows 和 Linux：所有测试在这两个系统上都能通过，包括 App 自己的，只是还没有人看过窗口在那边的样子
 - 现成的安装包：目前要自己编译
-- 从别的 App 里点 `mailto:` 链接打开 Lihua：Native Shell 暂时不支持
+- 从别的 App 里点 `mailto:` 链接打开 Lihua：写 App 用的框架 [Native Shell](https://nsh.dev) 暂时不支持
 
 ## 试一下
 

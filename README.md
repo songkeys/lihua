@@ -32,9 +32,9 @@ It is young, and runs on macOS. It signs in with IMAP and SMTP, which covers Gma
 What is missing:
 
 - Outlook.com and Microsoft 365, which let apps in only through a sign-in page of their own
-- Windows and Linux. The app is built with [Native Shell](https://nsh.dev), which runs on both
+- Windows and Linux. All tests pass on both, the app's own included, but nobody has looked at its windows there yet
 - a download; for now you build it yourself
-- opening `mailto:` links from other apps, which Native Shell does not offer yet
+- opening `mailto:` links from other apps, which [Native Shell](https://nsh.dev), the framework it is built with, does not offer yet
 
 ## Try it
 
