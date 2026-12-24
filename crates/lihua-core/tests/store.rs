@@ -513,6 +513,16 @@ fn what_is_sent_joins_its_conversation() {
 }
 
 #[test]
+fn people_are_offered_before_machines() {
+    let mut mail = mail();
+    mail.receive("1", "Pens Online <no-reply@pens.example>", "", "Your order");
+    mail.receive("2", "Pens Online <no-reply@pens.example>", "", "On its way");
+    mail.receive("3", "Penny <penny@ink.example>", "", "Lunch?");
+    let offered: Vec<_> = mail.store.contacts("pen", 5).unwrap().into_iter().map(|c| c.name).collect();
+    assert_eq!(offered, ["Penny", "Pens Online"]);
+}
+
+#[test]
 fn a_forward_takes_the_pictures_along_and_an_answer_names_them() {
     let mut mail = mail();
     let raw = "From: mei@pens.example\r\nMessage-ID: <1>\r\nContent-Type: multipart/related; boundary=x\r\n\r\n\

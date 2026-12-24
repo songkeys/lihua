@@ -112,8 +112,8 @@ impl Store {
         find(&self.db, address)
     }
 
-    /// People whose name or address has a word starting with `text`, those
-    /// the user writes to most first.
+    /// People whose name or address has a word starting with `text`: those
+    /// the user writes to most first, senders that are machines last.
     pub fn contacts(&self, text: &str, limit: u32) -> Result<Vec<Contact>> {
         let start = format!("{}%", text.trim().replace(['%', '_'], ""));
         all(
@@ -122,7 +122,10 @@ impl Store {
              WHERE (address LIKE ?1 OR name LIKE ?1 OR name LIKE '% ' || ?1 OR address LIKE '%@' || ?1)
                AND standing <> 'blocked' AND (kind IS NULL OR kind = 'person')
                AND address NOT IN (SELECT email FROM accounts)
-             ORDER BY sent DESC, received DESC, last_at DESC LIMIT ?2",
+             ORDER BY sent DESC,
+               EXISTS (SELECT 1 FROM threads t WHERE t.address = people.address AND t.kind <> 'person'),
+               received DESC, last_at DESC
+             LIMIT ?2",
             params![start, limit],
             read,
         )
