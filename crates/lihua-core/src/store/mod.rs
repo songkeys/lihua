@@ -76,6 +76,9 @@ impl Store {
         }
         let mut db = Connection::open(dir.join("lihua.db"))?;
         db.busy_timeout(std::time::Duration::from_secs(10))?;
+        // What is deleted leaves the file too, its words as well as its space.
+        db.pragma_update(None, "auto_vacuum", "full")?;
+        db.pragma_update(None, "secure_delete", "fast")?;
         db.pragma_update(None, "journal_mode", "wal")?;
         db.pragma_update(None, "synchronous", "normal")?;
         db.pragma_update(None, "foreign_keys", true)?;

@@ -737,3 +737,18 @@ fn undo_puts_back_what_was_in_the_servers_inbox() {
     mail.store.undo(&Actor::User, &done).unwrap();
     assert_eq!(moving(&mail), [("2".to_owned(), Move(Role::Inbox)), ("3".to_owned(), Move(Role::Inbox))]);
 }
+
+#[test]
+fn a_removed_account_leaves_nothing_behind() {
+    let mut mail = mail();
+    for n in 0..60 {
+        mail.receive(&format!("{n}@pens"), "Tom <tom@pens.example>", "", &"The blue bicycle is yours. ".repeat(300));
+    }
+    let Mail { mut store, account, _dir: dir, .. } = mail;
+    let file = dir.path().join("lihua.db");
+    store.remove_account(&account).unwrap();
+    drop(store);
+    let left = std::fs::read(file).unwrap();
+    assert!(!left.windows(12).any(|bytes| bytes == b"blue bicycle"));
+    assert!(left.len() < 400_000, "{} bytes are left", left.len());
+}
