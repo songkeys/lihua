@@ -5,6 +5,7 @@ use std::{
     fmt::Debug,
     future::Future,
     io,
+    net::IpAddr,
     sync::{Arc, LazyLock},
     time::Duration,
 };
@@ -101,6 +102,11 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send + Debug> Transport for T {}
 pub type Stream = Box<dyn Transport>;
 
 pub async fn connect(at: &Endpoint) -> Result<TcpStream> {
+    let is_here = || at.host == "localhost" || at.host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback());
+    if at.security == Security::Plain && !is_here() {
+        let why = "only a server on this machine may do without encryption".into();
+        return Err(Error::Insecure(at.host.clone(), why));
+    }
     let addresses = timeout(CONNECT, lookup_host((&*at.host, at.port))).await;
     let Ok(Ok(addresses)) = addresses else { return Err(Error::Unknown(at.host.clone())) };
     for address in addresses {

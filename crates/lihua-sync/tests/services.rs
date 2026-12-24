@@ -2,9 +2,10 @@
 
 mod support;
 
-use lihua_core::{DraftState, Place, ProblemKind, store::Change};
+use lihua_core::{DraftState, Endpoint, Place, ProblemKind, Server, store::Change};
+use lihua_sync::check;
 use support::{
-    Desk, MEI, id_of, letter, reply,
+    Desk, MEI, PASSWORD, id_of, letter, plain, reply,
     services::{ALL_MAIL, Imap, Service, TRASH},
 };
 
@@ -227,6 +228,42 @@ fn qq_mail_counts_new_mail_before_it_hands_it_over() {
     desk.refresh();
     desk.until("another round is over", |desk| desk.account().synced_at > synced);
     assert_eq!(desk.about("Sunday"), Some((Place::Inbox, true, 1)));
+}
+
+#[test]
+fn what_a_list_leaves_out_comes_later() {
+    for (test, service) in [("gap-qq", Service::QqMail), ("gap-gmail", Service::Gmail)] {
+        let (mut desk, imap) = desk(test, service);
+        put(&imap, &["One"]);
+        imap.put_hidden("INBOX", &letter("Two@pens.example", MEI, "Two", "Hi"));
+        put(&imap, &["Three"]);
+        imap.put_broken(&letter("Four@pens.example", MEI, "Four", "Hi"));
+        // Neither the next connection nor news of what comes after it makes
+        // it forgotten.
+        for _ in 0..2 {
+            desk.stop();
+            desk.start_and_sync();
+            assert_eq!((desk.threads().len(), desk.account().error), (2, None));
+        }
+        desk.other.run("SELECT \"INBOX\"");
+        desk.other.run("UID STORE 3 +FLAGS (\\Seen)");
+        desk.refresh();
+        desk.until("it is read here", |desk| desk.about("Three") == Some((Place::Inbox, false, 1)));
+        imap.mend();
+        desk.refresh();
+        desk.until("they are here", |desk| ["Two", "Four"].iter().all(|it| desk.about(it).is_some()));
+    }
+}
+
+#[test]
+fn only_this_machine_is_spoken_to_without_encryption() {
+    let here = plain(Imap::new(Service::QqMail).at);
+    let away = Endpoint { host: "mail.example".into(), ..here.clone() };
+    for (imap, smtp, side) in [(&away, &here, "incoming mail"), (&here, &away, "outgoing mail")] {
+        let server = Server { username: "hua".into(), imap: imap.clone(), smtp: smtp.clone(), keeps_sent: false };
+        let problem = check(&server, PASSWORD).unwrap_err();
+        assert!(problem.kind == ProblemKind::Insecure && problem.text.starts_with(side), "{problem:?}");
+    }
 }
 
 #[test]

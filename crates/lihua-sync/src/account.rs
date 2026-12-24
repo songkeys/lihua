@@ -416,6 +416,11 @@ impl<'a> Session<'a> {
             Some(first) => (exists + 1).saturating_sub(first.number + listed.len() as u32),
             None => exists,
         };
+        // What it leaves out may still come. So the next look for new mail
+        // starts at the first gap, however old that is.
+        let first = listed.first().map_or(0, |mail| mail.number);
+        let unbroken = listed.iter().zip(first..).take_while(|(mail, at)| whole.is_none() || mail.number == *at);
+        let from = unbroken.last().map_or(1, |(mail, _)| mail.uid + 1);
         let behind = (missing > 0).then(|| behind.unwrap_or_else(Instant::now)).filter(|at| at.elapsed() < ROUND);
         let whole = whole.filter(|_| behind.is_none());
 
@@ -440,14 +445,15 @@ impl<'a> Session<'a> {
             Some(next) => mail.uid >= next,
             None => role == Role::Inbox || mail.received.is_none_or(|at| at >= recent),
         };
-        let is_known = |uid: &u32| known.binary_search_by_key(uid, |(uid, _)| *uid).is_ok();
+        let queue = &self.folders[i].queue;
+        let is_known = |uid: &u32| known.binary_search_by_key(uid, |(uid, _)| *uid).is_ok() || queue.contains(uid);
         let new: Vec<u32> = listed.iter().filter(is_new).map(|mail| mail.uid).filter(|uid| !is_known(uid)).collect();
         self.total += new.len() as u32;
 
         let folder = &mut self.folders[i];
-        folder.next = Some(listed.last().map_or(1, |mail| mail.uid + 1).max(next.unwrap_or(1)));
+        folder.next = Some(from.max(next.unwrap_or(1)));
         (folder.mod_seq, folder.last, folder.behind) = (opened.mod_seq, Some(opened), behind);
-        folder.count = if behind.is_some() { exists - missing } else { exists };
+        folder.count = exists - missing;
         if behind.is_some() {
             folder.due = Instant::now() + SOON;
         }
@@ -480,9 +486,10 @@ impl<'a> Session<'a> {
             return Ok((listed, whole));
         };
         let first = known.first().map_or(next, |(uid, _)| next.min(*uid));
-        if let Some(since) = mod_seq.filter(|_| last.is_some() && self.imap.has("CONDSTORE")) {
-            // This tells what has changed, but not what is gone. That shows in
-            // the number of messages.
+        // If the last look accounts for all there was, it is enough to ask what
+        // has changed. What is gone shows in the number of messages.
+        let complete = last.is_some_and(|last| last.exists == count);
+        if let Some(since) = mod_seq.filter(|_| complete && self.imap.has("CONDSTORE")) {
             let listed = self.imap.flags(first, Some(since)).await?;
             let new = listed.iter().filter(|mail| mail.uid >= next).count() as u32;
             if count + new == opened.exists {
@@ -503,7 +510,7 @@ impl<'a> Session<'a> {
         let folder = &self.folders[i];
         if let Some(validity) = folder.uid_validity.filter(|_| folder.queue.is_empty()) {
             // The next connection asks again for what is missing.
-            let next = folder.missed.iter().copied().min().or(folder.next);
+            let next = folder.missed.iter().copied().chain(folder.next).min();
             self.shared.store().mailbox_read(folder.id, validity, next, folder.mod_seq)?;
         }
         Ok(())
