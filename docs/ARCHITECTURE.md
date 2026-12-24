@@ -76,6 +76,10 @@ This is the model [Replicache describes](https://doc.replicache.dev/concepts/how
 
 **They speak JSON over HTTP** (`protocol.rs`). The server answers `GET /v1/changes` once there is something to tell, or after 25 seconds. That is [long polling](https://www.rfc-editor.org/info/rfc6202/): it gets through every proxy, and there is no open stream whose end nobody notices. The text of letters and their files are sent when a device asks for them.
 
+**What letters say stays on a server for 30 days,** or for as long as `--keep` says. Of older ones it has what lists need: who wrote, when and about what, how the letter begins, and the names of its files. The devices have all of it, and the mail service does as well. So when a device comes that has no copy yet, or somebody opens an old file, the server fetches that and forgets it again within the hour. An agent there finds old letters by sender and subject, and reads them the same way. Others draw the line elsewhere: [Nylas](https://developer.nylas.com/docs/provider-guides/imap/) keeps 90 days, and [EmailEngine](https://learn.emailengine.app/docs/support/security-faq) keeps no text at all.
+
+What is forgotten is gone from the disk too. SQLite [leaves deleted words in the search index](https://www.sqlite.org/fts5.html#the_secure_delete_configuration_option) until that part of it is written anew. So the server does that with all of it afterwards, and empties the log that SQLite writes ahead.
+
 **Agents need no device either.** Behind `/mcp` are the tools of `lihua mcp`, for the mail of the person whose agent it is.
 
 **People say what the server connects to,** so it could be used against others. It connects only to public addresses, and tries passwords for the same mailbox only so often.

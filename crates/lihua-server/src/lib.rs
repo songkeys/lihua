@@ -35,6 +35,8 @@ pub struct Options {
     pub open: bool,
     /// Whether it may connect to mail servers on its own network.
     pub anywhere: bool,
+    /// For how many days it keeps what letters say, and their files.
+    pub keep_days: u32,
 }
 
 /// The agent a request to `/mcp` comes from, and the mail it is let to. It is

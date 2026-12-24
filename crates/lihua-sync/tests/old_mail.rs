@@ -202,3 +202,61 @@ fn old_mail_waits_when_the_day_has_brought_enough() {
     desk.until("this one is as well", |desk| desk.account().reaches.is_none());
     assert_eq!((message(&desk, "Letter 3").text, desk.told()), ("Day 3".into(), 1));
 }
+
+#[test]
+fn a_server_reads_old_letters_only_for_devices() {
+    let qq = Imap::new(Service::QqMail);
+    put_days(&qq, &["INBOX"], 60);
+    let mut desk = Desk::through("server", qq.at, qq.at);
+    let account = desk.account.id.clone();
+    desk.serve(30);
+    desk.start();
+    let says = |desk: &Desk, day: i64| message(desk, &format!("Letter {day}")).text;
+    desk.until("they are listed", |desk| desk.account().synced_at.is_some());
+    desk.until("the last month is read", |desk| says(desk, 29) == "Day 29");
+    let reads_no_more = || {
+        let said = qq.commands("").len();
+        sleep(Duration::from_millis(500));
+        assert!(qq.commands("").len() < said + 10, "it asks again and again");
+    };
+    reads_no_more();
+    assert_eq!((desk.threads().len(), says(&desk, 1), says(&desk, 30)), (60, "Day 1".into(), "".into()));
+
+    // A device wants some of them.
+    let want = |desk: &mut Desk, days: &[i64]| {
+        let ids: Vec<_> = days.iter().map(|day| message(desk, &format!("Letter {day}")).id).collect();
+        assert_eq!(desk.store.wait_for_words(&ids).unwrap(), ids);
+        desk.poke();
+    };
+    want(&mut desk, &[44, 46]);
+    desk.until("these are read", |desk| says(desk, 44) == "Day 44" && says(desk, 46) == "Day 46");
+    // The mail service has just stopped listing this one.
+    qq.leave_out(&["Letter 45"]);
+    desk.act(Change::Done, "Letter 2");
+    desk.until_told();
+    want(&mut desk, &[45, 47]);
+    desk.until("the other one is read", |desk| says(desk, 47) == "Day 47");
+    reads_no_more();
+    assert_eq!([30, 43, 45, 48].map(|day| says(&desk, day)), [""; 4]);
+    qq.mend();
+    desk.refresh();
+    desk.until("this one is as well", |desk| says(desk, 45) == "Day 45");
+
+    // The day has brought enough.
+    desk.store.account_read(&account, 3 * DAY).unwrap();
+    want(&mut desk, &[60]);
+    reads_no_more();
+    assert_eq!(says(&desk, 60), "");
+    desk.store.account_read(&account, -3 * DAY).unwrap();
+    desk.refresh();
+    desk.until("there is time again", |desk| says(desk, 60) == "Day 60");
+
+    // None of them stays, or comes back by itself.
+    let (before, synced) = (qq.commands("").len(), desk.account().synced_at);
+    desk.stop();
+    desk.start();
+    desk.until("it has looked", |desk| desk.account().synced_at > synced);
+    reads_no_more();
+    assert!(!qq.commands("")[before..].iter().any(|said| reads(said)));
+    assert_eq!([29, 44, 46, 60].map(|day| says(&desk, day)), ["Day 29", "", "", ""]);
+}

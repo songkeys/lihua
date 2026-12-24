@@ -84,7 +84,8 @@ fn a_letter_that_could_be_taken_back_leaves_before_the_engine_stops() {
     let tomorrow = send("Sunday", Some(lihua_core::now() + 86_400_000));
     // A server is back in a moment, and leaves the letters their time.
     let key = Arc::new(Key::at(&dir.path().join("key")).unwrap());
-    drop(Engine::start(dir.path(), Machine::Serving { key, anywhere: false }, |_| {}).unwrap());
+    let server = Machine::Serving { key, anywhere: false, keep_days: 30 };
+    drop(Engine::start(dir.path(), server, |_| {}).unwrap());
     assert_eq!(store.draft(&now).unwrap().state, DraftState::Queued);
     drop(engine(dir.path()));
     assert_eq!(store.draft(&now).unwrap().state, DraftState::Sent);

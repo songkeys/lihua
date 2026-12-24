@@ -48,6 +48,8 @@ pub struct File {
     pub content_id: Option<String>,
     pub inline: bool,
     pub data: Vec<u8>,
+    /// Whether that is all of it.
+    pub whole: bool,
 }
 
 /// Reads `raw`, which is so much of a message that the server got at
@@ -63,7 +65,13 @@ pub fn read(raw: &[u8], received: i64, held: Held) -> Option<Incoming> {
     let (html, document) = body(&message);
     let document = document.fold(&subject);
     let text = document.text();
-    let files = files(&message, html.as_deref());
+    let mut files = files(&message, html.as_deref());
+    if held != Held::Whole
+        && let Some(last) = files.last_mut()
+    {
+        // The end of a cut message is missing, and so is the end of its last file.
+        last.whole = false;
+    }
     let (kind, code) = classify::sort(&message, &from, &subject, &text);
 
     let [to, cc, bcc] = [message.to(), message.cc(), message.bcc()].map(people);
@@ -175,7 +183,7 @@ fn files(message: &Parsed, html: Option<&str>) -> Vec<File> {
                 Some(_) => part.raw_body().to_vec(),
                 None => part.decoded().into_owned(),
             };
-            File { name, mime, content_id, inline, data }
+            File { name, mime, content_id, inline, data, whole: true }
         })
         .collect()
 }
@@ -253,7 +261,7 @@ impl File {
             message_id: message_id.to_owned(),
             name: self.name.clone(),
             mime: self.mime.clone(),
-            size: self.data.len() as u64,
+            size: self.whole.then_some(self.data.len() as u64),
             inline: self.inline,
             content_id: self.content_id.clone(),
             path,

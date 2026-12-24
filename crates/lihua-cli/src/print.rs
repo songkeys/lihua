@@ -133,10 +133,18 @@ pub fn threads(threads: &[Thread], accounts: &[Account], place: bool) -> String 
     if out.is_empty() { "Nothing here.".into() } else { out }
 }
 
-/// How far back all mail is here, as long as there is older mail to come.
-pub fn reach(accounts: &[Account]) -> Option<String> {
+/// How far back all mail is here, as long as there is older mail to come, or
+/// where only what is newer is kept.
+pub fn reach(accounts: &[Account], keeps_since: Option<i64>) -> Option<String> {
     let at = accounts.iter().filter_map(|account| account.reaches).max()?;
-    Some(dim(format!("Mail from before {} is still being fetched.", written(at, "%Y-%m-%d"))))
+    let day = |at| written(at, "%Y-%m-%d");
+    Some(dim(match keeps_since.filter(|since| at < *since) {
+        Some(since) => format!(
+            "What letters say is kept here since {}. Look for older ones by sender or subject; reading one fetches it.",
+            day(since)
+        ),
+        None => format!("Mail from before {} is still being fetched.", day(at)),
+    }))
 }
 
 /// A letter that has just come.
@@ -151,8 +159,9 @@ fn everyone(people: &[Person]) -> String {
 }
 
 pub fn file(file: &Attachment) -> String {
+    let size = file.size.map(|bytes| format!(", {}", size(bytes))).unwrap_or_default();
     let here = if file.path.is_none() { ", not downloaded" } else { "" };
-    format!("{}  {} ({}, {}{here})", file.id, file.name, file.mime, size(file.size))
+    format!("{}  {} ({}{size}{here})", file.id, file.name, file.mime)
 }
 
 /// Puts what others wrote between two lines they could not have written
@@ -264,7 +273,8 @@ pub fn draft(draft: &Draft, accounts: &[Account]) -> String {
         let _ = writeln!(out, "  | {text}");
     }
     for file in &draft.files {
-        let _ = writeln!(out, "  {} ({})", file.name, size(file.size));
+        let size = file.size.map(|bytes| format!(" ({})", size(bytes))).unwrap_or_default();
+        let _ = writeln!(out, "  {}{size}", file.name);
     }
     out
 }

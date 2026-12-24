@@ -67,6 +67,10 @@ export function size(bytes: number) {
   return `${bytes < 10 && step > 1 ? bytes.toFixed(1) : Math.round(bytes)} ${units[step]}`;
 }
 
+/** A file as it is read out. */
+export const fileLabel = (file: { name: string; size: number | null }) =>
+  file.size ? `${file.name}, ${size(file.size)}` : file.name;
+
 /** A sentence with a name in it: Chinese puts a space next to Latin words, but none between its own. */
 export const spaced = (text: string) => text.replace(/(?<=\p{Script=Han}) (?=\p{Script=Han})/gu, "");
 

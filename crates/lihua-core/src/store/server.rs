@@ -333,12 +333,22 @@ impl Store {
     }
 
     /// Where on the server the newest messages of an account are that came since
-    /// then and were only listed: their ids, each with a mailbox and the uid
-    /// there. One that is in two mailboxes is named twice.
-    pub fn to_read(&self, account_id: &str, since: i64, limit: usize) -> Result<Vec<(String, i64, u32)>> {
-        let sql = "SELECT m.id, l.mailbox_id, l.uid FROM messages m JOIN locations l ON l.message_id = m.id
-            WHERE m.account_id = ? AND m.lacking AND m.date >= ? ORDER BY m.date DESC LIMIT ?";
-        all(&self.db, sql, params![account_id, since, limit], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+    /// then and were only listed, or only those of them that somebody waits for:
+    /// their ids, each with a mailbox and the uid there. One that is in two
+    /// mailboxes is named twice.
+    pub fn to_read(
+        &self,
+        account_id: &str,
+        since: i64,
+        waited_for: bool,
+        limit: usize,
+    ) -> Result<Vec<(String, i64, u32)>> {
+        let which = if waited_for { "m.lacking = 2" } else { "m.lacking" };
+        let sql = format!(
+            "SELECT m.id, l.mailbox_id, l.uid FROM messages m JOIN locations l ON l.message_id = m.id
+             WHERE m.account_id = ? AND {which} AND m.date >= ? ORDER BY m.date DESC LIMIT ?"
+        );
+        all(&self.db, &sql, params![account_id, since, limit], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
     }
 
     /// Notes that something was read from an account's server for which old mail

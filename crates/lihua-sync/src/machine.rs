@@ -15,7 +15,7 @@ use chacha20poly1305::{
     aead::{Aead, Generate, Payload},
 };
 use ipnet::IpNet;
-use lihua_core::{Account, Server, Store};
+use lihua_core::{Account, Server, Store, now};
 use tokio::task::spawn_blocking;
 
 use crate::{
@@ -30,8 +30,9 @@ pub enum Machine {
     /// A server that works for many people. Their passwords are in their
     /// stores, sealed with a key that is kept somewhere else. It connects to
     /// wherever they say, so the machines beside it are out of its reach unless
-    /// it may go `anywhere`.
-    Serving { key: Arc<Key>, anywhere: bool },
+    /// it may go `anywhere`. What letters say, and their files, it has for
+    /// `keep_days` only. Devices have all of it, and so does the mail server.
+    Serving { key: Arc<Key>, anywhere: bool, keep_days: u32 },
 }
 
 impl Machine {
@@ -53,6 +54,15 @@ impl Machine {
             Machine::Own if account.server.is_some() => keychain::delete(&account.id),
             // On a server it goes with the account.
             _ => Ok(()),
+        }
+    }
+
+    /// Letters from before then are here without what they say. `None` where all
+    /// of it stays.
+    pub fn keeps_since(&self) -> Option<i64> {
+        match self {
+            Machine::Own => None,
+            Machine::Serving { keep_days, .. } => Some(now() - i64::from(*keep_days) * 24 * 60 * 60 * 1000),
         }
     }
 

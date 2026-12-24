@@ -2,7 +2,7 @@ import { type Signal, Text, View } from "nsh";
 import { t } from "nsh/i18n";
 import { openFile } from "../src/files";
 import type { DraftFile } from "../src/native";
-import { size } from "../src/text";
+import { fileLabel, size } from "../src/text";
 import { IconButton } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 
@@ -17,7 +17,7 @@ export function LetterFiles(props: { files: Signal<DraftFile[]> }) {
             <View class="h-8 flex-row items-center gap-2 rounded-[8px] border border-border bg-well pr-1 pl-2.5">
               <Icon name="paperclip" class="size-3.5" />
               <Text class="max-w-52 truncate text-sm text-foreground">{file().name}</Text>
-              <Text class="text-xs text-faint">{size(file().size)}</Text>
+              <If when={file().size}>{(bytes) => <Text class="text-xs text-faint">{size(bytes())}</Text>}</If>
               <IconButton
                 small
                 icon="x"
@@ -41,13 +41,13 @@ export function DraftFiles(props: { files: DraftFile[]; class?: string }) {
           {(file) => (
             <View
               role="button"
-              accessibilityLabel={`${file().name}, ${size(file().size)}`}
+              accessibilityLabel={fileLabel(file())}
               onPress={() => void openFile(file())}
               class={`h-8 flex-row items-center gap-2 rounded-[8px] border bg-background px-2.5 hover:bg-hover ${props.class ?? "border-border"}`}
             >
               <Icon name="paperclip" class="size-3.5" />
               <Text class="max-w-52 truncate text-sm text-foreground">{file().name}</Text>
-              <Text class="text-xs text-faint">{size(file().size)}</Text>
+              <If when={file().size}>{(bytes) => <Text class="text-xs text-faint">{size(bytes())}</Text>}</If>
             </View>
           )}
         </Each>

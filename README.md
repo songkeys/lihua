@@ -85,11 +85,13 @@ lihua server run    # at 127.0.0.1:8420; the first time it prints an invitation
 
 It speaks plain HTTP, so put something in front of it that speaks HTTPS, such as Caddy or `tailscale serve`. Then add your first account in the app, choose "Your own server" and type its address. Settings › Devices links the next device.
 
+The server keeps what letters say, and their files, for 30 days; `--keep` changes that. Of older ones it knows who wrote, when and about what. Your devices have all of it.
+
 This part is new. It has been tried with test mailboxes and on one computer, not yet over the internet.
 
 ## Your mail stays yours
 
-Mail is in a SQLite database on your computer and goes straight between it and your mail server, with the passwords in the system keychain. If you choose a server, it is there as well, and whoever runs that server can read it. Nothing goes through a server of ours, there is no sign-up and no telemetry.
+Mail is in a SQLite database on your computer and goes straight between it and your mail server, with the passwords in the system keychain. If you choose a server, that has your passwords and the letters of the last 30 days, and whoever runs it can read your mail. Nothing goes through a server of ours, there is no sign-up and no telemetry.
 
 ## Working on it
 

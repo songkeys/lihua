@@ -247,6 +247,11 @@ pub struct Serving {
     /// is none. Keep it apart from the data and from the backups of it
     #[arg(long, value_name = "FILE", env = "LIHUA_KEY_FILE")]
     pub key_file: Option<PathBuf>,
+    /// For how many days to keep what letters say, and their files. Of older
+    /// ones it knows who wrote, when and about what, and fetches the rest from
+    /// the mail server when somebody wants it. Devices keep all of it
+    #[arg(long, value_name = "DAYS", default_value_t = 30, env = "LIHUA_KEEP", value_parser = clap::value_parser!(u32).range(1..))]
+    pub keep: u32,
     /// What to log, by where it comes from: warn,lihua=debug, say
     #[arg(long, value_name = "LEVELS", default_value = "warn,lihua=info", env = "LIHUA_LOG")]
     pub log: Targets,

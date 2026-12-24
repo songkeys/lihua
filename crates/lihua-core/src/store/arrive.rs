@@ -114,9 +114,7 @@ impl Store {
             path.parent().map_or(Ok(()), fs::create_dir_all)?;
             fs::write(&path, &file.data)?;
             mark_received(&path);
-            // The end of a cut message is missing, and so is the end of its last file.
-            let whole = mail.held == Held::Whole || i + 1 < mail.files.len();
-            kept.push(file.describe(message_id, i, whole.then(|| path.to_string_lossy().into_owned())));
+            kept.push(file.describe(message_id, i, file.whole.then(|| path.to_string_lossy().into_owned())));
         }
         Ok(kept)
     }
@@ -253,13 +251,19 @@ fn write_words(db: &Connection, row: i64, id: &str, mail: &Incoming, files: &[At
         Words { held: mail.held, text: mail.text.clone(), history: mail.history.clone(), html: mail.html.clone() };
     words::keep(db, row, &words)?;
 
-    db.prepare_cached("DELETE FROM attachments WHERE message_id = ? AND position >= ?")?
-        .execute(params![id, files.len()])?;
+    // The beginning of a message tells no more about its files than is known.
+    let whole = mail.held == Held::Whole;
+    db.prepare_cached("DELETE FROM attachments WHERE message_id = ? AND position >= ? AND ?")?.execute(params![
+        id,
+        files.len(),
+        whole
+    ])?;
     for (i, file) in files.iter().enumerate() {
         db.prepare_cached(
             "INSERT INTO attachments (id, message_id, position, name, mime, size, inline, content_id, here)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
-             ON CONFLICT (id) DO UPDATE SET name = ?4, mime = ?5, size = ?6, inline = ?7, content_id = ?8, here = ?9",
+             ON CONFLICT (id) DO UPDATE SET name = ?4, mime = ?5, size = ?6, inline = ?7, content_id = ?8, here = ?9
+             WHERE ?10",
         )?
         .execute(params![
             file.id,
@@ -270,7 +274,8 @@ fn write_words(db: &Connection, row: i64, id: &str, mail: &Incoming, files: &[At
             file.size,
             file.inline,
             file.content_id,
-            file.path.is_some()
+            file.path.is_some(),
+            whole
         ])?;
     }
     search::index(db, row)

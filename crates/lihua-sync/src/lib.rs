@@ -52,7 +52,7 @@ use tokio::{
 use tracing::{Span, error};
 
 use accounts::Accounts;
-use follow::{Follower, Following, PATIENCE};
+use follow::{Follower, Following, PATIENCE, WAIT};
 pub use join::{about, device, enter, join, leave, let_agent_in, move_out, new_code, revoke, tokens};
 pub use machine::{Key, Machine};
 pub use net::{Error, Result};
@@ -130,7 +130,9 @@ pub fn flush(dir: impl Into<PathBuf>, machine: &Machine, patience: Duration) -> 
     block_on(async {
         if let Some(follower) = Follower::of(&shared)? {
             follower.visit(Duration::MAX).await?;
-            while follower.fetch_words().await? {}
+            let start = Instant::now();
+            // At the end comes what the server has by then.
+            while follower.fetch_words(if start.elapsed() < patience { WAIT } else { 0 }).await? {}
             return Ok(true);
         }
         outbox::recover(&shared)?;
@@ -177,7 +179,7 @@ pub fn catch_up(dir: &Path) -> Result<()> {
     let caught_up = follow::with_server(&store, async |follower| {
         follower.visit(PATIENCE).await?;
         // What there is no time for now is fetched when somebody reads it.
-        let _ = timeout(PATIENCE, follower.fetch_words()).await;
+        let _ = timeout(PATIENCE, follower.fetch_words(0)).await;
         Ok(())
     });
     match caught_up {
@@ -423,7 +425,7 @@ impl Pulse {
         }
         if self.tidied.is_none_or(|at| at.elapsed() > Duration::from_secs(3600)) {
             self.tidied = Some(Instant::now());
-            shared.store().tidy()?;
+            shared.store().tidy(shared.machine.keeps_since())?;
         }
         Ok(Beat { slept, written: self.version.replace(version) != Some(version) })
     }

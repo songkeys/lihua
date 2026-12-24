@@ -33,11 +33,12 @@ use crate::{
 /// How long a command waits for the server where it could do without.
 pub const PATIENCE: Duration = Duration::from_secs(5);
 /// How many seconds the server is to wait for something new.
-const WAIT: u64 = 25;
+pub const WAIT: u64 = 25;
 /// How many letters of an account to ask for at once.
 const LETTERS: usize = 50;
-/// Among how many of the newest to look for these. The server reads the newest
-/// first itself, so while it does not have them it has no older ones either.
+/// Among how many of the newest to look for these. Years of letters come one
+/// after the other: there is no use in asking for more than the server can fetch
+/// in a while.
 const AHEAD: usize = 4 * LETTERS;
 /// How long to leave the server time with letters that it does not have itself.
 const COMING: Duration = Duration::from_secs(5 * 60);
@@ -148,9 +149,10 @@ impl Follower {
     }
 
     /// Fetches what some letters say, the newest first of those of which nothing
-    /// is here. Says whether there were any to ask for.
-    pub async fn fetch_words(&self) -> Result<bool> {
-        let mut wanted = Wanted { ids: vec![], whole: false };
+    /// is here. What the server does not have itself it fetches as well, and is
+    /// given so many seconds for it. Says whether any came.
+    pub async fn fetch_words(&self, wait: u64) -> Result<bool> {
+        let mut wanted = Wanted { ids: vec![], whole: false, wait };
         let accounts = self.shared.store().accounts()?;
         self.coming.borrow_mut().retain(|_, at| at.elapsed() < COMING);
         for account in accounts {
@@ -168,12 +170,12 @@ impl Follower {
         }
         self.shared.store().keep_words(&letters)?;
         self.coming.borrow_mut().extend(coming.into_iter().map(|id| (id, Instant::now())));
-        Ok(true)
+        Ok(!letters.is_empty())
     }
 
     /// Fetches all that these letters say.
     pub async fn fetch_letters(&self, ids: &[String]) -> Result<()> {
-        let mut wanted = Wanted { ids: ids.to_vec(), whole: true };
+        let mut wanted = Wanted { ids: ids.to_vec(), whole: true, wait: 0 };
         while !wanted.ids.is_empty() {
             let Letters { letters, later, .. } = self.remote.errand("v1/letters", &wanted).await?;
             self.shared.store().keep_words(&letters)?;
@@ -366,7 +368,7 @@ impl Following {
                 let (tasks, follower) = it();
                 async move {
                     let fetch = async || {
-                        let more = follower.fetch_words().await?;
+                        let more = follower.fetch_words(WAIT).await?;
                         if !more && follower.waits() {
                             let _ = timeout(COMING, tasks.calls[FETCH].notified()).await;
                             return Ok(true);

@@ -346,6 +346,77 @@ fn a_long_letter_is_there_as_far_as_it_was_fetched() {
 }
 
 #[test]
+fn a_server_forgets_what_old_letters_say() {
+    let mut mail = mail();
+    let [inbox] = mail.mailboxes([Role::Inbox]);
+    let file = |name: &str| {
+        format!("--x\r\nContent-Type: text/csv; name={name}.csv\r\nContent-Disposition: attachment\r\n\r\n1,2\r\n")
+    };
+    let raw = |id: &str, says: &str| {
+        format!(
+            "From: mei@pens.example\r\nMessage-ID: <{id}>\r\nSubject: About {id}\r\nMIME-Version: 1.0\r\n\
+             Content-Type: multipart/mixed; boundary=x\r\n\r\n--x\r\n\r\n{says}\r\n{}{}--x--\r\n",
+            file("one"),
+            file("two")
+        )
+    };
+    let now = lihua_core::now();
+    let mut arrive = |id: &str, says: &str, days: i64, uid| {
+        let letter = mime::read(raw(id, says).as_bytes(), now - days * DAY, Held::Whole).unwrap();
+        let at = Some((inbox, uid));
+        mail.store.arrive(&mail.account, &Letter { at, ..Letter::new(Role::Inbox, &letter) }).unwrap().message_id
+    };
+    let dear = "Dear Hua, this is long enough to fill what lists show of a letter. ".repeat(4);
+    let old = arrive("ink", &format!("{dear}Zinnober"), 40, 1);
+    let new = arrive("nibs", &format!("{dear}Kobalt"), 29, 2);
+    let found = |store: &Store, words: &str| store.search(&Actor::User, words, None, 9).unwrap().len();
+    let names = |store: &Store, id: &str| -> Vec<_> {
+        let files = store.message(id).unwrap().attachments;
+        files.into_iter().map(|file| (file.name, file.size, file.path.is_some())).collect()
+    };
+    let is_on_disk = |store: &Store| {
+        let db = ["lihua.db", "lihua.db-wal"].map(|name| std::fs::read(store.dir().join(name)).unwrap_or_default());
+        db.iter().any(|db| db.windows(8).any(|part| part.eq_ignore_ascii_case(b"zinnober")))
+    };
+    assert_eq!((found(&mail.store, "zinnober"), found(&mail.store, "kobalt")), (1, 1));
+    let all = [("one.csv".to_owned(), Some(3), true), ("two.csv".to_owned(), Some(3), true)];
+    assert_eq!(names(&mail.store, &old), all);
+
+    // It does so once a day.
+    let store = &mut mail.store;
+    store.tidy(None).unwrap();
+    store.tidy(Some(now - 40 * DAY + 3_600_000)).unwrap();
+    assert_eq!(found(store, "zinnober"), 1);
+    store.tidy(Some(now - 30 * DAY)).unwrap();
+    assert_eq!((found(store, "zinnober"), found(store, "kobalt"), found(store, "two")), (0, 1, 2));
+    assert_eq!((store.words(&old).unwrap(), store.words(&new).unwrap().is_some()), (None, true));
+    let message = store.message(&old).unwrap();
+    assert_eq!((message.held, &*message.subject), (Held::Nothing, "About ink"));
+    assert!(message.snippet.starts_with("Dear Hua"));
+    let known = [("one.csv".to_owned(), Some(3), false), ("two.csv".to_owned(), Some(3), false)];
+    assert_eq!((names(store, &old), names(store, &new)), (known.to_vec(), all.to_vec()));
+    assert!(!store.dir().join("files").join(&old).exists());
+
+    // Somebody wants it again. Its beginning takes away nothing that is known.
+    let account = mail.account.clone();
+    assert_eq!(store.to_read(&account, 0, true, 9).unwrap(), []);
+    let wanted = [old.clone(), new.clone(), "msg_nowhere".into()];
+    assert_eq!(store.wait_for_words(&wanted).unwrap(), std::slice::from_ref(&old));
+    assert_eq!(store.to_read(&account, 0, true, 9).unwrap(), [(old.clone(), inbox, 1)]);
+    let cut = raw("ink", &format!("{dear}Zinnober")).replace("--x--\r\n", "").replace(&file("two"), "");
+    let words = mime::read(cut.as_bytes(), 0, Held::Beginning);
+    store.fill(&[(old.clone(), words)], false).unwrap();
+    assert_eq!((found(store, "zinnober"), names(store, &old)), (1, known.to_vec()));
+    assert_eq!(store.to_read(&account, 0, true, 9).unwrap(), []);
+
+    // One that is nowhere else any more is gone for good.
+    store.server_gone(inbox, &[1]).unwrap();
+    store.tidy(Some(now - 30 * DAY)).unwrap();
+    assert_eq!((found(store, "zinnober"), store.is_without_words(&old).unwrap()), (0, false));
+    assert!(!is_on_disk(store), "nobody can read it in the files either");
+}
+
+#[test]
 fn files_of_one_name_are_kept_apart() {
     let mut mail = mail();
     let part = |name: &str, text: &str| {
@@ -430,7 +501,7 @@ fn what_was_attached_is_what_is_sent() {
     std::fs::write(&path, "one").unwrap();
     let file = mail.store.attach(&path).unwrap();
     std::fs::write(&path, "another").unwrap();
-    assert_eq!((file.name.as_str(), file.size), ("offer.txt", 3));
+    assert_eq!((file.name.as_str(), file.size), ("offer.txt", Some(3)));
     let write = Write { files: vec![file.clone()], ..mail.letter("tom@pens.example") };
     let draft = mail.write(&Actor::User, None, write);
     let sent = mime::read(&mail.store.compose(&draft.id).unwrap().raw, mail.clock, Held::Whole).unwrap();
@@ -442,10 +513,10 @@ fn what_was_attached_is_what_is_sent() {
     let kept = mail.store.file(&file.id).unwrap();
     let hours_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(7200);
     std::fs::set_times(kept.parent().unwrap(), std::fs::FileTimes::new().set_modified(hours_ago)).unwrap();
-    mail.store.tidy().unwrap();
+    mail.store.tidy(None).unwrap();
     assert!(kept.exists());
     mail.order::<()>(&Actor::User, Command::Discard { draft: draft.version });
-    mail.store.tidy().unwrap();
+    mail.store.tidy(None).unwrap();
     assert!(!kept.exists());
 }
 
@@ -763,7 +834,7 @@ fn old_mail_is_listed_first_and_says_more_later() {
     let reaches = |mail: &Mail| mail.store.account(&mail.account).unwrap().reaches;
     assert_eq!((found(&mail, "quote"), found(&mail, "nibs"), reaches(&mail)), (1, 0, Some(mail.clock)));
 
-    let to_read = mail.store.to_read(&mail.account, 0, 9).unwrap();
+    let to_read = mail.store.to_read(&mail.account, 0, false, 9).unwrap();
     assert_eq!(to_read.iter().map(|(_, at, uid)| (*at, *uid)).collect::<Vec<_>>(), [(inbox, 1), (archive, 1)]);
     let (ink_id, quote_id) = (to_read[0].0.clone(), to_read[1].0.clone());
     let raw = "Content-Type: multipart/mixed; boundary=x\r\n\r\n--x\r\n\r\nNibs are out\r\n\
@@ -781,15 +852,15 @@ fn old_mail_is_listed_first_and_says_more_later() {
 
     // Nothing more is to be had of the other one, until it turns up again.
     mail.store.fill(&[(ink_id, None)], false).unwrap();
-    assert_eq!((mail.store.to_read(&mail.account, 0, 9).unwrap(), reaches(&mail)), (vec![], None));
+    assert_eq!((mail.store.to_read(&mail.account, 0, false, 9).unwrap(), reaches(&mail)), (vec![], None));
     assert_eq!(mail.list_old("ink", "", (archive, 2)).as_ref(), Some(&ink));
-    assert_eq!(mail.store.to_read(&mail.account, 0, 9).unwrap().len(), 2);
+    assert_eq!(mail.store.to_read(&mail.account, 0, false, 9).unwrap().len(), 2);
     // One mailbox has lost it, and nobody looks into the other any more.
     mail.store.server_gone(inbox, &[1]).unwrap();
     let roles = [("inbox".into(), Role::Inbox), ("archive".into(), Role::Other)];
     mail.store.set_mailboxes(&mail.account, &roles).unwrap();
     mail.store.settle(&mail.account).unwrap();
-    assert_eq!((mail.store.to_read(&mail.account, 0, 9).unwrap(), reaches(&mail)), (vec![], None));
+    assert_eq!((mail.store.to_read(&mail.account, 0, false, 9).unwrap(), reaches(&mail)), (vec![], None));
 }
 
 #[test]

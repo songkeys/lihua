@@ -35,6 +35,7 @@ CREATE TABLE carried (
 ) STRICT, WITHOUT ROWID;
 
 CREATE INDEX threads_by_time ON threads (sort_at, id);
+CREATE INDEX messages_to_forget ON messages (date) WHERE NOT lacking;
 ";
 
 /// A part of what a server has to tell.

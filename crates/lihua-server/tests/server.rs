@@ -139,17 +139,18 @@ async fn a_device_hears_of_mail_and_answers_it() {
     let account = phone.accounts().await.into_keys().next().unwrap();
     let (_, after) = phone.look(None).await;
 
-    // Mail that comes is told at once, and its words when they are asked for.
+    // Mail that comes is told at once, and its words when they are asked for. The
+    // server may have to fetch them first.
     hua.imap.put(&["INBOX"], &letter("1@pens.example", MEI, "Friday", "Does Friday work?"));
     let (message, after) = phone.wait_for(after, |it| it.kind == "message").await;
     assert_eq!(field(&message, "subject"), "Friday");
-    let wanted = Wanted { ids: vec![message.id.clone(), "msg_nowhere".into()], whole: false };
+    let wanted = Wanted { ids: vec![message.id.clone(), "msg_nowhere".into()], whole: false, wait: 20 };
     let Letters { letters, later, coming } = phone.post("/v1/letters", wanted).await;
     assert_eq!((letters.len(), &*letters[&message.id].text), (1, "Does Friday work?"));
     assert!(later.is_empty() && coming.is_empty(), "there are no others to be had");
 
     // An answer goes out once its file is there, and only once.
-    let file = DraftFile { id: "fil_drawing".into(), name: "drawing.txt".into(), size: 7 };
+    let file = DraftFile { id: "fil_drawing".into(), name: "drawing.txt".into(), size: Some(7) };
     let write = Write {
         account_id: account.clone(),
         from: hua.email.into(),

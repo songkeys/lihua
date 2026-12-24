@@ -20,8 +20,8 @@ fn dir() -> lihua_core::Result<PathBuf> {
 }
 
 /// Runs until somebody stops it.
-pub fn run(Serving { listen, open, any_address, key_file, .. }: Serving) -> lihua_core::Result<()> {
-    let options = Options { dir: dir()?, key: key_file, open, anywhere: any_address };
+pub fn run(Serving { listen, open, any_address, key_file, keep, .. }: Serving) -> lihua_core::Result<()> {
+    let options = Options { dir: dir()?, key: key_file, open, anywhere: any_address, keep_days: keep };
     runtime::Builder::new_multi_thread().enable_all().build()?.block_on(async {
         let listener = TcpListener::bind(listen).await?;
         let house = House::open(&options)?;

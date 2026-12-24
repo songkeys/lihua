@@ -27,6 +27,7 @@ use serde::Deserialize;
 use tokio::{
     io::AsyncWriteExt,
     select,
+    sync::watch,
     time::{Instant, sleep_until},
 };
 use tower_http::{compression::CompressionLayer, services::ServeFile, trace::TraceLayer};
@@ -36,8 +37,8 @@ use crate::{Caller, failure::Failure, home::Home, house::House};
 
 /// How many rows a page of the feed has.
 const PAGE: usize = 500;
-/// The longest a device can wait for something new. Proxies on the way often
-/// give up after thirty seconds.
+/// The longest a device can wait for an answer. Proxies on the way often give
+/// up after thirty seconds.
 const WAIT: u64 = 25;
 /// The most that is read into memory of what a device sends.
 const MESSAGE: usize = 10 << 20;
@@ -121,6 +122,31 @@ async fn code(State(house): Here, Device { home, .. }: Device) -> Answer<Code> {
     Ok(Json(house.code(&home.id).await?))
 }
 
+/// What a device waits for, until it has waited long enough.
+struct News {
+    bell: watch::Receiver<()>,
+    closing: watch::Receiver<bool>,
+    until: Instant,
+}
+
+impl News {
+    /// Hears of all that is written from now on, for so many seconds.
+    fn of(house: &House, home: &Home, wait: u64) -> News {
+        let until = Instant::now() + Duration::from_secs(wait.min(WAIT));
+        News { bell: home.listen(), closing: house.closing.subscribe(), until }
+    }
+
+    /// Waits until something was written. False when it is time to answer.
+    async fn come(&mut self) -> bool {
+        select! {
+            biased;
+            _ = sleep_until(self.until) => false,
+            _ = self.closing.wait_for(|closing| *closing) => false,
+            _ = self.bell.changed() => true,
+        }
+    }
+}
+
 #[derive(Deserialize)]
 struct Since {
     /// The `next` of the last page, or nothing for the first look.
@@ -135,20 +161,13 @@ async fn changes(
     Device { home, .. }: Device,
     Query(Since { after, wait }): Query<Since>,
 ) -> Answer<Page> {
-    let until = Instant::now() + Duration::from_secs(wait.min(WAIT));
-    let (mut bell, mut closing) = (home.listen(), house.closing.subscribe());
+    let mut news = News::of(&house, &home, wait);
     loop {
         let after = after.clone();
         let page = home.store.with(move |store| store.page(after.as_deref(), PAGE)).await?;
         let page = page.ok_or(Failure::StartOver)?;
-        if !page.changes.is_empty() || page.more {
+        if !page.changes.is_empty() || page.more || !news.come().await {
             return Ok(Json(page));
-        }
-        select! {
-            biased;
-            _ = sleep_until(until) => return Ok(Json(page)),
-            _ = closing.wait_for(|closing| *closing) => return Ok(Json(page)),
-            _ = bell.changed() => {}
         }
     }
 }
@@ -182,7 +201,7 @@ async fn commands(
 async fn letters(
     State(house): Here,
     Device { home, .. }: Device,
-    Json(Wanted { ids, whole }): Json<Wanted>,
+    Json(Wanted { ids, whole, wait }): Json<Wanted>,
 ) -> Answer<Letters> {
     if whole {
         let (ids, machine) = (ids.clone(), house.machine.clone());
@@ -195,6 +214,20 @@ async fn letters(
             Ok(())
         };
         home.errand(fetch).await?;
+    } else {
+        let (wanted, mut news) = (ids.clone(), News::of(&house, &home, wait));
+        let mut lacking = home.store.with(move |store| store.wait_for_words(&wanted)).await?;
+        if !lacking.is_empty() {
+            // The engine fetches them.
+            home.changed();
+        }
+        while !lacking.is_empty() && news.come().await {
+            let lack = move |store: &mut Store| {
+                let still = lacking.into_iter().map(|id| Ok(store.is_without_words(&id)?.then_some(id)));
+                still.filter_map(Result::transpose).collect()
+            };
+            lacking = home.store.with(lack).await?;
+        }
     }
     let read = move |store: &mut Store| {
         let (mut letters, mut coming, mut size) = (BTreeMap::new(), vec![], 0);

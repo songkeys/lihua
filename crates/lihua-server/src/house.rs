@@ -52,10 +52,10 @@ pub struct House {
 
 impl House {
     pub fn open(options: &Options) -> Result<Arc<House>> {
-        let Options { dir, key, open, anywhere } = options;
+        let Options { dir, key, open, anywhere, keep_days } = options;
         make_dir(dir)?;
         let key = Arc::new(Key::at(&key.clone().unwrap_or_else(|| dir.join("key")))?);
-        let machine = Machine::Serving { key, anywhere: *anywhere };
+        let machine = Machine::Serving { key, anywhere: *anywhere, keep_days: *keep_days };
         let people = People::open(dir)?;
         let (everybody, mut homes) = (people.all()?, HashMap::new());
         for folder in fs::read_dir(dir.join("people")).into_iter().flatten().flatten() {

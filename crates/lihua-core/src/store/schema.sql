@@ -98,12 +98,13 @@ CREATE TABLE messages (
   outgoing INTEGER NOT NULL,
   -- 1 when it came while Lihua was there, 2 when that is worth telling the user
   news INTEGER NOT NULL DEFAULT 0,
-  -- its words are not here, and may be had
+  -- 1 when its words are not here but may be had, 2 when somebody waits for them
   lacking INTEGER NOT NULL DEFAULT 1
 ) STRICT;
 CREATE INDEX messages_by_thread ON messages (thread_id, date);
 CREATE INDEX messages_by_rfc_id ON messages (account_id, rfc_id);
 CREATE INDEX messages_to_fill ON messages (account_id, date) WHERE lacking;
+CREATE INDEX messages_waited_for ON messages (account_id, date) WHERE lacking = 2;
 
 -- The words of a message, by its row. They take most of the room, and a
 -- message can be here without them.
@@ -172,7 +173,8 @@ CREATE TABLE attachments (
   position INTEGER NOT NULL,
   name TEXT NOT NULL,
   mime TEXT NOT NULL,
-  size INTEGER NOT NULL,
+  -- null until all of it was seen once
+  size INTEGER,
   inline INTEGER NOT NULL,
   content_id TEXT,
   -- whether the file is on this machine

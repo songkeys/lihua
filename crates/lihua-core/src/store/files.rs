@@ -39,7 +39,7 @@ impl Store {
         let folder = self.dir.join("drafts").join(&id);
         fs::create_dir(&folder)?;
         let size = fs::copy(path, folder.join(name)).map_err(|error| refuse(&error))?;
-        Ok(DraftFile { id, name: name.to_string_lossy().into_owned(), size })
+        Ok(DraftFile { id, name: name.to_string_lossy().into_owned(), size: Some(size) })
     }
 
     /// Where a file is: one that came with a letter (`att_…`), or one that goes
@@ -97,7 +97,7 @@ impl Store {
     }
 
     /// Where the files of a message are kept.
-    fn files_of(&self, message_id: &str) -> PathBuf {
+    pub(super) fn files_of(&self, message_id: &str) -> PathBuf {
         self.dir.join("files").join(message_id)
     }
 
@@ -119,10 +119,16 @@ impl Store {
         Ok(())
     }
 
-    /// Deletes what nobody needs any more.
-    pub fn tidy(&self) -> Result<()> {
+    /// Deletes what nobody needs any more, and what was written before
+    /// `keeps_since` where that is not to stay.
+    pub fn tidy(&mut self, keeps_since: Option<i64>) -> Result<()> {
         if self.db.table_exists(None, "carried")? {
-            self.db.execute("DELETE FROM carried WHERE at < ?", [now() - REMEMBERED])?;
+            // The answers repeat what was written.
+            let remembers = keeps_since.unwrap_or_default().max(now() - REMEMBERED);
+            self.db.execute("DELETE FROM carried WHERE at < ?", [remembers])?;
+        }
+        if let Some(before) = keeps_since {
+            self.forget_words(before)?;
         }
         self.clear_files()
     }

@@ -4,7 +4,7 @@ import { t } from "nsh/i18n";
 import { pathToFileURL } from "url";
 import type { Attachment } from "../src/native";
 import { attachmentItems, openFile } from "../src/files";
-import { size } from "../src/text";
+import { fileLabel, size } from "../src/text";
 import { Icon } from "../ui/Icon";
 import type { IconName } from "../ui/icons";
 
@@ -39,7 +39,7 @@ export function Attachments(props: { files: Attachment[] }) {
           {(file) => (
             <View
               role="button"
-              accessibilityLabel={`${file().name}, ${size(file().size)}`}
+              accessibilityLabel={fileLabel(file())}
               onPress={() => void openFile(file())}
               onContextMenu={() => void Menu.popup(attachmentItems(file()))}
               class="h-11 max-w-full flex-row items-center gap-2.5 rounded-[10px] border border-border bg-card pr-3.5 pl-3 hover:bg-well active:bg-press"
@@ -47,7 +47,7 @@ export function Attachments(props: { files: Attachment[] }) {
               <Icon name={icon(file())} />
               <View class="shrink">
                 <Text class="truncate text-sm font-medium text-foreground">{file().name}</Text>
-                <Text class="text-xs text-faint">{size(file().size)}</Text>
+                <If when={file().size}>{(bytes) => <Text class="text-xs text-faint">{size(bytes())}</Text>}</If>
               </View>
             </View>
           )}

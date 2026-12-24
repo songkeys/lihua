@@ -81,6 +81,10 @@ pub struct Wanted {
     /// All of it: what the server lacks it fetches first.
     #[serde(default)]
     pub whole: bool,
+    /// How many seconds the server is to wait for what it lacks and somebody
+    /// will fetch, before it answers without that.
+    #[serde(default)]
+    pub wait: u64,
 }
 
 /// What some letters say. There are no words to be had of one that is not
@@ -90,7 +94,7 @@ pub struct Letters {
     pub letters: BTreeMap<String, Words>,
     /// Those that did not fit into one answer.
     pub later: Vec<String>,
-    /// Those of which the server has yet to hear itself what they say.
+    /// Those that the server has yet to fetch from the mail server.
     #[serde(default)]
     pub coming: Vec<String>,
 }

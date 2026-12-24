@@ -225,6 +225,8 @@ struct Session<'a> {
     again: Option<Instant>,
     /// When to go on with old mail, once the server has refused some.
     later: Option<Instant>,
+    /// Old mail has to wait: for that, or because the day has brought enough.
+    held_up: bool,
 }
 
 impl<'a> Session<'a> {
@@ -258,6 +260,7 @@ impl<'a> Session<'a> {
             retried: false,
             again: None,
             later: None,
+            held_up: false,
         };
         session.list().await?;
         Ok(session)
@@ -428,10 +431,11 @@ impl<'a> Session<'a> {
         let round = self.folders.iter().map(|f| f.due).chain(self.again).min().unwrap_or_else(Instant::now);
         let round = if self.imap.can_idle() { round } else { round.min(Instant::now() + POLL) };
         let (shared, account, signal, folders) = (self.shared, self.account, self.signal, &self.folders);
+        let may_read = !self.held_up;
         let until = async {
             tokio::select! {
                 () = sleep_until(round) => {}
-                () = called(shared, account, signal, folders) => {}
+                () = called(shared, account, signal, folders, may_read) => {}
             }
         };
         if !self.imap.can_idle() {
@@ -444,20 +448,28 @@ impl<'a> Session<'a> {
 
     /// Takes a step towards having all old mail here. First comes what the
     /// letters of the last month say, then the list of all others, and then what
-    /// those say. False when nothing is left to do, or it has to wait.
+    /// those say. Of what a server does not keep, it reads what a device waits
+    /// for. False when nothing is left to do, or it has to wait.
     async fn look_back(&mut self) -> Result<bool> {
         let takes = mem::take(&mut self.imap.read) * DAY as u64 / PACE;
         let now = lihua_core::now();
-        let busy = self.shared.store().account_read(&self.account.id, takes as i64)? > now + DAY;
-        if busy || self.later.is_some_and(|later| later > Instant::now()) {
+        let is_enough = self.shared.store().account_read(&self.account.id, takes as i64)? > now + DAY;
+        self.held_up = is_enough || self.later.is_some_and(|later| later > Instant::now());
+        if self.held_up {
             return Ok(false);
         }
-        let step =
-            async { Ok(self.read_on(now - RECENT).await? || self.list_on().await? || self.read_on(i64::MIN).await?) };
+        let kept = self.shared.machine.keeps_since().unwrap_or(i64::MIN);
+        let step = async {
+            Ok(self.read_on(kept.max(now - RECENT), false).await?
+                || self.list_on().await?
+                || self.read_on(kept, false).await?
+                || self.read_on(i64::MIN, true).await?)
+        };
         match step.await {
             Err(error @ Error::Refused(..)) => {
                 warn!(account = self.account.id, "old mail has to wait: {error}");
                 self.later = Some(Instant::now() + ROUND);
+                self.held_up = true;
                 Ok(false)
             }
             step => step,
@@ -484,20 +496,11 @@ impl<'a> Session<'a> {
         Ok(true)
     }
 
-    /// Gets what the newest letters since then say that were only listed. False
-    /// when there are none.
-    async fn read_on(&mut self, since: i64) -> Result<bool> {
-        let left_out: usize = self.folders.iter().map(|f| f.left_out.len()).sum();
-        let mut letters = vec![HashMap::new(); self.folders.len()];
-        for (id, at, uid) in self.shared.store().to_read(&self.account.id, since, 3 * LETTERS + left_out)? {
-            let at = self.folders.iter().position(|f| f.mailbox.id == at && !f.leaves_out(uid));
-            if let Some(letters) = at.map(|i| &mut letters[i]).filter(|letters| letters.len() < LETTERS) {
-                letters.insert(uid, id);
-            }
-        }
-        // Each mailbox has to be opened. So they come from the one with most.
-        let most = letters.into_iter().enumerate().rev().max_by_key(|(_, letters)| letters.len());
-        let Some((i, mut letters)) = most.filter(|(_, letters)| !letters.is_empty()) else { return Ok(false) };
+    /// Gets what the newest letters since then say that were only listed, or only
+    /// those of them that somebody waits for. False when there are none.
+    async fn read_on(&mut self, since: i64, waited_for: bool) -> Result<bool> {
+        let unread = unread(self.shared, self.account, &self.folders, since, waited_for)?;
+        let Some((i, mut letters)) = unread else { return Ok(false) };
         if !self.enter(i).await? {
             return Ok(true);
         }
@@ -990,6 +993,29 @@ impl<'a> Session<'a> {
     }
 }
 
+/// The newest letters since then that were only listed and can be read now, or
+/// only those of them that somebody waits for: which mailbox they are in, and
+/// their ids by their uids there. Each mailbox has to be opened, so these are
+/// from the one that has most of them.
+fn unread(
+    shared: &Shared,
+    account: &Account,
+    folders: &[Folder],
+    since: i64,
+    waited_for: bool,
+) -> Result<Option<(usize, HashMap<u32, String>)>> {
+    let left_out: usize = folders.iter().map(|f| f.left_out.len()).sum();
+    let mut letters = vec![HashMap::new(); folders.len()];
+    for (id, at, uid) in shared.store().to_read(&account.id, since, waited_for, 3 * LETTERS + left_out)? {
+        let at = folders.iter().position(|f| f.mailbox.id == at && !f.leaves_out(uid));
+        if let Some(letters) = at.map(|i| &mut letters[i]).filter(|letters| letters.len() < LETTERS) {
+            letters.insert(uid, id);
+        }
+    }
+    let most = letters.into_iter().enumerate().rev().max_by_key(|(_, letters)| letters.len());
+    Ok(most.filter(|(_, letters)| !letters.is_empty()))
+}
+
 /// Whether the server lists a message where it was, so that it can be told to
 /// change it.
 fn shows(folders: &[Folder], at: &Location) -> bool {
@@ -1001,13 +1027,14 @@ fn exists(opened: &Opened, mails: &[Fetched]) -> u32 {
     mails.last().map_or(0, |mail| mail.number).max(opened.exists)
 }
 
-/// Ends when there is something for the server to hear, or the user asks for
-/// new mail.
-async fn called(shared: &Shared, account: &Account, signal: &Signal, folders: &[Folder]) {
+/// Ends when there is something for the server to hear, when the user asks for
+/// new mail, or when somebody waits for old mail and there `may` be some now.
+async fn called(shared: &Shared, account: &Account, signal: &Signal, folders: &[Folder], may_read: bool) {
+    let waited_for = || unread(shared, account, folders, i64::MIN, true).is_ok_and(|unread| unread.is_some());
     loop {
         let wants = shared.store().wants(&account.id).unwrap_or_default();
         let news = wants.iter().any(|want| want.tries == 0 && want.locations.iter().any(|at| shows(folders, at)));
-        if news || signal.refresh.get() {
+        if news || signal.refresh.get() || may_read && waited_for() {
             return;
         }
         signal.changed.notified().await;

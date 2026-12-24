@@ -409,7 +409,8 @@ pub struct Attachment {
     pub message_id: String,
     pub name: String,
     pub mime: String,
-    pub size: u64,
+    /// `None` until all of it was seen once.
+    pub size: Option<u64>,
     /// Shown inside the message (a `cid:` image) rather than under it.
     pub inline: bool,
     pub content_id: Option<String>,
@@ -471,7 +472,7 @@ pub struct Message {
 pub struct DraftFile {
     pub id: String,
     pub name: String,
-    pub size: u64,
+    pub size: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

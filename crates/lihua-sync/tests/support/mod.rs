@@ -22,7 +22,7 @@ use lihua_core::{
     Store, Thread,
     store::{Actor, Change, Command, Filter, Outcome, Sending, View, Write as Letter},
 };
-use lihua_sync::{Engine, Machine};
+use lihua_sync::{Engine, Key, Machine};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -51,6 +51,7 @@ pub fn plain(at: SocketAddr) -> Endpoint {
 
 /// Lihua on a user's machine, with the same user's other mail client.
 pub struct Desk {
+    pub machine: Machine,
     pub store: Store,
     pub account: Account,
     pub other: Client,
@@ -76,14 +77,23 @@ impl Desk {
         let server = Server { username: email.clone(), imap: plain(lihua), smtp: plain(smtp.at), keeps_sent: false };
         let account = store.add_account(&email, "Li Hua", "Letters", Some(server)).unwrap();
         let other = Client::login(other, &email);
-        let mut desk = Desk { store, account, other, smtp, events: Arc::default(), engine: None, dir };
+        let (machine, events) = (Machine::Own, Arc::default());
+        let mut desk = Desk { machine, store, account, other, smtp, events, engine: None, dir };
         desk.password(PASSWORD);
         desk
     }
 
     /// The user enters the password of the account.
     pub fn password(&mut self, password: &str) {
-        Machine::Own.keep_password(&mut self.store, &self.account, password).unwrap();
+        self.machine.keep_password(&mut self.store, &self.account, password).unwrap();
+    }
+
+    /// It is a server for the user's devices, and keeps what letters say for so
+    /// many days.
+    pub fn serve(&mut self, keep_days: u32) {
+        let key = Arc::new(Key::at(&self.dir().join("key")).unwrap());
+        self.machine = Machine::Serving { key, anywhere: true, keep_days };
+        self.password(PASSWORD);
     }
 
     pub fn dir(&self) -> &std::path::Path {
@@ -93,7 +103,7 @@ impl Desk {
     pub fn start(&mut self) {
         let events = self.events.clone();
         let on_event = move |event| events.lock().unwrap().push(event);
-        self.engine = Some(Engine::start(self.dir.path(), Machine::Own, on_event).unwrap());
+        self.engine = Some(Engine::start(self.dir.path(), self.machine.clone(), on_event).unwrap());
     }
 
     pub fn stop(&mut self) {

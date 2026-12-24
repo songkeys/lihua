@@ -14,7 +14,7 @@ use std::{
 use lihua_core::Store;
 use serde_json::{Value, json};
 use support::{
-    MEI, Manner, Post, letter, plain,
+    MEI, Manner, Post, aged, letter, plain,
     services::{Imap, Service},
 };
 use tempfile::TempDir;
@@ -43,6 +43,7 @@ impl Server {
             Content-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename=\"plan.pdf\"\r\n\r\nJVBERv8=\r\n--part--";
         let headers = "MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"part\"\r\nSubject:";
         imap.put(&["INBOX"], &letter("1@pens.example", MEI, "The plan", page).replacen("Subject:", headers, 1));
+        imap.put(&["INBOX"], &aged(40, &letter("2@pens.example", MEI, "Ink", "Vermilion, two bottles")));
         let email = "hua@lihua.example";
         let reach = json!({ "username": email, "imap": plain(imap.at), "smtp": plain(smtp.at), "keepsSent": true });
         let enter = json!({
@@ -150,6 +151,13 @@ fn an_agent_works_in_the_mail_of_a_server() {
     let (refused, why) = call("write_draft", json!({ "reply_to": thread, "body": "Here", "attach": [key] }));
     assert!(refused && why[0]["text"].as_str().unwrap().contains("cannot see your files"), "{why}");
 
+    // What an old letter says is not here. It is told so, and can read it all the same.
+    let search = |query: &str| call("search_mail", json!({ "query": query })).1[0]["text"].as_str().unwrap().to_owned();
+    let nothing = search("bottles");
+    assert!(nothing.starts_with("Nothing here.\n\nWhat letters say is kept here since "), "{nothing}");
+    let (_, shown) = call("read_thread", json!({ "id": id("thr_", &search("subject:ink")) }));
+    assert!(shown[0]["text"].as_str().unwrap().contains("two bottles"), "{shown}");
+
     // Without a token nobody gets that far.
     assert_eq!(server.ask("/mcp", &server.phone, &json!({})).0, 401);
 
@@ -193,7 +201,7 @@ fn linked_computers_have_the_mail_of_their_server() {
 
     // Whatever a command finds new is told, though every command looks first.
     let later = |dir: &TempDir| Store::open(dir.path()).unwrap().heard(Some(0), None).unwrap();
-    server.service.0.put(&["INBOX"], &letter("2@pens.example", MEI, "Tea", "At four?"));
+    server.service.0.put(&["INBOX"], &letter("3@pens.example", MEI, "Tea", "At four?"));
     let sync = || {
         later(&desk);
         run(&desk, &["sync"]).0

@@ -22,7 +22,7 @@ use lihua_sync::{Engine, Error, Machine, SignIn, Unsubscribed, protocol::Code};
 use running::{Mailbox, Running};
 use serde::de::DeserializeOwned;
 use serde_json::json;
-use support::{MEI, PASSWORD, Wire, letter, send};
+use support::{MEI, PASSWORD, Wire, aged, letter, send};
 use tempfile::TempDir;
 use tokio::runtime::Runtime;
 
@@ -241,6 +241,32 @@ fn computers_keep_up_with_their_server() {
     let file = laptop.store.file(id).unwrap();
     assert_eq!(lihua_sync::file(laptop.dir(), &Machine::Own, id).unwrap(), file);
     assert_eq!(fs::read_to_string(file).unwrap().trim_end(), drawing.trim_end());
+}
+
+#[test]
+fn a_server_hands_on_old_letters_and_keeps_none() {
+    let mut world = World::new();
+    for day in [40, 400] {
+        let raw = letter(&format!("{day}@pens.example"), MEI, &format!("Day {day}"), "Long ago");
+        world.hua.imap.put(&["INBOX"], &aged(day, &raw));
+    }
+    let are_here = |it: &mut Computer| ["Friday", "Day 40", "Day 400"].iter().all(|about| it.says(about).is_some());
+    let mut laptop = world.first(world.at);
+    laptop.open();
+    laptop.until("they are here", are_here);
+
+    world.runtime.block_on(world.server.take().unwrap().stop());
+    let server = world.runtime.block_on(Running::new(world.dir.path()));
+    (world.at, world.server) = (server.at, Some(server));
+    let person = fs::read_dir(world.dir.path().join("people")).unwrap().next().unwrap().unwrap();
+    let mut server = Computer { store: Store::open(person.path()).unwrap(), ..laptop };
+    server.until("the server has forgotten them", |it| it.says("Day 40").is_none() && it.says("Day 400").is_none());
+    assert!(server.says("Friday").is_some() && server.thread("Day 400").unwrap().snippet == "Long ago");
+
+    // For the next computer it fetches them again.
+    let mut desk = world.first(world.at);
+    desk.open();
+    desk.until("they are here as well", are_here);
 }
 
 #[test]

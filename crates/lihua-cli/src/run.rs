@@ -135,7 +135,8 @@ pub fn status(session: &Session) -> Result {
             }
             (None, None) => {}
         }
-        lines.extend(print::reach(slice::from_ref(account)).map(|reach| format!("  {reach}")));
+        let reach = print::reach(slice::from_ref(account), session.machine.keeps_since());
+        lines.extend(reach.map(|reach| format!("  {reach}")));
         counted.push(json!({
             "id": account.id, "email": account.email, "aliases": account.aliases, "name": account.name, "label": account.label,
             "agentLevel": account.agent_level, "syncedAt": account.synced_at, "error": account.error,
@@ -210,7 +211,7 @@ pub fn search(session: &Session, search: Search) -> Result {
     let mut found = listing(session, &threads, &search.show, true)?;
     let mut accounts = session.accounts()?;
     accounts.retain(|it| account.as_ref().is_none_or(|id| it.id == *id));
-    if let Some(reach) = print::reach(&accounts).filter(|_| !search.show.ids) {
+    if let Some(reach) = print::reach(&accounts, session.machine.keeps_since()).filter(|_| !search.show.ids) {
         found.text = format!("{}\n\n{reach}", found.text.trim_end());
     }
     Ok(found)
@@ -597,7 +598,7 @@ fn sync(session: &Session) -> Result {
     let arrived: Vec<_> = arrived.into_iter().map(|(_, message)| message).collect();
     let mut text: Vec<_> = arrived.iter().map(print::arrival).collect();
     text.push(if arrived.is_empty() { "Nothing new.".into() } else { format!("{} new.", arrived.len()) });
-    text.extend(print::reach(&session.accounts()?));
+    text.extend(print::reach(&session.accounts()?, session.machine.keeps_since()));
     reply(text.join("\n"), json!({ "arrived": arrived }))
 }
 

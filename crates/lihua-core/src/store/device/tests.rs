@@ -327,12 +327,12 @@ fn a_file_stays_until_the_server_has_no_more_use_for_it() {
     let kept = device.store.file(&file.id).unwrap();
     let hours_ago = SystemTime::now() - Duration::from_secs(7200);
     fs::set_times(kept.parent().unwrap(), fs::FileTimes::new().set_modified(hours_ago)).unwrap();
-    device.store.tidy().unwrap();
+    device.store.tidy(None).unwrap();
     assert!(kept.exists());
     bring(&server.store, &file.id, "menu.txt", "tea, cake");
     device.hand_over(&mut server);
     device.listen_to_all(&server);
-    device.store.tidy().unwrap();
+    device.store.tidy(None).unwrap();
     assert!(!kept.exists());
 
     let film = device.dir.path().join("film.mov");

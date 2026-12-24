@@ -1,7 +1,7 @@
 //! What messages say, apart from the facts about them: a message can be here
 //! without its words, or with the first of them only.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, fs, io::ErrorKind};
 
 use miniz_oxide::{deflate::compress_to_vec_zlib, inflate::decompress_to_vec_zlib};
 use rusqlite::{Connection, Row, params, types::Type};
@@ -38,6 +38,59 @@ impl Store {
     /// Whether the words of a message are not here, but may be had.
     pub fn is_without_words(&self, message_id: &str) -> Result<bool> {
         Ok(self.db.prepare_cached("SELECT 1 FROM messages WHERE id = ? AND lacking")?.exists([message_id])?)
+    }
+
+    /// Has the words of these messages fetched from the mail server, however old
+    /// they are. Gives those that are still to come.
+    pub fn wait_for_words(&mut self, message_ids: &[String]) -> Result<Vec<String>> {
+        self.write(|tx| {
+            let mut wait = tx.prepare_cached("UPDATE messages SET lacking = 2 WHERE id = ? AND lacking")?;
+            let waits = message_ids.iter().map(|id| Ok((wait.execute([id])? > 0).then(|| id.clone())));
+            waits.filter_map(Result::transpose).collect()
+        })
+    }
+
+    /// Deletes what messages from before then say, and their files. Who wrote
+    /// them, when and about what stays here, and the mail server has the rest.
+    ///
+    /// Words leave the search index only when that is written anew, all of it.
+    /// So nothing happens until the oldest message is a day past its time.
+    pub(super) fn forget_words(&mut self, before: i64) -> Result<()> {
+        const DAY: i64 = 24 * 60 * 60 * 1000;
+        // A draft that went out has become a message.
+        let sent = "DELETE FROM drafts WHERE state = 'sent' AND rfc_id IS NOT NULL AND updated_at < ?";
+        self.db.execute(sent, [before])?;
+        let sql = "SELECT m.row, m.id FROM messages m JOIN bodies b ON b.row = m.row
+            WHERE NOT m.lacking AND m.date < ? ORDER BY m.date LIMIT 500";
+        // One that is nowhere on the mail server has no words any more.
+        let lacks = "UPDATE messages SET lacking = EXISTS (SELECT 1 FROM locations l WHERE l.message_id = messages.id)
+            WHERE row = ?";
+        if !self.db.prepare(sql)?.exists([before - DAY])? {
+            return Ok(());
+        }
+        loop {
+            let old = all(&self.db, sql, [before], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+            if old.is_empty() {
+                break;
+            }
+            for (_, id) in &old {
+                let gone = fs::remove_dir_all(self.files_of(id));
+                gone.or_else(|error| if error.kind() == ErrorKind::NotFound { Ok(()) } else { Err(error) })?;
+            }
+            self.write(|tx| {
+                for (row, id) in &old {
+                    tx.prepare_cached("DELETE FROM bodies WHERE row = ?")?.execute([row])?;
+                    tx.prepare_cached("UPDATE attachments SET here = 0 WHERE message_id = ? AND here")?
+                        .execute([id])?;
+                    tx.prepare_cached(lacks)?.execute([row])?;
+                    search::index(tx, *row)?;
+                }
+                Ok(())
+            })?;
+        }
+        self.db.execute("INSERT INTO search (search) VALUES ('optimize')", [])?;
+        // The log still has the pages as they were.
+        Ok(self.db.pragma_update(None, "wal_checkpoint", "TRUNCATE")?)
     }
 
     /// Keeps the words that a server had of these messages, for them to be read
@@ -88,7 +141,8 @@ pub(super) fn keep(db: &Connection, row: i64, words: &Words) -> Result<()> {
 
 /// There may be words to be had now for a message that has none here.
 pub(super) fn look_again(db: &Connection, message_id: &str) -> Result<()> {
-    let sql = "UPDATE messages SET lacking = 1 WHERE id = ? AND NOT EXISTS (SELECT 1 FROM bodies b WHERE b.row = messages.row)";
+    let sql = "UPDATE messages SET lacking = 1 WHERE id = ? AND NOT lacking
+        AND NOT EXISTS (SELECT 1 FROM bodies b WHERE b.row = messages.row)";
     db.prepare_cached(sql)?.execute([message_id])?;
     Ok(())
 }

@@ -150,7 +150,8 @@ export type Attachment = {
   messageId: string;
   name: string;
   mime: string;
-  size: number;
+  /** Null until all of it was seen once. */
+  size: number | null;
   inline: boolean;
   contentId: string | null;
   path: string | null;
@@ -188,7 +189,7 @@ export type Message = {
 };
 
 /** A file that goes out with a draft: a copy of the user's, or one that came with a letter. */
-export type DraftFile = { id: string; name: string; size: number };
+export type DraftFile = { id: string; name: string; size: number | null };
 
 export type Write = {
   accountId: string;
