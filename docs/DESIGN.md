@@ -37,7 +37,7 @@ Sizes: 12 for what stands in the margin, 13 for the interface, 15 on 25 for read
 
 ## Reading and sending
 
-Every letter is set anew, in the same type and at the same width, whoever sent it. What the sender printed small and grey stays small and quiet, a table of figures stays a table, and a table that only held a layout together turns into paragraphs. What was quoted is folded away. The sender's own version is one press from there, for the few that need it.
+Every letter is set anew, in the same type and at the same width, whoever sent it. What the sender printed small and grey stays small and quiet, and so is a signature. A table of figures stays a table, and one that only held a layout together turns into paragraphs. What was quoted is folded away. The sender's own version is one press from there, for the few that need it.
 
 A letter that is on its way stands in its conversation from the moment it is sent, pale at first, and turns into the sent letter in the same place. If it waits for a time or for a connection, or if the server refused it, it says so right there, next to what can be done about it.
 

@@ -36,12 +36,24 @@ enum Inline {
 enum Block {
     Paragraph(Vec<Inline>),
     Heading(u8, Vec<Inline>),
-    List { start: Option<u32>, items: Vec<Vec<Block>> },
+    List {
+        start: Option<u32>,
+        items: Vec<Vec<Block>>,
+    },
     Quote(Vec<Block>),
     Code(String),
-    Table { head: bool, rows: Vec<Vec<Vec<Inline>>> },
+    Table {
+        head: bool,
+        rows: Vec<Vec<Vec<Inline>>>,
+    },
     Rule,
+    /// The mark above a signature. It is not drawn: what follows it is small.
+    Signature,
 }
+
+/// How mail programs write that mark: with a space at the end, which tells it
+/// from two dashes somebody typed.
+const SIGNATURE: &str = "-- ";
 
 impl Block {
     /// Every line in it.
@@ -51,7 +63,16 @@ impl Block {
             Block::Quote(blocks) => Box::new(blocks.iter_mut().flat_map(Block::lines)),
             Block::List { items, .. } => Box::new(items.iter_mut().flatten().flat_map(Block::lines)),
             Block::Table { rows, .. } => Box::new(rows.iter_mut().flatten()),
-            Block::Code(_) | Block::Rule => Box::new(std::iter::empty()),
+            Block::Code(_) | Block::Rule | Block::Signature => Box::new(std::iter::empty()),
+        }
+    }
+
+    /// Makes it small print.
+    fn shrink(&mut self) {
+        for inline in self.lines().flatten() {
+            if let Inline::Text { marks, .. } = inline {
+                *marks |= SMALL;
+            }
         }
     }
 }
@@ -85,6 +106,7 @@ impl Document {
         if let Some((start, end)) = reader.history {
             document.split_history(start, end);
         }
+        shrink_signature(&mut document.blocks);
         document
     }
 
@@ -104,7 +126,8 @@ impl Document {
     }
 
     pub fn from_text(text: &str) -> Document {
-        let lines: Vec<&str> = text.lines().map(str::trim_end).collect();
+        let lines: Vec<&str> =
+            text.lines().map(|line| if line == SIGNATURE { line } else { line.trim_end() }).collect();
         let mut document = Document { blocks: text_blocks(&lines, 0), ..Document::default() };
         // A quote that ends the message, under a line that says who wrote it.
         if let Some(Block::Quote(_)) = document.blocks.last() {
@@ -183,7 +206,20 @@ impl Document {
 }
 
 fn is_empty(blocks: &[Block]) -> bool {
-    blocks.iter().all(|block| *block == Block::Rule)
+    blocks.iter().all(|block| matches!(block, Block::Rule | Block::Signature))
+}
+
+/// A signature is small print, unless it is all there is.
+fn shrink_signature(blocks: &mut [Block]) {
+    let (mut said, mut signed) = (false, false);
+    for block in blocks {
+        match block {
+            Block::Signature => signed = said,
+            Block::Quote(_) | Block::Rule => signed = false,
+            _ if signed => block.shrink(),
+            _ => said = true,
+        }
+    }
 }
 
 /// Whether the first of these blocks is only there to say whose words come
@@ -402,6 +438,10 @@ impl Reader {
             Some(Size::Share(share)) => self.size *= share,
             None => {}
         }
+        if is_signature(node) {
+            self.end_paragraph();
+            self.sign();
+        }
         if self.history.is_none() && starts_history(node) {
             self.end_paragraph();
             let start = self.blocks.len();
@@ -611,6 +651,12 @@ impl Reader {
         self.line_size = if self.line.is_empty() { self.size } else { self.line_size.min(self.size) };
     }
 
+    fn sign(&mut self) {
+        if self.blocks.last() != Some(&Block::Signature) {
+            self.blocks.push(Block::Signature);
+        }
+    }
+
     fn end_paragraph(&mut self) {
         let mut line: Vec<_> = std::mem::take(&mut self.line)
             .into_iter()
@@ -620,19 +666,19 @@ impl Reader {
             })
             .collect();
         (self.breaks, self.fresh) = (0, true);
+        if let Some(Inline::Text { text, .. }) = line.first()
+            && text.replace('\u{a0}', " ") == SIGNATURE
+            && matches!(line.get(1), None | Some(Inline::Break))
+        {
+            self.sign();
+            line.drain(..line.len().min(2));
+        }
         // Space at the edges is padding, as in a button.
         if let Some(Inline::Text { text, .. }) = line.first_mut() {
             *text = text.trim_start().to_owned();
         }
         if let Some(Inline::Text { text, .. }) = line.last_mut() {
             *text = text.trim_end().to_owned();
-        }
-        if let Some(Inline::Text { text, .. }) = line.first()
-            && is_rule(text)
-            && matches!(line.get(1), None | Some(Inline::Break))
-        {
-            self.blocks.push(Block::Rule);
-            line.drain(..line.len().min(2));
         }
         let empty =
             |i: &Inline| matches!(i, Inline::Text { text, .. } if text.trim().is_empty()) || *i == Inline::Break;
@@ -662,18 +708,15 @@ impl Reader {
         }
         let Some((usual, _)) = lengths.into_iter().max_by_key(|(_, length)| *length) else { return };
         for (at, size, length) in &self.sizes {
-            let Block::Paragraph(line) = &mut self.blocks[*at] else { continue };
+            let block = &mut self.blocks[*at];
+            let Block::Paragraph(line) = block else { continue };
             // Next to small text, text of the common size is no title yet.
             let text = usual.max(14.0);
             if *size >= text * 1.2 && *length <= 120 {
                 let level = if *size >= text * 1.6 { 1 } else { 2 };
-                self.blocks[*at] = heading(level, std::mem::take(line));
+                *block = heading(level, std::mem::take(line));
             } else if *size <= usual * 0.86 {
-                for inline in line {
-                    if let Inline::Text { marks, .. } = inline {
-                        *marks |= SMALL;
-                    }
-                }
+                block.shrink();
             }
         }
     }
@@ -799,6 +842,12 @@ fn is_within(node: &NodeRef, limit: f32) -> bool {
     within("width") || within("height")
 }
 
+fn is_signature(node: &NodeRef) -> bool {
+    const CLASSES: [&str; 4] = ["gmail_signature", "moz-signature", "protonmail_signature_block", "lihua_signature"];
+    CLASSES.iter().any(|class| node.has_class(class))
+        || matches!(node.id_attr().as_deref(), Some("Signature" | "ms-outlook-mobile-signature"))
+}
+
 fn starts_history(node: &NodeRef) -> bool {
     const CLASSES: [&str; 6] =
         ["gmail_quote", "gmail_quote_container", "yahoo_quoted", "protonmail_quote", "moz-cite-prefix", "lihua_quote"];
@@ -832,6 +881,7 @@ fn text_blocks(lines: &[&str], insets: usize) -> Vec<Block> {
         match kind {
             LineKind::Blank => {}
             LineKind::Rule => blocks.push(Block::Rule),
+            LineKind::Signature => blocks.push(Block::Signature),
             LineKind::Quote => {
                 let last = insets + 1 == INSETS;
                 let inner: Vec<&str> = part.iter().map(|line| unquoted(line, last)).collect();
@@ -869,6 +919,7 @@ fn text_blocks(lines: &[&str], insets: usize) -> Vec<Block> {
             }
         }
     }
+    shrink_signature(&mut blocks);
     blocks
 }
 
@@ -888,12 +939,14 @@ enum LineKind {
     Quote,
     Item,
     Rule,
+    Signature,
 }
 
 impl LineKind {
     fn of(line: &str) -> LineKind {
         match line.trim_start() {
             "" => LineKind::Blank,
+            SIGNATURE => LineKind::Signature,
             text if text.starts_with('>') => LineKind::Quote,
             text if is_rule(text) => LineKind::Rule,
             text if item_text(text).is_some() => LineKind::Item,
@@ -902,8 +955,7 @@ impl LineKind {
     }
 }
 
-/// A row of one sign, which people draw across a letter. Two are enough: "--"
-/// is what mail programs put above a signature.
+/// A row of one sign, which people draw across a letter.
 fn is_rule(line: &str) -> bool {
     let mut signs = line.chars().filter(|c| !c.is_whitespace());
     let Some(sign) = signs.next().filter(|sign| "-=_*#—─━═".contains(*sign)) else { return false };
@@ -956,6 +1008,7 @@ fn write_html(out: &mut String, blocks: &[Block]) {
                 let _ = write!(out, "<pre><code>{}</code></pre>", escape(code));
             }
             Block::Rule => out.push_str("<hr>"),
+            Block::Signature => {}
             Block::List { start, items } => {
                 match start {
                     Some(start) => write!(out, "<ol start=\"{start}\">"),
@@ -1036,6 +1089,7 @@ fn text_of(blocks: &[Block]) -> String {
             }
             Block::Code(code) => code.clone(),
             Block::Rule => "---".to_owned(),
+            Block::Signature => SIGNATURE.to_owned(),
             Block::List { start, items } => items
                 .iter()
                 .enumerate()
@@ -1090,7 +1144,7 @@ fn words_of(blocks: &[Block], all: bool) -> String {
             Block::List { items, .. } => items.iter().map(|item| words_of(item, all)).collect::<Vec<_>>().join(" "),
             Block::Table { rows, .. } => rows.iter().flatten().map(words).collect::<Vec<_>>().join(" "),
             Block::Code(code) => code.clone(),
-            Block::Rule => continue,
+            Block::Rule | Block::Signature => continue,
         });
     }
     parts.join(" ")
@@ -1337,12 +1391,25 @@ mod tests {
     #[test]
     fn a_row_of_signs_is_a_line() {
         assert_eq!(
-            Document::from_text("Hours\n=====\nTen to five\n\n-- \nMei").html(),
+            Document::from_text("Hours\n=====\nTen to five\n\n--\nMei").html(),
             "<p>Hours</p><hr><p>Ten to five</p><hr><p>Mei</p>"
         );
-        for signature in ["<br><span>--&nbsp;</span><br><div>Mei</div>", "<pre class='moz-signature'>-- \nMei</pre>"] {
-            assert_eq!(html(&format!("<div>Bye</div>{signature}")), "<p>Bye</p><hr><p>Mei</p>");
+    }
+
+    #[test]
+    fn a_signature_is_small_print() {
+        let signed = "<p>Bye</p><p><font color=\"gray\">Mei</font></p>";
+        let text = Document::from_text("Bye\n\n-- \nMei");
+        assert_eq!((text.html().as_str(), text.text().as_str()), (signed, "Bye\n\n-- \n\nMei"));
+        for signature in [
+            "<br><span>--&nbsp;</span><br><div class=gmail_signature>Mei</div>",
+            "<pre class='moz-signature'>-- \nMei</pre>",
+            "<div id=Signature>Mei</div>",
+        ] {
+            let page = Document::from_html(&format!("<div>Bye</div>{signature}"));
+            assert_eq!((page.html().as_str(), page.snippet().as_str()), (signed, "Bye"));
         }
+        assert_eq!(html("<div id=Signature>Mei</div>"), "<p>Mei</p>");
     }
 
     #[test]
