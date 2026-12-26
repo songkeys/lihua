@@ -4,38 +4,41 @@
 <p align="center">English · <a href="README.zh-CN.md">中文</a></p>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/inbox-dark.png">
-  <img src="docs/images/inbox-light.png" alt="Lihua's inbox: letters from people on top, mail from machines folded into one row, and an open letter with a reply an agent drafted">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/inbox-dark.webp">
+  <img src="docs/images/inbox-light.webp" alt="Lihua's window: a narrow rail with every place a letter can be in, the list beside it, and one open letter with a note an agent left on it. The blue sheet for the answer lies under the letter, and the next two look out at its side">
 </picture>
 
 All your mailboxes come together in one inbox, and a letter is in one of three places: Inbox, Later or Done. Deal with it and it is out of sight.
 
-Agents work on the same mail through the `lihua` command. Claude Code, Codex or anything else that runs commands or speaks MCP can read, sort and draft for you. You decide how far they may go, everything they do can be undone, and nothing is sent in your name until you say so.
+Agents work on the same mail through the `lihua` command. Claude Code, Codex or anything else that runs commands or speaks MCP can read, sort and draft for you. You decide how far they may go, what they move can be put back (spam and deleted mail until your mail service clears it), and nothing is sent in your name until you say so.
 
 The name: for decades every Chinese student has written letters for a boy called Li Hua, because the English exam always begins "Suppose you are Li Hua". Now Lihua writes the letters, and you approve them. It is also how you say 狸花, the tabby cat.
 
 ## What it does
 
-- **People first.** Letters from people are on top. Newsletters, receipts and notices share one row at the bottom, and one press finishes them all. Sign-in codes are there to copy.
-- **New senders wait** until you let them in, or don't.
+- **People first.** Letters from people are on top. Updates and newsletters stand below them, a few of each, and one press clears all of a kind. Sign-in codes are there to copy.
+- **One after the other.** One letter is always open, with the sheet for your answer right under it. When you are done with it, the next one lies there.
+- **You see who it is from.** Companies come with their logo, and people with a stamp of their own. It shows their picture where there is one, or the one you give them.
+- **New senders wait.** People and newsletters that write to you for the first time stand by themselves until you let them in, or don't. Receipts, tickets and codes come straight through.
 - **Later** brings a letter back on the day you choose, or sooner if someone writes.
-- **Letters that read well.** All mail is set in the same type at a comfortable width. The sender's own layout is one click away; it runs no scripts, and loads pictures from the internet only when you ask.
+- **Letters that read well.** What people write is set in the same type at a comfortable width, and newsletters, tickets and receipts look the way their sender made them. Any letter can be seen the other way too. No scripts run. Pictures from the internet show by themselves unless you switch that off. In spam, in deleted mail and in what still waits to be let in, they show only when you ask.
 - **Writing** with formatting and attachments, now or on Friday at three, and a few seconds to take a sent letter back. An answer leaves from the address its letter came to.
 - **Search** through everything: `from:lin has:file newer_than:30d`. The mail you already have comes in the background, the newest first.
-- **Keys** for all of it, and ⌘K for what you don't use every day. On a touchpad, two fingers push a letter aside: to the right and it's done, to the left and it comes back later.
+- **Keys** for all of it, single letters too once you switch them on, and ⌘K for what you don't use every day. On a touchpad, two fingers push a letter aside: to the right and it's done, to the left and it comes back later.
 - English and Chinese, light and dark.
 
 ## Status
 
-It is young, and runs on macOS. It signs in with IMAP and SMTP, which covers Gmail, iCloud, Fastmail, Yahoo, QQ Mail, 163 and most others, with a password you make for it on the service's website. Sync and sending are tested against real server software and against stand-ins for Gmail and QQ Mail, but not yet with a real account at any of these services, so keep your other client around.
+It is young, and runs on macOS. It signs in with IMAP and SMTP, which covers Gmail, iCloud, Fastmail, Yahoo, QQ Mail, 163 and most others, with a password you make for it on the service's website. Sync and sending are tested against real server software and against stand-ins for Gmail and QQ Mail. Of the services themselves only Gmail has been tried so far, and only for reading, so keep your other client around.
 
 What is missing:
 
 - Outlook.com and Microsoft 365, which let apps in only through a sign-in page of their own
-- Windows and Linux. All tests pass on both, the app's own included, but nobody has looked at its windows there yet
+- Windows and Linux. All tests pass on both, the app's own included, and on Linux its windows look the way they should. Nobody has used it on either yet, or seen it on Windows
 - a download; for now you build it yourself
 - phones
 - folders of your own. Lihua shows the inbox, the archive and what you have sent
+- older spam and deleted mail. The newest 500 of each come along, and whatever is caught or deleted from then on. For those before, go to your mail service's website
 - the official server, for those who don't want to run their own. The app lists it as coming soon
 - moving mail you already have in Lihua to a server. For now you remove the accounts and add them again there
 - opening `mailto:` links from other apps, which [Native Shell](https://nsh.dev), the framework it is built with, does not offer yet
@@ -50,25 +53,29 @@ cd lihua
 scripts/package.sh --run
 ```
 
-This builds `.nsh/out/Lihua.app` and opens it. The first build takes a few minutes. The welcome page has a sample mailbox, so you can look around without an account.
+This builds `.nsh/out/Lihua.app` and opens it. The first build takes a few minutes. The letter that greets you lets you look around first, with sample mail and without an account.
 
 ## Working with an agent
 
-Settings › Agents installs the `lihua` command. Then show your agent how to use it:
+One press on Settings › AI assistants installs the `lihua` command, and shows Claude Code, Codex and others that read skills how to use it. For agents that connect over MCP the command is `lihua mcp`:
 
 ```sh
-lihua skill install                  # Claude Code, Codex and others that read skills
-claude mcp add lihua -- lihua mcp    # or over MCP
+claude mcp add lihua -- lihua mcp
 ```
 
-After that, ask it what needs you today, or to tell Tom that Thursday works. What it writes waits for you in the app: send it, change it, or send it back with a word on what to change.
+After that, ask your agent what needs you today, or to tell Tom that Thursday works. What it writes waits for you in the app: send it, change it, or send it back with a word on what to change.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/answer-dark.webp">
+  <img src="docs/images/answer-light.webp" alt="A letter on white paper, and under it on blue paper the answer Claude Code drafted, with what to do about it: send, edit, or have it rewritten">
+</picture>
 
 | Level | What agents may do |
 | --- | --- |
-| Read | read and search |
+| Only read | read and search |
 | Read and sort | also file mail and leave mailing lists |
 | Read, sort and draft | also write letters, which wait for your word |
-| Send as well | also send by themselves to people you have written to from the same account |
+| Read, sort, draft and send | also send by themselves to people you have written to from the same account |
 
 Read, sort and draft is where it starts. Each account can have a lower level of its own, and one switch turns all agents off.
 
@@ -83,7 +90,7 @@ cargo install --path crates/lihua-cli
 lihua server run    # at 127.0.0.1:8420; the first time it prints an invitation
 ```
 
-It speaks plain HTTP, so put something in front of it that speaks HTTPS, such as Caddy or `tailscale serve`. Then add your first account in the app, choose "Your own server" and type its address. Settings › Devices links the next device.
+It speaks plain HTTP, so put something in front of it that speaks HTTPS, such as Caddy or `tailscale serve`. Then add your first mailbox in the app: "Keep It on a Server…" on the sheet for it leads to "Your own server", where you type its address. Settings › Devices links the next device.
 
 The server keeps what letters say, and their files, for 30 days; `--keep` changes that. Of older ones it knows who wrote, when and about what. Your devices have all of it.
 
@@ -93,12 +100,14 @@ This part is new. It has been tried with test mailboxes and on one computer, not
 
 Mail is in a SQLite database on your computer and goes straight between it and your mail server, with the passwords in the system keychain. If you choose a server, that has your passwords and the letters of the last 30 days, and whoever runs it can read your mail. Nothing goes through a server of ours, there is no sign-up and no telemetry.
 
+Three things are asked for elsewhere. When somebody writes from a company, Lihua gets its logo from the company's own website. A person's picture comes from Gravatar, where many people keep one for all to see, or from QQ Mail if they write from a QQ number. Gravatar is asked with a hash of the address and can tell from that whom you write with, so it has a switch of its own. And a letter gets its pictures and web fonts from where the sender keeps them, so the sender can tell when you opened it. One switch in the settings turns off all three.
+
 ## Working on it
 
 ```sh
-nsh run                                    # the app, reloading as you edit
-cargo test --workspace                     # the store, mail formats, sync and the command
-LIHUA_DATA_DIR=$(mktemp -d) nsh test       # the app together with its engine
+nsh run                                               # the app, reloading as you edit
+cargo test --workspace                                # the store, mail formats, sync and the command
+LIHUA_DATA_DIR=$(mktemp -d) nsh test tests/*.test.ts* # the app together with its engine
 ```
 
 - `crates/lihua-core`: the local store, reading and writing mail, search, and the rules agents work under
