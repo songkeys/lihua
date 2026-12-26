@@ -59,11 +59,10 @@ export function LaterPanel(props: { asking: Signal<Asking | null> }) {
       align={align()}
       offset={10}
       margin={14}
-      // It only fades: in a panel that is scaled, the field takes no keys.
-      popupClass="rounded-[18px] bg-popover-solid shadow-2xl ring-1 ring-input transition-opacity duration-180 ease-out"
+      popupClass="rounded-[18px] bg-popover-solid shadow-2xl ring-1 ring-input transition-[opacity,transform] duration-180 ease-out"
       // As wide as its words need, however large they are.
       popupStyle={{ width: 384 * Math.max(1, fontScale()) }}
-      popupStartingClass="opacity-0"
+      popupStartingClass="opacity-0 scale-[0.98]"
       popupEndingClass="opacity-0 duration-120"
       trigger={<View />}
     >

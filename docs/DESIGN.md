@@ -117,8 +117,8 @@ Two rules hold for all of it. Paper is opaque: it is covered, pulled out or thro
 | A page is empty | 1.4 s | the light comes in slowly, as when a cloud has passed | it is there |
 | The cat | 3.9 s a breath | in faster than out, and a rest after it. Its tail twitches every 6 to 19 s | it lies still |
 | Messages | 240 ms | they come from the lower edge of the window and go in 160 ms | they are there |
-| Menus and tooltips | 120 ms | they fade and grow a little from where they were asked for | they are there |
-| Later and the palette | 120 to 200 ms | they fade. From the times to the calendar and back, Later takes its new size in 220 ms | it has its new size at once |
+| Menus, tooltips and Later | 120 to 180 ms | they fade and grow a little from where they were asked for. From the times to the calendar and back, Later takes its new size in 220 ms | they are there, and Later has its new size at once |
+| The palette | 200 ms | it fades | it is there |
 
 ## Keys
 
