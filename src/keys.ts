@@ -24,7 +24,7 @@ const alone: Partial<Record<Shortcut, () => unknown>> = {
   compose: () => compose(),
   welcome: () => mail.inHand().every(mail.strange) && mail.welcome(),
   block: () => mail.inHand().every(mail.strange) && mail.block(),
-  activity: () => mail.go("activity"),
+  activity: () => mail.agents().length && mail.go("activity"),
   search: () => mail.search(""),
   inbox: () => mail.go("inbox"),
   laterPage: () => mail.go("later"),

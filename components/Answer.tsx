@@ -41,6 +41,7 @@ import { Icon } from "../ui/Icon";
 import type { IconName } from "../ui/icons";
 import { Lead } from "../ui/Lead";
 import { oneLine } from "../ui/line";
+import { Tip } from "../ui/Tip";
 import { BLANK, Composer, Crown, Kind, LAIN, Page, Sender, SendRow, Signature } from "./Composer";
 import { ownSubject } from "./Head";
 import { DraftFiles } from "./LetterFiles";
@@ -156,12 +157,20 @@ function Folded(props: { open: Open }) {
                 onPress={() => answer(false)}
               >
                 <If when={many()}>
-                  <Button kind="clear" icon="reply-all" label={t("act.replyAll")} onPress={() => answer(true)} class="h-8 px-3" />
+                  <Button
+                    kind="clear"
+                    icon="reply-all"
+                    label={t("act.replyAll")}
+                    shortcut={keyOf("replyAll")}
+                    onPress={() => answer(true)}
+                    class="h-8 px-3"
+                  />
                 </If>
                 <Button
                   kind="clear"
                   icon="forward"
                   label={t("act.forward.word")}
+                  shortcut={keyOf("forward")}
                   onPress={() => void forward()}
                   class="h-8 px-3"
                 />
@@ -215,7 +224,7 @@ function Line(props: {
   const margin = () => desk().letter.margin;
   return (
     <View
-      class="absolute inset-0 flex-row items-center gap-1 transition-colors duration-160 hover:bg-blue-line/50"
+      class="absolute inset-0 flex-row items-center gap-1 transition-colors duration-120 hover:bg-blue-line/50"
       style={{ paddingRight: Math.max(10, margin() - 14) }}
       // What it does has a name and a stop for the keys inside.
       focusable={false}
@@ -225,6 +234,7 @@ function Line(props: {
       <View
         role="button"
         accessibilityLabel={[props.label, props.says ?? props.below].filter(Boolean).join(", ")}
+        tooltip={props.shortcut && <Tip label={t("act.reply")} shortcut={keyOf(props.shortcut)} />}
         onPress={props.onPress}
         class={`min-w-0 flex-1 rounded-[6px] py-1 ${focus}`}
         style={{ marginLeft: margin() }}

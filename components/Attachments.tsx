@@ -60,7 +60,7 @@ export function Attachments(props: { files: Attachment[] }) {
               accessibilityLabel={fileLabel(file())}
               onPress={() => void openFile(file())}
               onContextMenu={() => void Menu.popup(attachmentItems(file()))}
-              class={`min-h-12 max-w-full flex-row items-center py-1.5 gap-2.5 rounded-[10px] border border-input pr-2 pl-3 hover:bg-hover active:bg-press ${focus}`}
+              class={`min-h-12 max-w-full flex-row items-center py-1.5 gap-2.5 rounded-[10px] border border-input pr-2 pl-3 transition-colors duration-120 hover:bg-hover active:bg-press ${focus}`}
             >
               <Icon name={icon(file())} />
               <View class="shrink">

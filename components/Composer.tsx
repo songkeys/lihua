@@ -306,7 +306,7 @@ function Fields(props: { letter: Letter; autoFocus: boolean }) {
         />
         <If when={!copies()}>
           <View
-            class={`mt-2 h-7 justify-center rounded-[7px] px-1.5 hover:bg-blue-line ${focus}`}
+            class={`mt-2 h-7 justify-center rounded-[7px] px-1.5 transition-colors duration-120 hover:bg-blue-line ${focus}`}
             role="button"
             accessibilityLabel={t("compose.copies")}
             onPress={more}

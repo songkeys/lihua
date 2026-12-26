@@ -91,7 +91,11 @@ export function ThreadList() {
         </List>
       </If>
       {/* What is said meanwhile takes its place. */}
-      <View class={`shrink-0 transition-opacity duration-160 ${saying() ? "pointer-events-none opacity-0" : ""}`}>
+      <View
+        class={`shrink-0 transition-opacity duration-160 ${saying() ? "pointer-events-none opacity-0" : ""}`}
+        disabled={saying()}
+        accessibilityElementsHidden={saying()}
+      >
         <If when={home() && below().length}>
           <View class="flex-row flex-wrap items-center border-t border-border pt-1.5 pb-2.5 pl-5">
             <Icon name="chevron-down" class="absolute top-[14px] left-2 size-3" />

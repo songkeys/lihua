@@ -91,6 +91,7 @@ export function Rail() {
         <Spot
           icon="bot"
           label={t("agents.short")}
+          shortcut="activity"
           on={page() === "activity" && query() === null}
           said={tidied().length ? t("tidied.short", { count: tidied().length }) : ""}
           onPress={() => go("activity")}
@@ -138,7 +139,7 @@ function pulse(page: Page) {
   return { transform: [{ scale: push.interpolate({ inputRange: [0, 1], outputRange: [1, 1.16] }) }] };
 }
 
-const box = `h-[45px] w-[62px] items-center justify-center gap-[3px] rounded-[13px] ${focus}`;
+const box = `h-[45px] w-[62px] items-center justify-center gap-[3px] rounded-[13px] transition-colors duration-120 ${focus}`;
 const word = "text-[11px]/[13px]";
 
 /** A place letters can be in. How many wait there for the user is told, and nothing else is counted. */
@@ -257,7 +258,7 @@ function Whose() {
       role="button"
       accessibilityLabel={aloud(t("accounts"), name(), help())}
       onPress={() => void hang(cat, items())}
-      class={`mt-1 h-[52px] w-[66px] items-center justify-center gap-[3px] rounded-[13px] hover:bg-glass-hover active:bg-glass ${focus}`}
+      class={`mt-1 h-[52px] w-[66px] items-center justify-center gap-[3px] rounded-[13px] transition-colors duration-120 hover:bg-glass-hover active:bg-glass ${focus}`}
     >
       <Image src={colorScheme() === "dark" ? night : day} class="h-[25px] w-[26px]" />
       <View class="max-w-full flex-row items-center gap-0.5">

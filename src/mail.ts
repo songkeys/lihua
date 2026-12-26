@@ -257,7 +257,7 @@ export const known = (thread: Thread) => (thread.pinned && home() ? `pinned ${th
 export const amongDrafts = () => page() === "drafts" && query() === null;
 
 /** Whether there is nothing in the inbox. In the end that is what one works for. */
-export const cleared = computed(() => home() && !rows().length && mailbox() !== null && !arriving());
+const cleared = computed(() => home() && !rows().length && mailbox() !== null && !arriving());
 /** Whether there is nothing left that waits for the user either. */
 export const allDone = computed(() => cleared() && !waiting().length);
 

@@ -47,7 +47,7 @@ export function Head(props: {
           role="button"
           accessibilityState={{ expanded: props.expanded }}
           onPress={props.onPress}
-          class={`-ml-2 max-w-full flex-row items-center gap-1 rounded-full px-2 py-px hover:bg-hover ${focus}`}
+          class={`-ml-2 max-w-full flex-row items-center gap-1 rounded-full px-2 py-px transition-colors duration-120 hover:bg-hover ${focus}`}
         >
           <Text class="truncate shrink text-base font-semibold text-foreground">{props.name}</Text>
           <Icon name="chevron-down" class="size-3.5" />

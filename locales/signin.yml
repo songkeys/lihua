@@ -12,7 +12,7 @@ place.soon: { en: Coming soon, zh: 即将上线 }
 signin.title: { en: Add your email, zh: 添加邮箱 }
 signin.hail: { en: "Dear Lihua,", zh: 李华： }
 signin.mine: { en: My email is, zh: 我的邮箱是 }
-signin.example: { en: you@example.com, zh: 比如 hua@qq.com }
+signin.example: { en: you@example.com, zh: 比如 you@example.com }
 signin.hint: { en: "Gmail, iCloud, Yahoo and most others.\nOutlook and Microsoft 365 are not possible yet.", zh: "QQ、网易、Gmail、iCloud，公司和学校的邮箱也行。\nOutlook 和 Microsoft 365 暂时还不行。" }
 signin.here: { en: This account is here already., zh: 这个邮箱已经在这里了。 }
 signin.unsupported: { en: "%{service} is not possible yet. It lets apps in by a way of its own, which Lihua still has to learn.", zh: "%{service} 暂时还不行。它让应用登录的办法很特别，李华还没学会。" }

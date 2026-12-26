@@ -59,7 +59,6 @@ import trash2 from "../assets/icons/trash-2.svg";
 import type from "../assets/icons/type.svg";
 import undo2 from "../assets/icons/undo-2.svg";
 import userRoundCheck from "../assets/icons/user-round-check.svg";
-import userRoundPlus from "../assets/icons/user-round-plus.svg";
 import x from "../assets/icons/x.svg";
 
 export const icons = {
@@ -123,7 +122,6 @@ export const icons = {
   type,
   "undo-2": undo2,
   "user-round-check": userRoundCheck,
-  "user-round-plus": userRoundPlus,
   x,
 };
 

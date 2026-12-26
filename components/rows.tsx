@@ -218,7 +218,7 @@ export const read = (thread: Thread, at = moment(thread.date)) =>
   );
 
 /** The same for one that goes out. */
-export const readDraft = (draft: Draft) =>
+const readDraft = (draft: Draft) =>
   aloud(standing(draft).text, goesTo(draft) ? to(goesTo(draft)) : t("draft.nobody"), draft.subject);
 
 /** Something in a few words, on a scrap of paper of its own. */

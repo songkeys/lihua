@@ -32,7 +32,7 @@ export function Search() {
       accessibilityLabel={on() ? undefined : t("search")}
       tooltip={on() ? undefined : <Tip label={t("search")} shortcut={keyOf("search")} />}
       onPress={() => (on() ? input?.focus() : search(""))}
-      class={`absolute z-20 flex-row items-center gap-2.5 rounded-full pr-1 pl-3.5 ring-1 transition-colors duration-160 ${focus} ${on() ? "bg-glass-press ring-ring/70" : "bg-glass ring-border hover:bg-glass-press"}`}
+      class={`absolute z-20 flex-row items-center gap-2.5 rounded-full pr-1 pl-3.5 ring-1 transition-colors duration-120 ${focus} ${on() ? "bg-glass-press ring-ring/70" : "bg-glass ring-border hover:bg-glass-press"}`}
       style={{ left: desk().list.left, width: desk().list.width - 8, top: (TOP - TALL) / 2, height: TALL }}
     >
       <Icon name="search" class="size-[15px]" />
