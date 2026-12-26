@@ -108,7 +108,7 @@ Three things are asked for elsewhere. When somebody writes from a company, Lihua
 ```sh
 nsh run                                               # the app, reloading as you edit
 cargo test --workspace                                # the store, mail formats, sync and the command
-LIHUA_DATA_DIR=$(mktemp -d) nsh test tests/*.test.ts* # the app together with its engine
+scripts/test.sh                                       # the app together with its engine
 nsh test tests/macos/*.test.ts --target macos --headless # what only a Mac can try
 ```
 

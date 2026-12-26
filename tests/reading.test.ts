@@ -1,0 +1,93 @@
+// Looking for a letter, and what one that lies open shows.
+import { expect, test } from "nsh/test";
+import { isOpen, placeOf, row, start } from "./start";
+
+test("a link opens in the browser", async () => {
+  const app = await start();
+  await app.setViewport(1240, 1600);
+  await app.keyboard.press("m");
+  await app.press(row("[paperboat] Fix the crash when a list is empty (#214)"));
+  await app.press("text:View it on Forge");
+  expect(app.openedUrls()).toEqual(["https://forge.example/paperboat/pull/214"]);
+});
+
+test("a newsletter is as its sender drew it, until its words are asked for", async () => {
+  const app = await start();
+  await app.press(row("Nobody writes letters any more (they do)"));
+  const words = "text:/Tell them about the glove/";
+  expect(app.shows(words)).toBe(false);
+  for (const [way, shown] of [
+    ["Show Words Only", true],
+    ["Show as Sent", false],
+  ] as const) {
+    await app.press("label:More actions");
+    await app.chooseMenuItem(way);
+    expect(app.shows(words)).toBe(shown);
+  }
+});
+
+test("the page that comes next lies ready, and nobody hears of it before it is opened", async () => {
+  const app = await start();
+  const pages = () => JSON.stringify(app.layoutTree()).split('"webView"').length - 1;
+  const heading = "role:header[The winter paper is here]";
+  await app.press(row("Nobody writes letters any more (they do)"));
+  await app.waitUntil(() => pages() === 2);
+  expect(app.shows(heading)).toBe(false);
+  await app.keyboard.press("mod+e");
+  expect(app.shows(heading)).toBe(true);
+});
+
+test("what was looked for is walked through and opened without leaving the field", async () => {
+  const app = await start();
+  await app.keyboard.press("mod+f");
+  await app.type("label:Search", "beijing");
+  // What was open stays until one goes on to what was found.
+  await app.keyboard.press("down");
+  expect(isOpen(app, "Come to Beijing")).toBe(true);
+  await app.keyboard.press("down");
+  await app.keyboard.press("enter");
+  expect(isOpen(app, "Booked: Beijing South to Hangzhou East")).toBe(true);
+  // From here on the keys are for the letter.
+  await app.keyboard.press("e");
+  expect(placeOf("Booked: Beijing South to Hangzhou East")).toBe("done");
+  expect(app.value("label:Search")).toBe("beijing");
+});
+
+test("what was deleted is looked for where it lies", async () => {
+  const app = await start();
+  const [deleted, other] = ["Come to Beijing", "Booked: Beijing South to Hangzhou East"].map(row);
+  await app.press(deleted);
+  await app.keyboard.press("backspace");
+  await app.press("role:tab[/^Deleted/]");
+  await app.keyboard.press("mod+f");
+  await app.type("label:Search", "beijing");
+  expect([app.shows(deleted), app.shows(other)]).toEqual([true, false]);
+  await app.press("label:/ more outside Spam and Deleted$/");
+  expect([app.shows(deleted), app.shows(other)]).toEqual([false, true]);
+
+  // Begun anywhere else, or for all mail, a search looks there only as long as one asks for it.
+  await app.keyboard.press("mod+k");
+  await app.type("label:Commands", "beijing");
+  await app.press("text:/^Search all mail for/");
+  expect([app.shows(deleted), app.shows(other)]).toEqual([false, true]);
+  await app.press("role:tab[/^Inbox/]");
+  await app.keyboard.press("mod+f");
+  await app.type("label:Search", "beijin");
+  await app.press("label:1 more in Spam and Deleted");
+  expect([app.shows(deleted), app.shows(other)]).toEqual([true, false]);
+  await app.type("label:Search", "g");
+  expect([app.shows(deleted), app.shows(other)]).toEqual([false, true]);
+});
+
+test("nobody who sends spam learns from Lihua that it is read", async () => {
+  const app = await start();
+  const newsletter = "Nobody writes letters any more (they do)";
+  await app.press(row(newsletter));
+  expect(app.shows("label:Unsubscribe")).toBe(true);
+  await app.keyboard.press("mod+k");
+  await app.type("label:Commands", "spam");
+  await app.keyboard.press("enter");
+  await app.press("role:tab[/^Spam/]");
+  expect(isOpen(app, newsletter)).toBe(true);
+  expect(app.shows("label:Unsubscribe")).toBe(false);
+});

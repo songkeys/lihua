@@ -1,0 +1,83 @@
+// What can be done without the mouse.
+import { expect, test } from "nsh/test";
+import { isOpen, placeOf, row, start } from "./start";
+
+test("one key goes through the letters, however fast it is pressed", async () => {
+  const app = await start();
+  await Promise.all([1, 2, 3].map(() => app.keyboard.press("e")));
+  const gone = ["Your sign-in code", "Harbour Museum signs: A or B?", "Come to Beijing"];
+  expect(gone.map(placeOf)).toEqual(["done", "done", "done"]);
+  expect(isOpen(app, "The tabby downstairs")).toBe(true);
+});
+
+test("the arrows go through the letters, and Return writes back to the one they came to", async () => {
+  const app = await start();
+  for (let i = 0; i < 4; i++) await app.keyboard.press("down");
+  expect(isOpen(app, "Would you speak in Lisbon?")).toBe(true);
+  await app.keyboard.press("up");
+  await app.keyboard.press("enter");
+  expect(isOpen(app, "The tabby downstairs")).toBe(true);
+  expect(app.shows("label:Write…")).toBe(true);
+});
+
+test("the keys for the letter in hand leave it alone while the settings lie over it", async () => {
+  const app = await start();
+  await app.press(row("Come to Beijing"));
+  await app.keyboard.press("mod+,");
+  await app.keyboard.press("mod+e");
+  expect(placeOf("Come to Beijing")).toBe("inbox");
+});
+
+test("a page and the settings come to the front, whatever lies over them", async () => {
+  const app = await start();
+  const inFront = () => ["main", "settings"].find((id) => app.window(id).state()?.focused);
+  await app.keyboard.press("mod+,");
+  expect(inFront()).toBe("settings");
+  await app.keyboard.press("mod+3");
+  expect(inFront()).toBe("main");
+  await app.keyboard.press("mod+,");
+  expect(inFront()).toBe("settings");
+});
+
+test("the shortcuts that are listed are those that work", async () => {
+  const app = await start();
+  await app.keyboard.press("mod+,");
+  await app.press("role:tab[Shortcuts]");
+  expect(app.shows("text:What your AI assistants did")).toBe(true);
+  await app.press("label:Single letters work too");
+  expect(app.shows("text:What your AI assistants did")).toBe(false);
+});
+
+test("the list's keys rest while a reply is written", async () => {
+  const app = await start();
+  await app.press(row("Table manners (urgent)"));
+  await app.keyboard.press("r");
+  await app.type("label:Write…", "Sit where they tell you to.");
+  // The box takes the focus from the letter.
+  await app.press("label:Mark as Done after sending");
+  await app.keyboard.press("backspace");
+  expect(placeOf("Table manners (urgent)")).toBe("inbox");
+});
+
+test("the palette goes to Done and leaves the open letter where it is", async () => {
+  const app = await start();
+  await app.press(row("Table manners (urgent)"));
+  await app.keyboard.press("mod+k");
+  await app.type("label:Commands", "go done");
+  await app.keyboard.press("enter");
+  expect(app.shows(row("Thank you for the tea"))).toBe(true);
+  expect(placeOf("Table manners (urgent)")).toBe("inbox");
+});
+
+test("the palette knows what other apps call things, and finds letters", async () => {
+  const app = await start();
+  await app.press(row("Table manners (urgent)"));
+  await app.keyboard.press("mod+k");
+  await app.type("label:Commands", "archive");
+  await app.keyboard.press("enter");
+  expect(placeOf("Table manners (urgent)")).toBe("done");
+  await app.keyboard.press("mod+k");
+  await app.type("label:Commands", "invoice 118");
+  await app.keyboard.press("enter");
+  expect(app.shows("label:Invoice 118")).toBe(true);
+});

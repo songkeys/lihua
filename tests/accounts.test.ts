@@ -1,0 +1,186 @@
+// Adding mailboxes, and taking them away.
+import { expect, test } from "nsh/test";
+import { engine, type Server } from "../src/native";
+import { greet, type Request, row, start } from "./start";
+
+test("an address is finished by a press, and a refused code says what to do", async () => {
+  const tried: Request[] = [];
+  // As the page shows it, in groups of four.
+  const copied = "abcd efgh ijkl mnop";
+  const app = await greet((request) => {
+    tried.push(request);
+    if (tried.length > 1) return { answer: engine.openSample(false, "Hello", "Hello") };
+    return { problem: { kind: "password", host: "imap.gmail.com", said: null, text: "" } };
+  }, copied);
+  await app.press("Add Email Account…");
+  await app.type("label:My email is", "hua");
+  await app.press("@gmail.com");
+  await app.press("Paste");
+  expect(app.shows("text:All 16 characters are there")).toBe(true);
+  await app.press("label:Add Account");
+  await app.waitFor("text:/Gmail did not take this app password/");
+  await app.press("label:Add Account");
+  await app.waitFor(row("Come to Beijing"));
+  const [, { account }] = tried as unknown as { account: { email: string; password: string } }[];
+  expect([account.email, account.password]).toEqual(["hua@gmail.com", "abcdefghijklmnop"]);
+});
+
+test("without a connection the sheet says so, and nothing on it is lost", async () => {
+  let online = false;
+  const app = await greet(() =>
+    online ? { answer: null } : { problem: { kind: "offline", host: null, said: null, text: "" } },
+  );
+  await app.press("Add Email Account…");
+  await app.type("label:My email is", "hua@paperboat.example");
+  await app.press("label:Continue");
+  await app.waitFor("text:/There is no connection right now/");
+  await app.keyboard.press("escape");
+  await app.press("Add Email Account…");
+  expect(app.value("label:My email is")).toBe("hua@paperboat.example");
+  online = true;
+  await app.press("label:Continue");
+  await app.waitFor("text:/Is the address right/");
+});
+
+test("a password that is refused once its sheet was put away is told of, and the sheet laid back", async () => {
+  let refuse = () => {};
+  const refusal = { kind: "password", host: "imap.gmail.com", said: null, text: "" };
+  const app = await start(() => new Promise((answer) => (refuse = () => answer({ problem: refusal }))));
+  const told = "text:/Gmail did not take this app password/";
+  await app.press("Add Email Account…");
+  await app.type("label:My email is", "hua@gmail.com");
+  await app.type("label:app password", "abcdefghijklmnop");
+  await app.press("label:Add Account");
+  await app.press("role:tab[/^Later/]");
+  expect(app.shows("label:My email is")).toBe(false);
+  refuse();
+  await app.waitFor(told);
+  await app.press("text:View");
+  expect(app.value("label:My email is")).toBe("hua@gmail.com");
+  expect(app.shows(told)).toBe(true);
+});
+
+test("only those who know its servers fill them in for an address that nobody knows", async () => {
+  const asked: Request[] = [];
+  const app = await greet((request) => {
+    asked.push(request);
+    return { answer: request.do === "findServer" ? null : engine.openSample(false, "Hello", "Hello") };
+  });
+  await app.press("Add Email Account…");
+  await app.type("label:My email is", "hua@paperboat.example");
+  await app.press("label:Continue");
+  await app.waitFor("text:/Is the address right/");
+  expect(app.shows("label:Receiving (IMAP) Server")).toBe(false);
+  await app.press("I know the server addresses");
+  // The focus goes to the first of them, and then to the one that was left out.
+  for (const key of "imap") await app.keyboard.press(key);
+  await app.type("label:password", "secret");
+  await app.press("label:Add Account");
+  await app.waitFor("text:Fill in the addresses of both servers first.");
+  for (const key of "smtp") await app.keyboard.press(key);
+  await app.press("label:Add Account");
+  await app.waitFor(row("Come to Beijing"));
+  const { imap, smtp } = (asked[1] as unknown as { account: { server: Server } }).account.server;
+  expect([imap.host, smtp.host]).toEqual(["imap", "smtp"]);
+});
+
+test("a password goes to the service it was typed for, and to no other", async () => {
+  const at = (domain: string): Server => ({
+    username: "",
+    imap: { host: `imap.${domain}`, port: 993, security: "tls" },
+    smtp: { host: `smtp.${domain}`, port: 465, security: "tls" },
+    keepsSent: false,
+  });
+  const tried: { email: string; server: Server }[] = [];
+  const app = await greet((request) => {
+    if (request.do === "findServer") {
+      const name = String(request.email).split("@")[1];
+      return { answer: { name, server: at(name), passwordPage: null, words: null } };
+    }
+    tried.push(request.account as (typeof tried)[0]);
+    return { problem: { kind: "password", host: "imap.paperboat.example", said: "LOGIN failed", text: "" } };
+  });
+  const refused = "text:/paperboat.example did not take this password/";
+  await app.press("Add Email Account…");
+  await app.type("label:My email is", "hua@paperboat.example");
+  await app.press("label:Continue");
+  await app.type("label:password", "secret");
+  await app.press("label:Add Account");
+  await app.waitFor(refused);
+  await app.press("What the server said");
+  expect(app.shows("text:LOGIN failed")).toBe(true);
+  // There the user goes by another name.
+  await app.press("label:Server settings");
+  await app.clear("label:User name");
+  await app.type("label:User name", "hua");
+  await app.press("label:Add Account");
+  await app.waitUntil(() => tried.length === 2 && app.shows(refused));
+  expect(tried.map(({ email, server }) => [email, server.username])).toEqual([
+    ["hua@paperboat.example", "hua@paperboat.example"],
+    ["hua@paperboat.example", "hua"],
+  ]);
+
+  await app.clear("label:My email is");
+  await app.type("label:My email is", "hua@inkwell.example");
+  await app.press("label:Continue");
+  await app.waitFor("label:password");
+  expect(app.value("label:password")).toBe("");
+  expect(tried.length).toBe(2);
+});
+
+const paperboat = "https://mail.paperboat.example/";
+
+test("the first mailbox goes to a server, with the invitation that one asks for", async () => {
+  const entered: Request[] = [];
+  const app = await greet((request) => {
+    if (request.do === "about") return { answer: { server: paperboat, open: false } };
+    entered.push(request);
+    if (request.code) return { answer: engine.openSample(false, "Hello", "Hello") };
+    return { problem: { kind: "uninvited", host: "mail.paperboat.example", said: null, text: "" } };
+  });
+  await app.press("Add Email Account…");
+  await app.press("label:Keep It on a Server…");
+  await app.press("text:Your own server");
+  await app.type("label:Address of the server", "mail.paperboat.example");
+  await app.press("label:Continue");
+  // As it comes from a Chinese keyboard.
+  await app.type("label:My email is", "hua@gmail。com");
+  await app.type("label:app password", "abcd efgh ijkl mnop");
+  await app.press("label:Add Account");
+  await app.waitFor("text:/takes new people by invitation only/");
+  await app.type("label:My invitation is", "BCDFG-HJKMN");
+  await app.press("label:Add Account");
+  await app.waitFor(row("Come to Beijing"));
+  expect(entered.map((request) => [request.do, request.server, request.code])).toEqual([
+    ["enter", paperboat, null],
+    ["enter", paperboat, "BCDFG-HJKMN"],
+  ]);
+});
+
+test("a link from another device is all it takes", async () => {
+  const asked: Request[] = [];
+  const app = await greet((request) => {
+    asked.push(request);
+    return { answer: engine.openSample(false, "Hello", "Hello") };
+  });
+  await app.press("Add Email Account…");
+  await app.press("label:Keep It on a Server…");
+  await app.press("text:Your own server");
+  await app.type("label:Address of the server", `${paperboat}#ABCDE-FGHJK`);
+  await app.press("label:Continue");
+  await app.waitFor(row("Come to Beijing"));
+  expect(asked).toEqual([{ do: "join", server: paperboat, code: "ABCDE-FGHJK" }]);
+});
+
+test("without its last account the app greets as on the first day", async () => {
+  const app = await start();
+  app.onDialog(() => "Remove Account");
+  await app.keyboard.press("mod+,");
+  await app.press("role:tab[Accounts]");
+  for (const { email } of engine.accounts()) {
+    if (!app.shows("text:Remove Account…")) await app.press(`text:${email}`);
+    await app.press("text:Remove Account…");
+    await app.waitUntil(() => !app.shows(`text:${email}`));
+  }
+  await app.waitFor("label:Try with Sample Emails");
+});

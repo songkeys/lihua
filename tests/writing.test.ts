@@ -1,0 +1,152 @@
+// Answering, and writing to somebody.
+import { expect, test } from "nsh/test";
+import { engine } from "../src/native";
+import { draftTo, placeOf, row, start } from "./start";
+
+test("a letter has a strip to write back on where somebody reads what is written", async () => {
+  const app = await start();
+  const answers = {
+    "Your mother’s birthday": true,
+    "Your receipt: ¥64.00": true,
+    "Your November statement is ready": false,
+    "Nobody writes letters any more (they do)": false,
+  };
+  for (const [subject, answered] of Object.entries(answers)) {
+    await app.press(row(subject));
+    expect(app.shows("label:/^Write back to /")).toBe(answered);
+  }
+});
+
+test("a reply stays with its conversation", async () => {
+  const app = await start();
+  await app.press(row("Table manners (urgent)"));
+  await app.keyboard.press("r");
+  await app.type("label:Write…", "Sit where they tell you to.");
+  await app.press(row("Would you speak in Lisbon?"));
+  expect(app.shows("label:Write…")).toBe(false);
+  await app.press(row("Table manners (urgent)"));
+  expect(app.value("label:Write…")).toBe("Sit where they tell you to.");
+});
+
+test("a reply is put away under its letter, and goes on from there", async () => {
+  const app = await start();
+  await app.press(row("Table manners (urgent)"));
+  await app.keyboard.press("r");
+  await app.type("label:Write…", "Sit where they tell you to.");
+  await app.press("label:Close");
+  expect(app.shows("label:Write…")).toBe(false);
+  await app.press("label:Continue");
+  expect(app.value("label:Write…")).toBe("Sit where they tell you to.");
+  // Nothing is kept of one that says nothing.
+  await app.clear("label:Write…");
+  await app.press("label:Close");
+  expect(app.shows("label:Continue")).toBe(false);
+  expect(draftTo("Table manners (urgent)")).toBe(undefined);
+});
+
+test("an answer that was begun goes to everybody once that is asked for", async () => {
+  const app = await start();
+  await app.press(row("Reading group: what next?"));
+  await app.keyboard.press("r");
+  await app.type("label:Write…", "Something short.");
+  expect(app.shows("label:To Leslie Grant")).toBe(true);
+  await app.keyboard.press("escape");
+  await app.keyboard.press("shift+r");
+  expect(app.shows("label:To Leslie Grant, Tom Whitfield, Peter Novak")).toBe(true);
+  expect(app.value("label:Write…")).toBe("Something short.");
+});
+
+test("a reply settles its conversation, and both are taken back at once", async () => {
+  const app = await start();
+  await app.press(row("Table manners (urgent)"));
+  await app.keyboard.press("r");
+  await app.type("label:Write…", "Sit where they tell you to.");
+  await app.keyboard.press("mod+enter");
+  expect(placeOf("Table manners (urgent)")).toBe("done");
+  expect(app.shows("label:Write…")).toBe(false);
+  await app.press("text:Undo");
+  expect(placeOf("Table manners (urgent)")).toBe("inbox");
+  expect(app.value("label:Write…")).toBe("Sit where they tell you to.");
+});
+
+test("an answer that is taken back lies open again, whatever page that happens on", async () => {
+  const app = await start();
+  await app.press(row("Table manners (urgent)"));
+  await app.keyboard.press("r");
+  await app.type("label:Write…", "Sit where they tell you to.");
+  await app.keyboard.press("mod+enter");
+  await app.keyboard.press("a");
+  await app.keyboard.press("mod+z");
+  expect(app.value("label:Write…")).toBe("Sit where they tell you to.");
+});
+
+test("a letter that was sent is passed on beside itself", async () => {
+  const app = await start();
+  await app.press("role:tab[Sent]");
+  await app.press(row("Come to Beijing"));
+  await app.press("label:Forward");
+  expect(app.shows("label:Subject")).toBe(true);
+});
+
+test("who a letter goes to is typed, and nothing typed is passed over", async () => {
+  const app = await start();
+  const type = async (text: string) => {
+    for (const key of text) await app.keyboard.press(key);
+  };
+  const letter = () => engine.drafts().find((draft) => draft.subject.startsWith("tea"));
+  await app.keyboard.press("mod+n");
+  await type("tom");
+  // Takes the first name offered, and goes on to the next field.
+  await app.keyboard.press("tab");
+  await type("tea");
+  await app.keyboard.press("tab");
+  await type("now");
+  await app.type("label:To", "nobody");
+  await app.keyboard.press("mod+enter");
+  await app.waitFor("text:“nobody” is not a whole email address");
+  expect(letter()?.state).not.toBe("queued");
+  // A whole name is enough once the field is left, and so is an address.
+  await app.clear("label:To");
+  await app.type("label:To", "Jonas Weber");
+  await app.type("label:Subject", "!");
+  await app.type("label:To", "mei@paperboat.example");
+  await app.keyboard.press("mod+enter");
+  expect(letter()?.state).toBe("queued");
+  expect(letter()?.to.map(({ name }) => name)).toEqual(["Tom Whitfield", "Jonas Weber", ""]);
+});
+
+test("a letter goes out from another address of its account", async () => {
+  const app = await start();
+  await app.keyboard.press("mod+,");
+  await app.press("role:tab[Accounts]");
+  await app.press(`text:${engine.accounts()[0].email}`);
+  await app.type("label:Other addresses", "hua@boats.example");
+  await app.keyboard.press("mod+n");
+  await app.press("label:Address it is sent from");
+  await app.press("text:/hua@boats.example/");
+  await app.type("label:Subject", "boats");
+  await app.type("label:To", "mei@paperboat.example");
+  await app.type("label:Write…", "Yes.");
+  await app.keyboard.press("mod+enter");
+  expect(engine.drafts().find((draft) => draft.subject === "boats")?.from).toBe("hua@boats.example");
+});
+
+test("a letter that leaves later still does after somebody looked at it again", async () => {
+  const app = await start();
+  const planned = () => engine.drafts().find((draft) => draft.subject === "Birthday")!;
+  await app.keyboard.press("mod+n");
+  await app.type("label:To", "mei@paperboat.example,");
+  await app.type("label:Subject", "Birthday");
+  await app.type("label:Write…", "The candle is 10 * 20 * 30 mm.");
+  await app.press("label:Send Later");
+  await app.press("text:Tomorrow");
+  const { sendAt } = planned();
+  await app.press("role:tab[/^Drafts/]");
+  await app.press("label:/Birthday/ >> nth=0");
+  await app.press("label:Edit");
+  expect(planned().state).toBe("editing");
+  await app.keyboard.press("escape");
+  expect(planned().state).toBe("queued");
+  expect(planned().sendAt).toBe(sendAt);
+  expect(engine.opening(planned())).toBe("The candle is 10 * 20 * 30 mm.");
+});

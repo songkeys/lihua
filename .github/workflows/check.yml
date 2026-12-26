@@ -61,6 +61,5 @@ jobs:
             ext/lihua-native
             .nsh/rust -> ../../target
       - run: nsh check
-      - run: nsh test tests/app.test.tsx tests/faces.test.ts tests/reader.test.ts
-        env:
-          LIHUA_DATA_DIR: ${{ runner.temp }}/lihua
+      - run: scripts/test.sh
+        shell: bash
