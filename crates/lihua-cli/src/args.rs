@@ -32,16 +32,18 @@ pub struct Cli {
 pub enum Command {
     /// Show who you are here, what you may do and what is waiting
     Status,
-    /// List conversations, newest first
+    /// List conversations: pinned first, then the newest; in later, what comes back next
     #[command(visible_alias = "ls")]
     List(List),
     /// Search all mail but spam and trash
     ///
-    /// Words match anywhere. Narrow it with from: to: subject: account:
+    /// A letter has to have all the words, or longer ones that begin with
+    /// them. Narrow it with from: to: subject: account:
     /// is:unread|read|pinned|unanswered|person|newsletter|notice
     /// has:attachment|note|code in:inbox|later|done|sent|spam|trash|anywhere
-    /// before:2026-03-04 after:2026-03-04 newer_than:7d older_than:3m,
-    /// and turn any of them around with a minus sign: "invoice -from:tom".
+    /// before:2026-03-04 after:2026-03-04 newer_than:7d older_than:3m, and
+    /// turn any of them around with a minus sign. Then put the whole search in
+    /// quotes: lihua search "invoice -from:tom".
     /// Spam and trash are left out unless you ask for in:spam, in:trash or
     /// in:anywhere.
     Search(Search),
@@ -63,11 +65,11 @@ pub enum Command {
         to: Option<PathBuf>,
     },
 
-    /// Finish conversations: out of the inbox, archived on the server
+    /// Finish conversations: out of the inbox, archived on the mail server
     Done(Threads),
     /// Put conversations back in the inbox
     Inbox(Threads),
-    /// Put conversations off until a time, or until someone answers
+    /// Put conversations off until a time, or until someone answers if that is sooner
     Later {
         #[command(flatten)]
         threads: Threads,
@@ -79,7 +81,7 @@ pub enum Command {
     /// Leave one line about a conversation, for the user and for other agents
     Note {
         thread: String,
-        /// Nothing takes the note away
+        /// Without a text the note is taken away
         #[arg(value_name = "TEXT")]
         text: Vec<String>,
     },
@@ -91,16 +93,18 @@ pub enum Command {
     Pin(Threads),
     /// Let pinned conversations go
     Unpin(Threads),
-    /// Send what else comes in these conversations straight to Done
+    /// Put conversations in Done, with all that still comes in them
     Mute(Threads),
-    /// Hear about these conversations again
+    /// Put muted conversations back in the inbox, with what comes
     Unmute(Threads),
     /// Report conversations as spam
     Spam(Threads),
     /// Move conversations to the trash
     Trash(Threads),
-    /// Take back the last thing you did, or one thing or batch from the log
+    /// Take back the last thing you did to a conversation or a sender, or something from the log
     Undo {
+        /// cmd_… from `log` takes back all that a command did, act_… from
+        /// `log --json` one thing of it
         #[arg(value_name = "ACTION")]
         id: Option<String>,
     },
@@ -115,22 +119,25 @@ pub enum Command {
 
     /// Let a new sender in
     Welcome {
+        /// An address, or a conversation for whoever wrote last in it
         #[arg(value_name = "ADDRESS|THREAD")]
         address: String,
     },
-    /// Turn a sender away: their mail is spam from now on
+    /// Turn a sender away: their mail is spam from now on, and so is what is not done yet
     Block {
+        /// An address, or a conversation for whoever wrote last in it
         #[arg(value_name = "ADDRESS|THREAD")]
         address: String,
     },
     /// Say what a sender is: person, notice or newsletter
     Sort {
+        /// An address, or a conversation for whoever wrote last in it
         #[arg(value_name = "ADDRESS|THREAD")]
         address: String,
         #[arg(value_parser = clap::builder::ValueParser::new(kind))]
         kind: Kind,
     },
-    /// Leave the mailing list a conversation came from
+    /// Leave the mailing list a conversation came from. This cannot be undone
     Unsubscribe {
         thread: String,
         /// Why, for the user to read in the log
@@ -138,7 +145,7 @@ pub enum Command {
         reason: Option<String>,
     },
 
-    /// List letters that have not gone out
+    /// List letters that have not gone out. An agent sees only its own
     Drafts,
     /// Write a new letter
     Compose {
@@ -148,7 +155,7 @@ pub enum Command {
         #[command(flatten)]
         letter: Letter,
     },
-    /// Answer the last message of a conversation, or one message
+    /// Answer the last message others wrote in a conversation, or one message
     Reply {
         #[arg(value_name = "THREAD|MESSAGE")]
         message: String,
@@ -158,7 +165,7 @@ pub enum Command {
         #[command(flatten)]
         letter: Letter,
     },
-    /// Pass the last message of a conversation on, or one message
+    /// Pass on the last message others wrote in a conversation, or one message
     Forward {
         #[arg(value_name = "THREAD|MESSAGE")]
         message: String,
@@ -173,13 +180,13 @@ pub enum Command {
     },
     /// Throw a draft away
     Discard { draft: String },
-    /// Send a draft. An agent's draft goes to the user, who sends it or says why not
+    /// Send a draft. An agent's goes to the user first, unless they let it send by itself
     Send {
         draft: String,
         #[command(flatten)]
         leaving: Leaving,
     },
-    /// Take back a letter that has not left yet
+    /// Take back a letter that is about to leave. One that waits for the user can be edited or discarded
     Unsend { draft: String },
 
     /// Fetch new mail, send what is due, and go on for a moment with old mail that is not here yet. The app does this
@@ -193,7 +200,7 @@ pub enum Command {
     Join {
         /// Its address
         server: String,
-        /// The code that another device shows, which is linked already
+        /// The code from a device that is linked already: Settings › Devices
         code: String,
     },
     /// Unlink this computer, and delete the copy of the mail that is here
@@ -226,8 +233,9 @@ pub enum SkillAction {
 pub enum ServerAction {
     /// Run the server until it is told to stop
     ///
-    /// Everything it keeps is in the folder `server` in LIHUA_DATA_DIR. It
-    /// speaks plain HTTP: put something in front of it that speaks HTTPS.
+    /// Everything it keeps is in the folder `server` in LIHUA_DATA_DIR, or in
+    /// ~/.local/share/Lihua on Linux if that is not set. It speaks plain HTTP:
+    /// put something in front of it that speaks HTTPS.
     Run(Serving),
     /// Make an invitation for somebody new. It is good once and for a week
     Invite,
@@ -238,7 +246,7 @@ pub struct Serving {
     /// Where to listen
     #[arg(long, value_name = "ADDRESS", default_value = "127.0.0.1:8420", env = "LIHUA_LISTEN")]
     pub listen: SocketAddr,
-    /// Take in everybody who has a mailbox, not only who has an invitation
+    /// Take in everybody who has a mailbox, not only those with an invitation
     #[arg(long, env = "LIHUA_OPEN")]
     pub open: bool,
     /// Connect to mail servers in private networks too. Whoever lives here can
@@ -246,25 +254,26 @@ pub struct Serving {
     #[arg(long, env = "LIHUA_ANY_ADDRESS")]
     pub any_address: bool,
     /// The file with the key that seals people's passwords. It is made if there
-    /// is none. Keep it apart from the data and from the backups of it
+    /// is none, among the data if you do not say where. Keep it apart from the
+    /// data and from the backups of it
     #[arg(long, value_name = "FILE", env = "LIHUA_KEY_FILE")]
     pub key_file: Option<PathBuf>,
     /// For how many days to keep what letters say, and their files. Of older
-    /// ones it knows who wrote, when and about what, and fetches the rest from
-    /// the mail server when somebody wants it. Devices keep all of it
+    /// ones it knows who wrote, when, about what and how they begin, and
+    /// fetches the rest from the mail server when somebody wants it
     #[arg(long, value_name = "DAYS", default_value_t = 30, env = "LIHUA_KEEP", value_parser = clap::value_parser!(u32).range(1..))]
     pub keep: u32,
-    /// What to log, by where it comes from: warn,lihua=debug, say
+    /// What to log, by where it comes from, for example warn,lihua=debug
     #[arg(long, value_name = "LEVELS", default_value = "warn,lihua=info", env = "LIHUA_LOG")]
     pub log: Targets,
 }
 
 #[derive(Args)]
 pub struct List {
-    /// inbox, later, done, screener, sent, spam or trash
+    /// inbox, later, done, screener (new senders), sent, spam or trash
     #[arg(default_value = "inbox", value_parser = clap::builder::ValueParser::new(view), hide_default_value = true)]
     pub place: View,
-    /// Only what nobody has read
+    /// Only what the user has not read
     #[arg(long)]
     pub unread: bool,
     /// Only letters from people
@@ -300,7 +309,7 @@ pub struct Listing {
 #[derive(Args)]
 pub struct Threads {
     /// Their ids, as `list` and `show` print them. With "thr_x.4" you say that
-    /// you have seen 4 messages: if there are more by now, it stays where it is
+    /// you have seen 4 messages: if there are more by now, it is not put away
     #[arg(required = true, value_name = "THREAD")]
     pub ids: Vec<String>,
     /// Why, for the user to read in the log
@@ -322,7 +331,7 @@ pub struct Letter {
     /// The letter itself, in Markdown. "-" reads it from standard input
     #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
     pub body: Option<String>,
-    /// A file to go with it; may be given more than once
+    /// A file to add; may be given more than once
     #[arg(long, value_name = "FILE")]
     pub attach: Vec<PathBuf>,
     /// Send it too
@@ -337,7 +346,8 @@ pub struct Leaving {
     /// Send it at this time: "mon 9:00", 2h, 2026-03-04 14:30
     #[arg(long, value_name = "TIME")]
     pub at: Option<String>,
-    /// Why, for the user who decides about it
+    /// Why, for the user who decides about it. Say it when you send: a draft does
+    /// not keep it
     #[arg(long, value_name = "WHY")]
     pub reason: Option<String>,
 }

@@ -5,14 +5,15 @@ description: Reads, sorts, searches and answers the user's email with the `lihua
 
 # The user's mail, through `lihua`
 
-`lihua` works on the mail that the Lihua app keeps on this computer. Everything you do shows up in the app, with your name on it, and the user can take it back.
+`lihua` works on the mail that the Lihua app keeps on this computer. Mail comes in and goes out while the app is open; when it is closed, `lihua sync` does it. Everything you do shows up in the app, with your name on it, and the user can take it back. Only `unsubscribe`, and a letter that has left, are for good.
 
-Start with `lihua status`. It says what you may do, which accounts there are, and what became of the drafts you wrote. If the shell does not find the command, it is at `~/.local/bin/lihua`. `lihua <command> --help` has the details; `--json` gives JSON.
+Start with `lihua status`. It says what you may do, which accounts there are, and how your drafts stand that have not gone out. If it does not call you by your name, add `--as <name>` to every command. If the shell does not find the command, it is at `~/.local/bin/lihua`. `lihua --help` lists all commands, and `lihua <command> --help` has the details; `--json` gives JSON.
 
 ## Read
 
 ```sh
-lihua list                      # the inbox: --people, --unread, -n 50, later, done, screener, sent
+lihua list                      # the inbox; with --people, --unread, -n 50
+lihua list screener             # new senders, who are not in the inbox until they are let in; also later, done, sent
 lihua search from:lin has:attachment newer_than:30d
 lihua search invoice in:done account:work
 lihua search from:lin in:anywhere   # with spam and trash, which are left out otherwise
@@ -28,14 +29,14 @@ An id like `thr_x.4` says you have seen 4 messages. Pass ids on as you got them:
 
 ```sh
 lihua done thr_x.4 thr_y.1 --reason "shipping notices, both delivered"
-lihua later thr_x.4 --until "mon 9:00"     # without --until: until someone answers
-lihua note thr_x.4 "Wants the signed contract by Friday"
-lihua unsubscribe thr_x.4
+lihua later thr_x.4 --until "mon 9:00"     # or as soon as someone answers; without --until only then
+lihua note thr_x.4 "Wants the signed contract by Friday, 14 March"
+lihua unsubscribe thr_x.4                  # leaves the mailing list; cannot be undone
 lihua trash thr_x.4                        # the mail service clears the trash, often after 30 days
-lihua undo                                 # your last command
+lihua undo                                 # what you last sorted or noted; not a draft, not unsubscribe
 ```
 
-Done means dealt with. It archives and deletes nothing, so it is the right place for what needs no answer. Leave in the inbox what the user has to see, with a note when a line saves them reading it. A note is read days later, so write dates out: "Friday, 14 March", not "tomorrow". Give a reason when you file several at once.
+Done means dealt with. It archives, and deletes nothing, so it is the right place for what needs no answer. Leave in the inbox what the user has to see, with a note when a line saves them reading it. A note is read days later, so write dates out: "Friday, 14 March", not "tomorrow". Give a reason when you file several at once.
 
 ## Write
 
@@ -54,6 +55,6 @@ Write in Markdown, in the user's voice and in the language of the conversation. 
 
 The user reads your reason before they send. Use it to say what they cannot see from the letter: what you decided for them, and where a fact comes from ("the train times are from the booking confirmation").
 
-`send` hands the draft to the user, who sends it or says why not. If they allowed you to send by yourself, it leaves after a minute and `lihua unsend drf_z` stops it. When `lihua status` shows a draft was sent back, read the feedback, `edit` it and `send` it again. One that the user did not want is finished: write no other in its place.
+`send` hands the draft to the user, who sends it or says why not. If they allowed you to send by yourself, it leaves after a minute and `lihua unsend drf_z` stops it. When `lihua status` shows a draft was sent back, read the feedback, `edit` it and `send` it again. One that it no longer names was sent, or the user did without it; `lihua list sent` tells which. Write no other in its place.
 
-If a command is refused, it says what the user can change. Tell them; do not look for a way around it.
+If you are not allowed to do something, the refusal says what the user can change. Tell them; do not look for a way around it.

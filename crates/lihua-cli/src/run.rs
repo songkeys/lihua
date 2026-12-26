@@ -146,7 +146,7 @@ pub fn status(session: &Session) -> Result {
             "reaches": account.reaches, "counts": counts,
         }));
     }
-    let drafts = session.mine(session.store.drafts()?);
+    let drafts = session.mine(session.store.drafts_at_hand()?);
     if !drafts.is_empty() && session.actor != Actor::User {
         lines.push(String::new());
         lines.push(print::drafts(&drafts, &accounts, &session.zone));
