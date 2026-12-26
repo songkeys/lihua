@@ -11,7 +11,7 @@ pub enum Standing {
     /// Has never been let in or turned away.
     New,
     Known,
-    /// Their mail goes straight to Done.
+    /// Their mail is spam.
     Blocked,
 }
 
@@ -96,6 +96,13 @@ pub(super) fn wrote_to<'a>(
     Ok(())
 }
 
+/// Whether nobody wrote in a conversation but the user and those they turned away.
+pub(super) fn is_unwanted(db: &Connection, thread_id: &str) -> Result<bool> {
+    let wanted = "SELECT 1 FROM messages m LEFT JOIN people p ON p.address = m.from_address
+        WHERE m.thread_id = ? AND NOT m.outgoing AND ifnull(p.standing, 'new') <> 'blocked'";
+    Ok(!db.prepare_cached(wanted)?.exists([thread_id])?)
+}
+
 pub(super) fn set(db: &Connection, address: &str, standing: Standing, kind: Option<Kind>) -> Result<()> {
     db.execute(
         "INSERT INTO people (address, standing, kind) VALUES (?1, ?2, ?3)
@@ -138,6 +145,41 @@ impl Store {
         )
     }
 
+    /// The senders the user has turned away, the last one heard from first.
+    pub fn blocked(&self) -> Result<Vec<Contact>> {
+        all(&self.db, "SELECT * FROM people WHERE standing = 'blocked' ORDER BY last_at DESC, address", [], read)
+    }
+
+    /// Whether the user has let an address in, or has mail from it on the desk.
+    /// What is spam or waits in the screener says nothing, and the sample,
+    /// where no account has a server, is nobody's mail.
+    pub fn deals_with(&self, address: &str) -> Result<bool> {
+        let sql = "SELECT EXISTS (SELECT 1 FROM accounts WHERE server IS NOT NULL)
+            AND CASE (SELECT standing FROM people WHERE address = ?1) WHEN 'known' THEN 1 WHEN 'blocked' THEN 0
+              ELSE EXISTS (SELECT 1 FROM threads WHERE address = ?1 AND place IN ('inbox', 'later', 'done')) END";
+        Ok(self.db.prepare_cached(sql)?.query_row([address], |r| r.get(0))?)
+    }
+
+    /// The account and the address of the user's that somebody knows them by:
+    /// what the user last wrote to them from, or else what they wrote to.
+    pub fn known_to(&self, address: &str) -> Result<Option<(String, String)>> {
+        let address = address.trim().to_lowercase();
+        let written_from = "SELECT m.from_address FROM threads t CROSS JOIN messages m ON m.thread_id = t.id
+            WHERE EXISTS (SELECT 1 FROM people WHERE address = ?1 AND sent > 0) AND t.sent_at IS NOT NULL
+              AND m.outgoing AND instr(m.recipients, '\"address\":\"' || ?1 || '\"')
+              AND m.from_address IN (SELECT address FROM own)
+            ORDER BY t.sent_at DESC, m.date DESC LIMIT 1";
+        if let Some(from) = one(&self.db, written_from, [&address], |r| r.get::<_, String>(0))? {
+            // Its account may be another one than that it was sent through.
+            return Ok(Some((self.account(&from)?.id, from)));
+        }
+        let wrote = "SELECT m.id FROM threads t JOIN messages m ON m.thread_id = t.id
+            WHERE t.address = ?1 AND m.from_address = ?1 AND NOT m.outgoing ORDER BY m.date DESC LIMIT 1";
+        let Some(id) = one(&self.db, wrote, [&address], |r| r.get::<_, String>(0))? else { return Ok(None) };
+        let message = self.message(&id)?;
+        Ok(Some((message.account_id.clone(), self.met_at(&message)?)))
+    }
+
     /// Writes down that a mailing list was asked to stop.
     pub fn unsubscribed(&mut self, actor: &Actor, message: &Message, reason: Option<&str>) -> Result<()> {
         Batch::new(&By::now(actor), reason).log_message(&self.db, Verb::Unsubscribe, message)
@@ -150,7 +192,22 @@ pub(super) fn welcome(db: &Connection, by: &By, address: &str) -> Result<Outcome
 
 pub(super) fn block(db: &Connection, by: &By, address: &str) -> Result<Outcome> {
     let from = [Place::Screener, Place::Inbox, Place::Later];
-    judge(db, by, address, Verb::Block, Standing::Blocked, Place::Done, &from)
+    judge(db, by, address, Verb::Block, Standing::Blocked, Place::Spam, &from)
+}
+
+/// Whoever is a stranger is let in as a letter of theirs is taken out of Spam or
+/// Trash, and out of Spam also whoever was turned away.
+pub(super) fn pardon(db: &Connection, batch: &Batch, thread_id: &str) -> Result<()> {
+    let of = "SELECT address, place FROM threads WHERE id = ? AND place IN ('spam', 'trash')";
+    let row = |r: &Row| Ok((r.get::<_, String>(0)?, r.get::<_, Place>(1)?));
+    let Some((address, place)) = one(db, of, [thread_id], row)? else { return Ok(()) };
+    let Some(person) = sender(db, &address)? else { return Ok(()) };
+    if person.standing == Standing::Known || person.standing == Standing::Blocked && place != Place::Spam {
+        return Ok(());
+    }
+    let standing = Standing::Known;
+    set(db, &person.address, standing, person.kind)?;
+    batch.log_person(db, Verb::Welcome, &person, &Contact { standing, ..person.clone() })
 }
 
 fn judge(
@@ -166,27 +223,39 @@ fn judge(
     let batch = Batch::new(by, None);
     set(db, &person.address, standing, person.kind)?;
     batch.log_person(db, verb, &person, &Contact { standing, ..person.clone() })?;
+    take_along(db, &batch, verb, &person.address, to, from)?;
+    Ok(batch.outcome())
+}
+
+/// Moves what a sender wrote out of these places, with what was decided on them.
+fn take_along(db: &Connection, batch: &Batch, verb: Verb, address: &str, to: Place, from: &[Place]) -> Result<()> {
     let ids: Vec<(String, Place)> =
-        all(db, "SELECT id, place FROM threads WHERE address = ?", [&person.address], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        all(db, "SELECT id, place FROM threads WHERE address = ?", [address], |r| Ok((r.get(0)?, r.get(1)?)))?;
     for (id, place) in ids {
-        if from.contains(&place) {
-            threads::change(db, &batch, verb, &id, |state| {
+        if from.contains(&place) && (to != Place::Spam || is_unwanted(db, &id)?) {
+            threads::change(db, batch, verb, &id, |state| {
                 (state.place, state.later_until) = (to, None);
-                if to == Place::Done {
+                if to == Place::Spam {
                     state.unread.clear();
                 }
             })?;
         }
     }
-    Ok(batch.outcome())
+    Ok(())
 }
 
 pub(super) fn sort(db: &Connection, by: &By, address: &str, kind: Kind) -> Result<Outcome> {
     let person = judged(db, by, address)?;
     let batch = Batch::new(by, None);
-    set(db, &person.address, person.standing, Some(kind))?;
-    batch.log_person(db, Verb::Sort, &person, &Contact { kind: Some(kind), ..person.clone() })?;
+    // Whoever writes in person, as the user says, is no stranger to them.
+    let known = kind == Kind::Person && person.standing == Standing::New;
+    let standing = if known { Standing::Known } else { person.standing };
+    set(db, &person.address, standing, Some(kind))?;
+    batch.log_person(db, Verb::Sort, &person, &Contact { standing, kind: Some(kind), ..person.clone() })?;
     threads::refresh_from(db, &person.address)?;
+    if known {
+        take_along(db, &batch, Verb::Sort, &person.address, Place::Inbox, &[Place::Screener])?;
+    }
     Ok(batch.outcome())
 }
 
@@ -194,5 +263,22 @@ pub(super) fn sort(db: &Connection, by: &By, address: &str, kind: Kind) -> Resul
 fn judged(db: &Connection, by: &By, address: &str) -> Result<Contact> {
     let address = address.trim().to_lowercase();
     check(db, &by.actor, &address)?;
-    find(db, &address)?.ok_or(Error::NotFound(address))
+    sender(db, &address)?.ok_or(Error::NotFound(address))
+}
+
+/// Whoever has written from an address, but for the user, in whose name anybody
+/// can write. Letters that were found in Spam or Trash make nobody heard of,
+/// until there is something to say about them.
+fn sender(db: &Connection, address: &str) -> Result<Option<Contact>> {
+    if is_user(db, address)? {
+        return Ok(None);
+    }
+    let newest = "SELECT m.from_name, m.date FROM threads t JOIN messages m ON m.thread_id = t.id
+        WHERE t.address = ?1 AND m.from_address = ?1 ORDER BY m.date DESC LIMIT 1";
+    if find(db, address)?.is_none()
+        && let Some((name, date)) = one(db, newest, [address], |r| Ok((r.get::<_, String>(0)?, r.get(1)?)))?
+    {
+        heard_from(db, &Person::new(name, address), date, false)?;
+    }
+    find(db, address)
 }

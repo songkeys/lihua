@@ -105,10 +105,9 @@ impl<'a> Batch<'a> {
         before: &threads::State,
         after: &threads::State,
     ) -> Result<()> {
-        let (subject, senders, recipients): (String, String, String) =
-            db.query_row("SELECT subject, senders, recipients FROM threads WHERE id = ?", [id], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-            })?;
+        let (subject, senders, recipients): (String, String, String) = db
+            .prepare_cached("SELECT subject, senders, recipients FROM threads WHERE id = ?")?
+            .query_row([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
         let names = |json: &str| {
             from_json::<Vec<String>>(json).map(|n| n.into_iter().filter(|n| !n.is_empty()).collect::<Vec<_>>())
         };
@@ -168,7 +167,7 @@ impl<'a> Batch<'a> {
                 thread_id: Some(&message.thread_id),
                 address: Some(&message.from.address),
                 subject: &message.subject,
-                who: message.from.display(),
+                who: message.from.sender(message.kind),
                 ..Entry::default()
             },
         )
@@ -179,10 +178,26 @@ impl<'a> Batch<'a> {
     }
 }
 
+/// Whether an entry `a` of the log is about accounts that are open to agents,
+/// and no other. What cannot be told to belong to any is not for them either.
+const OPEN_TO_AGENTS: &str = "(SELECT ifnull(min(agent_level <> 'off'), FALSE) FROM accounts WHERE id IN (
+    SELECT account_id FROM threads WHERE id = a.thread_id
+    UNION ALL SELECT account_id FROM drafts WHERE id = a.draft_id
+    UNION ALL SELECT account_id FROM threads WHERE a.thread_id IS NULL AND address = a.address))";
+
+/// Whether what an entry `a` of the log says can be taken back at all. The
+/// conversation may be gone.
+const UNDOABLE: &str = "(before IS NOT NULL AND (a.thread_id IS NULL OR a.thread_id IN (SELECT id FROM threads)))";
+
 impl Store {
-    /// The log, newest first: everyone's, or only what agents did.
-    pub fn activity(&self, agents_only: bool, limit: u32) -> Result<Vec<Activity>> {
-        self.read_activity("(NOT ?1 OR agent IS NOT NULL)", params![agents_only, limit])
+    /// The log as `actor` may read it, newest first: everyone's, or only what
+    /// agents did.
+    pub fn activity(&self, actor: &Actor, agents_only: bool, limit: u32) -> Result<Vec<Activity>> {
+        self.check(actor, Level::Read, None)?;
+        self.read_activity(
+            &format!("(NOT ?1 OR agent IS NOT NULL) AND (NOT ?3 OR {OPEN_TO_AGENTS})"),
+            params![agents_only, limit, actor.agent().is_some()],
+        )
     }
 
     /// What was done to one conversation, newest first.
@@ -193,7 +208,9 @@ impl Store {
     fn read_activity(&self, condition: &str, params: impl rusqlite::Params) -> Result<Vec<Activity>> {
         all(
             &self.db,
-            &format!("SELECT * FROM activity WHERE {condition} ORDER BY at DESC, row DESC LIMIT ?2"),
+            &format!(
+                "SELECT *, {UNDOABLE} AS undoable FROM activity a WHERE {condition} ORDER BY at DESC, row DESC LIMIT ?2"
+            ),
             params,
             |r| {
                 Ok(Activity {
@@ -207,7 +224,7 @@ impl Store {
                     subject: r.get("subject")?,
                     who: r.get("who")?,
                     reason: r.get("reason")?,
-                    undoable: r.get::<_, Option<String>>("before")?.is_some(),
+                    undoable: r.get("undoable")?,
                     undone: r.get("undone")?,
                 })
             },
@@ -218,8 +235,10 @@ impl Store {
     pub fn last_batch(&self, actor: &Actor) -> Result<Option<String>> {
         one(
             &self.db,
-            "SELECT batch FROM activity WHERE agent IS ? AND before IS NOT NULL AND NOT undone
-             ORDER BY at DESC, row DESC LIMIT 1",
+            &format!(
+                "SELECT batch FROM activity a WHERE agent IS ? AND {UNDOABLE} AND NOT undone
+                 ORDER BY at DESC, row DESC LIMIT 1"
+            ),
             [actor.agent()],
             |r| r.get(0),
         )
@@ -230,7 +249,9 @@ impl Store {
 pub(super) fn undo(db: &Connection, by: &By, id: &str) -> Result<Outcome> {
     agents::check(db, &by.actor, Level::Triage, None)?;
     let column = if id.starts_with("act_") { "id" } else { "batch" };
-    let rows = all(db, &format!("SELECT * FROM activity WHERE {column} = ? ORDER BY row DESC"), [id], |r| {
+    let sql =
+        format!("SELECT * FROM activity a WHERE {column} = ?1 AND (NOT ?2 OR {OPEN_TO_AGENTS}) ORDER BY row DESC");
+    let rows = all(db, &sql, params![id, by.actor.agent().is_some()], |r| {
         Ok(Logged {
             id: r.get("id")?,
             agent: r.get("agent")?,
@@ -288,14 +309,14 @@ fn take_back(db: &Connection, actor: &Actor, row: &Logged) -> Result<()> {
         if back == now {
             return refuse("it has changed since");
         }
-        threads::set_state(db, thread, &back)?;
+        threads::set_state(db, thread, &now, &back)?;
     } else {
         let person: people::Contact = from_json(before)?;
         people::check(db, actor, &person.address)?;
         people::set(db, &person.address, person.standing, person.kind)?;
         threads::refresh_from(db, &person.address)?;
     }
-    db.execute("UPDATE activity SET undone = 1 WHERE id = ?", [&row.id])?;
+    db.prepare_cached("UPDATE activity SET undone = 1 WHERE id = ?")?.execute([&row.id])?;
     Ok(())
 }
 

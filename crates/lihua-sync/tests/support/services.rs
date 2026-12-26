@@ -13,7 +13,7 @@ use std::{
 /// Whatever is in Gmail and neither in Trash nor in Spam.
 pub const ALL_MAIL: &str = "[Gmail]/All Mail";
 pub const TRASH: &str = "[Gmail]/Trash";
-const SPAM: &str = "[Gmail]/Spam";
+pub const SPAM: &str = "[Gmail]/Spam";
 /// What QQ Mail keeps the user's own mailboxes in.
 const OWN: &str = "&UXZO1mWHTvZZOQ-";
 /// For how many messages Yahoo answers at once. Really it is a thousand.
@@ -124,7 +124,8 @@ impl Imap {
         work(&mut self.state.lock().unwrap())
     }
 
-    /// Puts a message into mailboxes. On Gmail it is in All Mail as well.
+    /// Puts a message into mailboxes. On Gmail it is in All Mail as well, unless
+    /// it is thrown away.
     pub fn put(&self, mailboxes: &[&str], raw: &str) {
         self.with(|state| state.put(mailboxes, raw, Shown::Whole));
     }
@@ -211,7 +212,7 @@ impl State {
         for name in mailboxes {
             self.add(name, mail);
         }
-        if self.service == Service::Gmail {
+        if self.service == Service::Gmail && !mailboxes.iter().any(|name| [SPAM, TRASH].contains(name)) {
             self.add(ALL_MAIL, mail);
         }
     }
@@ -392,7 +393,7 @@ impl Connection {
                         let (mut old, mut new) = (vec![], vec![]);
                         let (open, to) = (self.open.clone()?, quoted[0]);
                         // On Gmail nothing else holds what is in one of these.
-                        let thrown = to == TRASH || to == SPAM;
+                        let thrown = [SPAM, TRASH].contains(&to);
                         state.mod_seq += 1;
                         for (_, uid, mail) in named {
                             for from in state.mailboxes.iter_mut().filter(|m| thrown || m.name == open) {

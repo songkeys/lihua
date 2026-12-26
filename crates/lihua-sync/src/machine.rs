@@ -6,7 +6,7 @@ use std::{
     io::{self, Write as _},
     net::IpAddr,
     path::Path,
-    sync::{Arc, LazyLock},
+    sync::Arc,
 };
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -14,8 +14,7 @@ use chacha20poly1305::{
     KeyInit, XChaCha20Poly1305, XNonce,
     aead::{Aead, Generate, Payload},
 };
-use ipnet::IpNet;
-use lihua_core::{Account, Server, Store, now};
+use lihua_core::{Account, Server, Store, now, outside::is_public};
 use tokio::task::spawn_blocking;
 
 use crate::{
@@ -137,21 +136,6 @@ fn given_for(server: &Server) -> Vec<u8> {
     [&*server.username, &server.imap.host, &server.smtp.host].join("\0").into_bytes()
 }
 
-/// Whether an address is on the open internet, by what IANA has set aside for
-/// other things (its two special-purpose address registries, December 2026).
-/// `IpAddr::is_global` will tell, once it is stable.
-fn is_public(address: IpAddr) -> bool {
-    static SET_ASIDE: LazyLock<Vec<IpNet>> = LazyLock::new(|| {
-        let nets =
-            "0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.0.0.0/24 192.0.2.0/24
-            192.88.99.0/24 192.168.0.0/16 198.18.0.0/15 198.51.100.0/24 203.0.113.0/24 224.0.0.0/3
-            ::/3 2001::/23 2001:db8::/32 2002::/16 3fff::/20 4000::/2 8000::/1";
-        nets.split_whitespace().map(|net| net.parse().expect("a network")).collect()
-    });
-    let address = address.to_canonical();
-    !SET_ASIDE.iter().any(|net| net.contains(&address))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -172,31 +156,5 @@ mod tests {
         assert_eq!(key.open(&server, &sealed), None);
         fs::write(&path, "no key").unwrap();
         assert!(Key::at(&path).is_err());
-    }
-
-    #[test]
-    fn a_server_leaves_the_machines_beside_it_alone() {
-        let public = |address: &str| is_public(address.parse().unwrap());
-        for address in ["8.8.8.8", "101.33.47.206", "172.15.0.1", "2607:f8b0:4023:1000::6d", "::ffff:8.8.8.8"] {
-            assert!(public(address), "{address}");
-        }
-        for address in [
-            "127.0.0.1",
-            "10.1.2.3",
-            "172.31.0.1",
-            "192.168.1.1",
-            "169.254.169.254",
-            "100.100.100.100",
-            "0.0.0.0",
-            "255.255.255.255",
-            "::1",
-            "::ffff:127.0.0.1",
-            "fe80::1",
-            "fd00::1",
-            "ff02::1",
-            "2002:7f00:1::",
-        ] {
-            assert!(!public(address), "{address}");
-        }
     }
 }

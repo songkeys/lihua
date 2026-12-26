@@ -2,13 +2,18 @@ use rusqlite::{Connection, Row, params};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    Actor, By, Item, Outcome, Store, activity::Batch, agents::check, all, json, json_or_none, one, server, to_json,
-    words,
+    Actor, By, Item, Outcome, Store, activity::Batch, agents::check, all, drafts::passed_over, json, json_or_none, one,
+    people, server, to_json, words,
 };
-use crate::{Attachment, DraftState, Error, Kind, Level, Message, Note, Person, Place, Result, Thread, Verb, now};
+use crate::{
+    Attachment, DraftState, Error, Kind, Level, Look, Message, Note, Person, Place, Result, Thread, Verb, now,
+};
 
 /// The most conversations an agent may change with one command.
 const BATCH_LIMIT: usize = 100;
+
+/// How long somebody may be waiting for a sign-in code.
+const CODE_LASTS: i64 = 3_600_000;
 
 /// A conversation, and how many of its messages were seen by whoever names
 /// it. Written `thr_x.4`; what would pass over mail nobody has seen is refused.
@@ -69,30 +74,65 @@ pub struct Filter {
     pub actor: Actor,
     pub view: View,
     pub account_id: Option<String>,
-    /// Only mail from machines, or only mail from people and what is pinned.
-    pub machines: Option<bool>,
+    pub part: Option<Part>,
     pub unread: bool,
     pub limit: u32,
     pub offset: u32,
 }
 
-/// A part of the inbox to clear at once. What is pinned stays.
+/// Letters by who sends them. What is pinned lies among those people wrote.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Part {
+    People,
+    /// The next three together.
+    Machines,
+    /// Those with a sign-in code that somebody may be waiting for.
+    Codes,
+    /// What else concerns the user: a parcel, a bill.
+    Notices,
+    /// What they subscribed to.
+    Newsletters,
+}
+
+impl Part {
+    /// Which of the threads `t` belong to it at a time.
+    pub(super) fn condition(self, at: i64) -> String {
+        const MACHINES: &str = "NOT t.pinned AND t.kind NOT IN ('person', 'returned')";
+        // Those few are looked up by themselves, so that an index is still enough to count the others.
+        let code = format!(
+            "t.rowid IN (SELECT rowid FROM threads WHERE place = 'inbox' AND sort_at > {0} AND date > {0} AND code IS NOT NULL)",
+            at - CODE_LASTS
+        );
+        match self {
+            Part::People => "(t.pinned OR t.kind IN ('person', 'returned'))".to_owned(),
+            Part::Machines => format!("({MACHINES})"),
+            Part::Codes => format!("({MACHINES} AND {code})"),
+            Part::Notices => format!("(NOT t.pinned AND t.kind IN ('code', 'notice') AND NOT {code})"),
+            Part::Newsletters => format!("(NOT t.pinned AND t.kind = 'newsletter' AND NOT {code})"),
+        }
+    }
+}
+
+/// A part of the inbox to clear at once. What is pinned stays, and so does a
+/// code that somebody may be waiting for.
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Sweep {
-    /// Everything machines sent.
-    Machines,
+    Notices,
+    Newsletters,
     /// Everything nothing was added to for two weeks: how an old inbox starts
     /// afresh.
     Old,
 }
 
 impl Sweep {
-    /// Which of the threads `t` it takes.
-    pub(super) fn condition(self) -> String {
+    /// Which of the threads `t` it takes at a time.
+    pub(super) fn condition(self, at: i64) -> String {
         match self {
-            Sweep::Machines => "(t.kind <> 'person' AND NOT t.pinned)".to_owned(),
-            Sweep::Old => format!("(t.sort_at < {} AND NOT t.pinned)", now() - 14 * 24 * 3_600_000),
+            Sweep::Notices => Part::Notices.condition(at),
+            Sweep::Newsletters => Part::Newsletters.condition(at),
+            Sweep::Old => format!("(t.sort_at < {} AND NOT t.pinned)", at - 14 * 24 * 3_600_000),
         }
     }
 }
@@ -115,6 +155,7 @@ pub enum Change {
     Unpin,
     /// New messages in it go straight to Done.
     Mute,
+    /// It is back in the inbox, and so is what comes.
     Unmute,
     /// An empty note takes the note away.
     Note {
@@ -165,8 +206,8 @@ pub(super) struct State {
 pub(super) fn state(db: &Connection, id: &str) -> Result<State> {
     let inbox = all(
         db,
-        "SELECT DISTINCT m.id FROM messages m JOIN locations l ON l.message_id = m.id
-           JOIN mailboxes b ON b.id = l.mailbox_id WHERE m.thread_id = ? AND b.role = 'inbox'",
+        "SELECT id FROM messages m WHERE thread_id = ? AND EXISTS (SELECT 1 FROM locations l
+           JOIN mailboxes b ON b.id = l.mailbox_id WHERE l.message_id = m.id AND b.role = 'inbox') ORDER BY date",
         [id],
         |r| r.get(0),
     )?;
@@ -185,10 +226,48 @@ pub(super) fn state(db: &Connection, id: &str) -> Result<State> {
     .ok_or_else(|| Error::NotFound(id.to_owned()))
 }
 
-pub(super) fn set_state(db: &Connection, id: &str, state: &State) -> Result<()> {
-    let was = db.query_row("SELECT place FROM threads WHERE id = ?", [id], |r| r.get(0))?;
+/// Of a conversation `t`, whether it was never seen but in Spam or Trash, and
+/// nobody has answered it. Its Message-IDs are not noted then.
+pub(super) const ONLY_THROWN: &str =
+    "(t.place IN ('spam', 'trash') AND NOT EXISTS (SELECT 1 FROM refs WHERE refs.thread_id = t.id))";
+
+/// Notes the Message-IDs of a conversation, for what belongs to it to find it.
+/// Its own may be noted for another one, which has an answer to them.
+pub(super) fn note_ids(db: &Connection, id: &str) -> Result<()> {
+    db.prepare_cached(
+        "INSERT OR REPLACE INTO refs (account_id, rfc_id, thread_id)
+         SELECT account_id, rfc_id, thread_id FROM messages WHERE thread_id = ?",
+    )?
+    .execute([id])?;
+    db.prepare_cached(
+        "INSERT OR IGNORE INTO refs (account_id, rfc_id, thread_id)
+         SELECT account_id, value, thread_id FROM messages, json_each(messages.refs) WHERE thread_id = ?",
+    )?
+    .execute([id])?;
+    Ok(())
+}
+
+/// Deletes the messages `m` for which `which` is true of an id.
+pub(super) fn forget(db: &Connection, which: &str, id: &str) -> Result<()> {
+    let found = format!("DELETE FROM search WHERE rowid IN (SELECT row FROM messages m WHERE {which})");
+    db.prepare_cached(&found)?.execute([id])?;
+    db.prepare_cached(&format!("DELETE FROM messages AS m WHERE {which}"))?.execute([id])?;
+    Ok(())
+}
+
+/// Changes a conversation that is `was` now, with what lists show of it.
+pub(super) fn set_state(db: &Connection, id: &str, was: &State, state: &State) -> Result<()> {
+    if was.place.is_thrown() && !state.place.is_thrown() {
+        note_ids(db, id)?;
+    }
+    if state.unread != was.unread {
+        db.prepare_cached("UPDATE messages SET unread = id IN (SELECT value FROM json_each(?2)) WHERE thread_id = ?1")?
+            .execute(params![id, to_json(&state.unread)?])?;
+    }
     db.prepare_cached(
         "UPDATE threads SET woken_at = CASE WHEN place = ?2 THEN woken_at END,
+           sort_at = CASE WHEN place = ?2 THEN sort_at ELSE date END,
+           unread = EXISTS (SELECT 1 FROM messages WHERE thread_id = ?1 AND unread),
            place = ?2, later_until = ?3, pinned = ?4, muted = ?5, note = ?6 WHERE id = ?1",
     )?
     .execute(params![
@@ -199,10 +278,7 @@ pub(super) fn set_state(db: &Connection, id: &str, state: &State) -> Result<()> 
         state.muted,
         state.note.as_ref().map(to_json).transpose()?
     ])?;
-    db.prepare_cached("UPDATE messages SET unread = id IN (SELECT value FROM json_each(?2)) WHERE thread_id = ?1")?
-        .execute(params![id, to_json(&state.unread)?])?;
-    server::want(db, id, was, state.place, &state.inbox)?;
-    refresh(db, id)
+    server::want(db, id, was.place, state.place, &state.inbox)
 }
 
 /// Changes one conversation and logs it, unless that changes nothing.
@@ -217,7 +293,7 @@ pub(super) fn change(
     let mut after = before.clone();
     edit(&mut after);
     if after != before {
-        set_state(db, id, &after)?;
+        set_state(db, id, &before, &after)?;
         batch.log_thread(db, verb, id, &before, &after)?;
     }
     Ok(())
@@ -262,15 +338,11 @@ pub(super) fn refresh(db: &Connection, id: &str) -> Result<()> {
     let received = lines.iter().rfind(|l| !l.outgoing);
     let mut senders: Vec<&str> = vec![];
     for line in &lines {
-        let name = if line.outgoing { "" } else { line.from.display() };
-        if !senders.contains(&name) {
-            senders.push(name);
-        }
+        let name = if line.outgoing { "" } else { line.from.sender(line.kind) };
+        senders.retain(|other| *other != name);
+        senders.push(name);
     }
-    let recipients: Vec<&str> = match received {
-        Some(_) => vec![],
-        None => last.recipients.to.iter().map(Person::display).collect(),
-    };
+    let recipients = if received.is_some() { vec![] } else { last.recipients.names() };
     let kind = if lines.iter().any(|l| l.kind == Kind::Person) { Kind::Person } else { received.unwrap_or(last).kind };
     let attachments: bool = db.query_row(
         "SELECT EXISTS (SELECT 1 FROM attachments a JOIN messages m ON m.id = a.message_id WHERE m.thread_id = ? AND NOT a.inline)",
@@ -318,9 +390,25 @@ pub(super) struct Recipients {
     pub reply_to: Vec<Person>,
 }
 
+impl Recipients {
+    /// Whom a letter went to, by name. One that is addressed to nobody went to those who got a copy.
+    fn names(&self) -> Vec<&str> {
+        let them = [&self.to, &self.cc, &self.bcc].into_iter().find(|them| !them.is_empty());
+        them.into_iter().flatten().map(Person::display).collect()
+    }
+}
+
 /// The columns [`read`] needs.
-pub(super) const COLUMNS: &str = "t.*, (SELECT state FROM drafts d WHERE d.thread_id = t.id AND d.state <> 'sent'
-    ORDER BY updated_at DESC LIMIT 1) AS draft";
+pub(super) const COLUMNS: &str = concat!(
+    "t.*, (SELECT state FROM drafts d WHERE d.thread_id = t.id AND d.state <> 'sent' AND NOT ",
+    passed_over!(),
+    " ORDER BY updated_at DESC LIMIT 1) AS draft,
+    CASE t.place WHEN 'done' THEN (SELECT max(at) FROM activity a WHERE a.thread_id = t.id AND a.at > t.date
+      AND a.verb IN ('done', 'mute') AND NOT a.undone) END AS done_at,
+    CASE t.address WHEN '' THEN (SELECT coalesce(m.recipients ->> '$.to[0].address', m.recipients ->> '$.cc[0].address',
+      m.recipients ->> '$.bcc[0].address', '') FROM messages m WHERE m.thread_id = t.id ORDER BY m.date DESC LIMIT 1)
+      ELSE t.address END AS other"
+);
 
 pub(super) fn read(row: &Row) -> rusqlite::Result<Thread> {
     Ok(Thread {
@@ -330,7 +418,7 @@ pub(super) fn read(row: &Row) -> rusqlite::Result<Thread> {
         kind: row.get("kind")?,
         senders: json(row, "senders")?,
         recipients: json(row, "recipients")?,
-        address: row.get("address")?,
+        address: row.get("other")?,
         subject: row.get("subject")?,
         snippet: row.get("snippet")?,
         date: row.get("date")?,
@@ -344,6 +432,8 @@ pub(super) fn read(row: &Row) -> rusqlite::Result<Thread> {
         code: row.get("code")?,
         note: json_or_none(row, "note")?,
         draft: row.get::<_, Option<DraftState>>("draft")?,
+        done_at: row.get("done_at")?,
+        found: None,
     })
 }
 
@@ -362,34 +452,39 @@ impl Store {
             View::Spam => ("t.place = 'spam'", "t.sort_at DESC"),
             View::Trash => ("t.place = 'trash'", "t.sort_at DESC"),
         };
-        // What the user sent is listed with their own words and the day they wrote them, whatever came back since.
-        let (dated, opening, sent) = match filter.view {
-            View::Sent => (
-                "sent_at",
-                "sent_snippet",
-                ", (SELECT snippet FROM messages m WHERE m.thread_id = t.id AND outgoing ORDER BY m.date DESC LIMIT 1)
-                   AS sent_snippet",
+        // What the user sent is listed with their own words, whom those went to and when, whatever came back since.
+        let sent = filter.view == View::Sent;
+        let (own, letter) = match sent {
+            true => (
+                ", m.snippet AS own_snippet, m.recipients AS own_recipients",
+                "JOIN messages m ON m.row =
+                   (SELECT row FROM messages WHERE thread_id = t.id AND outgoing ORDER BY date DESC LIMIT 1)",
             ),
-            _ => ("date", "snippet", ""),
+            false => ("", ""),
         };
+        let part = filter.part.map_or("TRUE".to_owned(), |part| part.condition(now()));
         all(
             &self.db,
             &format!(
-                "SELECT {COLUMNS}{sent} FROM threads t WHERE {condition} AND t.account_id = ifnull(?1, t.account_id)
-                   AND (?2 IS NULL OR {} = ?2) AND (NOT ?3 OR t.unread)
-                   AND (NOT ?6 OR {OPEN_TO_AGENTS})
-                 ORDER BY {order} LIMIT ?4 OFFSET ?5",
-                Sweep::Machines.condition()
+                "SELECT {COLUMNS}{own} FROM threads t {letter}
+                 WHERE {condition} AND {part} AND t.account_id = ifnull(?1, t.account_id)
+                   AND (NOT ?2 OR t.unread) AND (NOT ?5 OR {OPEN_TO_AGENTS})
+                 ORDER BY {order} LIMIT ?3 OFFSET ?4",
             ),
-            params![
-                filter.account_id,
-                filter.machines,
-                filter.unread,
-                filter.limit,
-                filter.offset,
-                filter.actor.agent().is_some()
-            ],
-            |row| Ok(Thread { date: row.get(dated)?, snippet: row.get(opening)?, ..read(row)? }),
+            params![filter.account_id, filter.unread, filter.limit, filter.offset, filter.actor.agent().is_some()],
+            |row| {
+                let thread = read(row)?;
+                if !sent {
+                    return Ok(thread);
+                }
+                let recipients: Recipients = json(row, "own_recipients")?;
+                Ok(Thread {
+                    date: row.get("sent_at")?,
+                    snippet: row.get("own_snippet")?,
+                    recipients: recipients.names().into_iter().map(str::to_owned).collect(),
+                    ..thread
+                })
+            },
         )
     }
 
@@ -494,16 +589,17 @@ impl Store {
         })
     }
 
-    /// The conversations a sweep takes out of the inbox, as they are now: what
-    /// comes in while they go stays.
-    pub fn sweep(&self, sweep: Sweep, account_id: Option<&str>) -> Result<Vec<ThreadRef>> {
+    /// The conversations a sweep takes out of the inbox: those that were counted
+    /// when the user looked. What came in since stays, also while they go.
+    pub fn sweep(&self, sweep: Sweep, account_id: Option<&str>, look: Look) -> Result<Vec<ThreadRef>> {
         all(
             &self.db,
             &format!(
-                "SELECT id, count FROM threads t WHERE place = 'inbox' AND {} AND account_id = ifnull(?, account_id)",
-                sweep.condition()
+                "SELECT id, count FROM threads t WHERE place = 'inbox' AND {} AND account_id = ifnull(?1, account_id)
+                   AND id NOT IN (SELECT thread_id FROM messages WHERE row > ?2)",
+                sweep.condition(look.at)
             ),
-            [account_id],
+            params![account_id, look.row],
             |r| Ok(ThreadRef { id: r.get(0)?, seen: Some(r.get(1)?) }),
         )
     }
@@ -544,9 +640,12 @@ pub(super) fn act(
     check(db, &by.actor, Level::Triage, None)?;
     let mut batch = Batch::new(by, reason);
     for wanted in threads {
-        let subject = one(db, "SELECT subject, count, account_id FROM threads WHERE id = ?", [&wanted.id], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, u32>(1)?, r.get::<_, String>(2)?))
-        })?;
+        let subject = one(
+            db,
+            &format!("SELECT subject, count, account_id FROM threads t WHERE id = ?1 AND (NOT ?2 OR {OPEN_TO_AGENTS})"),
+            params![wanted.id, by.actor.agent().is_some()],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, u32>(1)?, r.get::<_, String>(2)?)),
+        )?;
         let allowed = match &subject {
             None => Err(Error::Refused("no such conversation".into())),
             Some((_, count, account)) => check(db, &by.actor, Level::Triage, Some(account))
@@ -557,7 +656,12 @@ pub(super) fn act(
             _ if error.is_some() => {}
             Change::Read => mark_read(db, &batch, wanted)?,
             Change::Unread => mark_unread(db, &batch, &wanted.id)?,
-            _ => self::change(db, &batch, change.verb(), &wanted.id, |state| apply(change, state, by))?,
+            _ => {
+                if matches!(change, Change::Inbox) {
+                    people::pardon(db, &batch, &wanted.id)?;
+                }
+                self::change(db, &batch, change.verb(), &wanted.id, |state| apply(change, state, by))?
+            }
         }
         batch.items.push(Item { id: wanted.id.clone(), subject: subject.map(|s| s.0).unwrap_or_default(), error });
     }
@@ -574,10 +678,15 @@ fn apply(change: &Change, state: &mut State, by: &By) {
         Change::Trash => go(Place::Trash, None),
         Change::Pin => state.pinned = true,
         Change::Unpin => state.pinned = false,
-        Change::Unmute => state.muted = false,
         Change::Mute => {
             state.muted = true;
             go(Place::Done, None);
+        }
+        Change::Unmute => {
+            state.muted = false;
+            if state.place == Place::Done {
+                state.place = Place::Inbox;
+            }
         }
         Change::Note { text } => {
             let text = text.trim();

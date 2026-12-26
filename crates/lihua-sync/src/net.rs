@@ -10,7 +10,11 @@ use std::{
     time::Duration,
 };
 
-use lihua_core::{Endpoint, Problem, ProblemKind, Security};
+use lihua_core::{Endpoint, Problem, ProblemKind, Security, outside::is_outside};
+use reqwest::{
+    dns::{Addrs, Name, Resolve, Resolving},
+    redirect::Policy,
+};
 use rustls::{
     CertificateError, ClientConfig, OtherError,
     crypto::{CryptoProvider, ring},
@@ -39,6 +43,8 @@ pub const ONLY_HERE: &str = "only a server on this machine may do without encryp
 /// Why a server could not be used, in words the user can act on.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("this machine is not online")]
+    Offline,
     #[error("cannot find {0}: check its name, and whether this machine is online")]
     Unknown(String),
     #[error("{0} does not answer on port {1}")]
@@ -63,11 +69,17 @@ pub enum Error {
     /// The server is there and said no.
     #[error("{0} said no: {1}")]
     Refused(String, String),
+    #[error("the letter is too large for {0}, with what is attached to it: {1}")]
+    TooLarge(String, String),
+    #[error("there is no address {address}: {said}")]
+    NoSuchAddress { address: String, said: String },
     /// It does not show a mailbox that is needed, and does not make it either.
     #[error("{0} shows no mailbox {1}: {2}")]
     Hidden(String, &'static str, String),
     #[error("the connection to {0} broke: {1}")]
     Lost(String, String),
+    #[error("this message is no longer on the server")]
+    Gone,
     #[error("{0} does not answer the way a Lihua server does; check the address")]
     NotLihua(String),
     /// A Lihua server did not do it, and said why.
@@ -82,6 +94,7 @@ pub type Result<T, E = Error> = std::result::Result<T, E>;
 impl From<&Error> for Problem {
     fn from(error: &Error) -> Problem {
         let (kind, host, said) = match error {
+            Error::Offline => (ProblemKind::Offline, None, None),
             Error::Unknown(host) => (ProblemKind::Unknown, Some(host), None),
             Error::Unreachable(host, _) => (ProblemKind::Unreachable, Some(host), None),
             Error::Private(host) => (ProblemKind::Private, Some(host), None),
@@ -92,8 +105,11 @@ impl From<&Error> for Problem {
             Error::NoPassword => (ProblemKind::NoPassword, None, None),
             Error::Keychain(said) => (ProblemKind::Keychain, None, Some(said)),
             Error::Refused(host, said) => (ProblemKind::Refused, Some(host), Some(said)),
+            Error::TooLarge(host, said) => (ProblemKind::TooLarge, Some(host), Some(said)),
+            Error::NoSuchAddress { address, said } => (ProblemKind::NoSuchAddress, Some(address), Some(said)),
             Error::Hidden(host, ..) => (ProblemKind::Hidden, Some(host), None),
             Error::Lost(host, _) => (ProblemKind::Lost, Some(host), None),
+            Error::Gone => (ProblemKind::Gone, None, None),
             Error::NotLihua(host) => (ProblemKind::NotLihua, Some(host), None),
             Error::Told(problem) => return problem.clone(),
             Error::Store(_) => (ProblemKind::Other, None, None),
@@ -171,6 +187,33 @@ pub fn http() -> Result<reqwest::ClientBuilder> {
     Ok(reqwest::Client::builder().tls_backend_preconfigured((*config).clone()).connect_timeout(CONNECT))
 }
 
+/// A client that asks what a stranger's letter leads to, on the user's own
+/// computer. It has ten seconds for each answer, and wherever it is sent on to
+/// is on the open internet as well. Where a proxy goes out for it, that is up to
+/// the proxy.
+pub fn outside() -> Result<reqwest::ClientBuilder> {
+    let named = Policy::custom(|to| match to {
+        to if to.previous().len() > 5 => to.error("it is sent on and on"),
+        // No name is looked up for a bare address.
+        to if to.url().domain().is_none() => to.error("it is sent on to a machine without a name"),
+        to => to.follow(),
+    });
+    Ok(http()?.https_only(true).redirect(named).dns_resolver(Outside).timeout(Duration::from_secs(10)))
+}
+
+/// Knows no machine that is not on the open internet.
+struct Outside;
+
+impl Resolve for Outside {
+    fn resolve(&self, name: Name) -> Resolving {
+        Box::pin(async move {
+            let mut found: Vec<_> = lookup_host((name.as_str(), 0)).await?.collect();
+            found.retain(|address| is_outside(address.ip()));
+            Ok(Box::new(found.into_iter()) as Addrs)
+        })
+    }
+}
+
 pub async fn secure(stream: impl Transport + 'static, at: &Endpoint) -> Result<Stream> {
     let insecure = |why: String| Error::Insecure(at.host.clone(), why);
     let config = encryption().map_err(|e| insecure(e.to_string()))?;
@@ -244,4 +287,22 @@ pub async fn greeting<T>(at: &Endpoint, work: impl Future<Output = T>) -> Result
 /// Waits for `work` as long as a server may take.
 pub async fn answer<T>(host: &str, work: impl Future<Output = T>) -> Result<T> {
     timeout(ANSWER, work).await.map_err(|_| Error::Lost(host.to_owned(), "it stopped answering".into()))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::TcpListener;
+
+    use super::*;
+    use crate::block_on;
+
+    #[test]
+    fn a_letter_leads_to_no_machine_beside_this_one() {
+        let beside = TcpListener::bind("127.0.0.1:0").unwrap();
+        beside.set_nonblocking(true).unwrap();
+        let url = format!("https://localhost:{}/", beside.local_addr().unwrap().port());
+        let client = outside().unwrap().build().unwrap();
+        assert!(block_on(async { client.get(url).send().await }).is_err());
+        assert!(beside.accept().is_err(), "it was asked");
+    }
 }

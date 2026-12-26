@@ -229,9 +229,9 @@ impl Store {
             }
             lay(tx)?;
             // A letter may have been dealt with elsewhere already.
-            let mut place = tx.prepare("SELECT 1 FROM threads WHERE id = ? AND place <> 'inbox'")?;
+            let mut place = tx.prepare("SELECT 1 FROM threads WHERE id = ? AND place NOT IN ('inbox', 'screener')")?;
             let mut gone = |event: &Event| match event {
-                Event::Arrived { thread_id, .. } => place.exists([thread_id]),
+                Event::Arrived { thread_id, .. } | Event::Due { thread_id } => place.exists([thread_id]),
                 _ => Ok(false),
             };
             let news =
@@ -351,6 +351,10 @@ fn what_is_new(was: Option<&Row>, Changed { kind, id, now }: &Changed) -> Option
     match &**kind {
         "message" if was.is_none() && get(now, "news") == 2 && get(now, "unread") == 1 => {
             Some(Event::Arrived { thread_id: thread_id()?, message_id: id.clone() })
+        }
+        // Only the server's clock sets this.
+        "thread" if was.is_some_and(|was| get(was, "woken_at") != get(now, "woken_at")) => {
+            get(now, "woken_at").is_i64().then(|| Event::Due { thread_id: id.clone() })
         }
         "draft" => {
             // One that starts a conversation is in it a moment after it is sent.

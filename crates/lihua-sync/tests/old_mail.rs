@@ -6,13 +6,13 @@ mod support;
 use std::{thread::sleep, time::Duration};
 
 use lihua_core::{
-    Draft, DraftState, Held, Message, Person, Place, mime,
+    Account, Draft, DraftState, Held, Message, Person, Place, mime,
     store::{Change, Command, Write},
 };
 use lihua_sync::{Machine, download, flush};
 use support::{
     Desk, MEI, Wire, aged, letter, order, post,
-    services::{Imap, Service},
+    services::{Imap, Service, TRASH},
     undo_send,
 };
 
@@ -103,6 +103,24 @@ fn years_of_mail_come_without_a_wait() {
     });
     let said = gmail.commands("").split_off(before);
     assert!(!said.iter().any(|said| said.contains("UID FETCH 1:* (UID FLAGS)") && !said.contains("SINCE")), "{said:?}");
+}
+
+#[test]
+fn of_what_was_thrown_away_only_the_newest_come() {
+    let gmail = Imap::new(Service::Gmail);
+    put_days(&gmail, &[TRASH], 510);
+    let mut desk = Desk::through("thrown", gmail.at, gmail.at);
+    let sync = |desk: &mut Desk| assert!(flush(desk.dir(), &Machine::Own, Duration::from_secs(20)).unwrap());
+    sync(&mut desk);
+    let Account { reaches, older_trash, .. } = desk.account();
+    assert_eq!((desk.threads().len(), reaches, older_trash), (500, None, 10));
+    assert_eq!((message(&desk, "Letter 500").text, desk.about("Letter 501")), ("Day 500".into(), None));
+
+    // One of the others comes when it is taken out of there.
+    desk.other.run(&format!("SELECT \"{TRASH}\""));
+    desk.other.run("UID MOVE 1 \"INBOX\"");
+    sync(&mut desk);
+    assert_eq!((desk.about("Letter 510"), desk.threads().len()), (Some((Place::Inbox, true, 1)), 501));
 }
 
 #[test]

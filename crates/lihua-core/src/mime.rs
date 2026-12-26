@@ -1,14 +1,22 @@
 //! Reads a message as it comes from the server.
 
+use std::collections::BTreeSet;
+
 use mail_parser::{AddressList, HeaderName, Message as Parsed, MessageParser, MessagePart, PartKind};
 use sanitize_filename::Options;
 
-use crate::{Attachment, Held, Kind, Person, Unsubscribe, body::Document, classify, ids};
+use crate::{
+    Attachment, Held, Kind, Person, Unsubscribe,
+    body::Document,
+    classify::{self, Sorted},
+    ids,
+};
 
 /// The header fields that [`read`] goes by. A message is listed with these
 /// alone, and is the same one once all of it is here.
 pub const HEADER: &str = "FROM SENDER TO CC BCC REPLY-TO SUBJECT DATE MESSAGE-ID X-OQ-MSGID IN-REPLY-TO REFERENCES \
-    LIST-UNSUBSCRIBE LIST-UNSUBSCRIBE-POST LIST-ID LIST-POST PRECEDENCE AUTO-SUBMITTED FEEDBACK-ID";
+    LIST-UNSUBSCRIBE LIST-UNSUBSCRIBE-POST LIST-ID LIST-POST PRECEDENCE AUTO-SUBMITTED RETURN-PATH X-SES-OUTGOING \
+    X-SG-EID X-MAILGUN-SID X-MSFBL X-PM-MESSAGE-ID X-MC-USER CONTENT-TYPE";
 
 /// A message on its way into the store.
 #[derive(Clone, Debug)]
@@ -29,6 +37,8 @@ pub struct Incoming {
     /// What its own `Date` says, 0 without one.
     pub written: i64,
     pub kind: Kind,
+    /// Whether nothing in it says that a machine sent it, though it looks so.
+    pub guessed: bool,
     pub code: Option<String>,
     pub snippet: String,
     /// What the author wrote, then what they quoted.
@@ -72,7 +82,7 @@ pub fn read(raw: &[u8], received: i64, held: Held) -> Option<Incoming> {
         // The end of a cut message is missing, and so is the end of its last file.
         last.whole = false;
     }
-    let (kind, code) = classify::sort(&message, &from, &subject, &text);
+    let Sorted { kind, code, guessed } = classify::sort(&message, &from, &subject, &text);
 
     let [to, cc, bcc] = [message.to(), message.cc(), message.bcc()].map(people);
     // An id the sender left out is made up from the header, so the same message
@@ -92,7 +102,7 @@ pub fn read(raw: &[u8], received: i64, held: Held) -> Option<Incoming> {
     }
 
     let history = document.history_text();
-    let snippet = document.without_title(&subject).snippet();
+    let snippet = document.without_title(&subject).snippet(&to);
 
     Some(Incoming {
         rfc_id,
@@ -107,6 +117,7 @@ pub fn read(raw: &[u8], received: i64, held: Held) -> Option<Incoming> {
         date,
         written,
         kind,
+        guessed,
         code,
         snippet,
         history,
@@ -171,13 +182,16 @@ fn files(message: &Parsed, html: Option<&str>) -> Vec<File> {
     let mut parts: Vec<_> = message.attachments().chain(media).collect();
     parts.sort_by_key(|part| part.offset_header());
     parts.dedup_by_key(|part| part.offset_header());
+    // Looked up, not searched for: a letter can have thousands of files.
+    let shown: BTreeSet<_> = html.unwrap_or_default().split("cid:").skip(1).collect();
     parts
         .into_iter()
         .enumerate()
         .map(|(i, part)| {
             let content_id = part.content_id().map(str::to_owned);
             // Shown in the text when the text shows it, whatever it claims.
-            let inline = content_id.as_deref().is_some_and(|id| html.is_some_and(|h| h.contains(&format!("cid:{id}"))));
+            let inline =
+                content_id.as_deref().is_some_and(|id| shown.range(id..).next().is_some_and(|it| it.starts_with(id)));
             let (name, mime) = named(&part, i);
             let data = match part.nested() {
                 Some(_) => part.raw_body().to_vec(),
@@ -232,12 +246,22 @@ fn people(list: Option<AddressList>) -> Vec<Person> {
     list.mailboxes()
         .filter_map(|mailbox| {
             let address = mailbox.address()?.trim().to_lowercase();
-            let name = mailbox.name().map(one_line).unwrap_or_default();
-            // A name that only repeats the address says nothing.
-            let name = name.trim_matches(['"', '\'']).trim();
-            Some(Person::new(if name.eq_ignore_ascii_case(&address) { "" } else { name }, address))
+            let name = mailbox.name().map(|name| name_of(name, &address)).unwrap_or_default();
+            Some(Person::new(name, address))
         })
         .collect()
+}
+
+/// A name without the address, which Outlook writes behind it. One with somebody
+/// else's address in it passes for them, and is none.
+fn name_of(name: &str, address: &str) -> String {
+    let mut name = one_line(name);
+    if let Some(at) = name.to_ascii_lowercase().find(address) {
+        name.replace_range(at..at + address.len(), "");
+        name = ["()", "<>", "[]", "（）"].iter().fold(name, |name, empty| name.replace(empty, ""));
+    }
+    let claims = |word: &str| word.split_once('@').is_some_and(|(_, domain)| domain.contains('.'));
+    if name.split_whitespace().any(claims) { String::new() } else { name.trim_matches(['"', '\'', ' ']).to_owned() }
 }
 
 fn unsubscribe(message: &Parsed) -> Option<Unsubscribe> {
@@ -295,6 +319,15 @@ mod tests {
         assert_eq!(mail.rfc_id, "2@letters.example");
         assert_eq!(mail.references, ["0@hua.example", "1@hua.example"]);
         assert_eq!((mail.kind, &*mail.text), (Kind::Person, "See you there."));
+    }
+
+    #[test]
+    fn a_name_cannot_pass_for_an_address() {
+        let from = |name: &str| read(&format!("From: \"{name}\" <a@evil.example>\n\nhi")).from.name;
+        assert_eq!([from("service@bank.example"), from("Bank (service@bank.example)")], ["", ""]);
+        assert_eq!([from("Mei @ Harbour"), from("@mei")], ["Mei @ Harbour", "@mei"]);
+        // Outlook writes everybody's own behind their name.
+        assert_eq!([from("Mei Lin (A@evil.example)"), from("林梅(a@evil.example)")], ["Mei Lin", "林梅"]);
     }
 
     #[test]

@@ -2,19 +2,28 @@
 //!
 //! [`Document`] is a message as blocks of plain structure. It is built by
 //! naming what to keep, so styles, scripts, hidden text and trackers are gone
-//! because nothing carries them over. The reader and agents both work from
-//! it, which is why an agent cannot be shown text the user cannot see.
+//! because nothing carries them over. Agents read it, and so does the user
+//! wherever a letter is not better seen as its sender drew it.
 //!
-//! [`original`] is the other view: the sender's own layout, made safe for a
-//! web view that runs no scripts.
+//! [`original`] is that drawing: the sender's own page, made safe for a web
+//! view that runs no scripts. Its style sheet may hide words that an agent
+//! reads all the same.
 
-use std::{borrow::Cow, collections::HashSet, fmt::Write as _, ops::Range};
+use std::{
+    borrow::Cow,
+    collections::HashSet,
+    fmt::Write as _,
+    ops::Range,
+    sync::atomic::{AtomicUsize, Ordering::Relaxed},
+};
 
 use dom_query::{Document as Dom, NodeRef};
 use linkify::{LinkFinder, LinkKind};
 
 use crate::{
-    Message,
+    Kind, Message, Person,
+    outside::leads_outside,
+    page,
     subject::{self, Prefix},
 };
 
@@ -23,6 +32,8 @@ const ITALIC: u8 = 2;
 const STRIKE: u8 = 4;
 const CODE: u8 = 8;
 const SMALL: u8 = 16;
+/// It stands in a layout, and not just in a letter. That is all this says, so it has no tag.
+const LAID: u8 = 32;
 /// The tag for each. Of text the native view knows no small print, so that
 /// goes as text in a color, which is there for the app to style.
 const MARKS: [(u8, &str); 5] =
@@ -32,7 +43,7 @@ const MARKS: [(u8, &str); 5] =
 enum Inline {
     Text { text: String, marks: u8, link: Option<String> },
     Break,
-    Image { source: String, alt: String, link: Option<String> },
+    Image { source: String, alt: String, link: Option<String>, size: [Option<f32>; 2] },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -58,6 +69,17 @@ enum Block {
 /// from two dashes somebody typed.
 const SIGNATURE: &str = "-- ";
 
+/// How much of a plain text is read, in bytes and in lines. Two novels fit in it.
+const LONGEST: usize = 1 << 20;
+const LINES: usize = 20_000;
+
+/// Next to other text, how small text is that looks smaller.
+const SMALLER: f32 = 0.86;
+
+/// How much of a letter a list is given. It is also all that a server keeps
+/// of what an old one says.
+const SNIPPET: usize = 240;
+
 impl Block {
     /// Every line in it.
     fn lines(&mut self) -> Box<dyn Iterator<Item = &mut Vec<Inline>> + '_> {
@@ -70,11 +92,11 @@ impl Block {
         }
     }
 
-    /// Makes it small print.
-    fn shrink(&mut self) {
+    /// Puts a mark on all that it says.
+    fn mark(&mut self, mark: u8) {
         for inline in self.lines().flatten() {
             if let Inline::Text { marks, .. } = inline {
-                *marks |= SMALL;
+                *marks |= mark;
             }
         }
     }
@@ -99,8 +121,15 @@ pub struct Document {
     history: Vec<Block>,
     /// Where in `blocks` earlier messages seem to be.
     quoted: Option<(usize, usize)>,
-    /// Laid out as a page, with tables, pictures and colors: it reads best as
-    /// its sender drew it.
+    /// The paragraphs in `blocks`, with the size and length of their text.
+    sizes: Vec<(usize, f32, usize)>,
+    /// It has a style sheet that paints it, or fits it to its window.
+    styled: bool,
+    /// Some of the pictures on the sender's server are more than icons.
+    pictured: bool,
+    /// It is a page, with a layout of its own for all that it says.
+    pub laid_out: bool,
+    /// It reads best as its sender drew it.
     pub designed: bool,
     /// Shows pictures that are on the sender's server. Loading them tells the
     /// sender when, and from where, the message was read.
@@ -110,24 +139,35 @@ pub struct Document {
 impl Document {
     /// A whole page, with all that it quotes. See [`Document::fold`].
     pub fn from_html(html: &str) -> Document {
-        let dom = Dom::from(html);
+        let Some(dom) = page::read(html) else { return Document::from_words(html) };
         let root = dom.body().unwrap_or_else(|| dom.root());
-        let mut reader = Reader::default();
+        let mut reader = Reader { marks: if Style::of(&root).laid { LAID } else { 0 }, ..Reader::default() };
         reader.children(&root);
         reader.end_paragraph();
-        reader.weigh();
 
-        let designed = dom.select("table").length() >= 2
-            && (dom.select("img").length() >= 1 || dom.select("[bgcolor], [style*=background]").length() >= 1);
-        let Reader { blocks, quoted, remote_images, .. } = reader;
+        let styled = dom.select("style").iter().any(|sheet| {
+            let css = sheet.text();
+            css.contains("@media") || css.contains("background")
+        });
+        let Reader { blocks, quoted, sizes, pictured, remote_images, .. } = reader;
         // Without a mark a quote may be anything, unless a program wrote the line above it.
         let quoted = quoted
             .or_else(|| last_quote(&blocks).filter(|(at, _)| *at > 0 && introduction(&blocks[at - 1..]).is_some()));
-        Document { blocks, history: vec![], quoted, designed, remote_images }
+        Document { blocks, quoted, sizes, styled, pictured, remote_images, ..Document::default() }
+    }
+
+    /// The words of a page that is too much to read as one.
+    fn from_words(html: &str) -> Document {
+        Document::from_text(&mail_parser::html_to_text(html))
     }
 
     /// A whole letter in plain text.
     pub fn from_text(text: &str) -> Document {
+        let last = text.match_indices('\n').nth(LINES - 1).map_or(text.len(), |(at, _)| at);
+        let text = match last.min(text.floor_char_boundary(LONGEST)) {
+            end if end < text.len() => Cow::Owned(format!("{}…", &text[..end])),
+            _ => Cow::Borrowed(text),
+        };
         let lines: Vec<&str> =
             text.lines().map(|line| if line == SIGNATURE { line } else { line.trim_end() }).collect();
         let blocks = text_blocks(&lines, 0);
@@ -136,14 +176,48 @@ impl Document {
 
     /// The body of a message that is here.
     pub fn of(message: &Message) -> Document {
+        let (kind, subject) = (message.kind, &*message.subject);
         let page = message.html.as_deref().map(Document::from_html).unwrap_or_default();
-        let whole = if page.is_empty() {
-            let text = Document::from_text(&[&*message.text, &*message.history].join("\n\n"));
-            Document { designed: page.designed, remote_images: page.remote_images, ..text }
-        } else {
-            page
+        let page = page.fold(subject).judged(kind, subject);
+        if page.is_empty() {
+            // Its words are then all in its pictures.
+            let text = Document::from_text(&[&*message.text, &*message.history].join("\n\n")).fold(subject);
+            let Document { laid_out, designed, remote_images, .. } = page;
+            return Document { laid_out, designed, remote_images, ..text };
+        }
+        page
+    }
+
+    /// Decides how it is shown at first, once what it quotes is set aside. What
+    /// a machine sends is a page if most of its words stand in a layout. People
+    /// write without one, but their programs, their company and their signature
+    /// put some around their words. So of theirs it is only a letter that has no
+    /// other words, or one that passes on more that has a layout.
+    fn judged(mut self, kind: Kind, subject: &str) -> Document {
+        let (mut words, mut laid, mut pictures, mut above) = (0, 0, 0, false);
+        for inline in self.blocks.iter_mut().flat_map(Block::lines).flatten() {
+            match inline {
+                Inline::Text { text, marks, .. } if *marks & SMALL == 0 => {
+                    let length = text.trim().chars().count();
+                    words += length;
+                    laid += if *marks & LAID == 0 { 0 } else { length };
+                }
+                Inline::Text { marks, .. } => above |= *marks & LAID == 0,
+                Inline::Image { .. } => pictures += 1,
+                Inline::Break => {}
+            }
+        }
+        let machine = kind != Kind::Person;
+        let drawn = match words {
+            0 => self.remote_images || machine && pictures > 0,
+            _ if machine => self.styled || laid * 2 > words,
+            _ => laid == words,
         };
-        whole.fold(&message.subject)
+        let passes_on = subject::read(subject).0 == Some(Prefix::Forward);
+        self.designed = drawn || if machine { self.pictured } else { passes_on && laid * 3 > words * 2 };
+        // Whom it is from stands above a page that is passed on, and needs the margins of a letter.
+        self.laid_out = drawn && !(passes_on && above);
+        self
     }
 
     /// There is nothing to read: some letters are pictures alone.
@@ -164,24 +238,26 @@ impl Document {
             && let Some((at, line)) = find_head(&self.blocks, subject)
         {
             let head = self.part(at, line);
-            self.blocks[head].shrink();
+            self.blocks[head].mark(SMALL);
             if start.is_none_or(|start| head < start) {
                 (start, below) = (Some(head), 0);
             }
         }
         let Some(start) = start else {
+            self.weigh(0..0);
             shrink_signature(&mut self.blocks, 0..0);
             return self;
         };
         let start = self.introduced(start);
+        let quoted = start..self.blocks.len() - below;
+        self.weigh(quoted.clone());
         for at in start..self.blocks.len() {
             match introduction(&self.blocks[at..]) {
-                Some(0) => self.blocks[at].shrink(),
+                Some(0) => self.blocks[at].mark(SMALL),
                 _ if self.blocks[at] == Block::Rule => {}
                 _ => break,
             }
         }
-        let quoted = start..self.blocks.len() - below;
         shrink_signature(&mut self.blocks, quoted.clone());
         if prefix != Some(Prefix::Forward)
             && !is_empty(&self.blocks[..start])
@@ -191,6 +267,35 @@ impl Document {
             self.history = self.blocks.drain(quoted).collect();
         }
         self
+    }
+
+    /// Few senders mark their headings, and none their small print. Both show in
+    /// the size of a paragraph, next to what most of the text has: of what the
+    /// author wrote, or of what is `quoted`.
+    fn weigh(&mut self, quoted: Range<usize>) {
+        let (theirs, own): (Vec<_>, Vec<_>) =
+            std::mem::take(&mut self.sizes).into_iter().partition(|(at, ..)| quoted.contains(at));
+        for mut sizes in [own, theirs] {
+            sizes.sort_by(|a, b| a.1.total_cmp(&b.1));
+            let same = sizes.chunk_by(|a, b| a.1 == b.1);
+            let Some(most) = same.max_by_key(|same| same.iter().map(|it| it.2).sum::<usize>()) else { continue };
+            let usual = most[0].1;
+            // Text of the common size is no title next to small text, and no small print next to large.
+            let (title, small) = (usual.max(14.0), (usual * SMALLER).min(13.5));
+            for (at, size, length) in &sizes {
+                let block = &mut self.blocks[*at];
+                if block.is_small() {
+                    continue;
+                }
+                let Block::Paragraph(line) = block else { continue };
+                if *size >= title * 1.2 && *length <= 120 {
+                    let level = if *size >= title * 1.6 { 1 } else { 2 };
+                    *block = heading(level, std::mem::take(line));
+                } else if *size <= small {
+                    block.mark(SMALL);
+                }
+            }
+        }
     }
 
     /// Where a quote starts, with what belongs to it above it.
@@ -217,6 +322,13 @@ impl Document {
         let Some((cut, _)) = line.checked_sub(1).and_then(|before| breaks.nth(before)) else { return at };
         let rest = whole.split_off(cut + 1);
         whole.pop();
+        self.sizes.iter_mut().filter(|(known, ..)| *known > at).for_each(|(known, ..)| *known += 1);
+        if let Some((_, size, length)) = self.sizes.iter_mut().find(|(known, ..)| *known == at) {
+            let second = plain(&rest).chars().count();
+            *length -= second;
+            let size = *size;
+            self.sizes.push((at + 1, size, second));
+        }
         self.blocks.insert(at + 1, Block::Paragraph(rest));
         at + 1
     }
@@ -261,17 +373,30 @@ impl Document {
 
     /// The text with what it quotes.
     pub fn whole_text(&self) -> String {
-        [self.text(), self.history_text()].join("\n\n").trim().to_owned()
+        trimmed(&[self.text(), self.history_text()].join("\n\n")).to_owned()
     }
 
-    /// The opening words, for a list: the author's own, unless there are none.
-    pub fn snippet(&self) -> String {
-        let opening = |all| words_of(&self.blocks, all).split_whitespace().collect::<Vec<_>>().join(" ");
+    /// The opening words, for a list: the author's own, unless there are none,
+    /// and past the lines that only greet those it was sent `to`.
+    pub fn snippet(&self, to: &[Person]) -> String {
+        let opening = |all| {
+            let words = words_of(&self.blocks, all);
+            let mut words = words.trim();
+            while let Some((line, rest)) = words.split_once('\n')
+                && greets(line, to)
+            {
+                words = rest.trim_start();
+            }
+            on_one_line(words).trim().to_owned()
+        };
         let mut snippet = opening(false);
         if snippet.is_empty() {
             snippet = opening(true);
         }
-        snippet.chars().take(240).collect()
+        match snippet.char_indices().nth(SNIPPET) {
+            Some((end, _)) => format!("{}…", snippet[..end].trim_end()),
+            None => snippet,
+        }
     }
 }
 
@@ -293,7 +418,7 @@ fn shrink_signature(blocks: &mut [Block], quoted: Range<usize>) {
             _ if quoted.contains(&at) => signed = false,
             Block::Signature => signed = said,
             Block::Quote(_) | Block::Rule => signed = false,
-            _ if signed => block.shrink(),
+            _ if signed => block.mark(SMALL),
             _ => said = true,
         }
     }
@@ -378,6 +503,8 @@ fn field(line: &str) -> Option<&str> {
 const DEEPEST: usize = 400;
 /// How many quotes and lists are set inside each other.
 const INSETS: usize = 8;
+/// How large a picture is, in pixels, that only goes with some words.
+const ICON: f32 = 48.0;
 
 /// The end of what is still going on.
 const OPEN: usize = usize::MAX;
@@ -394,10 +521,13 @@ struct Reader {
     link: Option<String>,
     /// How large text is here, in pixels.
     size: f32,
-    /// How large the text of the line is.
+    /// How large most of the text of the line is, and how long that part is.
     line_size: f32,
+    longest: usize,
     /// The paragraphs in `blocks`, with the size and length of their text.
     sizes: Vec<(usize, f32, usize)>,
+    /// How many of `blocks`, from the first on, are known to stand in a layout.
+    laid: usize,
     /// The rows so far of the table being read.
     rows: Vec<Row>,
     /// Line breaks waiting for text to follow them.
@@ -405,6 +535,7 @@ struct Reader {
     /// Nothing has been written since the last break.
     fresh: bool,
     remote_images: bool,
+    pictured: bool,
     /// Where in `blocks` marks say that something is quoted. While its end is
     /// not known it is open.
     quoted: Option<(usize, usize)>,
@@ -422,11 +553,14 @@ impl Default for Reader {
             link: None,
             size: 16.0,
             line_size: 16.0,
+            longest: 0,
             sizes: vec![],
+            laid: 0,
             rows: vec![],
             breaks: 0,
             fresh: true,
             remote_images: false,
+            pictured: false,
             quoted: None,
         }
     }
@@ -451,6 +585,8 @@ struct Style {
     strike: bool,
     /// It keeps its distance from what is above or below.
     apart: bool,
+    /// It has a ground of its own, or a place in the middle of the page.
+    laid: bool,
 }
 
 /// How large text is.
@@ -463,7 +599,9 @@ enum Size {
 
 impl Style {
     fn of(node: &NodeRef) -> Style {
-        let mut style = Style { hidden: node.has_attr("hidden"), ..Style::default() };
+        let painted =
+            ["bgcolor", "background"].iter().any(|name| node.attr(name).is_some_and(|ground| is_ground(&ground)));
+        let mut style = Style { hidden: node.has_attr("hidden"), laid: painted, ..Style::default() };
         if node.has_name("font") {
             const STEPS: [f32; 7] = [10.0, 13.0, 16.0, 18.0, 24.0, 32.0, 48.0];
             let step = node.attr("size").and_then(|size| size.parse::<usize>().ok()?.checked_sub(1));
@@ -486,7 +624,10 @@ impl Style {
                 }
                 "font-style" => style.italic = value == "italic",
                 "text-decoration" | "text-decoration-line" => style.strike = value.contains("line-through"),
+                "background" | "background-color" | "background-image" => style.laid |= is_ground(value),
+                "margin-left" => style.laid |= value == "auto",
                 "margin" | "padding" | "margin-top" | "margin-bottom" | "padding-top" | "padding-bottom" => {
+                    style.laid |= value.contains("auto");
                     let far = |(n, unit): (f32, &str)| n >= if unit.starts_with('p') { 8.0 } else { 0.5 };
                     // Of up to four lengths the first is the top, the third the bottom.
                     style.apart |= value.split_whitespace().step_by(2).filter_map(length).any(far);
@@ -515,6 +656,25 @@ impl Size {
     }
 }
 
+/// Whether this is a ground of its own, and not the white of the paper.
+fn is_ground(value: &str) -> bool {
+    const PAPER: [&str; 11] = [
+        "#fff",
+        "ffffff",
+        "inherit",
+        "initial",
+        "none",
+        "rgb(255,255,255",
+        "rgba(0,0,0,0",
+        "rgba(255,255,255",
+        "transparent",
+        "unset",
+        "white",
+    ];
+    let value = value.to_lowercase().replace(' ', "");
+    !value.is_empty() && !PAPER.iter().any(|paper| value.starts_with(paper))
+}
+
 /// The number and the unit of a length.
 fn length(value: &str) -> Option<(f32, &str)> {
     let end = value.find(|c: char| c != '.' && !c.is_ascii_digit()).unwrap_or(value.len());
@@ -541,6 +701,7 @@ impl Reader {
         read(&mut inner);
         inner.end_paragraph();
         self.remote_images |= inner.remote_images;
+        self.pictured |= inner.pictured;
         inner
     }
 
@@ -552,10 +713,13 @@ impl Reader {
         inner.blocks
     }
 
-    /// Goes on with what was read apart.
+    /// Goes on with what a cell of a layout says.
     fn adopt(&mut self, inner: Reader) {
         let offset = self.blocks.len();
         self.blocks.extend(inner.blocks);
+        if self.laid == offset {
+            self.laid = self.blocks.len();
+        }
         self.sizes.extend(inner.sizes.into_iter().map(|(at, size, length)| (at + offset, size, length)));
         if let Some((start, end)) = inner.quoted
             && !self.is_quoting()
@@ -730,14 +894,19 @@ impl Reader {
         if name == "a" {
             self.link = node.attr("href").and_then(|href| safe_link(&href));
         }
+        // A table is looked at as a whole, whatever the colors of its rows.
+        if style.laid && !matches!(name, "table" | "tr" | "td" | "th") {
+            self.marks |= LAID;
+        }
         self.children(node);
         (self.marks, self.link) = (marks, link);
     }
 
     fn text(&mut self, text: &str) {
         // Zero-width characters pad previews; they are not text.
-        let text: String = text.chars().filter(|c| !is_filler(*c)).collect();
-        let mut words = text.split(|c: char| c.is_whitespace() && c != '\u{a0}').filter(|w| !w.is_empty()).peekable();
+        let text: String =
+            text.char_indices().filter(|&(at, c)| !is_filler(c) || is_spelling(text, at, c)).map(|(_, c)| c).collect();
+        let mut words = text.split(is_space).filter(|w| !w.is_empty()).peekable();
         let (leads, trails) = (text.starts_with(is_space), text.ends_with(is_space));
         if words.peek().is_none() {
             if leads && !self.fresh && self.breaks == 0 {
@@ -756,6 +925,9 @@ impl Reader {
             }
         }
         self.settle_breaks();
+        if run.len() > self.longest {
+            (self.line_size, self.longest) = (self.size, run.len());
+        }
         self.push(&run);
         self.fresh = false;
     }
@@ -780,14 +952,16 @@ impl Reader {
         let alt = node.attr("alt").unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
         if source.starts_with("cid:") {
             self.settle_breaks();
-            self.line.push(Inline::Image { source: source.to_string(), alt, link: self.link.clone() });
+            let size = SIDES.map(|side| lengths(node, side).last().copied());
+            self.line.push(Inline::Image { source: source.to_string(), alt, link: self.link.clone(), size });
             self.fresh = false;
         } else if source.starts_with("http") && !is_within(node, 2.0) {
             self.remote_images = true;
+            self.pictured |= !is_within(node, ICON);
             if !alt.is_empty() {
                 // It stands in for a logo or an icon, unless it is a button.
                 // Boxes around pictures often have no text size.
-                let button = self.link.is_some() && !is_within(node, 48.0);
+                let button = self.link.is_some() && !is_within(node, ICON);
                 let size = std::mem::replace(&mut self.size, 16.0);
                 let marks = self.marks;
                 if !button {
@@ -817,12 +991,14 @@ impl Reader {
     fn settle_breaks(&mut self) {
         match self.breaks {
             0 => {}
-            // A title and the words under it are no paragraph.
+            // A title and the words under it are no paragraph, nor are these and small print.
             1 if !self.line.is_empty() && alike(self.size, self.line_size) => self.line.push(Inline::Break),
             _ => self.end_paragraph(),
         }
         self.breaks = 0;
-        self.line_size = if self.line.is_empty() { self.size } else { self.line_size.min(self.size) };
+        if self.line.is_empty() {
+            (self.line_size, self.longest) = (self.size, 0);
+        }
     }
 
     fn sign(&mut self) {
@@ -842,6 +1018,10 @@ impl Reader {
             } else if text.trim().is_empty() {
                 // Many write an empty line with a hard space in it.
                 self.write(std::mem::take(&mut paragraph));
+            } else if line.iter().any(is_image) && line.iter().all(|inline| is_image(inline) || is_blank(inline)) {
+                // In one paragraph with words it would be made as small as they are.
+                self.write(std::mem::take(&mut paragraph));
+                self.write(line.iter().filter(|inline| is_image(inline)).cloned().collect());
             } else {
                 if !paragraph.is_empty() {
                     paragraph.push(Inline::Break);
@@ -863,7 +1043,7 @@ impl Reader {
     fn write(&mut self, mut line: Vec<Inline>) {
         // Space at the edges is padding, as in a button.
         if let Some(Inline::Text { text, .. }) = line.first_mut() {
-            *text = text.trim_start().to_owned();
+            *text = text.trim_start_matches(is_padding).to_owned();
         }
         if let Some(Inline::Text { text, .. }) = line.last_mut() {
             *text = text.trim_end().to_owned();
@@ -876,49 +1056,30 @@ impl Reader {
     }
 
     fn put(&mut self, line: Vec<Inline>, size: f32) {
-        self.sizes.push((self.blocks.len(), size, plain(&line).chars().count()));
+        if !line.iter().all(is_image) {
+            self.sizes.push((self.blocks.len(), size, plain(&line).chars().count()));
+        }
         self.blocks.push(Block::Paragraph(line));
-    }
-
-    /// Few senders mark their headings, and none their small print. Both show in
-    /// the size of a paragraph, next to what most of the text has.
-    fn weigh(&mut self) {
-        let mut lengths: Vec<(f32, usize)> = vec![];
-        for (_, size, length) in &self.sizes {
-            match lengths.iter_mut().find(|(known, _)| known == size) {
-                Some((_, sum)) => *sum += length,
-                None => lengths.push((*size, *length)),
-            }
-        }
-        let Some((usual, _)) = lengths.into_iter().max_by_key(|(_, length)| *length) else { return };
-        for (at, size, length) in &self.sizes {
-            let block = &mut self.blocks[*at];
-            let Block::Paragraph(line) = block else { continue };
-            // Next to small text, text of the common size is no title yet.
-            let text = usual.max(14.0);
-            if *size >= text * 1.2 && *length <= 120 {
-                let level = if *size >= text * 1.6 { 1 } else { 2 };
-                *block = heading(level, std::mem::take(line));
-            } else if *size <= usual * 0.86 {
-                block.shrink();
-            }
-        }
     }
 
     /// Puts down the rows just read. Few tables in mail hold data. Most are
     /// there for the layout and come out as what is in their cells.
     fn end_table(&mut self, ruled: bool) {
         let mut rows = std::mem::take(&mut self.rows);
-        // Empty rows and columns are there to keep others apart.
-        rows.retain(|row| row.cells.iter().any(|cell| !cell.blocks.is_empty()));
         let width = rows.iter().map(|row| row.cells.len()).max().unwrap_or(0);
-        for column in (0..width).rev() {
-            if rows.iter().all(|row| row.cells.get(column).is_some_and(|cell| cell.blocks.is_empty())) {
-                rows.iter_mut().for_each(|row| drop(row.cells.remove(column)));
+        if !ruled {
+            // Empty rows and columns are there to keep others apart.
+            rows.retain(|row| row.cells.iter().any(|cell| !cell.blocks.is_empty()));
+            let empty: Vec<bool> = (0..width)
+                .map(|at| rows.iter().all(|row| row.cells.get(at).is_some_and(|cell| cell.blocks.is_empty())))
+                .collect();
+            for row in &mut rows {
+                let mut empty = empty.iter();
+                row.cells.retain(|_| empty.next() != Some(&true));
             }
         }
         let every = |fits: &dyn Fn(&Reader) -> bool| rows.iter().flat_map(|row| &row.cells).all(fits);
-        let grid = rows.len() > 1 && rows[0].cells.len() > 1;
+        let grid = if ruled { width > 1 } else { rows.len() > 1 && rows[0].cells.len() > 1 };
         // Its author said that it is data, or it looks like a receipt.
         let said = ruled || rows.iter().any(|row| row.head) && !rows.iter().all(|row| row.head);
         let even = rows.iter().all(|row| row.cells.len() == rows[0].cells.len());
@@ -931,8 +1092,9 @@ impl Reader {
         for row in rows {
             let mut cells = row.cells;
             cells.retain(|cell| !cell.blocks.is_empty());
+            cells.iter_mut().flat_map(|cell| &mut cell.blocks[cell.laid..]).for_each(|block| block.mark(LAID));
+            let Some(size) = cells.first().map(|cell| cell.line_size) else { continue };
             // A menu, or a name and its value, reads best on one line.
-            let size = cells[0].line_size;
             if cells.len() > 1 && cells.iter().all(|cell| cell.is_brief(40) && alike(cell.line_size, size)) {
                 let mut line = vec![];
                 for cell in cells {
@@ -942,7 +1104,7 @@ impl Reader {
                     }
                     if let Some(Inline::Text { text, marks, .. }) = line.last() {
                         let between = if text.trim_end().ends_with([':', '：']) { " " } else { " · " };
-                        line.push(Inline::Text { text: between.to_owned(), marks: marks & SMALL, link: None });
+                        line.push(Inline::Text { text: between.to_owned(), marks: marks & (SMALL | LAID), link: None });
                     }
                     line.extend(words);
                 }
@@ -986,7 +1148,7 @@ impl Reader {
             }
         }
         if let Some(Inline::Text { text, .. }) = whole.first_mut() {
-            *text = text.trim_start().to_owned();
+            *text = text.trim_start_matches(is_padding).to_owned();
         }
         if let Some(Inline::Text { text, .. }) = whole.last_mut() {
             *text = text.trim_end().to_owned();
@@ -999,7 +1161,7 @@ impl Reader {
 fn heading(level: u8, mut line: Vec<Inline>) -> Block {
     for inline in &mut line {
         if let Inline::Text { marks, .. } = inline {
-            *marks &= STRIKE | CODE;
+            *marks &= STRIKE | CODE | LAID;
         }
     }
     Block::Heading(level, line)
@@ -1007,23 +1169,62 @@ fn heading(level: u8, mut line: Vec<Inline>) -> Block {
 
 /// Whether two sizes of text look the same.
 fn alike(a: f32, b: f32) -> bool {
-    (a / b - 1.0).abs() <= 0.15
+    a.min(b) > a.max(b) * SMALLER
 }
 
+/// Whether this is space that nobody would miss at the edge of a line. Chinese
+/// begins a paragraph with two of the ideographic ones, which are characters
+/// like any other.
+fn is_padding(c: char) -> bool {
+    c.is_whitespace() && c != '\u{3000}'
+}
+
+/// Whether of several of these one is left.
 fn is_space(c: char) -> bool {
-    c.is_whitespace() && c != '\u{a0}'
+    is_padding(c) && c != '\u{a0}'
+}
+
+fn trimmed(line: &str) -> &str {
+    line.trim_start_matches(is_padding).trim_end()
 }
 
 fn is_filler(c: char) -> bool {
     matches!(c, '\u{200b}'..='\u{200c}' | '\u{200e}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2064}' | '\u{feff}' | '\u{34f}' | '\u{ad}')
 }
 
+/// Whether the character there keeps two letters of a word apart, as Persian
+/// spells some words.
+fn is_spelling(text: &str, at: usize, c: char) -> bool {
+    c == '\u{200c}'
+        && text[..at].chars().next_back().is_some_and(char::is_alphabetic)
+        && text[at + c.len_utf8()..].chars().next().is_some_and(char::is_alphabetic)
+}
+
+fn is_image(inline: &Inline) -> bool {
+    matches!(inline, Inline::Image { .. })
+}
+
+fn is_blank(inline: &Inline) -> bool {
+    matches!(inline, Inline::Text { text, .. } if text.trim().is_empty())
+}
+
+const SIDES: [&str; 2] = ["width", "height"];
+
+/// How long an image says that a side of it is, in pixels: in its attribute,
+/// and in its style, which is what counts.
+fn lengths(node: &NodeRef, side: &str) -> Vec<f32> {
+    let css = node.attr("style").unwrap_or_default().to_lowercase();
+    let styled = css.split(';').filter_map(|declaration| declaration.split_once(':'));
+    let styled = styled.filter(|(name, _)| name.trim() == side).map(|(_, value)| value.to_owned());
+    let values = node.attr(side).map(|value| value.to_string()).into_iter().chain(styled);
+    let pixels = |(n, unit): (f32, &str)| (unit.is_empty() || unit.starts_with("px")).then_some(n);
+    values.filter_map(|value| length(value.trim()).and_then(pixels)).collect()
+}
+
 /// Whether an image says that it is no wider or no higher than this. One of a
 /// pixel or two is there to be fetched, not seen.
 fn is_within(node: &NodeRef, limit: f32) -> bool {
-    let within =
-        |name| node.attr(name).and_then(|v| v.trim_end_matches("px").parse::<f32>().ok()).is_some_and(|v| v <= limit);
-    within("width") || within("height")
+    SIDES.iter().flat_map(|side| lengths(node, side)).any(|length| length <= limit)
 }
 
 /// Whether an element holds a signature or, in Apple's mail, is the line above one.
@@ -1111,7 +1312,7 @@ fn text_blocks(lines: &[&str], insets: usize) -> Vec<Block> {
                     } else if i > 0 {
                         paragraph.push(Inline::Break);
                     }
-                    paragraph.extend(linked(line.trim(), 0));
+                    paragraph.extend(linked(trimmed(line), 0));
                 }
                 blocks.push(Block::Paragraph(paragraph));
             }
@@ -1257,11 +1458,17 @@ fn inline_html(out: &mut String, line: &[Inline]) {
     for inline in line {
         match inline {
             Inline::Break => out.push_str("<br>"),
-            Inline::Image { source, alt, link } => {
+            Inline::Image { source, alt, link, size } => {
                 if let Some(link) = link {
                     let _ = write!(out, "<a href=\"{}\">", escape(link));
                 }
-                let _ = write!(out, "<img src=\"{}\" alt=\"{}\">", escape(source), escape(alt));
+                let _ = write!(out, "<img src=\"{}\" alt=\"{}\"", escape(source), escape(alt));
+                for (side, length) in SIDES.iter().zip(size) {
+                    if let Some(length) = length {
+                        let _ = write!(out, " {side}=\"{length}\"");
+                    }
+                }
+                out.push('>');
                 if link.is_some() {
                     out.push_str("</a>");
                 }
@@ -1290,7 +1497,7 @@ fn text_of(blocks: &[Block]) -> String {
     let parts: Vec<String> = blocks
         .iter()
         .map(|block| match block {
-            Block::Paragraph(line) | Block::Heading(_, line) => plain(line).trim().to_owned(),
+            Block::Paragraph(line) | Block::Heading(_, line) => trimmed(&plain(line)).to_owned(),
             Block::Quote(blocks) => {
                 text_of(blocks).lines().map(|l| format!("> {l}").trim_end().to_owned()).collect::<Vec<_>>().join("\n")
             }
@@ -1311,7 +1518,7 @@ fn text_of(blocks: &[Block]) -> String {
                 .iter()
                 .map(|row| {
                     row.iter()
-                        .map(|cell| plain(cell).replace('\n', " ").trim().to_owned())
+                        .map(|cell| trimmed(&plain(cell).replace('\n', " ")).to_owned())
                         .collect::<Vec<_>>()
                         .join(" | ")
                 })
@@ -1322,10 +1529,43 @@ fn text_of(blocks: &[Block]) -> String {
     parts.join("\n\n")
 }
 
-/// Only the words: no signs for lists and quotes, no pictures, and not where
-/// links lead. Without `all` it leaves out what is quoted, small print, which
-/// pictures are named in too, and lines that are only a link ("View in
-/// browser").
+/// Whether a line does nothing but greet: "Dear Li Hua,", "李华：", "你好！".
+/// That goes by its words. A comma alone may as well end "Hey thanks,", and what
+/// is left out by mistake may be all there is.
+fn greets(line: &str, to: &[Person]) -> bool {
+    let line = line.trim().to_lowercase();
+    let words = line.trim_end_matches([',', '，', ':', '：', '!', '！', '。']);
+    let after = |openings: &[&str]| openings.iter().find_map(|opening| words.strip_prefix(opening)).map(str::trim);
+    let hello = after(&["hello", "hey", "hi"]);
+    let dear = after(&["dear ", "亲爱的", "尊敬的"]);
+    let named = |who: &str| {
+        let mut names = to.iter().map(|person| person.display().to_lowercase());
+        names.any(|name| name == who || name.split([' ', '.']).any(|part| part == who))
+    };
+    line.chars().count() < 30
+        && (named(hello.or(dear).unwrap_or(words))
+            || hello.is_some_and(|who| ["", "all", "everyone", "team", "there"].contains(&who))
+            || dear.is_some_and(|who| words != line && !who.contains([',', '，']))
+            || ["你好", "您好", "大家好"].iter().any(|hello| words.ends_with(hello)))
+}
+
+/// With one space for every gap, but none where Chinese signs bring their own.
+pub(crate) fn on_one_line(text: &str) -> String {
+    let mut line = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c.is_whitespace() {
+            true if line.ends_with([' ', '，', '。', '、', '；', '：', '！', '？', '）', '》']) => {}
+            true => line.push(' '),
+            false => line.push(c),
+        }
+    }
+    line
+}
+
+/// Only the words, line by line: no signs for lists and quotes, no pictures,
+/// and not where links lead. Without `all` it leaves out what is quoted, small
+/// print, which pictures are named in too, and lines that are only a link
+/// ("View in browser").
 fn words_of(blocks: &[Block], all: bool) -> String {
     let words = |line: &Vec<Inline>| -> String {
         let (mut words, mut says) = (String::new(), all);
@@ -1336,7 +1576,8 @@ fn words_of(blocks: &[Block], all: bool) -> String {
                     words.push_str(text);
                     says |= link.is_none() && !text.trim().is_empty();
                 }
-                Inline::Break | Inline::Image { .. } => words.push(' '),
+                Inline::Break => words.push('\n'),
+                Inline::Image { .. } => words.push(' '),
             }
         }
         if says { words } else { String::new() }
@@ -1348,13 +1589,13 @@ fn words_of(blocks: &[Block], all: bool) -> String {
             Block::Paragraph(_) if !all && introduction(&blocks[i..]) == Some(0) => continue,
             Block::Paragraph(line) | Block::Heading(_, line) => words(line),
             Block::Quote(blocks) => words_of(blocks, all),
-            Block::List { items, .. } => items.iter().map(|item| words_of(item, all)).collect::<Vec<_>>().join(" "),
+            Block::List { items, .. } => items.iter().map(|item| words_of(item, all)).collect::<Vec<_>>().join("\n"),
             Block::Table { rows, .. } => rows.iter().flatten().map(words).collect::<Vec<_>>().join(" "),
             Block::Code(code) => code.clone(),
             Block::Rule | Block::Signature => continue,
         });
     }
-    parts.join(" ")
+    parts.join("\n")
 }
 
 /// The text of a line. A link shows where it goes when its words do not say.
@@ -1385,18 +1626,168 @@ fn says_where(text: &str, link: &str) -> bool {
     bare(text) == bare(link)
 }
 
+/// How much of its own pictures a page is given, in bytes: what the largest
+/// letter can carry. One may ask for the same picture a thousand times.
+const CARRIED: usize = 34 << 20;
+
+/// Where the web fonts in letters come from.
+const FONTS: &str = "//fonts.googleapis.com/";
+
+/// As most letters say of themselves: with it no line of text is made room for
+/// under a picture in a cell.
+pub const DOCTYPE: &str = "<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.0 Transitional//EN\" \"http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd\">";
+
 /// The sender's own page, for a web view that runs no scripts and may load
-/// nothing but what `images` allows. `inline` gives the `data:` URL of a
-/// picture the message carries, by its content id.
-pub fn original(html: &str, images: bool, inline: impl Fn(&str) -> Option<String> + Send + Sync + 'static) -> String {
-    let page = Dom::from(html);
+/// nothing but what `pictures` allows. One that is not `laid_out` is set as a
+/// letter is. `inline` gives the `data:` URL of a picture the message carries,
+/// by its content id.
+pub fn original(
+    html: &str,
+    laid_out: bool,
+    pictures: bool,
+    inline: impl Fn(&str) -> Option<String> + Send + Sync + 'static,
+) -> String {
+    let page = page::read(html).unwrap_or_else(|| Dom::from(Document::from_words(html).html()));
+    count_nobody(&page);
+    let dark = is_made_for_the_dark(&page);
+    for sheet in page.select("style").nodes() {
+        let css = legible(&tamed(&sheet.text()));
+        sheet.set_text(if dark { css } else { in_the_light(&css) });
+        if let Some(media) = sheet.attr("media").filter(|_| !dark) {
+            sheet.set_attr("media", &in_the_light(&media));
+        }
+    }
+    let Cleaned { root, body, inside } = cleaned(&page, inline);
+
+    // Fonts tell the sender as much as pictures do.
+    let (sheets, files) = if pictures { (" https://fonts.googleapis.com", " https:") } else { ("", "") };
+    let mut head = format!(
+        "<meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; \
+         style-src 'unsafe-inline'{sheets}; img-src data:{files}; font-src data:{files}; upgrade-insecure-requests\">\
+         <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><style>"
+    );
+    head += if dark { "html{color-scheme:light dark;" } else { "html{color-scheme:light;" };
+    // Nothing in the page can be scrolled, so a long line of code goes on below.
+    head += "overflow:hidden;font-family:-apple-system,system-ui,sans-serif}\
+             :where(pre){white-space:pre-wrap;overflow-wrap:break-word}";
+    head += if laid_out {
+        // Most programs show a page without the margin that browsers give it, and it was drawn for them.
+        ":where(body){margin:0}:where(body>table,body>div){margin-inline:auto}"
+    } else {
+        // The tables it passes on are left as they were, and the page is as wide as they need. No word makes it wider.
+        // Its margins stay when all of it is made smaller to fit.
+        "body{max-width:660px;min-width:min-content;margin:0 auto;padding:20px calc(36px/var(--zoom,1));\
+         font-size:15px;line-height:1.55}\
+         body,pre{overflow-wrap:anywhere}:where(table){line-height:normal;overflow-wrap:normal}\
+         :where(blockquote){margin-inline-end:0}img{max-width:100%;height:auto}"
+    };
+    head += "</style>";
+    for link in page.select("link[rel=stylesheet]").iter().filter(|_| pictures) {
+        let href = link.attr("href").unwrap_or_default();
+        if let Some((_, sheet)) = href.split_once(FONTS) {
+            // It would hold the page back until it is there. The web view asks for it once that is seen.
+            let swap = if sheet.contains("display=") { "" } else { "&amp;display=swap" };
+            let _ =
+                write!(head, "<link rel=\"stylesheet\" media=\"print\" href=\"https:{FONTS}{}{swap}\">", escape(sheet));
+        }
+    }
+
+    format!("{DOCTYPE}<html{root}><head>{head}</head><body{body}>{inside}</body></html>")
+}
+
+/// The sender's page as a part of the letter that passes it on: its styles, for
+/// the head of that letter, and what it shows. A picture it carries keeps its
+/// id. There is none if the page is too much to read as one.
+pub fn passed_on(html: &str) -> Option<(String, String)> {
+    let page = page::read(html)?;
+    count_nobody(&page);
+    let sheets = page.select("style");
+    let mut styles = String::new();
+    for sheet in sheets.nodes() {
+        let media = sheet.attr("media").map(|media| format!(" media=\"{}\"", escape(&media))).unwrap_or_default();
+        let _ = write!(styles, "<style{media}>{}</style>", tamed(&sheet.text()));
+    }
+    sheets.remove();
+    let Cleaned { body, inside, .. } = cleaned(&page, |id| Some(format!("cid:{id}")));
+    // A letter has one body, so this one becomes a table, as others make one to paint what is around them.
+    let page = format!(
+        "<table width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr><td{body}>{inside}</td></tr></table>"
+    );
+    Some((styles, page))
+}
+
+/// Pictures nobody sees are there to count who opens the letter.
+fn count_nobody(page: &Dom) {
     for picture in page.select("img").nodes().iter().filter(|picture| is_within(picture, 2.0)) {
         picture.remove_attr("src");
     }
+}
+
+/// A page that a stranger made, without what could do harm.
+struct Cleaned {
+    /// What it says of itself and of its body, where it has its colors and its
+    /// margins.
+    root: String,
+    body: String,
+    inside: String,
+}
+
+/// `inline` gives the address of a picture the message carries, by its content
+/// id.
+fn cleaned(page: &Dom, inline: impl Fn(&str) -> Option<String> + Send + Sync + 'static) -> Cleaned {
+    let room = AtomicUsize::new(CARRIED);
+    let address = move |url: &str| {
+        let url = url.trim();
+        match url.split_once(':')? {
+            ("cid", id) if room.load(Relaxed) > 0 => {
+                let picture = inline(id)?;
+                room.fetch_sub(picture.len().min(room.load(Relaxed)), Relaxed);
+                Some(picture)
+            }
+            ("data", _) => Some(url.to_owned()),
+            // Nobody else has any business on the user's own machine and network.
+            ("http" | "https", _) if leads_outside(url) => Some(url.to_owned()),
+            _ => None,
+        }
+    };
+
+    // The cleaner leaves out the page and its body.
+    let own = |of: &str, names: &[&str]| -> String {
+        let element = page.select(of);
+        let attribute = |name: &&str| {
+            let value = element.attr(name)?;
+            let value = match *name {
+                "background" => address(&value)?,
+                "style" => tamed(&value),
+                _ => value.to_string(),
+            };
+            Some(format!(" {name}=\"{}\"", escape(&value)))
+        };
+        names.iter().filter_map(attribute).collect()
+    };
+    let root = own("html", &["lang", "dir", "style"]);
+    let body = own(
+        "body",
+        &[
+            "id",
+            "class",
+            "style",
+            "dir",
+            "text",
+            "link",
+            "topmargin",
+            "leftmargin",
+            "marginheight",
+            "marginwidth",
+            "bgcolor",
+            "background",
+        ],
+    );
+
     let mut cleaner = ammonia::Builder::default();
     cleaner
         .clean_content_tags(HashSet::from(["script", "title"]))
-        .add_tags(["style", "font", "center", "big", "tt", "u"])
+        .add_tags(["address", "big", "button", "font", "main", "section", "style", "tfoot"])
         .add_generic_attributes([
             "style",
             "class",
@@ -1405,34 +1796,77 @@ pub fn original(html: &str, images: bool, inline: impl Fn(&str) -> Option<String
             "height",
             "align",
             "valign",
+            "background",
             "bgcolor",
             "border",
+            "clear",
             "color",
             "dir",
             "face",
+            "hspace",
             "size",
             "cellpadding",
             "cellspacing",
             "role",
             "nowrap",
+            "type",
+            "vspace",
         ])
+        .add_tag_attributes("style", ["media"])
+        .add_tag_attributes("img", ["usemap"])
+        .add_tag_attributes("map", ["name"])
+        .add_tag_attributes("area", ["alt", "coords", "href", "shape"])
         .url_schemes(HashSet::from(["http", "https", "mailto", "tel", "cid", "data"]))
-        .attribute_filter(move |element, attribute, value| match (element, attribute) {
-            ("img", "src") => match value.strip_prefix("cid:") {
-                Some(id) => inline(id).map(Cow::Owned),
-                None => Some(value.into()),
-            },
+        .attribute_filter(move |_, attribute, value| match attribute {
+            "href" => safe_link(value).map(Cow::Owned),
+            "src" | "background" => address(value).map(Cow::Owned),
+            "style" => Some(tamed(value).into()),
             _ => Some(value.into()),
         });
-    let sources = if images { "data: https: http:" } else { "data:" };
-    format!(
-        "<!doctype html><html><head><meta charset=\"utf-8\">\
-         <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src {sources}\">\
-         <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
-         <style>html{{background:#fff;color:#1c1b19;font:15px/1.55 -apple-system,system-ui,sans-serif}}body{{margin:20px 24px;overflow-wrap:break-word}}img{{max-width:100%}}</style>\
-         </head><body>{}</body></html>",
-        cleaner.clean(&page.html())
-    )
+    Cleaned { root, body, inside: cleaner.clean(&page.html()).to_string() }
+}
+
+/// Whether a page says that it can be read in the dark, and not only what it
+/// would look like there: programs put rules for that in letters that are
+/// white all the same.
+fn is_made_for_the_dark(page: &Dom) -> bool {
+    let metas = page.select("meta[name=color-scheme], meta[name=supported-color-schemes]");
+    let css = page.select("style").text().to_lowercase();
+    let parts: Vec<&str> = css.split("color-scheme").collect();
+    let declared = parts.windows(2).filter(|parts| !parts[0].ends_with("prefers-")).map(|parts| parts[1]);
+    metas.iter().any(|meta| meta.attr("content").is_some_and(|schemes| schemes.contains("dark")))
+        || declared.filter_map(|after| after.split([';', '}']).next()).any(|value| value.contains("dark"))
+}
+
+/// A style sheet that is never asked about the dark: it is always light.
+fn in_the_light(css: &str) -> String {
+    let mut parts = css.split("prefers-color-scheme");
+    let mut light = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let value = part.trim_start_matches(|c: char| c == ':' || c.is_whitespace());
+        let end = value.find(|c: char| !c.is_ascii_alphabetic() && c != '-').unwrap_or(value.len());
+        // Every window is wider than nothing, and none is narrower.
+        light += if value[..end].eq_ignore_ascii_case("light") { "min-width:0" } else { "max-width:0" };
+        light += &value[end..];
+    }
+    light
+}
+
+/// Styles whose words can be read before their fonts are there.
+fn legible(css: &str) -> String {
+    let mut parts = css.split("@font-face");
+    let first = parts.next().unwrap_or_default().to_owned();
+    parts.fold(first, |css, part| css + "@font-face" + &part.replacen('{', "{font-display:swap;", 1))
+}
+
+/// Styles as a page in a letter may have them. Nothing is as high as the window,
+/// which is as high as the page, and nothing is asked of the user's own machine
+/// or network.
+fn tamed(css: &str) -> String {
+    let css = css.replace("100vh", "auto");
+    let mut finder = LinkFinder::new();
+    let parts = finder.kinds(&[LinkKind::Url]).spans(&css);
+    parts.filter(|part| part.kind().is_none() || leads_outside(part.as_str())).map(|part| part.as_str()).collect()
 }
 
 #[cfg(test)]
@@ -1460,6 +1894,19 @@ mod tests {
     }
 
     #[test]
+    fn an_ideographic_space_is_a_character() {
+        // It begins a paragraph and stands between the parts of a line, in what goes out and in what comes in.
+        let letter = "<p>\n 你好。<br>　　张三　李四　 </p><p>　　</p><table><tr><td>　王五</td></tr></table>";
+        assert_eq!(html(letter), "<p>你好。<br>　　张三　李四</p><p>　王五</p>");
+        assert_eq!(Document::from_html(letter).text(), "你好。\n　　张三　李四\n\n　王五");
+        let plain = Document::from_text("　　张三　李四\n　\n　　王五　 \n");
+        assert_eq!(
+            (plain.html(), plain.whole_text()),
+            ("<p>　　张三　李四</p><p>　　王五</p>".into(), "　　张三　李四\n\n　　王五".into())
+        );
+    }
+
+    #[test]
     fn keeps_structure_and_nothing_else() {
         assert_eq!(
             html(
@@ -1483,11 +1930,27 @@ mod tests {
     }
 
     #[test]
-    fn a_picture_keeps_its_link() {
+    fn a_picture_keeps_its_link_and_its_size() {
         assert_eq!(
             html("<img src='cid:cat' alt='A cat'><p><a href='https://a.example'><img src='cid:logo'></a></p>"),
             "<p><img src=\"cid:cat\" alt=\"A cat\"></p>\
              <p><a href=\"https://a.example\"><img src=\"cid:logo\" alt=\"\"></a></p>"
+        );
+        assert_eq!(
+            html(
+                "Look <img src='cid:smile' width=20 height=20 style='width:18px'> here<br><img src='cid:cat' width='50%'>"
+            ),
+            "<p>Look <img src=\"cid:smile\" alt=\"\" width=\"18\" height=\"20\"> here</p><p><img src=\"cid:cat\" alt=\"\"></p>"
+        );
+    }
+
+    #[test]
+    fn a_picture_on_a_line_of_its_own_is_no_part_of_the_words() {
+        assert_eq!(
+            html(
+                "<div>Hi,</div><div>it is in.</div><div><img src='cid:shot' width=505></div><div>Best,</div><div>Mei</div>"
+            ),
+            "<p>Hi,<br>it is in.</p><p><img src=\"cid:shot\" alt=\"\" width=\"505\"></p><p>Best,<br>Mei</p>"
         );
     }
 
@@ -1500,6 +1963,8 @@ mod tests {
         assert_eq!(document.html(), "<p>Hello</p>");
         assert_eq!(document.text(), "Hello");
         assert!(!document.remote_images);
+        // The same character pads a preview and spells a Persian word.
+        assert_eq!(html("<p>\u{200c}می\u{200c}خواهم \u{200c}</p>"), "<p>می\u{200c}خواهم</p>");
     }
 
     #[test]
@@ -1515,14 +1980,45 @@ mod tests {
 
     #[test]
     fn size_tells_a_title_from_small_print() {
+        let order = Document::from_html(
+            "<table><tr><td style='padding:0 0 20px'><div style='font-size:28px'><i>Your order</i></div>\
+             <div style='font-size:15px;line-height:24px'>It is on its way and should be with you by Friday.</div></td></tr>\
+             <tr><td style='font:11px sans-serif;font-size:11px'>You get this because you bought a lamp.</td></tr></table>",
+        );
         assert_eq!(
-            html(
-                "<table><tr><td style='padding:0 0 20px'><div style='font-size:28px'><i>Your order</i></div>\
-                 <div style='font-size:15px;line-height:24px'>It is on its way and should be with you by Friday.</div></td></tr>\
-                 <tr><td style='font:11px sans-serif;font-size:11px'>You get this because you bought a lamp.</td></tr></table>"
-            ),
+            order.fold("Your order").html(),
             "<h1>Your order</h1><p>It is on its way and should be with you by Friday.</p>\
              <aside><p><font color=\"gray\">You get this because you bought a lamp.</font></p></aside>"
+        );
+    }
+
+    #[test]
+    fn what_somebody_wrote_is_no_small_print() {
+        let own = |letter: &str| Document::from_html(letter).fold("Re: Lunch").html();
+        let small = "<p style='font-size:10pt'>At noon.</p>";
+        let large = "<p style='font-size:12pt'>Is there still a table for all eleven of us, and who tells Tom?</p>";
+        // Next to what it quotes, as in Word.
+        let head = "<p><b>From:</b> Hua<br><b>Sent:</b> Monday<br><b>Subject:</b> Lunch</p>";
+        assert_eq!(own(&format!("{small}{head}{large}")), "<p>At noon.</p>");
+        let quote = format!("On Monday, May 4, 2026 at 10:00, Li Hua wrote:<blockquote>{large}</blockquote>");
+        assert_eq!(own(&format!("{small}{quote}")), "<p>At noon.</p>");
+        // Above a signature, as in Feishu.
+        let signature =
+            "<div style='font-size:14px'>At noon, as always.</div><div style='font-size:12px'>Mei, Design</div>";
+        assert_eq!(
+            own(&format!("{signature}<div class=history-quote-wrapper>{large}</div>")),
+            "<p>At noon, as always.</p><aside><p><font color=\"gray\">Mei, Design</font></p></aside>"
+        );
+        // Above a page, and around a word, from somewhere else.
+        assert_eq!(
+            own(
+                "<p style='font-size:14px'>See this:</p><p style='font-size:17px'>The table by the window is taken.</p>"
+            ),
+            "<p>See this:</p><p>The table by the window is taken.</p>"
+        );
+        assert_eq!(
+            own("<p>At noon.</p><p>It is <span style='font-size:12px'>Tom's</span>, as it always was.</p>"),
+            "<p>At noon.</p><p>It is Tom's, as it always was.</p>"
         );
     }
 
@@ -1545,6 +2041,16 @@ mod tests {
             ),
             "<table><tr><td>Lamp</td><td>$ 40</td></tr><tr><td>Total</td><td><strong>$ 40</strong></td></tr></table>"
         );
+    }
+
+    #[test]
+    fn a_page_that_is_too_much_is_shown_by_its_words() {
+        let open: String = (0..1000).map(|i| format!("<b id={i}>")).collect();
+        let page = format!("<p>{open}It moved to Friday.{}", "</p><p>Bye".repeat(1000));
+        assert!(html(&page).starts_with("<p>It moved to Friday.<br>Bye"), "{}", html(&page));
+        assert!(original(&page, false, true, |_| None).contains("<p>It moved to Friday.<br>Bye"));
+        // Half a million lines fit in a megabyte.
+        assert_eq!(Document::from_text(&"x\n".repeat(LINES * 2)).text().lines().count(), LINES);
     }
 
     #[test]
@@ -1644,7 +2150,7 @@ mod tests {
             "<br id=lineBreakAtBeginningOfSignature><div dir=ltr>Mei</div>",
         ] {
             let page = Document::from_html(&format!("<div>Bye</div>{signature}")).fold("");
-            assert_eq!((page.html().as_str(), page.snippet().as_str()), (signed, "Bye"));
+            assert_eq!((page.html().as_str(), page.snippet(&[]).as_str()), (signed, "Bye"));
         }
         assert_eq!(Document::from_html("<div id=Signature>Mei</div>").fold("").html(), "<p>Mei</p>");
 
@@ -1675,10 +2181,10 @@ mod tests {
 
     #[test]
     fn the_snippet_is_what_the_author_says() {
-        let snippet = |html| Document::from_html(html).snippet();
+        let snippet = |html| Document::from_html(html).snippet(&[]);
         assert_eq!(
-            snippet("<p><a href='https://a.example'>View in browser</a></p><h1>Hello</h1><p>there</p>"),
-            "Hello there"
+            snippet("<p><a href='https://a.example'>View in browser</a></p><h1>Lunch</h1><p>at noon</p>"),
+            "Lunch at noon"
         );
         assert_eq!(
             snippet(
@@ -1693,26 +2199,162 @@ mod tests {
         );
 
         let forward = "<p>From: Mei<br>To: Hua<br>Subject: Lunch</p><p>Where?</p>";
-        assert_eq!(Document::from_html(forward).fold("FW: Lunch").snippet(), "Where?");
+        assert_eq!(Document::from_html(forward).fold("FW: Lunch").snippet(&[]), "Where?");
 
-        let snippet = |text| Document::from_text(text).snippet();
+        let snippet = |text: &str| Document::from_text(text).snippet(&[]);
         assert_eq!(snippet("On 3 May 2026, Mei wrote:\n> Lunch?\n\nYes!\n\n> Where?\n\nAt Tom's."), "Yes! At Tom's.");
+        assert_eq!(snippet(&"午饭".repeat(300)), "午饭".repeat(120) + "…");
         assert_eq!(snippet("---------- Forwarded message ---------\nFrom: Mei <mei@a.example>\n\nLunch?"), "Lunch?");
     }
 
     #[test]
-    fn the_original_cannot_run_or_load_anything() {
-        let page = original(
-            "<title>Mail</title><style>p{color:red}</style><p onclick='x()' style='margin:0'>Hi</p><script>x()</script><iframe src='https://a.example'></iframe>\
-             <img src='cid:logo'><img src='cid:gone'><img width='1' height='1' src='https://a.example/opened'>",
-            false,
-            |id| (id == "logo").then(|| "data:image/png;base64,AA==".to_owned()),
-        );
-        assert!(page.contains("img-src data:\""));
-        assert!(page.contains("<style>p{color:red}</style><p style=\"margin:0\">Hi</p>"));
-        assert!(page.contains("<img src=\"data:image/png;base64,AA==\"><img>"));
-        for gone in ["x()", "iframe", "Mail", "opened"] {
-            assert!(!page.contains(gone), "{gone}");
+    fn the_snippet_begins_past_the_greeting() {
+        let to = [Person::new("Li Hua", "hua@a.example"), Person::new("李华", "lihua@a.example")];
+        let snippet = |text: &str| Document::from_text(text).snippet(&to);
+        for greeting in [
+            "Dear Li Hua,",
+            "Hua,",
+            "hi Hua",
+            "Hi all,",
+            "Hello!",
+            "Dear Dr. Li:",
+            "李华：",
+            "李华，你好：",
+            "亲爱的，",
+        ] {
+            assert_eq!(snippet(&format!("{greeting}\n\nIt is done.")), "It is done.", "{greeting}");
         }
+        assert_eq!(snippet("李华：\n\n　　你好！\n\n　　球赛改到三点了。"), "球赛改到三点了。");
+        // What says more than that stays, and so does a greeting with nothing after it.
+        for text in ["Thanks,\nTom", "Hey thanks,\nTom", "Hi Hua, lunch at noon?\nTom", "Dear Li Hua,"] {
+            assert_eq!(snippet(text), text.replace('\n', " "));
+        }
+        assert_eq!(snippet("明天的会取消了，\n改到周五。"), "明天的会取消了，改到周五。");
+        assert_eq!(snippet("两个方案：\nA 和 B"), "两个方案：A 和 B");
+    }
+
+    #[test]
+    fn a_page_with_a_layout_is_shown_as_it_was_drawn() {
+        let judged = |kind, subject, html: &str| Document::from_html(html).fold(subject).judged(kind, subject);
+        let designed = |kind, subject, html: &str| judged(kind, subject, html).designed;
+        let table = "<table width=600 align=center><tr><td>A lamp for the long evenings</td></tr></table>";
+        let shop = "<img src=https://a.example/lamp.jpg width=600>";
+        for page in [
+            table,
+            "<body bgcolor=#eeeeee><p>Your order is on its way.</p>",
+            "<div style='background:#f4f4f4;padding:20px'><div style='max-width:600px'>Your code is 4471.</div></div>",
+            "<div style='max-width:560px;margin:0 auto'><h1>Welcome</h1><p>Good to have you.</p></div>",
+            "<style>@media (max-width:600px){h1{font-size:20px}}</style><h1>Welcome</h1><p>Good to have you.</p>",
+            &format!("<p>Our lamps are here.</p>{shop}"),
+            shop,
+        ] {
+            assert!(designed(Kind::Notice, "", page), "{page}");
+        }
+        for letter in [
+            "<div style='background-color:#ffffff'><p>Your code is 4471.</p></div>",
+            "<p>Your code is 4471.</p><table><tr><td>Lamps Ltd</td></tr></table>",
+            "<p>Your code is 4471.</p><img src=https://a.example/logo.png width=24>",
+        ] {
+            assert!(!designed(Kind::Notice, "", letter), "{letter}");
+        }
+
+        // People write letters, whatever their programs and their company put around the words.
+        for letter in [
+            "<div style='font-family:Arial;background:#fff'>See you at noon.</div>",
+            "<table bgcolor=#ffeb9c><tr><td>This came from outside the company.</td></tr></table><p>Fine.</p>\
+             <table><tr><td><img src=https://a.example/logo.png></td><td>Mei Lin, Lamps Ltd</td></tr></table>",
+            &format!("<p>See you at noon. Tom says the lamps are here, so there is time.</p>{shop}"),
+            &format!("<p>I like this one.</p>{table}"),
+        ] {
+            assert!(!designed(Kind::Person, "Lunch", letter), "{letter}");
+        }
+        let forward =
+            format!("<p>Look!</p><div class=gmail_quote>From: Shop<br>To: Mei<br>Subject: Lamps<br>{table}</div>");
+        assert!(designed(Kind::Person, "Fwd: Lamps", &forward));
+        assert!(designed(Kind::Person, "Lamps", shop));
+        // What an answer quotes is folded away.
+        assert!(!designed(Kind::Person, "Re: Lamps", &forward));
+
+        // What introduces a page stands in the margins of a letter, and the page alone has none.
+        for page in [table, shop] {
+            let alone = judged(Kind::Person, "Fwd: Lamps", page);
+            let introduced =
+                judged(Kind::Person, "Fwd: Lamps", &format!("From: Shop<br>To: Mei<br>Subject: Lamps<br>{page}"));
+            assert_eq!((alone.designed, alone.laid_out), (true, true), "{page}");
+            assert_eq!((introduced.designed, introduced.laid_out), (true, false), "{page}");
+        }
+    }
+
+    #[test]
+    fn the_original_cannot_run_or_load_anything() {
+        let html = "<html lang=en><head><title>Mail</title><meta http-equiv=refresh content='0;https://a.example/gone'>\
+             <base href='https://a.example/gone'><link rel=stylesheet href='https://a.example/gone.css'>\
+             <link rel=stylesheet href='//fonts.googleapis.com/css?family=Lora&amp;display=swap'>\
+             <style media=print>p{color:red}</style></head>\
+             <body bgcolor='#eee' text='#222' background='cid:logo' onload='x()' style='margin:0'>\
+             <p onclick='x()' style='margin:0' background='javascript:x()'>Hi</p><script>x()</script><form action='https://a.example/gone'>\
+             <input name=x></form><iframe src='https://a.example/gone'></iframe><object data='https://a.example/gone'></object>\
+             <img src='cid:logo' onerror='x()'><img src='cid:nothing'><img width='1' height='1' src='https://a.example/gone'>\
+             <img src='https://a.example/lamp.png' srcset='https://a.example/gone 2x'><img src='http://192.168.1.1/gone'>\
+             <i style='background:url(https://a.example/i.png)'>d</i><i style='background:url(https://10.0.0.1:80/gone)'>e</i>\
+             <a href='JavaScript:x()'>a</a><a href='data:text/html,x'>b</a><a href='https://a.example'>c</a>";
+        let page = |pictures| {
+            original(html, true, pictures, |id| (id == "logo").then(|| "data:image/png;base64,AA==".to_owned()))
+        };
+        let (bare, pictured) = (page(false), page(true));
+        assert!(bare.contains(
+            "content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; \
+             upgrade-insecure-requests\""
+        ));
+        assert!(pictured.contains(
+            "style-src 'unsafe-inline' https://fonts.googleapis.com; img-src data: https:; font-src data: https:;"
+        ));
+        let fonts = "<link rel=\"stylesheet\" media=\"print\" \
+             href=\"https://fonts.googleapis.com/css?family=Lora&amp;display=swap\">";
+        assert!(!bare.contains("<link") && pictured.contains(fonts));
+        for page in [bare, pictured] {
+            assert!(page.contains("<html lang=\"en\">"));
+            assert!(page.contains(
+                "<body style=\"margin:0\" text=\"#222\" bgcolor=\"#eee\" background=\"data:image/png;base64,AA==\">"
+            ));
+            assert!(page.contains("<style media=\"print\">p{color:red}</style>"));
+            assert!(page.contains("<p style=\"margin:0\">Hi</p>"));
+            assert!(page.contains("<img src=\"data:image/png;base64,AA==\"><img><img width=\"1\" height=\"1\">"));
+            assert!(page.contains("<img src=\"https://a.example/lamp.png\"><img>"));
+            assert!(page.contains("<i style=\"background:url(https://a.example/i.png)\">d</i>"));
+            assert_eq!(page.matches("<a rel=\"noopener noreferrer\">").count(), 2);
+            for gone in ["x()", "gone", "Mail", "script:", "<form", "<input", "<iframe", "<object", "<base"] {
+                assert!(!page.contains(gone), "{gone}: {page}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_original_is_dark_only_if_it_was_made_for_it() {
+        let page = |html: &str| original(html, true, false, |_| None);
+        let dark = "<style>@media (prefers-color-scheme: dark){p{color:#fff}}</style>";
+        let says = "<meta name=color-scheme content='light dark'>";
+        let light = page(&(dark.to_owned() + "<style media='(prefers-color-scheme:dark)'>p{color:#fff}</style>"));
+        assert!(light.contains("html{color-scheme:light;"));
+        assert!(light.contains("@media (max-width:0){p{color:#fff}}") && light.contains("media=\"(max-width:0)\""));
+        assert_eq!(in_the_light("@media (prefers-color-scheme : LIGHT){}"), "@media (min-width:0){}");
+
+        for html in [dark.to_owned() + says, dark.to_owned() + "<style>:root{color-scheme:light dark}</style>"] {
+            let page = page(&html);
+            assert!(page.contains("html{color-scheme:light dark;"), "{html}");
+            assert!(page.contains("@media (prefers-color-scheme: dark){p{color:#fff}}"), "{html}");
+        }
+        assert!(page("<style>:root{color-scheme:light only}.dark{}</style>").contains("html{color-scheme:light;"));
+    }
+
+    #[test]
+    fn no_word_of_the_original_waits_for_its_font() {
+        let html = "<link rel=stylesheet href='https://fonts.googleapis.com/css?family=Lora'>\
+             <style>p{margin:0}@font-face {font-family:Inter;src:url(https://a.example/inter.woff2)}</style><p>Hi";
+        let page = original(html, true, true, |_| None);
+        assert!(
+            page.contains("media=\"print\" href=\"https://fonts.googleapis.com/css?family=Lora&amp;display=swap\"")
+        );
+        assert!(page.contains("p{margin:0}@font-face {font-display:swap;font-family:Inter;"), "{page}");
     }
 }

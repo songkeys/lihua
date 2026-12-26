@@ -1,14 +1,17 @@
-use std::path::{Path, PathBuf};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
 
-use base64::Engine as _;
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use lihua_core::{
-    Attachment, Message, Problem, ProblemKind, Store,
+    Attachment, Held, Look, Message, Person, Place, Problem, ProblemKind, Store,
     body::{self, Document},
-    sample,
-    store::{self, Actor, Change, Command, Filter, Sweep, View, Whose},
+    compose, sample,
+    store::{self, Actor, Change, Command, Filter, Part, Sweep, View, Whose},
     when,
 };
-use lihua_sync::{Machine, SignIn, Unsubscribed, protocol::Enter, providers};
+use lihua_sync::{Face, Machine, SignIn, Unsubscribed, protocol::Enter, providers};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -20,8 +23,12 @@ enum Call {
     /// Opens what there is to open: the user's mail, or the sample they were
     /// looking at. Says which, or that there is neither.
     Open,
+    /// With the letter the app greets with, which whoever looks around has
+    /// read by then.
     OpenSample {
         chinese: bool,
+        subject: String,
+        greeting: String,
     },
     CloseSample,
     /// The server this mail is a copy of, and whether it can be heard.
@@ -47,17 +54,40 @@ enum Call {
     Order {
         command: Command,
     },
-    /// Puts away what a sweep is for.
+    /// Puts away what a sweep is for, as far as it was there when the user looked.
     Sweep {
         what: Sweep,
         account: Option<String>,
+        look: Look,
     },
     Contacts {
         text: String,
     },
+    /// The senders the user has turned away.
+    Blocked,
+    /// What is here of the looks of whoever writes from an address.
+    Face {
+        address: String,
+        company: bool,
+    },
+    /// Has a person shown by a picture, which comes as base 64, or by none.
+    ChooseFace {
+        address: String,
+        picture: Option<String>,
+    },
+    /// Which address of the user's somebody knows them by.
+    KnownTo {
+        address: String,
+    },
     Drafts,
-    Draft {
-        id: String,
+    /// What a letter says, as it goes out.
+    Written {
+        body: String,
+    },
+    /// The first words of that, past those that greet whoever it goes to.
+    Opening {
+        body: String,
+        to: Vec<Person>,
     },
     Reply {
         message: String,
@@ -82,6 +112,8 @@ enum Call {
     Provider {
         email: String,
     },
+    /// What the user of this machine is called.
+    User,
     /// Whether a shell finds the `lihua` command that comes with the app.
     Command,
     InstallCommand,
@@ -133,6 +165,11 @@ enum Request {
     Revoke {
         id: String,
     },
+    /// Asks for the picture of a person or the logo of a company.
+    FindFace {
+        address: String,
+        company: bool,
+    },
     /// Fetches the files among these that only the server has yet.
     FetchFiles {
         ids: Vec<String>,
@@ -151,9 +188,9 @@ enum Request {
     Attach {
         path: PathBuf,
     },
-    /// Fetches all of a message of which not everything is here.
+    /// Fetches all of these messages, of which not everything is here.
     Download {
-        message: String,
+        messages: Vec<String>,
     },
     Unsubscribe {
         message: String,
@@ -167,10 +204,8 @@ enum Request {
 struct Page {
     view: View,
     account: Option<String>,
-    machines: Option<bool>,
-    unread: bool,
+    part: Option<Part>,
     limit: u32,
-    offset: u32,
 }
 
 /// A message with its body ready to show.
@@ -182,8 +217,13 @@ struct Shown {
     /// Clean HTML for the native text view, and what it quotes.
     html: String,
     history: String,
+    /// It can be shown as it was sent: it is a page, and all of it is here.
+    page: bool,
     designed: bool,
     remote_images: bool,
+    /// Nobody should learn that it was opened: it is spam, or was deleted, as
+    /// spam often is, or is from somebody who waits to be let in.
+    doubtful: bool,
 }
 
 type Answer = Result<Value, String>;
@@ -192,11 +232,14 @@ pub fn call(request: &str) -> Result<String, String> {
     let call = serde_json::from_str(request).map_err(|e| format!("bad call {request}: {e}"))?;
     let answer = match call {
         Call::Open => open(),
-        Call::OpenSample { chinese } => open_sample(chinese),
+        Call::OpenSample { chinese, subject, greeting } => open_sample(chinese, &subject, &greeting),
         Call::CloseSample => close_sample(),
         Call::Provider { email } => Ok(json!(providers::for_email(&email))),
-        Call::Command => Ok(json!(command::installed())),
+        Call::User => Ok(json!(lihua_sync::user())),
+        Call::Command => Ok(json!(command::place())),
         Call::InstallCommand => command::install().map(Value::from).map_err(text),
+        // The letter that greets comes up as the last mailbox closes.
+        Call::Face { .. } if OPEN.lock().unwrap().is_none() => Ok(json!(Face::default())),
         call => {
             let mut open = OPEN.lock().unwrap();
             let open = open.as_mut().ok_or("no mailbox is open")?;
@@ -219,7 +262,7 @@ pub fn request(request: &str) -> Result<String, String> {
     let here = || OPEN.lock().unwrap().as_ref().map(|open| open.store.dir().to_owned()).ok_or("no mailbox is open");
     let me = &Machine::Own;
     let answer = match serde_json::from_str(request).map_err(|e| format!("bad request: {e}"))? {
-        Request::FindServer { email } => Ok(json!(providers::guess(&email))),
+        Request::FindServer { email } => told(providers::guess(&email)),
         Request::SignIn { account } => sign_in(&account),
         Request::RemoveAccount { id } => told(remove_account(&here()?, &id)),
         Request::About { server } => {
@@ -236,11 +279,12 @@ pub fn request(request: &str) -> Result<String, String> {
         Request::Tokens => told(lihua_sync::tokens(&here()?)),
         Request::LetAgentIn { name } => told(lihua_sync::let_agent_in(&here()?, &name)),
         Request::Revoke { id } => told(lihua_sync::revoke(&here()?, &id)),
+        Request::FindFace { address, company } => told(lihua_sync::find_face(here()?, &address, company)),
         Request::FetchFiles { ids } => told(lihua_sync::fetch_files(here()?, me, &ids)),
         Request::File { id } => told(lihua_sync::file(here()?, me, &id)),
         Request::SaveFile { id, to } => told(save_file(here()?, &id, &to)),
         Request::Attach { path } => told(Store::open(here()?).and_then(|store| store.attach(&path))),
-        Request::Download { message } => told(lihua_sync::download(here()?, me, &[message])),
+        Request::Download { messages } => told(lihua_sync::download(here()?, me, &messages)),
         Request::Unsubscribe { message } => told(unsubscribe(here()?, &message)),
         Request::Finish => Ok(finish()),
     };
@@ -324,8 +368,8 @@ fn open() -> Answer {
     Ok(json!({ "mailbox": mailbox }))
 }
 
-fn open_sample(chinese: bool) -> Answer {
-    crate::open(&sample::open(chinese).map_err(text)?).map_err(text)?;
+fn open_sample(chinese: bool, subject: &str, greeting: &str) -> Answer {
+    crate::open(&sample::open(chinese, Some((subject, greeting))).map_err(text)?).map_err(text)?;
     Ok(json!({ "mailbox": Whose::Sample }))
 }
 
@@ -346,6 +390,7 @@ fn answer(store: &mut Store, call: Call) -> Answer {
         | Call::OpenSample { .. }
         | Call::CloseSample
         | Call::Provider { .. }
+        | Call::User
         | Call::Command
         | Call::InstallCommand => unreachable!("answered before"),
         Call::Following => json(store.following()),
@@ -354,26 +399,32 @@ fn answer(store: &mut Store, call: Call) -> Answer {
         Call::Threads(page) => json(store.threads(&Filter {
             view: page.view,
             account_id: page.account,
-            machines: page.machines,
-            unread: page.unread,
+            part: page.part,
             limit: page.limit,
-            offset: page.offset,
             ..Filter::default()
         })),
         Call::Search { text, account, limit } => json(store.search(me, &text, account.as_deref(), limit)),
         Call::Thread { id } => thread(store, &id),
         Call::Original { message, images } => original(store, &message, images),
         Call::Order { command } => json(store.order::<Value>(me, command)),
-        Call::Sweep { what, account } => {
-            let threads = store.sweep(what, account.as_deref()).map_err(text)?;
+        Call::Sweep { what, account, look } => {
+            let threads = store.sweep(what, account.as_deref(), look).map_err(text)?;
             json(store.order::<Value>(me, Command::Act { change: Change::Done, threads, reason: None }))
         }
         Call::Contacts { text } => json(store.contacts(&text, 6)),
-        Call::Drafts => json(store.drafts()),
-        Call::Draft { id } => json(store.draft(&id)),
+        Call::Blocked => json(store.blocked()),
+        Call::Face { address, company } => json(lihua_sync::face(store, &address, company)),
+        Call::ChooseFace { address, picture } => {
+            let picture = picture.map(|it| STANDARD.decode(it)).transpose().map_err(text)?;
+            json(lihua_sync::choose_face(store, &address, picture.as_deref()))
+        }
+        Call::KnownTo { address } => json(store.known_to(&address)),
+        Call::Drafts => json(store.drafts_at_hand()),
+        Call::Written { body } => Ok(json!(compose::markdown(&body).html())),
+        Call::Opening { body, to } => Ok(json!(compose::markdown(&body).snippet(&to))),
         Call::Reply { message, all } => json(store.message(&message).and_then(|message| store.reply(&message, all))),
         Call::Forward { message } => json(store.message(&message).and_then(|message| store.forward(&message))),
-        Call::Activity { agents, limit } => json(store.activity(agents, limit)),
+        Call::Activity { agents, limit } => json(store.activity(me, agents, limit)),
         Call::Agents => json(store.agents()),
         Call::Settings => json(store.settings()),
         Call::When { text } => json(store.zone().and_then(|zone| when::parse(&text, lihua_core::now(), &zone))),
@@ -383,28 +434,46 @@ fn answer(store: &mut Store, call: Call) -> Answer {
 
 /// A conversation with everything the reader shows about it.
 fn thread(store: &Store, id: &str) -> Answer {
-    let messages = store.messages(id).map_err(text)?.into_iter().map(show).collect::<Vec<_>>();
+    let thread = store.thread(id).map_err(text)?;
+    let doubtful = matches!(thread.place, Place::Screener | Place::Spam | Place::Trash);
+    let mut messages = store.messages(id).map_err(text)?;
+    if thread.place == Place::Spam {
+        // Whoever sent it would only learn that somebody reads it.
+        messages.iter_mut().for_each(|message| message.unsubscribe = None);
+    }
+    let messages = messages.into_iter().map(|message| show(message, doubtful));
     Ok(json!({
-        "thread": store.thread(id).map_err(text)?,
-        "messages": messages,
+        "messages": messages.collect::<Vec<_>>(),
+        "thread": thread,
         "drafts": store.thread_drafts(id).map_err(text)?,
         "activity": store.thread_activity(id, 20).map_err(text)?,
     }))
 }
 
-fn show(message: Message) -> Shown {
+/// How the text of a letter mentions a picture that came with it.
+const PICTURE: &str = "src=\"cid:";
+
+fn show(message: Message, doubtful: bool) -> Shown {
     let document = Document::of(&message).without_title(&message.subject);
-    let local = |mut html: String| {
-        for (id, path) in pictures(&message.attachments) {
-            html = html.replace(&format!("src=\"cid:{id}\""), &format!("src=\"{}\"", file_url(path)));
+    let files: HashMap<_, _> = pictures(&message.attachments).collect();
+    let local = |html: String| {
+        let mut parts = html.split(PICTURE);
+        let mut local = parts.next().unwrap_or_default().to_owned();
+        for part in parts {
+            match part.split_once('"').and_then(|(id, rest)| Some((files.get(id)?, rest))) {
+                Some((path, rest)) => local.extend(["src=\"", &file_url(path), "\"", rest]),
+                None => local.extend([PICTURE, part]),
+            }
         }
-        html
+        local
     };
     Shown {
         html: local(document.html()),
         history: local(document.history_html()),
+        page: message.html.is_some() && message.held == Held::Whole,
         designed: document.designed,
         remote_images: document.remote_images,
+        doubtful,
         message,
     }
 }
@@ -422,17 +491,18 @@ fn file_url(path: &str) -> String {
     url
 }
 
-fn pictures(attachments: &[Attachment]) -> impl Iterator<Item = (&String, &String)> {
-    attachments.iter().filter_map(|a| Some((a.content_id.as_ref()?, a.path.as_ref()?)))
+fn pictures(attachments: &[Attachment]) -> impl Iterator<Item = (&str, &str)> {
+    attachments.iter().filter_map(|a| Some((a.content_id.as_deref()?, a.path.as_deref()?)))
 }
 
 fn original(store: &Store, id: &str, images: bool) -> Answer {
     let message = store.message(id).map_err(text)?;
-    let html = message.html.unwrap_or_else(|| format!("<pre>{}</pre>", body::escape(&message.text)));
+    let laid_out = Document::of(&message).laid_out;
+    let html = message.html.unwrap_or_default();
     let attachments = message.attachments;
-    Ok(json!(body::original(&html, images, move |cid| {
+    Ok(json!(body::original(&html, laid_out, images, move |cid| {
         let file = attachments.iter().find(|a| a.content_id.as_deref() == Some(cid))?;
-        let data = base64::engine::general_purpose::STANDARD.encode(std::fs::read(file.path.as_ref()?).ok()?);
+        let data = STANDARD.encode(std::fs::read(file.path.as_ref()?).ok()?);
         Some(format!("data:{};base64,{data}", file.mime))
     })))
 }

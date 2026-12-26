@@ -80,6 +80,20 @@ named! {
     }
 }
 
+impl Place {
+    /// Whether what is there was thrown away, by the user or as spam.
+    pub fn is_thrown(self) -> bool {
+        matches!(self, Place::Spam | Place::Trash)
+    }
+}
+
+impl Role {
+    /// Whether what is there was thrown away, by the user or as spam.
+    pub fn is_thrown(self) -> bool {
+        matches!(self, Role::Spam | Role::Trash)
+    }
+}
+
 named! {
     /// Who, or what, wrote a message.
     Kind {
@@ -90,6 +104,9 @@ named! {
         /// about something they did or follow.
         Notice = "notice",
         Newsletter = "newsletter",
+        /// A letter of the user's that could not be delivered. That is as much
+        /// their own affair as what people write.
+        Returned = "returned",
     }
 }
 
@@ -170,7 +187,7 @@ named! {
         Decline = "decline",
         /// Let a new sender in.
         Welcome = "welcome",
-        /// Sends a sender's mail straight to Done.
+        /// Turned a sender away.
         Block = "block",
         Unsubscribe = "unsubscribe",
         /// Moved a sender between people and machines.
@@ -203,6 +220,15 @@ impl Person {
     /// The name, or the address's local part without one.
     pub fn display(&self) -> &str {
         if self.name.is_empty() { self.address.split('@').next().unwrap_or_default() } else { &self.name }
+    }
+
+    /// The same for whoever sent a letter: a machine without a name is known by
+    /// its domain, for `no-reply` says nothing.
+    pub fn sender(&self, kind: Kind) -> &str {
+        match self.address.rsplit_once('@') {
+            Some((_, domain)) if self.name.is_empty() && kind != Kind::Person => domain,
+            _ => self.display(),
+        }
     }
 }
 
@@ -238,6 +264,7 @@ pub struct Server {
 pub struct Problem {
     #[serde(deserialize_with = "known_or_other")]
     pub kind: ProblemKind,
+    /// The server it is about, or the address that the server does not know.
     pub host: Option<String>,
     /// The server's own words, or the keychain's.
     pub said: Option<String>,
@@ -252,6 +279,8 @@ fn known_or_other<'de, D: Deserializer<'de>>(from: D) -> Result<ProblemKind, D::
 
 named! {
     ProblemKind {
+        /// This machine has no connection.
+        Offline = "offline",
         /// There is no such host, or this machine is offline.
         Unknown = "unknown",
         Unreachable = "unreachable",
@@ -271,8 +300,14 @@ named! {
         Keychain = "keychain",
         /// The server is there and said no.
         Refused = "refused",
+        /// It takes no letter as large as this one.
+        TooLarge = "tooLarge",
+        /// It knows nobody at one of the addresses.
+        NoSuchAddress = "noSuchAddress",
         /// The connection broke.
         Lost = "lost",
+        /// The message is not there any more.
+        Gone = "gone",
         /// The server does not show the mailbox a change needs. Tencent's (QQ
         /// Mail, Exmail) hide the user's own until told not to.
         Hidden = "hidden",
@@ -302,6 +337,10 @@ pub enum Event {
     Arrived {
         thread_id: String,
         message_id: String,
+    },
+    /// A conversation is back that the user had put off until now.
+    Due {
+        thread_id: String,
     },
     /// How far the first sync of an account is.
     Progress {
@@ -351,6 +390,9 @@ pub struct Account {
     /// How far back all of its mail is here with what it says. `None` when
     /// nothing is missing.
     pub reaches: Option<i64>,
+    /// How much older spam and deleted mail only the mail server has.
+    pub older_spam: u32,
+    pub older_trash: u32,
 }
 
 impl Account {
@@ -378,11 +420,14 @@ pub struct Thread {
     pub account_id: String,
     pub place: Place,
     pub kind: Kind,
-    /// Who wrote, oldest first, each once. An empty name is the user.
+    /// Who wrote, each once, whoever wrote last at the end. An empty name is
+    /// the user.
     pub senders: Vec<String>,
-    /// Who the user wrote to, when nobody has answered.
+    /// Whom the letter it is listed for went to, if the user wrote that: in
+    /// Sent, and as long as nobody has answered.
     pub recipients: Vec<String>,
-    /// The address of the last person who wrote other than the user.
+    /// The address of the last person who wrote other than the user, or of whom
+    /// the user wrote to as long as nobody else has.
     pub address: String,
     pub subject: String,
     pub snippet: String,
@@ -400,6 +445,23 @@ pub struct Thread {
     pub note: Option<Note>,
     /// The state of the newest draft that has not gone out.
     pub draft: Option<DraftState>,
+    /// When it was last put away, for one in Done.
+    pub done_at: Option<i64>,
+    /// What a search found in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub found: Option<Found>,
+}
+
+/// Where in a conversation a search found what was looked for. The texts are
+/// cut so that every second piece is that; they are empty where nothing is.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Found {
+    /// The newest message that matches.
+    pub message_id: String,
+    pub subject: Vec<String>,
+    /// The sentence it stands in, or the names of the files.
+    pub text: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -540,21 +602,35 @@ pub struct Agent {
     pub recent: u32,
 }
 
+/// When somebody looked at the mail, and the newest message there was. What
+/// came after it they have not seen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Look {
+    pub at: i64,
+    pub row: i64,
+}
+
 /// The numbers beside the sidebar's items.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Counts {
+    pub look: Look,
     pub inbox: u32,
-    /// How much of it machines sent. What is pinned counts as from people.
-    pub machines: u32,
+    /// How much of it people wrote, or is pinned.
+    pub people: u32,
+    /// These two are without the codes somebody may be waiting for.
+    pub notices: u32,
+    pub newsletters: u32,
     /// How much of it nothing was added to for two weeks and is not pinned.
     pub old: u32,
     /// Letters from people not read yet; what machines send does not count.
     pub unread: u32,
     pub later: u32,
+    /// When the next of those comes back, in milliseconds.
+    pub back: Option<i64>,
     pub screener: u32,
     pub drafts: u32,
-    /// Drafts agents wait for the user to approve.
+    /// Drafts agents wait for the user to approve, but for those passed over.
     pub waiting: u32,
     /// Queued, sending, failed and unsure drafts.
     pub outbox: u32,
@@ -573,6 +649,8 @@ pub struct Settings {
     pub screener: bool,
     /// Load remote images, which tells the sender the mail was opened.
     pub remote_images: bool,
+    /// Ask Gravatar for pictures of people, which tells it whom the user writes with.
+    pub gravatar: bool,
 }
 
 impl Default for Settings {
@@ -582,7 +660,8 @@ impl Default for Settings {
             agent_level: Level::Draft,
             undo_send_seconds: 10,
             screener: true,
-            remote_images: false,
+            remote_images: true,
+            gravatar: true,
         }
     }
 }

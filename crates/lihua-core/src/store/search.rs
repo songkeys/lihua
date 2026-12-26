@@ -4,8 +4,12 @@
 use jiff::{Timestamp, ToSpan, civil::Date, tz::TimeZone};
 use rusqlite::{Connection, params, params_from_iter, types::Value};
 
-use super::{Actor, Store, all, json, threads, to_json};
-use crate::{Error, Level, Person, Result, Thread};
+use super::{
+    Actor, Store, all, json, one,
+    passage::{self, Sought},
+    threads,
+};
+use crate::{Error, Found, Level, Person, Result, Thread};
 
 /// Puts Chinese, Japanese and Korean characters each on their own, since
 /// nothing marks where their words end. A query is spaced the same way and
@@ -13,8 +17,7 @@ use crate::{Error, Level, Person, Result, Thread};
 fn spaced(text: &str) -> String {
     let mut out = String::with_capacity(text.len() * 5 / 4);
     for c in text.chars() {
-        if matches!(c, '\u{3040}'..='\u{30ff}' | '\u{3400}'..='\u{9fff}' | '\u{ac00}'..='\u{d7af}' | '\u{f900}'..='\u{faff}' | '\u{20000}'..='\u{323af}')
-        {
+        if passage::stands_alone(c) {
             out.push(' ');
             out.push(c);
             out.push(' ');
@@ -71,6 +74,8 @@ struct Query {
     /// What has to be in a message, and what may not, as FTS5 reads it.
     with: Vec<String>,
     without: Vec<String>,
+    /// The first of these again, to be shown where they stand.
+    sought: Vec<Sought>,
     thread: Conditions,
     message: Conditions,
     place_given: bool,
@@ -104,8 +109,13 @@ impl Query {
         let begins = text.len() > 1
             && !text.contains(char::is_whitespace)
             && text.ends_with(|c: char| c.is_ascii_alphanumeric());
-        let words = if not.is_empty() { &mut self.with } else { &mut self.without };
-        words.push(format!("{column}\"{}\"{}", phrase.trim(), if begins { "*" } else { "" }));
+        let term = format!("{column}\"{}\"{}", phrase.trim(), if begins { "*" } else { "" });
+        if not.is_empty() {
+            self.with.push(term);
+            self.sought.push(Sought::new(text, begins));
+        } else {
+            self.without.push(term);
+        }
     }
 
     /// Whether `operator` is one; anything else is text with a colon in it.
@@ -140,7 +150,7 @@ impl Query {
             ("is", "pinned" | "starred") => self.thread.require(not, "t.pinned", []),
             ("is", "muted") => self.thread.require(not, "t.muted", []),
             ("is", "unanswered") => self.thread.require(not, "t.sent_at IS NULL OR t.sent_at < t.date", []),
-            ("is", kind @ ("person" | "code" | "notice" | "newsletter")) => {
+            ("is", kind @ ("person" | "code" | "notice" | "newsletter" | "returned")) => {
                 self.thread.require(not, "t.kind = ?", [Value::Text(kind.into())]);
             }
             ("in" | "is", "inbox" | "later" | "done" | "screener" | "spam" | "trash") => {
@@ -226,8 +236,7 @@ impl Store {
         limit: u32,
         many: usize,
     ) -> Result<Vec<Thread>> {
-        const WITH_WORDS: &str = "m.row IN (SELECT rowid FROM search WHERE search MATCH ?)";
-        let Query { with, without, mut thread, mut message, place_given } = Query::parse(text, &self.zone()?)?;
+        let Query { with, without, sought, mut thread, mut message, place_given } = Query::parse(text, &self.zone()?)?;
         if [&with, &without, &thread.sql, &message.sql].iter().all(|asked| asked.is_empty()) {
             return Ok(vec![]);
         }
@@ -242,24 +251,22 @@ impl Store {
         }
         // FTS5 has no query of only negatives.
         if !without.is_empty() {
-            message.require("NOT ", WITH_WORDS, [Value::Text(without.join(" OR "))]);
+            let words = Value::Text(without.join(" OR "));
+            message.require("NOT ", "m.row IN (SELECT rowid FROM search WHERE search MATCH ?)", [words]);
         }
         let mut few = false;
         if !with.is_empty() {
-            let words = with.join(" AND ");
-            let rows: Vec<i64> = all(
-                &self.db,
-                "SELECT rowid FROM search WHERE search MATCH ? LIMIT ?",
-                params![words, many as i64 + 1],
-                |r| r.get(0),
+            // Written down, since they are needed more than once.
+            self.db.execute_batch(
+                "CREATE TEMP TABLE IF NOT EXISTS matching (row INTEGER PRIMARY KEY); DELETE FROM matching",
             )?;
-            few = rows.len() <= many;
-            if few {
-                message.require("", "m.row IN (SELECT value FROM json_each(?))", [Value::Text(to_json(&rows)?)]);
-            } else {
-                message.require("", WITH_WORDS, [Value::Text(words)]);
-            }
+            let matching = "INSERT INTO matching SELECT rowid FROM search WHERE search MATCH ?";
+            few = self.db.execute(matching, [with.join(" AND ")])? <= many;
+            message.require("", "m.row IN matching", []);
         }
+        // The newest of its messages that match is the one to look at.
+        let mut found_in = "NULL".to_owned();
+        let mut values = vec![];
         if !message.sql.is_empty() {
             let matches = message.sql.join(" AND ");
             let has_one = if few {
@@ -267,19 +274,45 @@ impl Store {
             } else {
                 format!("EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = t.id AND {matches})")
             };
+            found_in = format!(
+                "(SELECT m.id FROM messages m WHERE m.thread_id = t.id AND {matches} ORDER BY m.date DESC LIMIT 1)"
+            );
+            values.clone_from(&message.values);
             thread.require("", &has_one, message.values);
         }
-        thread.values.push(Value::Integer(limit.into()));
-        all(
+        values.append(&mut thread.values);
+        values.push(Value::Integer(limit.into()));
+        let threads = all(
             &self.db,
             &format!(
-                "SELECT {} FROM threads t WHERE {} ORDER BY t.date DESC LIMIT ?",
+                "SELECT t.*, {found_in} AS found_in
+                 FROM (SELECT {} FROM threads t WHERE {} ORDER BY t.date DESC LIMIT ?) t ORDER BY t.date DESC",
                 threads::COLUMNS,
                 thread.sql.join(" AND ")
             ),
-            params_from_iter(thread.values),
-            threads::read,
-        )
+            params_from_iter(values),
+            |r| Ok((threads::read(r)?, r.get::<_, Option<String>>("found_in")?)),
+        )?;
+        let shown = threads.into_iter().map(|(thread, message)| {
+            let found = message.map(|id| self.found(&thread, id, &sought)).transpose()?;
+            Ok(Thread { found, ..thread })
+        });
+        shown.collect()
+    }
+
+    /// Where in a conversation it is that was looked for.
+    fn found(&self, thread: &Thread, message_id: String, sought: &[Sought]) -> Result<Found> {
+        let sql = "SELECT ifnull(b.text, ''),
+              (SELECT ifnull(group_concat(name, ', '), '') FROM attachments WHERE message_id = m.id AND NOT inline)
+            FROM messages m LEFT JOIN bodies b ON b.row = m.row WHERE m.id = ?";
+        let (text, files): (String, String) =
+            one(&self.db, sql, [&message_id], |r| Ok((r.get(0)?, r.get(1)?)))?.unwrap_or_default();
+        let in_text = passage::passage(&text, sought);
+        Ok(Found {
+            message_id,
+            subject: passage::marked(&thread.subject, sought),
+            text: if in_text.is_empty() { passage::passage(&files, sought) } else { in_text },
+        })
     }
 }
 
@@ -299,7 +332,7 @@ mod tests {
     fn many_matches_are_found_as_few_are() {
         let dir = tempfile::tempdir().unwrap();
         let mut store = Store::open(dir.path()).unwrap();
-        crate::sample::fill(&mut store, false).unwrap();
+        crate::sample::fill(&mut store, false, None).unwrap();
         for text in
             ["the", "th -friday", "-the", "is:unread", "has:file the", "in:sent the", "newer_than:7d in:anywhere a"]
         {

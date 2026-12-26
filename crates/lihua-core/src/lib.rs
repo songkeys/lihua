@@ -9,6 +9,8 @@ pub mod compose;
 pub mod ids;
 pub mod mime;
 pub mod model;
+pub mod outside;
+pub mod page;
 pub mod sample;
 pub mod store;
 mod subject;

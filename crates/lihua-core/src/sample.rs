@@ -2,6 +2,9 @@
 //! the pen pals from the exam. Everyone in it is invented, and every address
 //! ends in `.example`, which reaches nobody.
 //!
+//! It speaks the user's language. In the Chinese one only the pen pals write in
+//! English, as they always have.
+//!
 //! The letters go in the way real mail does, as raw messages through
 //! [`mime::read`] and [`Store::arrive`].
 
@@ -29,24 +32,33 @@ const CAT: &[u8] = include_bytes!("../sample/cat.png");
 const SIGNS: &[u8] = include_bytes!("../sample/signs.png");
 const SIGNS_PDF: &[u8] = include_bytes!("../sample/signs.pdf");
 const LETTERS: &[u8] = include_bytes!("../sample/letters.png");
+const TRAIN: &[u8] = include_bytes!("../sample/train.png");
+const BREAD: &[u8] = include_bytes!("../sample/bread.png");
+const DESK: &[u8] = include_bytes!("../sample/desk.png");
+const SHEETS: &[u8] = include_bytes!("../sample/sheets.png");
+const ENVELOPES: &[u8] = include_bytes!("../sample/envelopes.png");
+const INK: &[u8] = include_bytes!("../sample/ink.png");
 
 /// Where the sample is, made if it is not there or cannot be read: another
-/// version of Lihua may have made it.
-pub fn open(zh: bool) -> Result<PathBuf> {
+/// version of Lihua may have made it. `greeting` is the letter that the app
+/// greets with, its subject and its text. Whoever looks around has read it.
+pub fn open(zh: bool, greeting: Option<(&str, &str)>) -> Result<PathBuf> {
     let dir = data_dir()?.join("sample");
     let mut store = Store::open(&dir).or_else(|_| {
         std::fs::remove_dir_all(&dir)?;
         Store::open(&dir)
     })?;
     if store.accounts()?.is_empty() {
-        fill(&mut store, zh)?;
+        // Whoever pressed the button waits for all of it, and a slow disk takes its time over each letter.
+        store.without_haste()?;
+        fill(&mut store, zh, greeting)?;
     }
     Ok(dir)
 }
 
-/// Fills an empty store with the sample mailbox. What agents say in it is in
-/// the user's language: Chinese for `zh`, otherwise English.
-pub fn fill(store: &mut Store, zh: bool) -> Result<()> {
+/// Fills an empty store with the sample mailbox, in Chinese for `zh` and
+/// otherwise in English.
+pub fn fill(store: &mut Store, zh: bool, greeting: Option<(&str, &str)>) -> Result<()> {
     if !store.accounts()?.is_empty() {
         return Err(Error::Refused("this mailbox is not empty".into()));
     }
@@ -55,14 +67,23 @@ pub fn fill(store: &mut Store, zh: bool) -> Result<()> {
         (WORK, if zh { "工作" } else { "Work" }),
         (SIDE, if zh { "开源" } else { "Side project" }),
     ] {
-        let id = store.add_account(email, "Li Hua", label, None)?.id;
+        let id = store.add_account(email, if zh { "李华" } else { "Li Hua" }, label, None)?.id;
         if email == WORK {
-            let signature = "Li Hua\nNorthlane, wayfinding and signs".into();
+            let signature =
+                if zh { "李华\n北巷设计，导视与标识" } else { "Li Hua\nNorthlane, wayfinding and signs" }.into();
             let change = Map::from_iter([("signature".to_owned(), signature)]);
             store.order::<()>(&Actor::User, Command::UpdateAccount { id, change })?;
         }
     }
     let mut sample = Sample { store, now: crate::now(), zh };
+    if let Some((subject, body)) = greeting {
+        let from = (sample.me(HOME).0, "desk@lihua.example");
+        sample.put(Letter {
+            read: true,
+            done: true,
+            ..Letter::new("hello", from, sample.me(HOME), subject, 0, body)
+        })?;
+    }
     sample.done()?;
     sample.people()?;
     sample.machines()?;
@@ -79,8 +100,8 @@ struct Sample<'a> {
 /// One message, on its way into the sample.
 struct Letter<'a> {
     id: &'a str,
-    from: (&'a str, &'a str),
-    to: Vec<(&'a str, &'a str)>,
+    from: Name<'a>,
+    to: Vec<Name<'a>>,
     subject: &'a str,
     ago: i64,
     /// Markdown, or HTML when it starts with a tag.
@@ -97,19 +118,11 @@ struct Letter<'a> {
 }
 
 impl<'a> Letter<'a> {
-    fn new(
-        id: &'a str,
-        from: (&'a str, &'a str),
-        to: &'a str,
-        subject: &'a str,
-        ago: i64,
-        body: &'a str,
-    ) -> Letter<'a> {
-        let name = PEOPLE.iter().find(|person| person.1 == to).map_or("Li Hua", |person| person.0);
+    fn new(id: &'a str, from: Name<'a>, to: Name<'a>, subject: &'a str, ago: i64, body: &'a str) -> Letter<'a> {
         Letter {
             id,
             from,
-            to: vec![(name, to)],
+            to: vec![to],
             subject,
             ago,
             body,
@@ -124,16 +137,31 @@ impl<'a> Letter<'a> {
     }
 }
 
-const TOM: (&str, &str) = ("Tom Whitfield", "tom@whitfield.example");
-const LESLIE: (&str, &str) = ("Leslie Grant", "leslie@grant.example");
-const PETER: (&str, &str) = ("Peter Novak", "peter@novak.example");
-const MEI: (&str, &str) = ("林梅", "mei@northlane.example");
-const JONAS: (&str, &str) = ("Jonas Weber", "jonas@weber-druck.example");
-const AMARA: (&str, &str) = ("Amara Okafor", "amara@signsandplaces.example");
-const YANG: (&str, &str) = ("周扬", "zhouyang@hutong.example");
-const AUNT: (&str, &str) = ("小姨", "xiaoyi@family.example");
-const CHEN: (&str, &str) = ("陈师傅", "chen@fangdong.example");
-const PEOPLE: [(&str, &str); 9] = [TOM, LESLIE, PETER, MEI, JONAS, AMARA, YANG, AUNT, CHEN];
+/// What somebody is called, and their address.
+type Name<'a> = (&'a str, &'a str);
+
+/// The same person in the Chinese mailbox and in the English one.
+struct Friend {
+    zh: Name<'static>,
+    en: Name<'static>,
+}
+
+const fn pen_pal(name: &'static str, address: &'static str) -> Friend {
+    Friend { zh: (name, address), en: (name, address) }
+}
+
+const TOM: Friend = pen_pal("Tom Whitfield", "tom@whitfield.example");
+const LESLIE: Friend = pen_pal("Leslie Grant", "leslie@grant.example");
+const PETER: Friend = pen_pal("Peter Novak", "peter@novak.example");
+const AMY: Friend = pen_pal("Amy Clarke", "amy@clarke.example");
+const MEI: Friend = Friend { zh: ("林梅", "mei@northlane.example"), en: ("Mei Lin", "mei@northlane.example") };
+const YANG: Friend = Friend { zh: ("周扬", "zhouyang@hutong.example"), en: ("Zhou Yang", "zhouyang@hutong.example") };
+const AUNT: Friend = Friend { zh: ("小姨", "xiaoyi@family.example"), en: ("Auntie", "xiaoyi@family.example") };
+const CHEN: Friend = Friend { zh: ("陈师傅", "chen@fangdong.example"), en: ("Mr Chen", "chen@fangdong.example") };
+const PRINTER: Friend =
+    Friend { zh: ("韩立新", "han@haidi-print.example"), en: ("Jonas Weber", "jonas@weber-druck.example") };
+const HOST: Friend =
+    Friend { zh: ("沈若澜", "shen@signsandplaces.example"), en: ("Amara Okafor", "amara@signsandplaces.example") };
 
 impl Sample<'_> {
     fn put(&mut self, letter: Letter) -> Result<String> {
@@ -175,10 +203,25 @@ impl Sample<'_> {
         Ok(self.store.arrive(&account, &letter)?.thread_id)
     }
 
+    fn say<'a>(&self, zh: &'a str, en: &'a str) -> &'a str {
+        if self.zh { zh } else { en }
+    }
+
+    fn who(&self, friend: Friend) -> Name<'static> {
+        if self.zh { friend.zh } else { friend.en }
+    }
+
+    /// The user, at one of their addresses.
+    fn me(&self, address: &'static str) -> Name<'static> {
+        (self.say("李华", "Li Hua"), address)
+    }
+
     /// A day from now, as a letter would call it.
     fn day(&self, days: i64, format: &str) -> String {
         let at = Timestamp::from_millisecond(self.now + days * DAY).unwrap_or_default();
-        at.to_zoned_datetime(TimeZone::system()).strftime(format).to_string()
+        let at = at.to_zoned_datetime(TimeZone::system());
+        let weekday = ["一", "二", "三", "四", "五", "六", "日"][at.weekday().to_monday_zero_offset() as usize];
+        at.strftime(format).to_string().replace("周*", &format!("周{weekday}"))
     }
 
     fn act(&mut self, actor: &Actor, change: Change, threads: &[&str], reason: Option<&str>) -> Result<()> {
@@ -188,98 +231,138 @@ impl Sample<'_> {
     }
 
     fn people(&mut self) -> Result<()> {
-        // Tom, who has been asking Li Hua things since the exam.
-        self.put(Letter::new("tom-1", ("Li Hua", HOME), TOM.1, "Come to Beijing", 9 * DAY,
-            "Dear Tom,\n\nHow time flies! It has been twelve years since the letter in which I recommended you three ways to learn \
-             Chinese well, and you have used none of them.\n\nCome and practise. The magnolias open in the middle of March, the \
-             sofa folds out, and there is a cat downstairs who does not trust anybody yet.\n\nYours,\nLi Hua"))?;
-        self.put(Letter { re: &["tom-1"], read: true, ..Letter::new("tom-2", TOM, HOME, "Re: Come to Beijing", 4 * DAY,
+        let me = self.me(HOME);
+        // Tom, who has been asking Li Hua things since the exam. He and the
+        // other pen pals write in English whatever the user speaks.
+        self.put(Letter::new("tom-1", me, self.who(TOM), "Come to Beijing", 9 * DAY,
+            "Dear Tom,\n\nHow time flies! It has been twelve years since the letter in which I recommended three ways to learn Chinese \
+             well, and you have used none of them.\n\nCome and practise. The sofa folds out, and there is a cat downstairs who \
+             does not trust anybody yet.\n\nYours,\nLi Hua"))?;
+        self.put(Letter { re: &["tom-1"], read: true, ..Letter::new("tom-2", self.who(TOM), me, "Re: Come to Beijing", 4 * DAY,
             "Dear Li Hua,\n\nYour letter made my week. I read it to my mother, who asked whether you are still “so polite”.\n\nI am \
              looking at flights. Is a week too long for your sofa?\n\nTom") })?;
-        let tom = self.put(Letter { re: &["tom-1", "tom-2"], ..Letter::new("tom-3", TOM, HOME, "Re: Come to Beijing", 12 * MINUTE,
-            "Dear Li Hua,\n\nIt is done: I land on **14 March at 10:25**, Terminal 3, and fly home on the 22nd. Three questions before \
+        let (lands, leaves) = (self.day(79, "%-d %B"), self.day(87, "%-d %B"));
+        self.put(Letter { re: &["tom-1", "tom-2"], ..Letter::new("tom-3", self.who(TOM), me, "Re: Come to Beijing", 12 * MINUTE, &format!(
+            "Dear Li Hua,\n\nIt is done: I land on **{lands} at 10:25**, Terminal 3, and fly home on {leaves}. Three questions before \
              I start packing:\n\n1. Your sofa, or should I take a room near the Drum Tower for a few nights? I snore. My mother says \
              I must tell you.\n2. What do I bring your parents? Last time you said “nothing”, and I have since learned that “nothing” \
              is never the answer.\n3. The Great Wall: which part would *you* go to?\n\nI still have your letter about the Dragon Boat \
-             Festival on my fridge.\n\nYours,\nTom") })?;
+             Festival on my fridge.\n\nYours,\nTom")) })?;
 
         // Work.
-        let friday = self.day(2, "%A");
+        let work = self.me(WORK);
+        let noon = self.day(2, self.say("%-m 月 %-d 日（周*）", "%A, %-d %B"));
         let mei = self.put(Letter {
             pictures: &[("signs", SIGNS)],
-            files: &[("Harbour signs, both options.pdf", SIGNS_PDF)],
-            ..Letter::new("mei-1", MEI, WORK, "Harbour Museum signs: A or B?", 48 * MINUTE, &format!(
-                "<p>Hua,</p><p>Both options are drawn up to scale:</p><p><img src=\"cid:signs\" alt=\"The two signs side by side\"></p>\
-                 <ul><li><b>A</b> keeps the museum’s blue and fits both directions on one board.</li>\
-                 <li><b>B</b> can be read from the ferry. I stood on the pier with a paper one and it works, even in rain.</li></ul>\
-                 <p>I lean towards B. The printer needs our answer by <b>{friday} noon</b>, otherwise we lose the slot until after \
-                 New Year.</p><p>林梅</p>"
-            ))
+            files: if self.zh {
+                &[("海港博物馆指示牌，两个方案.pdf", SIGNS_PDF)]
+            } else {
+                &[("Harbour signs, both options.pdf", SIGNS_PDF)]
+            },
+            ..Letter::new("mei-1", self.who(MEI), work, self.say("博物馆的指示牌，选 A 还是 B？", "Harbour Museum signs: A or B?"), 48 * MINUTE,
+                &if self.zh { format!(
+                    "<p>李华：</p><p>两个方案都按比例画好了：</p><p><img src=\"cid:signs\" alt=\"两块指示牌并排放着\"></p>\
+                     <ul><li><b>A</b> 用博物馆自己的蓝色，一块牌子上放得下两个方向。</li>\
+                     <li><b>B</b> 在渡轮上就能看清。我拿纸样去码头站了一会儿，下雨天也看得见。</li></ul>\
+                     <p>我偏向 B。印刷厂要我们 <b>{noon}中午</b>前定下来，过了就得再等一个月。</p><p>林梅</p>"
+                ) } else { format!(
+                    "<p>Hua,</p><p>Both options are drawn up to scale:</p><p><img src=\"cid:signs\" alt=\"The two signs side by side\"></p>\
+                     <ul><li><b>A</b> keeps the museum’s blue and fits both directions on one board.</li>\
+                     <li><b>B</b> can be read from the ferry. I stood on the pier with a paper one and it works, even in rain.</li></ul>\
+                     <p>I lean towards B. The printer needs our answer by <b>noon on {noon}</b>, otherwise we wait another month for a slot.</p>\
+                     <p>Mei</p>"
+                ) })
         })?;
-        let amara = self.put(Letter::new("amara-1", AMARA, WORK, "Would you speak in Lisbon in May?", 3 * HOUR, &format!(
-            "Dear Hua,\n\nI run *Signs & Places*, a small conference about how people find their way. Tom Whitfield showed me the \
-             hospital you did in Suzhou, the one where nobody asks for directions any more, and I would love you to tell that \
-             story.\n\n- **21 May**, Lisbon, 25 minutes plus questions\n- About 200 people: designers, architects, two very \
-             opinionated bus drivers\n- We pay for travel, three nights and a fee\n\nIf you are interested, I need a title and two \
-             sentences by **{}**.\n\nWarmly,\nAmara Okafor", self.day(15, "%-d %B"))))?;
-        self.put(Letter::new("jonas-1", ("Li Hua", WORK), JONAS.1, "Invoice 118", 6 * DAY,
-            "Dear Jonas,\n\nHere is the invoice for the ferry timetable boards. Thank you for getting them printed so quickly.\n\nLi Hua"))?;
-        let jonas = self.put(Letter { re: &["jonas-1"], ..Letter::new("jonas-2", JONAS, WORK, "Re: Invoice 118", 21 * HOUR,
-            "Hello Hua,\n\nour accounting cannot book it, because two things are missing: our VAT number (DE 118 204 773) and the \
+        let (talk, by) =
+            (self.day(147, self.say("%-m 月 %-d 日", "%-d %B")), self.day(15, self.say("%-m 月 %-d 日", "%-d %B")));
+        self.put(Letter::new("host-1", self.who(HOST), work, self.say("想请你来厦门讲一讲", "Would you speak in Lisbon?"), 3 * HOUR,
+            &if self.zh { format!(
+                "李华，你好：\n\n我在办一个小型的年会，叫“路标与地方”，聊的都是人怎么找路。Tom Whitfield 给我看了你们在苏州做的那家医院，\
+                 就是再也没人问路的那家。很想请你来讲讲它的故事。\n\n- **{talk}**，厦门，讲 25 分钟，再留一点时间提问\n\
+                 - 两百人左右：设计师、建筑师，还有两位很有主见的公交司机\n- 路费、三晚住宿和讲课费都由我们出\n\n\
+                 愿意来的话，请在 **{by}**前给我一个题目和两句介绍。\n\n沈若澜"
+            ) } else { format!(
+                "Dear Hua,\n\nI run *Signs & Places*, a small conference about how people find their way. Tom Whitfield showed me the \
+                 hospital you did in Suzhou, the one where nobody asks for directions any more, and I would love you to tell that \
+                 story.\n\n- **{talk}**, Lisbon, 25 minutes plus questions\n- About 200 people: designers, architects, two very \
+                 opinionated bus drivers\n- We pay for travel, three nights and a fee\n\nIf you are interested, I need a title and two \
+                 sentences by **{by}**.\n\nWarmly,\nAmara Okafor"
+            ) }))?;
+        let invoice = self.say("118 号发票", "Invoice 118");
+        self.put(Letter::new("print-1", work, self.who(PRINTER), invoice, 6 * DAY, self.say(
+            "韩师傅，\n\n渡口时刻牌的发票在这里。谢谢你们印得这么快。\n\n李华",
+            "Dear Jonas,\n\nHere is the invoice for the ferry timetable boards. Thank you for getting them printed so quickly.\n\nLi Hua")))?;
+        self.put(Letter { re: &["print-1"], ..Letter::new("print-2", self.who(PRINTER), work, &format!("Re: {invoice}"), 21 * HOUR, self.say(
+            "小李你好，\n\n会计说这张票入不了账，差两样：抬头要写全称“海迪印刷有限公司”，备注里要有订单号 WD-2291。麻烦补上重新开一张，这周就能一起付掉。\n\n韩立新",
+            "Hello Hua,\n\nour accounting cannot book it, because two things are missing: our VAT number (DE 118 204 774) and the \
              order number (WD-2291). Could you send it once more with both? Then it goes out with this week’s payments.\n\nBest \
-             regards\nJonas Weber") })?;
+             regards\nJonas Weber")) })?;
 
         // A few people talking.
+        let (leslie, peter) = (self.who(LESLIE), self.who(PETER));
         let all_but = |writer| -> Vec<_> {
-            [("Li Hua", HOME), TOM, LESLIE, PETER].into_iter().filter(|one| *one != writer).collect()
+            [me, self.who(TOM), leslie, peter].into_iter().filter(|one| *one != writer).collect()
         };
-        self.put(Letter { to: all_but(LESLIE), read: true, ..Letter::new("club-1", LESLIE, HOME, "Reading group: what next?", 3 * DAY,
+        let (to_leslies, to_peters, to_mine) = (all_but(leslie), all_but(peter), all_but(me));
+        let (first, next) = ("Reading group: what next?", "Re: Reading group: what next?");
+        self.put(Letter { to: to_leslies.clone(), read: true, ..Letter::new("club-1", leslie, me, first, 3 * DAY,
             "We finished *The Pillow Book* and I refuse to go another month without homework. Suggestions?\n\nLeslie") })?;
         self.put(Letter {
             re: &["club-1"],
-            to: all_but(PETER),
+            to: to_peters,
             read: true,
             ..Letter::new(
                 "club-2",
-                PETER,
-                HOME,
-                "Re: Reading group: what next?",
+                peter,
+                me,
+                next,
                 3 * DAY - 2 * HOUR,
                 "Something short, please. I read on the tram and the tram got faster.\n\nPeter",
             )
         })?;
         self.put(Letter {
             re: &["club-1", "club-2"],
-            to: all_but(("Li Hua", HOME)),
+            to: to_mine,
             ..Letter::new(
                 "club-3",
-                ("Li Hua", HOME),
-                HOME,
-                "Re: Reading group: what next?",
+                me,
+                me,
+                next,
                 2 * DAY,
                 "Lu Xun’s short stories? Three pages each, and you will argue about them for a week.\n\nLi Hua",
             )
         })?;
-        self.put(Letter { re: &["club-1", "club-2", "club-3"], to: all_but(LESLIE), ..Letter::new("club-4", LESLIE, HOME,
-            "Re: Reading group: what next?", 26 * HOUR,
-            "Lu Xun it is. First Sunday of January, my kitchen, seven o’clock. Peter brings the dumplings he keeps talking about.\n\n\
-             Leslie") })?;
+        self.put(Letter { re: &["club-1", "club-2", "club-3"], to: to_leslies, ..Letter::new("club-4", leslie, me, next, 26 * HOUR,
+            "Lu Xun it is. A week on Sunday, my kitchen, seven o’clock. Peter brings the dumplings he keeps talking about.\n\nLeslie") })?;
 
         // Home.
-        self.put(Letter { pictures: &[("cat", CAT)], ..Letter::new("cat-1", YANG, HOME, "楼下那只狸花猫", 2 * HOUR,
+        self.put(Letter { pictures: &[("cat", CAT)], ..Letter::new("cat-1", self.who(YANG), me, self.say("楼下那只狸花猫", "The tabby downstairs"),
+            2 * HOUR, self.say(
             "<p>它今天终于肯让我摸了，就一下，然后瞪了我五分钟。</p><p><img src=\"cid:cat\" alt=\"墙头上的狸花猫\"></p>\
-             <p>物业说开春要给院里的猫登记，得有个名字。我投“李华”一票：写信那么客气，瞪人也那么客气。</p><p>周扬</p>") })?;
-        self.put(Letter { read: true, ..Letter::new("aunt-1", AUNT, HOME, "过年几号回来", 25 * HOUR,
-            "你妈说你又没订票。二十八之前回来，帮我贴春联，去年你姨夫把“福”贴正了。\n\n饺子馅我定了：韭菜鸡蛋一半，白菜猪肉一半，别再跟我争。\n\n小姨") })?;
-        self.put(Letter::new("table-1", LESLIE, HOME, "Table manners (urgent)", 5 * HOUR,
+             <p>物业说要给院里的猫登记，得有个名字。我投“李华”一票：写信那么客气，瞪人也那么客气。</p><p>周扬</p>",
+            "<p>It let me stroke it today. Once, and then it glared at me for five minutes.</p><p><img src=\"cid:cat\" alt=\"A tabby cat on a wall\"></p>\
+             <p>The house is making a list of all the cats in the yard, so this one needs a name. I vote for “Li Hua”: as polite as your letters, \
+             and it glares just as politely.</p><p>Yang</p>")) })?;
+        self.put(Letter { read: true, ..Letter::new("aunt-1", self.who(AUNT), me, self.say("你妈生日，你几号回来", "Your mother’s birthday"), 25 * HOUR, self.say(
+            "你妈说你又没订票。她今年六十，你提前两天回来，帮我包饺子。\n\n去年的蛋糕是你姨夫订的，上面写了岁数，你妈到现在还提。今年你来订，别写岁数。\n\n小姨",
+            "Your mother says you have not bought your ticket. She turns sixty, so come two days early and help me with the dumplings.\n\nYour uncle ordered \
+             the cake last year and had her age written on it. She still brings it up. This year you order it, and no numbers.\n\nAuntie")) })?;
+        self.put(Letter::new("table-1", leslie, me, "Table manners (urgent)", 5 * HOUR,
             "Li Hua, help.\n\nI am having dinner at a Chinese friend’s parents’ on Saturday, and I remember that you once wrote me \
              **a whole letter** about this. Something about chopsticks and rice, and who sits down first? I have turned the house \
              upside down and I cannot find it.\n\nDo you still have it?\n\nLeslie"))?;
 
         // Later.
-        let lease = self.put(Letter { read: true, ..Letter::new("lease-1", CHEN, HOME, "302 续租", 5 * DAY,
-            "小李，房子二月底到期，房租不涨，想续的话一月中旬前告诉我就行，合同我带过去。暖气片还漏水吗？漏我顺便带师傅来。\n\n陈师傅") })?;
-        let photos = self.put(Letter { read: true, ..Letter::new("photos-1", PETER, HOME, "The photos from Chengdu", 6 * DAY,
+        let (ends, tell) =
+            (self.day(62, self.say("%-m 月底", "%B")), self.day(20, self.say("%-m 月 %-d 日", "%-d %B")));
+        let lease = self.put(Letter { read: true, ..Letter::new("lease-1", self.who(CHEN), me, self.say("302 续租", "Your lease, flat 302"), 5 * DAY,
+            &if self.zh {
+                format!("小李，房子{ends}到期，房租不涨。想续的话 {tell}前告诉我，合同我带过去。水龙头还漏水吗？还漏的话，我顺便带师傅来。\n\n陈师傅")
+            } else {
+                format!("Your lease ends at the end of {ends}. The rent stays as it is. If you want to go on, tell me by {tell} and I will bring \
+                         the papers. Does the tap still drip? Then I will bring the plumber as well.\n\nMr Chen")
+            }) })?;
+        let photos = self.put(Letter { read: true, ..Letter::new("photos-1", peter, me, "The photos from Chengdu", 6 * DAY,
             "All 214 of them, once my brother gives me the disk back. Remind me if you do not hear from me.\n\nPeter") })?;
         let morning = when::parse(&self.day(11, "%Y-%m-%d 9:00"), self.now, &TimeZone::system())?;
         self.act(&Actor::User, Change::Later { until: Some(morning) }, &[&lease], None)?;
@@ -287,101 +370,195 @@ impl Sample<'_> {
         self.act(&Actor::User, Change::Pin, &[&mei], None)?;
 
         // What an agent made of the morning's mail.
-        let claude = Actor::Agent("claude-code".into());
-        let (zh, by) = (self.zh, self.day(15, if self.zh { "%-m 月 %-d 日" } else { "%-d %B" }));
-        let noon = self.day(2, "%A");
-        let notes = [
-            (
-                &tom,
-                String::from(if zh {
-                    "三个问题，回信草稿写好了，等你看"
-                } else {
-                    "Three questions. A draft answer is waiting for you"
-                }),
-            ),
-            (
-                &mei,
-                if zh {
-                    "要你在后天中午前选 A 或 B，林梅倾向 B".into()
-                } else {
-                    format!("Needs A or B from you by {noon} noon. Mei leans towards B")
-                },
-            ),
-            (
-                &amara,
-                if zh {
-                    format!("{by}前要一个题目和两句话")
-                } else {
-                    format!("Wants a title and two sentences by {by}")
-                },
-            ),
-            (
-                &jonas,
-                String::from(if zh {
-                    "发票少了税号和订单号，改好的回信在等你"
-                } else {
-                    "Two numbers missing on the invoice. The reply is ready"
-                }),
-            ),
-        ];
-        let reason = if zh { "早上过一遍收件箱" } else { "Going through the inbox this morning" };
-        for (thread, note) in notes {
-            self.act(&claude, Change::Note { text: note }, &[thread], Some(reason))?;
-        }
-        Ok(())
+        let note = if self.zh {
+            format!("{noon}中午前要你定 A 还是 B，林梅偏向 B")
+        } else {
+            format!("Decide by noon on {noon}. Mei leans towards B")
+        };
+        let reason = self.say("早上过一遍收件箱", "Going through the inbox this morning").to_owned();
+        self.act(&Actor::Agent("claude-code".into()), Change::Note { text: note }, &[&mei], Some(&reason))
     }
 
     fn machines(&mut self) -> Result<()> {
-        self.put(Letter::new("code-1", ("Parcel Post", "noreply@parcelpost.example"), HOME, "Your sign-in code", 2 * MINUTE,
+        let me = self.me(HOME);
+        let parcels = self.say("小蜂快递", "Parcel Post");
+        self.put(Letter::new("code-1", (parcels, "noreply@parcelpost.example"), me, self.say("你的登录验证码", "Your sign-in code"), 2 * MINUTE, self.say(
+            "有人正在登录小蜂快递，应该就是你。\n\n验证码是\n\n**482 913**\n\n十分钟内有效。我们不会向你索要验证码。",
             "Someone, most likely you, is signing in to Parcel Post.\n\nYour verification code is\n\n**482 913**\n\nIt works for ten minutes. \
-             We will never ask you for it."))?;
-        self.put(Letter { list: Some("out@parcelpost.example"), ..Letter::new("parcel-1", ("Parcel Post", "delivery@parcelpost.example"), HOME,
-            "Out for delivery today", 90 * MINUTE,
+             We will never ask you for it.")))?;
+        self.put(Letter { list: Some("out@parcelpost.example"), ..Letter::new("parcel-1", (parcels, "delivery@parcelpost.example"), me,
+            self.say("你的包裹今天送到", "Out for delivery today"), 90 * MINUTE, self.say(
+            "**海迪印刷**寄来的包裹已经装车，14:00 到 17:00 之间送到。\n\n家里没人的话，会放在楼下面包店。",
             "A parcel from **Weber Druck** is on the van and should reach you between 14:00 and 17:00.\n\nNobody home? It goes to the \
-             bakery downstairs.") })?;
-        let travel = self.day(9, "%A, %-d %B");
-        self.put(Letter::new("train-1", ("Rail Tickets", "booking@railtickets.example"), HOME, "Booked: Beijing South to Hangzhou East", 4 * HOUR, &format!(
-            "<table width=\"100%\" bgcolor=\"#f4f1ec\" cellpadding=\"0\" cellspacing=\"0\"><tr><td align=\"center\" style=\"padding:28px 12px\">\
-             <table width=\"520\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:#ffffff;border-radius:10px;font-family:-apple-system,Helvetica,Arial,sans-serif;color:#23211d\">\
-             <tr><td style=\"padding:26px 32px 6px;font-size:13px;color:#8a8478\">Booking RT-4471-K</td></tr>\
-             <tr><td style=\"padding:0 32px 18px;font-size:22px;font-weight:600\">{travel}</td></tr>\
-             <tr><td style=\"padding:0 32px\"><table width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"border-top:1px solid #ece8e1;border-bottom:1px solid #ece8e1\"><tr>\
-             <td style=\"padding:20px 0\"><div style=\"font-size:28px;font-weight:600\">09:00</div><div style=\"color:#6b665d\">Beijing South</div></td>\
-             <td align=\"center\" style=\"color:#a39d92;font-size:13px\">G35<br>4 h 28 min</td>\
-             <td align=\"right\" style=\"padding:20px 0\"><div style=\"font-size:28px;font-weight:600\">13:28</div><div style=\"color:#6b665d\">Hangzhou East</div></td></tr></table></td></tr>\
-             <tr><td style=\"padding:18px 32px 28px;line-height:1.6;color:#6b665d\">Carriage 6, seat 12F, by the window.<br>Bring the ID you booked with. The gate closes two minutes before departure.</td></tr>\
-             </table></td></tr></table>")))?;
-        self.put(Letter { list: Some("out@forge.example"), ..Letter::new("forge-1", ("Nils Berg", "notifications@forge.example"), SIDE,
+             bakery downstairs.")) })?;
+        let lang = self.say("zh-CN", "en");
+        let rail = self.say("铁路订票", "Rail Tickets");
+        let ticket = format!(
+            include_str!("../sample/ticket.html"),
+            lang = lang,
+            name = rail,
+            booking = self.say("订单 RT-4471-K", "Booking RT-4471-K"),
+            picture = self.say("一列火车从湖上的桥开过", "A train on a bridge over a lake"),
+            title = self.say("去杭州的票订好了", "You are going to Hangzhou"),
+            day = self.day(9, self.say("%-m 月 %-d 日（周*）", "%A, %-d %B")),
+            from = self.say("北京南", "Beijing South"),
+            to = self.say("杭州东", "Hangzhou East"),
+            length = self.say("4 小时 28 分", "4 h 28 min"),
+            passenger = self.say("乘客", "Passenger"),
+            me = me.0,
+            carriage = self.say("车厢", "Carriage"),
+            seat = self.say("座位", "Seat"),
+            place = self.say("12F，靠窗", "12F, by the window"),
+            note = self.say(
+                "带好订票时用的身份证。<br>开车前两分钟停止检票。",
+                "Bring the ID you booked with.<br>The gate closes two minutes before departure.",
+            ),
+            change = self.say("改签或退票", "Change or cancel"),
+        );
+        self.put(Letter {
+            pictures: &[("train", TRAIN)],
+            ..Letter::new(
+                "train-1",
+                (rail, "booking@railtickets.example"),
+                me,
+                self.say("订票成功：北京南到杭州东", "Booked: Beijing South to Hangzhou East"),
+                4 * HOUR,
+                &ticket,
+            )
+        })?;
+        let forge = self.me(SIDE);
+        self.put(Letter { list: Some("out@forge.example"), ..Letter::new("forge-1", ("Nils Berg", "notifications@forge.example"), forge,
             "[paperboat] Fix the crash when a list is empty (#214)", 6 * HOUR,
             "Nils Berg wants to merge 2 commits into `main`.\n\nFixes #209. The row height was read before there was a row. I added a test \
              that fails without the change.\n\n[View it on Forge](https://forge.example/paperboat/pull/214)") })?;
-        self.put(Letter { list: Some("out@forge.example"), ..Letter::new("forge-2", ("Forge", "notifications@forge.example"), SIDE,
+        self.put(Letter { list: Some("out@forge.example"), ..Letter::new("forge-2", ("Forge", "notifications@forge.example"), forge,
             "[paperboat] All checks passed on main", 7 * HOUR,
             "`test`, `lint` and `package` passed in 3 min 12 s.\n\n[See the run](https://forge.example/paperboat/runs/881)") })?;
-        self.put(Letter { list: Some("out@sundaymargin.example"), pictures: &[("letters", LETTERS)], ..Letter::new("margin-1",
-            ("The Sunday Margin", "ada@sundaymargin.example"), HOME, "Nobody writes letters any more (they do)", 9 * HOUR,
-            "<table width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:#fbf8f2\"><tr><td align=\"center\" style=\"padding:32px 16px\">\
-             <table width=\"560\" cellpadding=\"0\" cellspacing=\"0\"><tr><td>\
-             <p style=\"font:600 13px/1.4 -apple-system,sans-serif;color:#b5552f;margin:0 0 10px\">The Sunday Margin, no. 86</p>\
-             <h1 style=\"font:500 34px/1.2 Georgia,'New York',serif;color:#23211d;margin:0 0 20px\">Nobody writes letters any more (they do)</h1>\
-             <img src=\"cid:letters\" width=\"560\" alt=\"Two envelopes over green hills\" style=\"border-radius:8px;display:block\">\
-             <p style=\"font:18px/1.65 Georgia,'New York',serif;color:#3a362f;margin:24px 0 16px\">The post office in my street closed in the spring. \
-             In the autumn a red box appeared on the wall where it had been, put up by the woman who runs the shoe repair next door. She empties it \
-             herself at five. “People kept coming with envelopes,” she told me, “and they looked so lost.”</p>\
-             <p style=\"font:18px/1.65 Georgia,'New York',serif;color:#3a362f;margin:0 0 16px\">I counted this week: eleven letters, two postcards and, \
-             for reasons nobody can explain, a single glove. What makes a letter a letter is that somebody sat down for it. You can feel it in the \
-             second sentence, where they stop saying hello and start telling you something.</p>\
-             <p style=\"font:18px/1.65 Georgia,'New York',serif;color:#3a362f;margin:0\">So here is this week’s homework. Write to one person who \
-             does not expect it. Do not say you hope they are well. Tell them about the glove.</p>\
-             <p style=\"font:14px/1.6 -apple-system,sans-serif;color:#8a8478;margin:32px 0 0\">You get this because you signed up at a reading in 2024. \
-             <a href=\"https://sundaymargin.example/unsubscribe\" style=\"color:#8a8478\">Unsubscribe</a></p>\
-             </td></tr></table></td></tr></table>") })?;
-        self.put(Letter::new("bakery-1", ("Corner Bakery", "receipts@cornerbakery.example"), HOME, "Your receipt: ¥64.00", 23 * HOUR,
-            "<p>Thank you, Li Hua.</p><table border=\"1\"><tr><th>Item</th><th>Price</th></tr><tr><td>2 sesame flatbread</td><td>¥24.00</td></tr>\
-             <tr><td>1 walnut loaf</td><td>¥40.00</td></tr><tr><td>Total</td><td>¥64.00</td></tr></table><p>Paid by card ending in 0417.</p>"))?;
-        self.put(Letter::new("bank-1", ("Harbour Bank", "statements-noreply@harbourbank.example"), HOME, "Your December statement is ready", 28 * HOUR,
-            "Your statement for December is in the app under Documents.\n\nWe do not attach it, because mail can be read on the way."))?;
-        self.put(Letter { list: Some("out@smalltools.example"), ..Letter::new("tools-1", ("Small Tools", "weekly@smalltools.example"), SIDE,
+        let margin = self.say("周日边栏", "The Sunday Margin");
+        let title = self.say("没人写信了（其实有）", "Nobody writes letters any more (they do)");
+        let newsletter = format!(
+            include_str!("../sample/newsletter.html"),
+            lang = lang,
+            name = margin,
+            number = self.say("第 86 期", "No. 86"),
+            picture = self.say("绿色山丘上的两个信封", "Two envelopes over green hills"),
+            title = title,
+            first = self.say(
+                "我家那条街的邮局春天关了门。到了秋天，墙上原来的位置多了一个红箱子，是隔壁修鞋的阿姨装的，每天五点她自己来开。她说：“老有人拿着信封过来，站在那儿，怪可怜的。”",
+                "The post office in my street closed in the spring. In the autumn a red box appeared on the wall where it had been, put up \
+                 by the woman who runs the shoe repair next door. She empties it herself at five. “People kept coming with envelopes,” she \
+                 told me, “and they looked so lost.”",
+            ),
+            letters = self.say("封信", "letters"),
+            postcards = self.say("张明信片", "postcards"),
+            glove = self.say("只手套", "glove"),
+            second = self.say(
+                "这周我数了数：十一封信，两张明信片，还有一只手套，谁也说不清是怎么回事。信之所以是信，是因为有人专门为它坐了下来。读到第二句你就感觉得到：客套话说完了，他开始跟你说事了。",
+                "I counted this week: eleven letters, two postcards and, for reasons nobody can explain, a single glove. What makes a letter \
+                 a letter is that somebody sat down for it. You can feel it in the second sentence, where they stop saying hello and start \
+                 telling you something.",
+            ),
+            homework = self.say("这周的作业", "This week’s homework"),
+            third = self.say(
+                "给一个想不到会收到信的人写一封。别写“祝一切都好”，跟他说说那只手套。",
+                "Write to one person who does not expect it. Do not say you hope they are well. Tell them about the glove.",
+            ),
+            why = self.say(
+                "你在 2024 年的一场读书会上订了这份周刊。",
+                "You get this because you signed up at a reading in 2024.",
+            ),
+            leave = self.say("退订", "Unsubscribe"),
+        );
+        self.put(Letter {
+            list: Some("out@sundaymargin.example"),
+            pictures: &[("letters", LETTERS)],
+            ..Letter::new("margin-1", (margin, "ada@sundaymargin.example"), me, title, 9 * HOUR, &newsletter)
+        })?;
+        let bakery = self.say("街角面包店", "Corner Bakery");
+        let receipt = format!(
+            include_str!("../sample/receipt.html"),
+            lang = lang,
+            name = bakery,
+            number = self.say("小票 0386 号", "Receipt 0386"),
+            picture = self.say("遮阳篷下的面包", "Bread under an awning"),
+            flatbreads = self.say("芝麻烧饼 2 个", "2 sesame flatbreads"),
+            loaf = self.say("核桃面包 1 个", "1 walnut loaf"),
+            total = self.say("合计", "Total"),
+            card = self.say("用尾号 0417 的银行卡支付", "Paid by card ending in 0417"),
+            thanks = self.say(
+                "李华，谢谢惠顾。<br>早上七点开门，卖完为止。",
+                "Thank you, Li Hua.<br>We open at seven and close when the bread is gone.",
+            ),
+        );
+        self.put(Letter {
+            pictures: &[("bread", BREAD)],
+            ..Letter::new(
+                "bakery-1",
+                (bakery, "receipts@cornerbakery.example"),
+                me,
+                self.say("你的小票：¥64.00", "Your receipt: ¥64.00"),
+                23 * HOUR,
+                &receipt,
+            )
+        })?;
+        let shop = self.say("纸墨铺子", "Paper & Ink");
+        let advert = format!(
+            include_str!("../sample/advert.html"),
+            lang = lang,
+            name = self.say(shop, "Paper &amp; Ink"),
+            picture = self.say("冬夜的书桌，猫在台灯下睡着了", "A writing table on a winter night, with a cat asleep under the lamp"),
+            title = self.say("夜长了，正好写信", "Paper for long evenings"),
+            text = self.say(
+                "冬天的信纸到了：厚一点，糙一点，手还没挪过去，墨就干了。左撇子也放心写。",
+                "The winter sheets are thicker and a little rough, and the ink is dry before your hand gets there. Even the left one.",
+            ),
+            button = self.say("看看冬天的信纸", "See the winter paper"),
+            sheets = self.say("信纸，50 张", "Letter paper, 50 sheets"),
+            envelopes = self.say("衬花信封，20 个", "Lined envelopes, 20"),
+            ink = self.say("夜蓝墨水，30 毫升", "Night blue ink, 30 ml"),
+            gift = self.say("周日之前下单，送一支红色火漆。", "Every order until Sunday comes with a stick of red sealing wax."),
+            shop = self.say(
+                "灯笼巷 5 号，十点到六点，周一休息",
+                "5 Lantern Lane, open from ten to six, closed on Mondays",
+            ),
+            leave = self.say("退订", "Unsubscribe"),
+        );
+        let goods = [("desk", DESK), ("sheets", SHEETS), ("envelopes", ENVELOPES), ("ink", INK)];
+        self.put(Letter {
+            list: Some("out@paperandink.example"),
+            pictures: &goods,
+            ..Letter::new(
+                "paper-1",
+                (shop, "hello@paperandink.example"),
+                me,
+                self.say("冬天的信纸到了", "The winter paper is here"),
+                26 * HOUR,
+                &advert,
+            )
+        })?;
+        let month = self.day(-30, self.say("%-m 月", "%B"));
+        let (statement, where_to) = if self.zh {
+            (
+                format!("{month}账单出来了"),
+                format!("{month}的账单在 App 的“文件”里。\n\n我们不会把它附在邮件里，因为邮件在路上可能被别人看到。"),
+            )
+        } else {
+            (
+                format!("Your {month} statement is ready"),
+                format!(
+                    "Your statement for {month} is in the app under Documents.\n\nWe do not attach it, because mail can be read on the way."
+                ),
+            )
+        };
+        self.put(Letter::new(
+            "bank-1",
+            (self.say("海港银行", "Harbour Bank"), "statements-noreply@harbourbank.example"),
+            me,
+            &statement,
+            28 * HOUR,
+            &where_to,
+        ))?;
+        self.put(Letter { list: Some("out@smalltools.example"), ..Letter::new("tools-1", ("Small Tools", "weekly@smalltools.example"), forge,
             "Small Tools 112: programs that do one thing", 2 * DAY,
             "- **tally** counts things in a text file and stops there\n- **fold** folds long lines, properly this time\n- **moss** turns a folder \
              of notes into a site, slowly and on purpose\n\nTwo of the three were written by one person in one weekend. That is the whole newsletter.") })?;
@@ -389,22 +566,28 @@ impl Sample<'_> {
     }
 
     fn strangers(&mut self) -> Result<()> {
-        self.put(Letter { stranger: true, ..Letter::new("yuki-1", ("Yuki Tanaka", "yuki@tanaka.example"), HOME, "Are you the Li Hua?", 70 * MINUTE,
+        self.put(Letter { stranger: true, ..Letter::new("yuki-1", ("Yuki Tanaka", "yuki@tanaka.example"), self.me(HOME), "Are you the Li Hua?", 70 * MINUTE,
             "Hello,\n\nI teach English in Osaka. My students are convinced that the Li Hua in their textbook is a real person who never gets \
              an answer, and they would like to write one.\n\nIf you are that Li Hua, may I send you twenty-six letters?\n\nYuki Tanaka") })?;
-        self.put(Letter { stranger: true, ..Letter::new("rex-1", ("Rex Calloway", "rex@pipelinepros.example"), WORK, "Quick question, Hua", 5 * HOUR,
+        self.put(Letter { stranger: true, ..Letter::new("rex-1", (self.say("乔远", "Rex Calloway"), "rex@pipelinepros.example"), self.me(WORK),
+            self.say("李华老师，耽误您一分钟", "Quick question, Hua"), 5 * HOUR, self.say(
+            "李华老师您好！\n\n关注贵司很久了，在导视这个赛道做得特别棒！我们专门帮设计公司拿客户，每个月保底 30 个精准线索。\n\n\
+             周二方便占用您 15 分钟吗？\n\n乔远\n客源加速器",
             "Hi Hua,\n\nLoved what Northlane is doing in the signage space! We help studios like yours book 30+ qualified meetings a month.\n\n\
-             Worth a quick 15 minutes on Tuesday?\n\nRex\nPipeline Pros") })?;
+             Worth a quick 15 minutes on Tuesday?\n\nRex\nPipeline Pros")) })?;
         self.put(Letter {
             stranger: true,
             list: Some("out@dailygrowth.example"),
             ..Letter::new(
                 "growth-1",
-                ("Daily Growth", "team@dailygrowth.example"),
-                SIDE,
-                "You’re in! Your first 10 growth hacks",
+                (self.say("每日增长", "Daily Growth"), "team@dailygrowth.example"),
+                self.me(SIDE),
+                self.say("欢迎加入！先送你 10 条增长秘籍", "You’re in! Your first 10 growth hacks"),
                 8 * HOUR,
-                "Welcome aboard! Every day at 6 a.m. we will send you one growth hack that nobody asked for.",
+                self.say(
+                    "欢迎！以后每天早上六点，我们会送你一条谁也没要过的增长秘籍。",
+                    "Welcome aboard! Every day at 6 a.m. we will send you one growth hack that nobody asked for.",
+                ),
             )
         })?;
         Ok(())
@@ -412,212 +595,119 @@ impl Sample<'_> {
 
     /// Everything that is finished, so there is something to look back at.
     fn done(&mut self) -> Result<()> {
-        // Its id, who wrote it, the account, the subject, how many days ago, and the text.
-        type Old<'a> = (&'a str, (&'a str, &'a str), &'a str, &'a str, i64, &'a str);
+        // Its id, who wrote it, the account, how many days ago, the subject and the text.
+        type Old<'a> = (&'a str, Name<'a>, &'static str, i64, &'a str, &'a str);
         let old: &[Old] = &[
-            (
-                "old-mei-1",
-                MEI,
-                WORK,
-                "Ferry timetable boards are up",
-                7,
-                "They went up this morning. An old man read the whole board, nodded and caught his ferry. I think that is the best review we have ever had.",
-            ),
-            (
-                "old-amy-1",
-                ("Amy Clarke", "amy@clarke.example"),
-                HOME,
-                "Thank you for the tea",
-                8,
-                "It arrived in one piece and the whole office smells of it. My turn next.",
-            ),
-            (
-                "old-print-1",
-                JONAS,
-                WORK,
-                "Proofs for the timetable boards",
-                10,
-                "Proofs attached to the parcel. Please check the blue on board 4 in daylight.\n\nJonas",
-            ),
-            (
-                "old-gym-1",
-                ("Lakeside Pool", "booking@lakesidepool.example"),
-                HOME,
-                "Your lane is booked: Tuesday 7:00",
-                11,
-                "Lane 3, Tuesday, 7:00 to 7:45.",
-            ),
-            ("old-yang-1", YANG, HOME, "周六羽毛球", 12, "还是老地方，下午三点。这次你带球，上次那筒是我买的。"),
-            (
-                "old-forge-1",
-                ("Forge", "notifications@forge.example"),
-                SIDE,
-                "[paperboat] Release 2.4.0 is out",
-                13,
-                "Published by you. 14 downloads in the first hour.",
-            ),
-            (
-                "old-lib-1",
-                ("City Library", "noreply@citylibrary.example"),
-                HOME,
-                "Two books are due back on Friday",
-                14,
-                "*The Pillow Book* and *A Field Guide to Roofs*. You can renew each of them once.",
-            ),
-            ("old-aunt-1", AUNT, HOME, "给你寄了点东西", 15, "两瓶辣椒酱，一包核桃。辣椒酱放冰箱，核桃别放冰箱。"),
-            (
-                "old-peter-1",
-                PETER,
-                HOME,
-                "Tram number 11",
-                17,
-                "They have painted it yellow. I thought you should know before you read it in the news.",
-            ),
-            (
-                "old-hotel-1",
-                ("Hotel Miramar", "reservations@hotelmiramar.example"),
-                WORK,
-                "Your stay in Porto",
-                19,
-                "Two nights, breakfast included. The front door closes at midnight, but the back door does not.",
-            ),
-            (
-                "old-tom-1",
-                TOM,
-                HOME,
-                "The Tang poem",
-                21,
-                "I learned it by heart, as you recommended. My neighbour thought I was on the phone.",
-            ),
-            (
-                "old-mei-2",
-                MEI,
-                WORK,
-                "Notes from the museum visit",
-                22,
-                "Three things we did not know:\n\n1. The main entrance is not the one people use.\n2. Everybody asks the man at the cloakroom.\n3. He is retiring in spring.",
-            ),
-            (
-                "old-shop-1",
-                ("Paper & Ink", "orders@paperandink.example"),
-                HOME,
-                "Order 5512 is on its way",
-                24,
-                "One box of envelopes, cream, 100 pieces.",
-            ),
-            (
-                "old-leslie-1",
-                LESLIE,
-                HOME,
-                "Your recipe for tomato and egg",
-                26,
-                "It worked. It worked so well that my flatmate now introduces it as hers.",
-            ),
-            (
-                "old-rail-1",
-                ("Rail Tickets", "booking@railtickets.example"),
-                WORK,
-                "Booked: Hangzhou East to Suzhou",
-                27,
-                "G7520, carriage 3, seat 4A.",
-            ),
-            (
-                "old-amy-2",
-                ("Amy Clarke", "amy@clarke.example"),
-                HOME,
-                "A question about chopsticks",
-                30,
-                "My son wants to know whether left-handed people sit at the corner of the table on purpose.",
-            ),
-            (
-                "old-tools-1",
-                ("Small Tools", "weekly@smalltools.example"),
-                SIDE,
-                "Small Tools 109: clocks",
-                33,
-                "Four clocks for the terminal, one of them wrong on purpose.",
-            ),
-            ("old-landlord", CHEN, HOME, "水表", 36, "明天上午有人来抄水表，家里没人的话把数字拍给我。"),
-            ("old-yang-2", YANG, HOME, "那家面馆关了", 41, "门口贴了张纸：“回老家了，谢谢各位。”下次得换地方了。"),
-            (
-                "old-peter-2",
-                PETER,
-                HOME,
-                "Happy birthday from the tram",
-                48,
-                "The whole carriage signed a card. I will bring it when I come.",
-            ),
+            ("old-mei-1", self.who(MEI), WORK, 7, self.say("渡口的时刻牌装好了", "Ferry timetable boards are up"), self.say(
+                "今天早上装上去的。一位大爷把整块牌子看完，点点头，赶上了船。我觉得这是我们收到过的最好的评价。",
+                "They went up this morning. An old man read the whole board, nodded and caught his ferry. I think that is the best review we have ever had.")),
+            ("old-amy-1", self.who(AMY), HOME, 8, "Thank you for the tea",
+                "It arrived in one piece and the whole office smells of it. My turn next."),
+            ("old-print-1", self.who(PRINTER), WORK, 10, self.say("时刻牌的样张", "Proofs for the timetable boards"), self.say(
+                "样张跟包裹一起寄出去了。4 号牌的蓝色请拿到太阳底下看一眼。\n\n韩立新",
+                "The proofs are in the parcel. Please check the blue on board 4 in daylight.\n\nJonas")),
+            ("old-gym-1", (self.say("湖畔游泳馆", "Lakeside Pool"), "booking@lakesidepool.example"), HOME, 11,
+                self.say("泳道订好了：周二 7:00", "Your lane is booked: Tuesday 7:00"), self.say("3 号泳道，周二 7:00 到 7:45。", "Lane 3, Tuesday, 7:00 to 7:45.")),
+            ("old-yang-1", self.who(YANG), HOME, 12, self.say("周六羽毛球", "Badminton on Saturday"), self.say(
+                "还是老地方，下午三点。这次你带球，上次那筒是我买的。",
+                "Same place, three o’clock. You bring the shuttlecocks this time, the last tube was mine.")),
+            ("old-forge-1", ("Forge", "notifications@forge.example"), SIDE, 13, "[paperboat] Release 2.4.0 is out",
+                "Published by you. 14 downloads in the first hour."),
+            ("old-lib-1", (self.say("市图书馆", "City Library"), "noreply@citylibrary.example"), HOME, 14,
+                self.say("两本书周五到期", "Two books are due back on Friday"), self.say(
+                "《枕草子》和《屋顶图鉴》。每本可以续借一次。",
+                "*The Pillow Book* and *A Field Guide to Roofs*. You can renew each of them once.")),
+            ("old-aunt-1", self.who(AUNT), HOME, 15, self.say("给你寄了点东西", "A parcel from home"), self.say(
+                "两瓶辣椒酱，一包核桃。辣椒酱放冰箱，核桃别放冰箱。",
+                "Two jars of chilli sauce and a bag of walnuts. The sauce goes in the fridge, the walnuts do not.")),
+            ("old-peter-1", self.who(PETER), HOME, 17, "Tram number 11",
+                "They have painted it yellow. I thought you should know before you read it in the news."),
+            ("old-hotel-1", (self.say("海景酒店", "Hotel Miramar"), "reservations@hotelmiramar.example"), WORK, 19,
+                self.say("青岛两晚，订好了", "Your stay in Porto"), self.say(
+                "住两晚，含早餐。正门十二点关，后门不关。",
+                "Two nights, breakfast included. The front door closes at midnight, but the back door does not.")),
+            ("old-tom-1", self.who(TOM), HOME, 21, "The Tang poem",
+                "I learned it by heart, as you recommended. My neighbour thought I was on the phone."),
+            ("old-mei-2", self.who(MEI), WORK, 22, self.say("去博物馆看场地的记录", "Notes from the museum visit"), self.say(
+                "三件我们原来不知道的事：\n\n1. 大家走的不是正门。\n2. 所有人都去问存包处的大叔。\n3. 大叔明年退休。",
+                "Three things we did not know:\n\n1. The main entrance is not the one people use.\n2. Everybody asks the man at the cloakroom.\n3. He is retiring next year.")),
+            ("old-shop-1", (self.say("纸墨铺子", "Paper & Ink"), "orders@paperandink.example"), HOME, 24,
+                self.say("5512 号订单已发货", "Order 5512 is on its way"), self.say("信封一盒，米白色，100 个。", "One box of envelopes, cream, 100 pieces.")),
+            ("old-leslie-1", self.who(LESLIE), HOME, 26, "Your recipe for tomato and egg",
+                "It worked. It worked so well that my flatmate now introduces it as hers."),
+            ("old-rail-1", (self.say("铁路订票", "Rail Tickets"), "booking@railtickets.example"), WORK, 27,
+                self.say("订票成功：杭州东到苏州", "Booked: Hangzhou East to Suzhou"), self.say("G7520，3 车 4A 号。", "G7520, carriage 3, seat 4A.")),
+            ("old-amy-2", self.who(AMY), HOME, 30, "A question about chopsticks",
+                "My son wants to know whether left-handed people sit at the corner of the table on purpose."),
+            ("old-tools-1", ("Small Tools", "weekly@smalltools.example"), SIDE, 33, "Small Tools 109: clocks",
+                "Four clocks for the terminal, one of them wrong on purpose."),
+            ("old-chen-1", self.who(CHEN), HOME, 36, self.say("水表", "The water meter"), self.say(
+                "明天上午有人来抄水表，家里没人的话把数字拍给我。",
+                "Someone comes to read the meter tomorrow morning. If nobody is in, send me a photo of the number.")),
+            ("old-yang-2", self.who(YANG), HOME, 41, self.say("那家面馆关了", "The noodle place has closed"), self.say(
+                "门口贴了张纸：“回老家了，谢谢各位。”下次得换地方了。",
+                "There was a note on the door: “Gone home. Thank you, everybody.” We need a new place.")),
+            ("old-peter-2", self.who(PETER), HOME, 48, "Happy birthday from the tram",
+                "The whole carriage signed a card. I will bring it when I come."),
         ];
-        for (id, from, to, subject, days, body) in old {
-            // Not all at the same time of day.
-            let ago = days * DAY + (days * 7919 % 600) * MINUTE;
-            self.put(Letter { read: true, done: true, ..Letter::new(id, *from, to, subject, ago, body) })?;
+        for (id, from, to, days, subject, body) in old {
+            // Not all at the same hour of the day.
+            let ago = days * DAY + (days * 7 % 11) * HOUR + (days * 13 % 60) * MINUTE;
+            let letter = Letter::new(id, *from, self.me(to), subject, ago, body);
+            self.put(Letter { read: true, done: true, ..letter })?;
         }
         Ok(())
     }
 
-    /// What two agents did today, and what they are waiting for.
+    /// What agents did, and what they are waiting for.
     fn agents(&mut self) -> Result<()> {
-        let zh = self.zh;
         for name in ["claude-code", "codex"] {
             self.store.order::<()>(&Actor::Agent(name.into()), Command::Meet)?;
         }
         self.store.order::<()>(&Actor::User, Command::AgentLevel { name: "codex".into(), level: Level::Draft })?;
 
-        let claude = Actor::Agent("claude-code".into());
-        let codex = Actor::Agent("codex".into());
-        let mut tidied = vec![];
-        for (i, (name, address, subject, body)) in [
+        let (claude, codex) = (Actor::Agent("claude-code".into()), Actor::Agent("codex".into()));
+        let over = [
             (
-                "Parcel Post",
-                "delivery@parcelpost.example",
-                "Delivered: your parcel from Paper & Ink",
-                "Left with the bakery downstairs at 15:42.",
+                (self.say("小蜂快递", "Parcel Post"), "delivery@parcelpost.example"),
+                HOME,
+                self.say("已签收：纸墨铺子寄来的包裹", "Delivered: your parcel from Paper & Ink"),
+                self.say("15:42 放在了楼下面包店。", "Left with the bakery downstairs at 15:42."),
             ),
             (
-                "Harbour Bank",
-                "statements-noreply@harbourbank.example",
-                "Card payment: ¥64.00",
-                "Corner Bakery, card ending in 0417.",
+                (self.say("海港银行", "Harbour Bank"), "statements-noreply@harbourbank.example"),
+                HOME,
+                self.say("银行卡支付 ¥64.00", "Card payment: ¥64.00"),
+                self.say("街角面包店，尾号 0417 的银行卡。", "Corner Bakery, card ending in 0417."),
             ),
             (
-                "Forge",
-                "notifications@forge.example",
+                ("Forge", "notifications@forge.example"),
+                SIDE,
                 "[paperboat] All checks passed on fix-empty-list",
                 "`test`, `lint` and `package` passed in 3 min 5 s.",
             ),
             (
-                "Lakeside Pool",
-                "booking@lakesidepool.example",
-                "Your lane is booked: Tuesday 7:00",
-                "Lane 5, Tuesday, 7:00 to 7:45.",
+                (self.say("湖畔游泳馆", "Lakeside Pool"), "booking@lakesidepool.example"),
+                HOME,
+                self.say("收据：5 号泳道", "Receipt: lane 5"),
+                self.say("7:00 到 7:45，已从次卡里扣掉一次。", "7:00 to 7:45, one swim taken off your card."),
             ),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let to = if address.ends_with("forge.example") { SIDE } else { HOME };
-            tidied.push(self.put(Letter::new(
-                &format!("tidy-{i}"),
-                (name, address),
-                to,
-                subject,
-                (30 + 7 * i as i64) * HOUR,
-                body,
-            ))?);
+        ];
+        let mut tidied = vec![];
+        for (i, (from, to, subject, body)) in over.into_iter().enumerate() {
+            let ago = (30 + 7 * i as i64) * HOUR;
+            tidied.push(self.put(Letter::new(&format!("tidy-{i}"), from, self.me(to), subject, ago, body))?);
         }
         let ids: Vec<&str> = tidied.iter().map(String::as_str).collect();
-        self.act(
-            &claude,
-            Change::Done,
-            &ids,
-            Some(if zh {
-                "已送达、已付款、已通过的通知"
-            } else {
-                "Notices about things that are already over"
-            }),
-        )?;
+        let why = self.say("已送达、已付款、已通过的通知", "All about things that are already over").to_owned();
+        self.act(&claude, Change::Done, &ids, Some(&why))?;
 
+        let why = self
+            .say(
+                "沙发是你信里答应过的，去金山岭是我的建议",
+                "You offered him the sofa yourself. Jinshanling is my suggestion",
+            )
+            .to_owned();
         self.answer(
             &claude,
             "tom-3",
@@ -625,31 +715,33 @@ impl Sample<'_> {
              anything from your mother’s kitchen is better. Say it is from her.\n\nFor the Wall I would go to Jinshanling, on a weekday, \
              early. It is two hours away and worth every minute.\n\nI will be at Terminal 3, holding a sign with your name spelled \
              correctly this time.\n\nYours,\nLi Hua",
-            if zh { "你让我把能答的都先答好" } else { "You asked me to answer what I can" },
+            &why,
         )?;
-        self.answer(
-            &codex,
-            "jonas-2",
-            "Dear Jonas,\n\nHere it is again with both numbers on it: VAT DE 118 204 773 and order WD-2291. Sorry for the extra round.\n\nLi Hua",
-            if zh { "赶得上他们这周的付款" } else { "In time for this week’s payments" },
-        )?;
-        if zh {
+        if self.zh {
+            let day = self.day(9, "%-m 月 %-d 日");
+            let body = format!(
+                "小姨：\n\n票订好了，{day}早上九点的车，下午一点半到。\n\n蛋糕我来订，保证不写岁数。饺子馅照旧，韭菜鸡蛋和白菜猪肉各一半，行吗？\n\n华"
+            );
+            self.answer(&claude, "aunt-1", &body, "日期和时间来自今天的订票确认信，饺子馅是我猜的")?;
+        } else {
             self.answer(
-                &claude,
-                "aunt-1",
-                "小姨，\n\n票订好了，早上九点的车，下午一点半到。春联我来贴，福字也给我留着。\n\n年糕要多做一点，去年没吃够。\n\n华",
-                "车次时间来自订票确认信",
+                &codex,
+                "print-2",
+                "Dear Jonas,\n\nSorry, I left both out. Your VAT number is DE 118 204 774 and the order is WD-2291, and you will have \
+                 the invoice with both on it today.\n\nLi Hua",
+                "Both numbers are from his letter",
             )?;
         }
 
         // The user was halfway through a letter of their own.
         let account = self.store.account(HOME)?.id;
+        let (name, address) = self.who(AMY);
         let write = Write {
             account_id: account,
             kind: DraftKind::New,
             message_id: None,
             from: HOME.into(),
-            to: vec![Person::new("Amy Clarke", "amy@clarke.example")],
+            to: vec![Person::new(name, address)],
             cc: vec![],
             bcc: vec![],
             subject: "Left-handed at the table".into(),
@@ -666,7 +758,7 @@ impl Sample<'_> {
             "UPDATE activity SET at = ?1 - ?2 * (3 + (SELECT max(row) FROM activity) - row)",
             [self.now, MINUTE],
         )?;
-        db.execute("UPDATE activity SET at = at - ?1 WHERE verb IN ('note', 'done')", [2 * HOUR])?;
+        db.execute("UPDATE activity SET at = at - ?1 WHERE verb = 'done'", [2 * HOUR])?;
         Ok(())
     }
 
@@ -694,7 +786,7 @@ mod tests {
     use super::*;
     use crate::{
         Kind,
-        store::{Filter, View},
+        store::{Filter, Part, View},
     };
 
     #[test]
@@ -702,18 +794,19 @@ mod tests {
         for zh in [false, true] {
             let dir = tempfile::tempdir().unwrap();
             let mut store = Store::open(dir.path()).unwrap();
-            fill(&mut store, zh).unwrap();
-            let list =
-                |view, machines| store.threads(&Filter { view, machines, limit: 100, ..Filter::default() }).unwrap();
+            fill(&mut store, zh, Some(("Hello", "I am **Li Hua**."))).unwrap();
+            let list = |view, part| store.threads(&Filter { view, part, limit: 100, ..Filter::default() }).unwrap();
             let counts = store.counts(None).unwrap();
             assert_eq!((counts.later, counts.screener, counts.drafts), (2, 3, 1));
-            assert_eq!(counts.waiting, if zh { 3 } else { 2 });
-            assert_eq!((list(View::Inbox, Some(false)).len(), list(View::Inbox, Some(true)).len()), (8, 9));
-            assert_eq!(list(View::Done, None).len(), 24);
-            let machines = list(View::Inbox, Some(true));
-            assert_eq!((machines[0].kind, machines[0].code.as_deref()), (Kind::Code, Some("482913")));
-            assert!(store.activity(true, 50).unwrap().iter().all(|a| a.at < crate::now()));
-            assert!(fill(&mut store, zh).is_err());
+            assert_eq!(counts.waiting, 2);
+            assert_eq!((counts.people, counts.notices, counts.newsletters), (8, 6, 3));
+            assert_eq!(list(View::Inbox, Some(Part::People)).len(), 8);
+            let done = list(View::Done, None);
+            assert_eq!((done.len(), &*done[0].subject), (25, "Hello"));
+            let codes = list(View::Inbox, Some(Part::Codes));
+            assert_eq!((codes.len(), codes[0].kind, codes[0].code.as_deref()), (1, Kind::Code, Some("482913")));
+            assert!(store.activity(&Actor::User, true, 50).unwrap().iter().all(|a| a.at < crate::now()));
+            assert!(fill(&mut store, zh, None).is_err());
         }
     }
 }

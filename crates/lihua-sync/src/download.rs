@@ -30,9 +30,8 @@ pub async fn download(shared: &Shared, messages: Vec<Message>) -> Result<()> {
 }
 
 async fn from_account(shared: &Shared, account_id: &str, messages: Vec<Message>) -> Result<()> {
-    let gone = || lihua_core::Error::Refused("this message is no longer on the server".into());
     let account = shared.store().account(account_id)?;
-    let server = account.server.as_ref().ok_or_else(gone)?;
+    let server = account.server.as_ref().ok_or(Error::Gone)?;
     let mailboxes = shared.store().mailboxes(account_id)?;
     let mut imap = Imap::connect(server, &shared.password(&account).await?, &shared.machine).await?;
     let mut result = Ok(());
@@ -43,7 +42,7 @@ async fn from_account(shared: &Shared, account_id: &str, messages: Vec<Message>)
             raw => Ok(raw?),
         };
         let kept = raw.and_then(|raw| {
-            let mail = raw.and_then(|raw| mime::read(&raw, 0, Held::Whole)).ok_or_else(gone)?;
+            let mail = raw.and_then(|raw| mime::read(&raw, 0, Held::Whole)).ok_or(Error::Gone)?;
             Ok(shared.store().fill(&[(id, Some(mail))], true)?)
         });
         result = result.and(kept);

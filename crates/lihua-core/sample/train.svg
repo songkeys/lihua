@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1120 400" width="1120" height="400">
+  <rect width="1120" height="400" fill="#e9dcc6"/>
+  <circle cx="872" cy="118" r="66" fill="#d9694a"/>
+  <path d="M0 214c96-52 178-96 262-88 92 8 150 66 250 62 112-4 170-74 286-66 132 8 200 84 322 66v212H0z" fill="#c3c9b6"/>
+  <path d="M0 262c140-54 250-52 392-22 170 36 300 26 452-18 104-30 190-34 276-20v198H0z" fill="#8fa38a"/>
+  <!-- the pagoda over the lake -->
+  <g fill="#4f6b5b">
+    <path d="M1004 86h8v26h-8zM972 132l36-24 36 24zM980 132h56v16h-56zM966 166l14-18h56l14 18zM978 166h60v16h-60zM960 202l16-20h64l16 20zM974 202h68v20h-68z"/>
+  </g>
+  <path d="M700 268c120-52 260-64 420-46v60H700z" fill="#5d7a68"/>
+  <!-- the lake -->
+  <path d="M0 280h1120v120H0z" fill="#a8bfbb"/>
+  <path d="M60 340h120M250 372h170M560 346h90M700 380h140M930 336h130M1010 366h70" stroke="#c6d6d1" stroke-width="5" stroke-linecap="round"/>
+  <!-- the bridge -->
+  <path d="M0 268h1120v18H0z" fill="#f6efe2"/>
+  <path d="M0 286h1120v7H0z" fill="#d6c9b1"/>
+  <g fill="#e6dbc7">
+    <path id="pier" d="M76 293h44l-9 14v93H85v-93z"/>
+    <use xlink:href="#pier" x="208"/><use xlink:href="#pier" x="416"/><use xlink:href="#pier" x="624"/><use xlink:href="#pier" x="832"/>
+  </g>
+  <!-- the train -->
+  <path d="M-20 194h676c66 0 128 24 176 58 8 6 6 14-6 14H-20z" fill="#fdfaf4"/>
+  <path d="M-20 247h838c8 5 12 9 14 12 1 5-2 7-8 7H-20z" fill="#1f4468"/>
+  <path d="M-20 238h824l14 9H-20z" fill="#d9694a"/>
+  <path d="M686 204c38 6 70 18 96 32h-58c-22 0-34-12-38-32z" fill="#22394f"/>
+  <g fill="#2f4d69">
+    <path d="M22 206h34q5 0 5 5v14q0 5-5 5H22q-5 0-5-5v-14q0-5 5-5z" id="pane"/>
+    <use xlink:href="#pane" x="58"/><use xlink:href="#pane" x="116"/><use xlink:href="#pane" x="174"/><use xlink:href="#pane" x="232"/>
+    <use xlink:href="#pane" x="348"/><use xlink:href="#pane" x="406"/><use xlink:href="#pane" x="464"/><use xlink:href="#pane" x="522"/><use xlink:href="#pane" x="580"/>
+  </g>
+  <path d="M324 194v72M334 194v72" stroke="#d9d0c0" stroke-width="3"/>
+</svg>

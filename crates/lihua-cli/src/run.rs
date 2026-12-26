@@ -11,7 +11,7 @@ use std::{
 
 use lihua_core::{
     Attachment, Counts, Draft, DraftKind, DraftState, Held, Kind, Level, Person, Store, now,
-    store::{self, Actor, Change, Command as Order, Filter, Outcome, Sending, Whose, Write},
+    store::{self, Actor, Change, Command as Order, Filter, Outcome, Part, Sending, Whose, Write},
     when,
 };
 use lihua_sync::{Engine, Machine, Unsubscribed};
@@ -190,16 +190,16 @@ fn tally(counts: &Counts) -> String {
 }
 
 pub fn list(session: &Session, list: List) -> Result {
-    let machines = match (list.people, list.machines) {
-        (true, _) => Some(false),
-        (_, true) => Some(true),
+    let part = match (list.people, list.machines) {
+        (true, _) => Some(Part::People),
+        (_, true) => Some(Part::Machines),
         _ => None,
     };
     let threads = session.store.threads(&Filter {
         actor: session.actor.clone(),
         view: list.place,
         account_id: session.account_id(list.show.account.as_deref())?,
-        machines,
+        part,
         unread: list.unread,
         limit: list.show.limit,
         offset: 0,
@@ -242,17 +242,15 @@ fn named(thread: &lihua_core::Thread) -> Value {
 
 pub fn show(session: &Session, ids: &[String], quotes: bool) -> Result {
     let accounts = session.accounts()?;
+    let mut all = vec![];
+    for id in ids {
+        all.extend(session.messages(id)?.into_iter().map(|message| message.id));
+    }
+    // What is missing of them comes in one go: every time takes a sign-in.
+    let why = lihua_sync::download(session.store.dir(), &session.machine, &all).err().map(|e| e.to_string());
     let (mut texts, mut shown) = (vec![], vec![]);
     for id in ids {
-        let thread = session.thread(id)?;
-        let mut messages = session.messages(id)?;
-        let cut = messages.iter().filter(|message| message.held != Held::Whole);
-        let cut: Vec<_> = cut.map(|message| message.id.clone()).collect();
-        let mut why = None;
-        if !cut.is_empty() {
-            why = lihua_sync::download(session.store.dir(), &session.machine, &cut).err().map(|e| e.to_string());
-            messages = session.messages(id)?;
-        }
+        let (thread, messages) = (session.thread(id)?, session.messages(id)?);
         let drafts = session.mine(session.store.thread_drafts(&thread.id)?);
         let (zone, cut) = (&session.zone, why.as_deref());
         let about = print::Shown { thread: &thread, messages: &messages, drafts: &drafts, zone, cut };
@@ -344,12 +342,7 @@ pub fn undo(session: &mut Session, id: Option<String>) -> Result {
 }
 
 fn log(session: &Session, all: bool, limit: u32) -> Result {
-    session.accounts()?;
-    let mut items = session.store.activity(!all, limit)?;
-    // An agent does not hear about accounts that are closed to it.
-    if session.actor != Actor::User {
-        items.retain(|item| item.thread_id.as_deref().is_none_or(|id| session.thread(id).is_ok()));
-    }
+    let items = session.store.activity(&session.actor, !all, limit)?;
     reply(print::log(&items, &session.zone), json!(items))
 }
 
@@ -370,7 +363,7 @@ pub fn welcome(session: &mut Session, who: &str) -> Result {
 pub fn block(session: &mut Session, who: &str) -> Result {
     let address = sender(session, who)?;
     let outcome = session.order(Order::Block { address: address.clone() })?;
-    self::outcome(&format!("Mail from {address} goes to Done from now on"), &outcome)
+    self::outcome(&format!("Mail from {address} is spam from now on"), &outcome)
 }
 
 pub fn sort(session: &mut Session, who: &str, kind: Kind) -> Result {
@@ -384,7 +377,7 @@ pub fn unsubscribe(session: &mut Session, id: &str, reason: Option<&str>) -> Res
     let Some(message) = messages.iter().rfind(|message| message.unsubscribe.is_some()) else {
         return refuse("this mail does not say how to unsubscribe; `lihua block` keeps it out of the inbox");
     };
-    let who = message.from.display();
+    let who = message.from.sender(message.kind);
     let (text, open) =
         match lihua_sync::unsubscribe(&mut session.store, &session.machine, &session.actor, message, reason)? {
             Unsubscribed::Done => (format!("{who} was asked to stop writing"), None),

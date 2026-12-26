@@ -1,7 +1,5 @@
 //! Leaves a mailing list the way it offers.
 
-use std::time::Duration;
-
 use lihua_core::{Endpoint, Level, Message, Security, Store, Unsubscribe, store::Actor};
 use reqwest::{Url, header::CONTENT_TYPE, redirect::Policy};
 
@@ -23,7 +21,7 @@ pub enum Unsubscribed {
 }
 
 /// Takes the user off the list a message came through, the way the message
-/// says, and writes that down. Of a copy, the server does this.
+/// says, and writes that down once it is done. Of a copy, the server does this.
 pub fn unsubscribe(
     store: &mut Store,
     machine: &Machine,
@@ -50,7 +48,9 @@ pub fn unsubscribe(
     // The sample asks nobody anything.
     let real = store.account(&message.account_id)?.server.is_some();
     let answer = if real { block_on(ask(way, machine))? } else { Unsubscribed::Done };
-    store.unsubscribed(actor, message, reason)?;
+    if answer == Unsubscribed::Done {
+        store.unsubscribed(actor, message, reason)?;
+    }
     Ok(answer)
 }
 
@@ -66,14 +66,14 @@ async fn ask(way: &Unsubscribe, machine: &Machine) -> Result<Unsubscribed> {
         page.or_else(|| way.mailto.clone().map(Unsubscribed::Mail)).ok_or_else(no_way)
     };
     let url = way.url.as_deref().filter(|_| way.one_click).and_then(|url| Url::parse(url).ok());
-    let Some((url, host)) = url.and_then(|url| url.host_str().map(str::to_owned).map(|host| (url, host))) else {
+    // No list is at a bare address, which could be one of the machines beside this one.
+    let Some((url, host)) = url.and_then(|url| url.domain().map(str::to_owned).map(|host| (url, host))) else {
         return by_hand();
     };
     let at = Endpoint { port: url.port_or_known_default().unwrap_or(443), host, security: Security::Tls };
     // The address came in a stranger's mail. The request says what the RFC
     // asks for and no more, and goes where the address says and no further.
-    let mut client =
-        net::http()?.https_only(true).redirect(Policy::none()).timeout(Duration::from_secs(10)).user_agent("Lihua");
+    let mut client = net::outside()?.redirect(Policy::none()).user_agent("Lihua");
     if let Machine::Serving { .. } = machine {
         client = client.no_proxy().resolve_to_addrs(&at.host, &net::look_up(&at.host, at.port, machine).await?);
     }
@@ -103,5 +103,8 @@ mod tests {
         assert_eq!(ask(way(Some(page), Some(mail))).unwrap(), Unsubscribed::Page(page.into()));
         assert_eq!(ask(way(None, Some(mail))).unwrap(), Unsubscribed::Mail(mail.into()));
         assert!(ask(way(None, None)).is_err());
+        let router = "https://192.168.1.1/restart";
+        let beside = Unsubscribe { one_click: true, ..way(Some(router), None) };
+        assert_eq!(ask(beside).unwrap(), Unsubscribed::Page(router.into()));
     }
 }

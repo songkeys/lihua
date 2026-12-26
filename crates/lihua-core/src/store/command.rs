@@ -31,7 +31,7 @@ pub enum Command {
     Welcome {
         address: String,
     },
-    /// Turns a sender away: their mail is done, now and from here on.
+    /// Turns a sender away: their mail is spam, now and from here on.
     Block {
         address: String,
     },
@@ -51,10 +51,15 @@ pub enum Command {
         at: Option<i64>,
         reason: Option<String>,
     },
-    /// Says no to a draft an agent asked to send. The agent reads why.
+    /// Says no to a draft an agent asked to send. The agent reads why, and
+    /// without a word there is nothing more to do.
     Decline {
         draft: String,
         feedback: String,
+    },
+    /// Takes such a no back.
+    Reconsider {
+        draft: String,
     },
     /// Takes back a draft that has not left yet.
     Unsend {
@@ -109,8 +114,13 @@ impl Store {
     /// The same under an id that is known beforehand.
     pub fn order_as<T: DeserializeOwned>(&mut self, by: &By, command: Command) -> Result<T> {
         let follows = self.follows;
+        // Clearing a full inbox touches a good part of the file. With 128 MB of
+        // room every page of that is read and written once.
+        self.db.pragma_update(None, "cache_size", -131_072)?;
         let answer =
-            self.write(|tx| if follows { device::preview(tx, by, &command) } else { carry_out(tx, by, &command) })?;
+            self.write(|tx| if follows { device::preview(tx, by, &command) } else { carry_out(tx, by, &command) });
+        self.db.pragma_update(None, "cache_size", -2_000)?;
+        let answer = answer?;
         if matches!(command, Command::RemoveAccount { .. }) {
             // What stays for now goes when the engine starts the next time.
             let _ = self.clear_files();
@@ -124,6 +134,7 @@ pub(super) fn carry_out(db: &Connection, by: &By, command: &Command) -> Result<V
     let for_the_user = matches!(
         command,
         C::Decline { .. }
+            | C::Reconsider { .. }
             | C::AgentLevel { .. }
             | C::ForgetAgent { .. }
             | C::SetSettings { .. }
@@ -143,6 +154,7 @@ pub(super) fn carry_out(db: &Connection, by: &By, command: &Command) -> Result<V
         C::Write { over, write } => json(drafts::write(db, by, over.as_deref(), write)?),
         C::Send { draft, at, reason } => json(drafts::send(db, by, draft, *at, reason.as_deref())?),
         C::Decline { draft, feedback } => json(drafts::decline(db, by, draft, feedback)?),
+        C::Reconsider { draft } => json(drafts::reconsider(db, by, draft)?),
         C::Unsend { draft } => json(drafts::unsend(db, by, draft)?),
         C::Discard { draft } => json(drafts::discard(db, by, draft)?),
         C::AgentLevel { name, level } => json(agents::set_level(db, name, *level)?),

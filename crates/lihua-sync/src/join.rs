@@ -37,6 +37,11 @@ pub fn device() -> String {
     whoami::devicename().unwrap_or_default()
 }
 
+/// What the user of this machine is called, to go under their letters.
+pub fn user() -> String {
+    whoami::realname().unwrap_or_default()
+}
+
 fn guest(server: &str) -> Result<Remote> {
     Remote::new(&Link { server: server.to_owned(), token: String::new() })
 }

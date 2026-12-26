@@ -17,7 +17,10 @@ CREATE TABLE accounts (
   read_until INTEGER NOT NULL DEFAULT 0,
   -- its password, where there is no keychain: only readable with a key that is
   -- kept somewhere else
-  sealed BLOB
+  sealed BLOB,
+  -- on a device: how much older spam and deleted mail there is, by its server
+  older_spam INTEGER NOT NULL DEFAULT 0,
+  older_trash INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 
 -- Every address that is the user's own.
@@ -78,7 +81,8 @@ CREATE INDEX threads_by_address ON threads (address);
 CREATE INDEX threads_to_settle ON threads (account_id) WHERE unsettled;
 
 CREATE TABLE messages (
-  row INTEGER PRIMARY KEY,
+  -- higher than that of any before it, also of those that are gone
+  row INTEGER PRIMARY KEY AUTOINCREMENT,
   id TEXT NOT NULL UNIQUE,
   thread_id TEXT NOT NULL REFERENCES threads ON DELETE CASCADE,
   account_id TEXT NOT NULL,
@@ -120,7 +124,8 @@ CREATE TABLE bodies (
 ) STRICT;
 
 -- Every Message-ID a conversation contains or mentions, so a message finds
--- its conversation whichever of them arrives first.
+-- its conversation whichever of them arrives first. A message that was never
+-- seen but in Spam or Trash has none here: nothing that comes may join it.
 CREATE TABLE refs (
   account_id TEXT NOT NULL,
   rfc_id TEXT NOT NULL,
@@ -153,7 +158,8 @@ CREATE TABLE wants (
 
 -- The accounts, each with what is wrong with it: the last sync failed, or the
 -- server refuses a change and did so again when it was asked once more. And with
--- how far back all of its mail is here, as long as there is older mail to come.
+-- how far back all of its mail is here, as long as there is older mail to come,
+-- and how much older spam and deleted mail stays on the server.
 CREATE VIEW accounts_now AS
   SELECT id, position, email, name, label, color, signature, aliases, agent_level, server, synced_at,
     coalesce(error, (SELECT w.error FROM wants w WHERE w.tries > 1
@@ -163,8 +169,12 @@ CREATE VIEW accounts_now AS
       UNION ALL
       SELECT (SELECT m.date FROM locations l JOIN messages m ON m.id = l.message_id
         WHERE l.mailbox_id = b.id ORDER BY l.uid LIMIT 1)
-      FROM mailboxes b WHERE b.account_id = accounts.id AND b.older > 0
-    )) AS reaches
+      FROM mailboxes b WHERE b.account_id = accounts.id AND b.older > 0 AND b.role NOT IN ('spam', 'trash')
+    )) AS reaches,
+    coalesce((SELECT sum(older) FROM mailboxes WHERE account_id = accounts.id AND role = 'spam'), older_spam)
+      AS older_spam,
+    coalesce((SELECT sum(older) FROM mailboxes WHERE account_id = accounts.id AND role = 'trash'), older_trash)
+      AS older_trash
   FROM accounts;
 
 CREATE TABLE attachments (
@@ -228,6 +238,7 @@ CREATE TABLE drafts (
 ) STRICT;
 CREATE INDEX drafts_by_version ON drafts (version);
 CREATE INDEX drafts_by_thread ON drafts (thread_id);
+CREATE INDEX drafts_by_message ON drafts (message_id);
 
 CREATE TABLE activity (
   row INTEGER PRIMARY KEY,

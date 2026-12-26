@@ -8,7 +8,9 @@ use rusqlite::{Connection, params};
 use super::{
     Store, all,
     files::mark_received,
-    json, one, people, search, server, settings, threads, to_json,
+    json, one,
+    people::{self, Standing},
+    search, server, settings, threads, to_json,
     words::{self, Words},
 };
 use crate::{Attachment, Held, Kind, Level, Person, Place, Result, Role, ids, mime::Incoming};
@@ -22,8 +24,8 @@ pub struct Letter<'a> {
     /// Where the server keeps it: the mailbox, and its uid there.
     pub at: Option<(i64, u32)>,
     pub seen: bool,
-    /// It was there before Lihua. Its sender is no stranger, and nothing
-    /// announces it.
+    /// It was there before Lihua, or was thrown away. Nothing announces it, and
+    /// its sender is no stranger unless it was thrown away.
     pub old: bool,
 }
 
@@ -60,14 +62,22 @@ impl Store {
     /// Files messages of which only the header was read: those that are here
     /// already, and old ones. Says of each whether it is here now. The others
     /// are news, and come with what they say.
+    ///
+    /// One that was never seen but in Spam or Trash and turns up somewhere else
+    /// was taken out of there on another device. It comes like any other then.
     pub fn list(&mut self, account_id: &str, letters: &[Letter]) -> Result<Vec<bool>> {
         self.write(|tx| {
             let mut changed = BTreeSet::new();
             let mut here = vec![];
             for letter in letters {
-                // From Trash and Spam only mail is wanted that is here.
-                let wanted = letter.old && !matches!(letter.role, Role::Trash | Role::Spam);
-                let is_here = wanted || known(tx, &letter.mail.id(account_id))?.is_some();
+                let id = letter.mail.id(account_id);
+                if !letter.role.is_thrown()
+                    && let Some(thread) = only_thrown(tx, &id)?
+                {
+                    threads::forget(tx, "m.id = ?", &id)?;
+                    changed.insert(thread);
+                }
+                let is_here = letter.old || known(tx, &id)?.is_some();
                 if is_here {
                     file(tx, account_id, letter, &[], &mut changed)?;
                 }
@@ -128,6 +138,17 @@ struct Known {
     held: Held,
 }
 
+/// The conversation of a message, if that was never seen but in Spam or Trash
+/// and nobody is passing it on.
+fn only_thrown(db: &Connection, id: &str) -> Result<Option<String>> {
+    let sql = format!(
+        "SELECT t.id FROM messages m JOIN threads t ON t.id = m.thread_id WHERE m.id = ? AND {}
+           AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.thread_id = t.id AND d.state <> 'sent')",
+        threads::ONLY_THROWN
+    );
+    one(db, &sql, [id], |r| r.get(0))
+}
+
 fn known(db: &Connection, id: &str) -> Result<Option<Known>> {
     let sql = "SELECT m.row, m.thread_id, m.rfc_id, b.held FROM messages m LEFT JOIN bodies b ON b.row = m.row WHERE m.id = ?";
     one(db, sql, [id], |r| {
@@ -168,7 +189,7 @@ fn file(
     // outside is read like the rest.
     let own = people::is_user(db, &mail.from.address)?;
     let outgoing = role == Role::Sent || own && !matches!(role, Role::Inbox | Role::Spam);
-    let thread_id = thread_for(db, account_id, &id, mail)?;
+    let thread_id = thread_for(db, account_id, &id, letter)?;
     let row = write_message(db, account_id, letter, &id, &thread_id, outgoing)?;
     if mail.held == Held::Nothing {
         search::index(db, row)?;
@@ -178,22 +199,54 @@ fn file(
     if role == Role::Sent {
         let recipients = mail.to.iter().chain(&mail.cc).chain(&mail.bcc);
         people::wrote_to(db, account_id, recipients, mail.date)?;
-    } else if !own && !matches!(role, Role::Spam | Role::Trash) {
+    } else if !own && !role.is_thrown() {
         people::heard_from(db, &mail.from, mail.date, old)?;
     }
     at.map_or(Ok(()), |at| server::keep_location(db, &id, at, seen))?;
-    let place = place(db, account_id, &thread_id, letter, own)?;
+    let person = people::find(db, &mail.from.address)?;
+    let sender = Sender {
+        own,
+        standing: person.as_ref().map_or(Standing::New, |person| person.standing),
+        kind: person.and_then(|person| person.kind).unwrap_or(kind(db, mail)?),
+    };
+    let place = place(db, account_id, &thread_id, letter, &sender)?;
     if role == Role::Inbox && !is_open(place) {
         // Muted, blocked or put away: it leaves the server's inbox as well.
         server::want(db, &thread_id, Place::Inbox, place, &[])?;
     }
     changed.insert(thread_id.clone());
-    let is_news = !old && !seen && !outgoing && !own && place == Place::Inbox;
-    let notify = is_news && matches!(mail.kind, Kind::Person | Kind::Code);
+    let knocks = match place {
+        _ if sender.standing == Standing::Blocked => false,
+        // A code is waited for, whoever sends it.
+        Place::Inbox => matches!(sender.kind, Kind::Person | Kind::Returned) || mail.kind == Kind::Code,
+        // Somebody new knocks once, and then waits.
+        Place::Screener => sender.kind == Kind::Person && !wrote_before(db, &mail.from.address, &id)?,
+        _ => false,
+    };
+    let notify = knocks && !old && !seen && !outgoing && !own;
     if notify {
         db.execute("UPDATE messages SET news = 2 WHERE id = ?", [&id])?;
     }
     Ok(Arrived { message_id: id, thread_id, fresh: true, notify })
+}
+
+/// What a message is. Whoever the user has written to is a person, whatever
+/// their address looks like, unless the letter says that a machine sent it.
+fn kind(db: &Connection, mail: &Incoming) -> Result<Kind> {
+    let known = mail.guessed && people::find(db, &mail.from.address)?.is_some_and(|person| person.sent > 0);
+    Ok(if known { Kind::Person } else { mail.kind })
+}
+
+/// Whether somebody wrote from the address before this message. What a program
+/// sends in their name, such as that they are away, is not them, and what was
+/// caught as spam was not heard.
+fn wrote_before(db: &Connection, address: &str, id: &str) -> Result<bool> {
+    let sql = format!(
+        "SELECT EXISTS (SELECT 1 FROM threads t JOIN messages m ON m.thread_id = t.id
+           WHERE t.address = ?1 AND m.from_address = ?1 AND m.kind = 'person' AND m.id <> ?2 AND NOT {})",
+        threads::ONLY_THROWN
+    );
+    Ok(db.query_row(&sql, [address, id], |r| r.get(0))?)
 }
 
 /// Writes down a message that is new here, but for what it says.
@@ -228,7 +281,7 @@ fn write_message(
         to_json(&recipients)?,
         mail.subject,
         mail.date,
-        mail.kind,
+        kind(db, mail)?,
         mail.code,
         mail.snippet,
         mail.unsubscribe.as_ref().map(to_json).transpose()?,
@@ -243,7 +296,7 @@ fn write_message(
 fn write_words(db: &Connection, row: i64, id: &str, mail: &Incoming, files: &[Attachment]) -> Result<()> {
     db.prepare_cached("UPDATE messages SET kind = ?2, code = ?3, snippet = ?4 WHERE row = ?1")?.execute(params![
         row,
-        mail.kind,
+        kind(db, mail)?,
         mail.code,
         mail.snippet
     ])?;
@@ -282,9 +335,16 @@ fn write_words(db: &Connection, row: i64, id: &str, mail: &Incoming, files: &[At
 }
 
 /// The conversation a message belongs to, by the ids it mentions. Subjects
-/// are never compared: "Hello" is no conversation.
-fn thread_for(db: &Connection, account_id: &str, message_id: &str, mail: &Incoming) -> Result<String> {
-    let mentions: Vec<&String> = mail.references.iter().chain([&mail.rfc_id]).collect();
+/// are never compared: "Hello" is no conversation. One that is new here and was
+/// thrown away already stays by itself: spam may mention whatever it likes.
+fn thread_for(
+    db: &Connection,
+    account_id: &str,
+    message_id: &str,
+    Letter { mail, role, .. }: &Letter,
+) -> Result<String> {
+    let mentions: Vec<&String> =
+        if role.is_thrown() { vec![] } else { mail.references.iter().chain([&mail.rfc_id]).collect() };
     let found: Vec<String> = all(
         db,
         "SELECT DISTINCT t.id FROM refs r JOIN threads t ON t.id = r.thread_id
@@ -295,7 +355,9 @@ fn thread_for(db: &Connection, account_id: &str, message_id: &str, mail: &Incomi
     let id = match found.split_first() {
         None => {
             let id = ids::derived("thr", &[message_id]);
-            db.execute("INSERT INTO threads (id, account_id, place) VALUES (?1, ?2, 'done')", [&id, account_id])?;
+            // It may be back, and what it once began still here.
+            let sql = "INSERT INTO threads (id, account_id, place) VALUES (?1, ?2, 'done') ON CONFLICT DO NOTHING";
+            db.execute(sql, [&id, account_id])?;
             id
         }
         Some((first, others)) => {
@@ -364,8 +426,17 @@ fn sent(db: &Connection, message_id: &str) -> Result<bool> {
     Ok(true)
 }
 
+/// What is known of whoever a message is from.
+struct Sender {
+    /// Whether that is the user's own address.
+    own: bool,
+    standing: Standing,
+    /// What the user says they are, or else what the message looks like.
+    kind: Kind,
+}
+
 /// Where a conversation goes now that a message is in it.
-fn place(db: &Connection, account_id: &str, thread_id: &str, letter: &Letter, own: bool) -> Result<Place> {
+fn place(db: &Connection, account_id: &str, thread_id: &str, letter: &Letter, sender: &Sender) -> Result<Place> {
     let Letter { mail, role, old, .. } = *letter;
     let (place, muted, others): (Place, bool, bool) = db
         .prepare_cached(
@@ -378,17 +449,22 @@ fn place(db: &Connection, account_id: &str, thread_id: &str, letter: &Letter, ow
     if others && old && (role != Role::Inbox || is_open(place) || was_placed(db, thread_id)?) {
         return Ok(place);
     }
-    let person = people::find(db, &mail.from.address)?;
-    let standing = person.as_ref().map_or(people::Standing::New, |person| person.standing);
+    let blocked = sender.standing == Standing::Blocked;
     // Codes and notices follow something the user did a moment ago; only
     // people and newsletters can be strangers.
-    let kind = person.and_then(|p| p.kind).unwrap_or(mail.kind);
-    let stranger = !own && standing == people::Standing::New && matches!(kind, Kind::Person | Kind::Newsletter);
+    let stranger =
+        !sender.own && sender.standing == Standing::New && matches!(sender.kind, Kind::Person | Kind::Newsletter);
 
     let next = match role {
-        Role::Inbox if muted || standing == people::Standing::Blocked => Place::Done,
+        // What others wrote in as well is not theirs to take along.
+        Role::Inbox if blocked && !people::is_unwanted(db, thread_id)? => return Ok(place),
+        Role::Inbox if blocked => Place::Spam,
+        Role::Inbox if muted => Place::Done,
         Role::Inbox if others && place == Place::Screener => Place::Screener,
-        Role::Inbox if !others && stranger && !old && screens(db, account_id)? => Place::Screener,
+        // Nor has anybody let them in whose first letter was thrown away.
+        Role::Inbox if (!others || place.is_thrown()) && stranger && !old && screens(db, account_id)? => {
+            Place::Screener
+        }
         Role::Inbox => Place::Inbox,
         _ if others => return Ok(place),
         Role::Spam => Place::Spam,
@@ -396,7 +472,7 @@ fn place(db: &Connection, account_id: &str, thread_id: &str, letter: &Letter, ow
         _ => Place::Done,
     };
     if next == Place::Inbox && stranger {
-        people::set(db, &mail.from.address, people::Standing::Known, None)?;
+        db.execute("UPDATE people SET standing = 'known' WHERE address = ?", [&mail.from.address])?;
     }
     db.execute(
         "UPDATE threads SET place = ?2, later_until = NULL, woken_at = NULL WHERE id = ?1",
@@ -420,7 +496,8 @@ fn was_placed(db: &Connection, thread_id: &str) -> Result<bool> {
 /// Whether strangers have to wait. Until all old mail is listed, nobody can
 /// tell who is one.
 fn screens(db: &Connection, account_id: &str) -> Result<bool> {
-    let mut unlisted = db.prepare_cached("SELECT 1 FROM mailboxes WHERE account_id = ? AND older > 0")?;
+    let unlisted = "SELECT 1 FROM mailboxes WHERE account_id = ? AND older > 0 AND role NOT IN ('spam', 'trash')";
+    let mut unlisted = db.prepare_cached(unlisted)?;
     Ok(settings(db)?.screener && !unlisted.exists([account_id])?)
 }
 

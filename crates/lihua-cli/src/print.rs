@@ -73,7 +73,7 @@ pub fn seen(thread: &Thread) -> String {
 
 fn people(thread: &Thread) -> String {
     let others: Vec<&str> = thread.senders.iter().map(String::as_str).filter(|name| !name.is_empty()).collect();
-    if others.is_empty() { format!("To {}", thread.recipients.join(", ")) } else { others.join(", ") }
+    if thread.recipients.is_empty() { others.join(", ") } else { format!("To {}", thread.recipients.join(", ")) }
 }
 
 fn note(note: &Note) -> String {
@@ -117,8 +117,10 @@ fn row(out: &mut String, thread: &Thread, accounts: &[Account], zone: &TimeZone,
         facts.push(format!("draft {state}"));
     }
     let _ = writeln!(out, "  {}", dim(facts.join("  ")));
-    if thread.kind == Kind::Person && !thread.snippet.is_empty() {
-        let _ = writeln!(out, "  {}", dim(line(&thread.snippet, 140)));
+    let found = thread.found.as_ref().map(|found| found.text.concat()).filter(|text| !text.is_empty());
+    let snippet = Some(&thread.snippet).filter(|text| thread.kind == Kind::Person && !text.is_empty());
+    if let Some(text) = found.as_ref().or(snippet) {
+        let _ = writeln!(out, "  {}", dim(line(text, 200)));
     }
     if let Some(about) = &thread.note {
         let _ = writeln!(out, "  {}", note(about));
@@ -151,7 +153,7 @@ pub fn reach(accounts: &[Account], zone: &TimeZone, keeps_since: Option<i64>) ->
 pub fn arrival(message: &Message, zone: &TimeZone) -> String {
     let code = message.code.as_ref().map(|code| amber(format!("  code {code}"))).unwrap_or_default();
     let about = dim(format!("{}  {}", message.thread_id, date(message.date, zone)));
-    format!("{}  {}{code}  {about}", bold(message.from.display()), line(&message.subject, 100))
+    format!("{}  {}{code}  {about}", bold(message.from.sender(message.kind)), line(&message.subject, 100))
 }
 
 fn everyone(people: &[Person]) -> String {
@@ -246,6 +248,7 @@ pub fn draft(draft: &Draft, accounts: &[Account], zone: &TimeZone) -> String {
         (DraftState::Waiting, _) => "waits for the user".to_owned(),
         (DraftState::Queued, _) if draft.error.is_some() => "waits for a connection".to_owned(),
         (DraftState::Queued, Some(at)) => format!("leaves {}", date(at, zone)),
+        (DraftState::Declined, _) if draft.feedback.is_none() => "not wanted by the user".to_owned(),
         (DraftState::Declined, _) => "sent back by the user".to_owned(),
         (DraftState::Unsure, _) => "may have been sent; ask the user".to_owned(),
         (state, _) => state.to_string(),

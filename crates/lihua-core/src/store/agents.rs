@@ -9,7 +9,7 @@ pub(super) fn check(db: &Connection, actor: &Actor, need: Level, account: Option
     let settings = settings(db)?;
     if !settings.agents {
         return Err(Error::Refused(
-            "the user has switched agents off in Lihua; ask them to switch them on in Settings › Agents".into(),
+            "the user has switched agents off in Lihua; ask them to switch them on in Settings › AI assistants".into(),
         ));
     }
     let own = one(db, "SELECT level FROM agents WHERE name = ?", [name], |r| r.get(0))?.unwrap_or(settings.agent_level);
@@ -27,7 +27,7 @@ pub(super) fn check(db: &Connection, actor: &Actor, need: Level, account: Option
     }
     let place = label.filter(|_| level < own).map(|label| format!(" in {label}")).unwrap_or_default();
     Err(Error::Refused(format!(
-        "{name} has the level \"{level}\"{place} and this takes \"{need}\"; the user can change it in Settings › Agents"
+        "{name} has the level \"{level}\"{place} and this takes \"{need}\"; the user can change it in Settings › AI assistants"
     )))
 }
 

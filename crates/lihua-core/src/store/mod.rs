@@ -11,6 +11,7 @@ mod drafts;
 mod feed;
 mod files;
 mod mirror;
+mod passage;
 mod people;
 mod search;
 mod server;
@@ -32,12 +33,12 @@ pub use feed::{Answer, Changed, Order, Page};
 pub use files::LARGEST_FILE;
 pub use people::{Contact, Standing};
 pub use server::{Location, Mailbox, ServerChange, Want};
-pub use threads::{Change, Filter, Sweep, ThreadRef, View};
+pub use threads::{Change, Filter, Part, Sweep, ThreadRef, View};
 pub use words::Words;
 
-use crate::{Account, Counts, Error, Level, Result, Server, Settings, ids};
+use crate::{Account, Counts, Error, Level, Look, Result, Server, Settings, ids, now};
 
-const SCHEMA: i64 = 9;
+const SCHEMA: i64 = 10;
 
 /// Whose mail a store holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -123,6 +124,12 @@ impl Store {
         Ok(store)
     }
 
+    /// Lets what is written from now on reach the disk in its own time. When the
+    /// power goes, the last of it may be missing.
+    pub(crate) fn without_haste(&self) -> Result<()> {
+        Ok(self.db.pragma_update(None, "synchronous", "normal")?)
+    }
+
     /// Has the rows that point at each other kept in order. On a device that is
     /// up to the server, which tells of them one by one.
     fn expect_foreign_keys(&self) -> Result<()> {
@@ -168,11 +175,17 @@ impl Store {
 
     pub fn add_account(&mut self, email: &str, name: &str, label: &str, server: Option<Server>) -> Result<Account> {
         let email = email.trim().to_lowercase();
-        if self.account(&email).is_ok() {
+        if self.accounts()?.iter().any(|account| account.email == email) {
             return Err(Error::Refused(format!("{email} is already here")));
         }
         let id = ids::derived("acc", &[&email]);
         self.write(|tx| {
+            // Another account may have sent in its name. It has a mailbox of its own now.
+            tx.execute(
+                "UPDATE accounts SET aliases = (SELECT json_group_array(value) FROM json_each(aliases) WHERE value != ?1)
+                 WHERE EXISTS (SELECT 1 FROM json_each(aliases) WHERE value = ?1)",
+                [&email],
+            )?;
             let position: u32 = tx.query_row("SELECT coalesce(max(position) + 1, 0) FROM accounts", [], |r| r.get(0))?;
             tx.execute(
                 "INSERT INTO accounts (id, position, email, name, label, color, server) VALUES (?1, ?2, ?3, ?4, ?5, ?2, ?6)",
@@ -195,30 +208,43 @@ impl Store {
 
     /// The numbers for one account, or for all of them.
     pub fn counts(&self, account_id: Option<&str>) -> Result<Counts> {
-        let (machines, old) = (Sweep::Machines.condition(), Sweep::Old.condition());
+        let at = now();
+        let old = Sweep::Old.condition(at);
+        let [people, notices, newsletters] =
+            [Part::People, Part::Notices, Part::Newsletters].map(|part| part.condition(at));
         Ok(self.db.query_row(
             &format!(
                 "SELECT
+                   (SELECT ifnull(max(row), 0) FROM messages) AS row,
                    count(*) FILTER (WHERE place = 'inbox') AS inbox,
-                   count(*) FILTER (WHERE place = 'inbox' AND {machines}) AS machines,
+                   count(*) FILTER (WHERE place = 'inbox' AND {people}) AS people,
+                   count(*) FILTER (WHERE place = 'inbox' AND {notices}) AS notices,
+                   count(*) FILTER (WHERE place = 'inbox' AND {newsletters}) AS newsletters,
                    count(*) FILTER (WHERE place = 'inbox' AND {old}) AS old,
-                   count(*) FILTER (WHERE place = 'inbox' AND unread AND NOT {machines}) AS unread,
+                   count(*) FILTER (WHERE place = 'inbox' AND unread AND {people}) AS unread,
                    count(*) FILTER (WHERE place = 'later') AS later,
+                   (SELECT min(later_until) FROM threads WHERE place = 'later' AND account_id = ifnull(?1, account_id)) AS back,
                    count(*) FILTER (WHERE place = 'screener') AS screener,
                    (SELECT count(*) FROM drafts WHERE state = 'editing' AND account_id = ifnull(?1, account_id)) AS drafts,
-                   (SELECT count(*) FROM drafts WHERE state = 'waiting' AND account_id = ifnull(?1, account_id)) AS waiting,
+                   (SELECT count(*) FROM drafts d WHERE state = 'waiting' AND account_id = ifnull(?1, account_id)
+                      AND NOT {}) AS waiting,
                    (SELECT count(*) FROM drafts WHERE state IN ('queued', 'sending', 'failed', 'unsure')
                       AND account_id = ifnull(?1, account_id)) AS outbox
-                 FROM threads t WHERE place IN ('inbox', 'later', 'screener') AND account_id = ifnull(?1, account_id)"
+                 FROM threads t WHERE place IN ('inbox', 'later', 'screener') AND account_id = ifnull(?1, account_id)",
+                drafts::passed_over!()
             ),
             [account_id],
             |r| {
                 Ok(Counts {
+                    look: Look { at, row: r.get("row")? },
                     inbox: r.get("inbox")?,
-                    machines: r.get("machines")?,
+                    people: r.get("people")?,
+                    notices: r.get("notices")?,
+                    newsletters: r.get("newsletters")?,
                     old: r.get("old")?,
                     unread: r.get("unread")?,
                     later: r.get("later")?,
+                    back: r.get("back")?,
                     screener: r.get("screener")?,
                     drafts: r.get("drafts")?,
                     waiting: r.get("waiting")?,
@@ -279,8 +305,9 @@ fn update_account(db: &Connection, by: &By, id: &str, change: &Map<String, Value
 
 fn remove_account(db: &Connection, id: &str) -> Result<()> {
     db.execute("DELETE FROM search WHERE rowid IN (SELECT row FROM messages WHERE account_id = ?)", [id])?;
-    db.execute("DELETE FROM activity WHERE thread_id IN (SELECT id FROM threads WHERE account_id = ?)", [id])?;
     db.execute("DELETE FROM accounts WHERE id = ?", [id])?;
+    // Also what the log says of letters that the mail service had cleared before.
+    db.execute("DELETE FROM activity WHERE thread_id NOT IN (SELECT id FROM threads)", [])?;
     Ok(())
 }
 
@@ -302,6 +329,8 @@ fn account(row: &Row) -> rusqlite::Result<Account> {
         synced_at: row.get("synced_at")?,
         error: json_or_none(row, "error")?,
         reaches: row.get("reaches")?,
+        older_spam: row.get("older_spam")?,
+        older_trash: row.get("older_trash")?,
     })
 }
 

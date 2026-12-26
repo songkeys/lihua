@@ -55,7 +55,7 @@ impl Session {
     pub fn open(actor: Actor, demo: bool) -> lihua_sync::Result<Session> {
         let (whose, dir) = if demo {
             let chinese = ["LC_ALL", "LANG"].iter().any(|name| env::var(name).is_ok_and(|v| v.starts_with("zh")));
-            (Whose::Sample, sample::open(chinese)?)
+            (Whose::Sample, sample::open(chinese, None)?)
         } else {
             store::find()?.ok_or_else(|| {
                 Error::Refused("there is no mail here yet; add an account in Lihua, or look around with --demo".into())

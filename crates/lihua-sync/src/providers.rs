@@ -1,17 +1,13 @@
 //! Mail services: what it takes to sign in to the one an address belongs to.
 
-use std::{
-    fs,
-    net::{IpAddr, Ipv4Addr, Ipv6Addr},
-    time::Duration,
-};
+use std::time::Duration;
 
 use lihua_core::{Endpoint, Security, Server};
 use serde::Serialize;
-use simple_dns::{CLASS, Name, Packet, PacketFlag, Question, TYPE, rdata::RData};
-use tokio::{net::UdpSocket, task::spawn_local, time::timeout};
+use simple_dns::{TYPE, rdata::RData};
+use tokio::{task::spawn_local, time::timeout};
 
-use crate::{block_on, imap, net::Result, smtp};
+use crate::{block_on, dns, imap, net::Result, smtp};
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -20,12 +16,11 @@ pub struct Provider {
     /// `None` when it lets apps in only through a sign-in page of its own
     /// (OAuth), which Lihua cannot do yet.
     pub server: Option<Server>,
-    /// Where a password for one app is made, or how, if the service wants
-    /// that kind.
+    /// Where a password for one app is made, if the service wants that kind.
     pub password_page: Option<&'static str>,
-    /// What else to set on its website: some keep old mail or the user's
-    /// folders from apps. The app has the words for it.
-    pub advice: Option<&'static str>,
+    /// Which words the app has for how that is done: they are those of the
+    /// service's own pages. `None` where the usual ones do.
+    pub words: Option<&'static str>,
 }
 
 struct Service {
@@ -39,7 +34,7 @@ struct Service {
     /// Whether it always does. Where it may or may not, sync looks first.
     keeps_sent: bool,
     password_page: Option<&'static str>,
-    advice: Option<&'static str>,
+    words: Option<&'static str>,
 }
 
 /// As the services' own help pages had it in December 2026.
@@ -51,7 +46,7 @@ const SERVICES: &[Service] = &[
         hosts: Some([("imap.gmail.com", 993), ("smtp.gmail.com", 465)]),
         keeps_sent: true,
         password_page: Some("https://myaccount.google.com/apppasswords"),
-        advice: None,
+        words: Some("google"),
     },
     Service {
         name: "Google Workspace",
@@ -60,7 +55,7 @@ const SERVICES: &[Service] = &[
         hosts: Some([("imap.gmail.com", 993), ("smtp.gmail.com", 465)]),
         keeps_sent: true,
         password_page: Some("https://myaccount.google.com/apppasswords"),
-        advice: None,
+        words: Some("google"),
     },
     Service {
         name: "Outlook.com",
@@ -69,7 +64,7 @@ const SERVICES: &[Service] = &[
         hosts: None,
         keeps_sent: true,
         password_page: None,
-        advice: None,
+        words: None,
     },
     Service {
         name: "Microsoft 365",
@@ -78,7 +73,7 @@ const SERVICES: &[Service] = &[
         hosts: None,
         keeps_sent: true,
         password_page: None,
-        advice: None,
+        words: None,
     },
     Service {
         name: "iCloud",
@@ -87,7 +82,7 @@ const SERVICES: &[Service] = &[
         hosts: Some([("imap.mail.me.com", 993), ("smtp.mail.me.com", 587)]),
         keeps_sent: false,
         password_page: Some("https://account.apple.com"),
-        advice: None,
+        words: Some("apple"),
     },
     Service {
         name: "Fastmail",
@@ -96,7 +91,7 @@ const SERVICES: &[Service] = &[
         hosts: Some([("imap.fastmail.com", 993), ("smtp.fastmail.com", 465)]),
         keeps_sent: false,
         password_page: Some("https://app.fastmail.com/settings/security"),
-        advice: None,
+        words: None,
     },
     Service {
         name: "Yahoo",
@@ -126,7 +121,7 @@ const SERVICES: &[Service] = &[
         hosts: Some([("imap.mail.yahoo.com", 993), ("smtp.mail.yahoo.com", 465)]),
         keeps_sent: false,
         password_page: Some("https://login.yahoo.com/account/security"),
-        advice: None,
+        words: None,
     },
     Service {
         name: "AOL",
@@ -135,7 +130,7 @@ const SERVICES: &[Service] = &[
         hosts: Some([("imap.aol.com", 993), ("smtp.aol.com", 465)]),
         keeps_sent: false,
         password_page: Some("https://login.aol.com/account/security"),
-        advice: None,
+        words: None,
     },
     Service {
         name: "QQ Mail",
@@ -144,7 +139,7 @@ const SERVICES: &[Service] = &[
         hosts: Some([("imap.qq.com", 993), ("smtp.qq.com", 465)]),
         keeps_sent: false,
         password_page: Some("https://wx.mail.qq.com/account"),
-        advice: Some("tencent"),
+        words: Some("qq"),
     },
     Service {
         name: "Tencent Exmail",
@@ -152,8 +147,8 @@ const SERVICES: &[Service] = &[
         receives_at: &["mxbiz1.qq.com", "mxbiz2.qq.com"],
         hosts: Some([("imap.exmail.qq.com", 993), ("smtp.exmail.qq.com", 465)]),
         keeps_sent: false,
-        password_page: Some("https://exmail.qq.com/qy_mng_logic/help/authcodeSetting"),
-        advice: Some("tencent"),
+        password_page: Some("https://exmail.qq.com/login"),
+        words: Some("exmail"),
     },
     Service {
         name: "NetEase 163",
@@ -162,7 +157,7 @@ const SERVICES: &[Service] = &[
         hosts: Some([("imap.163.com", 993), ("smtp.163.com", 465)]),
         keeps_sent: false,
         password_page: Some(NETEASE),
-        advice: Some("netease"),
+        words: Some("netease"),
     },
     Service {
         name: "NetEase 126",
@@ -171,7 +166,7 @@ const SERVICES: &[Service] = &[
         hosts: Some([("imap.126.com", 993), ("smtp.126.com", 465)]),
         keeps_sent: false,
         password_page: Some(NETEASE),
-        advice: Some("netease"),
+        words: Some("netease"),
     },
     Service {
         name: "NetEase yeah.net",
@@ -180,7 +175,7 @@ const SERVICES: &[Service] = &[
         hosts: Some([("imap.yeah.net", 993), ("smtp.yeah.net", 465)]),
         keeps_sent: false,
         password_page: Some(NETEASE),
-        advice: Some("netease"),
+        words: Some("netease"),
     },
     Service {
         name: "Aliyun Mail",
@@ -189,7 +184,7 @@ const SERVICES: &[Service] = &[
         hosts: Some([("imap.aliyun.com", 993), ("smtp.aliyun.com", 465)]),
         keeps_sent: false,
         password_page: None,
-        advice: None,
+        words: None,
     },
     Service {
         name: "Alibaba Mail",
@@ -197,8 +192,8 @@ const SERVICES: &[Service] = &[
         receives_at: &["qiye.aliyun.com", "mxhichina.com"],
         hosts: Some([("imap.qiye.aliyun.com", 993), ("smtp.qiye.aliyun.com", 465)]),
         keeps_sent: false,
-        password_page: Some("https://help.aliyun.com/zh/document_detail/444269.html"),
-        advice: None,
+        password_page: Some("https://qiye.aliyun.com/"),
+        words: Some("alibaba"),
     },
     Service {
         name: "Zoho Mail",
@@ -207,7 +202,7 @@ const SERVICES: &[Service] = &[
         hosts: Some([("imap.zoho.com", 993), ("smtp.zoho.com", 465)]),
         keeps_sent: false,
         password_page: Some("https://accounts.zoho.com/home#security/app_password"),
-        advice: None,
+        words: None,
     },
     Service {
         name: "Zoho Mail",
@@ -216,7 +211,7 @@ const SERVICES: &[Service] = &[
         hosts: Some([("imappro.zoho.com", 993), ("smtppro.zoho.com", 465)]),
         keeps_sent: false,
         password_page: Some("https://accounts.zoho.com/home#security/app_password"),
-        advice: None,
+        words: None,
     },
     Service {
         name: "GMX",
@@ -225,7 +220,7 @@ const SERVICES: &[Service] = &[
         hosts: Some([("imap.gmx.net", 993), ("mail.gmx.net", 465)]),
         keeps_sent: false,
         password_page: Some("https://hilfe.gmx.net/account/logindaten/app-passwort.html"),
-        advice: None,
+        words: None,
     },
     Service {
         name: "GMX",
@@ -234,7 +229,7 @@ const SERVICES: &[Service] = &[
         hosts: Some([("imap.gmx.com", 993), ("mail.gmx.com", 465)]),
         keeps_sent: false,
         password_page: Some("https://support.gmx.com/security/2fa/application-specific-passwords.html"),
-        advice: None,
+        words: None,
     },
     Service {
         name: "Yandex Mail",
@@ -243,11 +238,11 @@ const SERVICES: &[Service] = &[
         hosts: Some([("imap.yandex.com", 993), ("smtp.yandex.com", 465)]),
         keeps_sent: false,
         password_page: Some("https://id.yandex.com/security/app-passwords"),
-        advice: None,
+        words: None,
     },
 ];
 
-const NETEASE: &str = "https://help.mail.163.com/faqDetail.do?code=d7a5dc8471cd0c0e8b4b8f4f8e49998b374173cfe9171305fa1ce630d7f67ac2a5feb28b66796d3b";
+const NETEASE: &str = "https://email.163.com/";
 
 impl Service {
     /// Whether mail delivered to this host is for one of its customers.
@@ -263,7 +258,7 @@ impl Service {
             smtp: endpoint(smtp),
             keeps_sent: self.keeps_sent,
         });
-        Provider { name: self.name.to_owned(), server, password_page: self.password_page, advice: self.advice }
+        Provider { name: self.name.to_owned(), server, password_page: self.password_page, words: self.words }
     }
 }
 
@@ -279,26 +274,31 @@ pub fn for_email(email: &str) -> Option<Provider> {
     SERVICES.iter().find(|service| service.domains.contains(&&*domain)).map(|service| service.provider(email))
 }
 
-/// The service or the server behind a domain [`for_email`] does not know.
-/// Asks the network, and logs in nowhere.
-pub fn guess(email: &str) -> Option<Provider> {
-    let domain = domain(email)?;
+/// The service or the server behind a domain [`for_email`] does not know, if
+/// there is one. Asks the network, and logs in nowhere.
+pub fn guess(email: &str) -> Result<Option<Provider>> {
+    let Some(domain) = domain(email) else { return Ok(None) };
     block_on(async {
         // Anyone on the way can forge what the domain's MX record says, and
         // the password will go where this points. So it only chooses among
         // the services that are known here.
-        if let Some(host) = receives_for(&domain).await
-            && let Some(service) = SERVICES.iter().find(|service| service.receives(&host))
+        let answer = receives_for(&domain).await;
+        if let Ok(Some(host)) = &answer
+            && let Some(service) = SERVICES.iter().find(|service| service.receives(host))
         {
-            return Some(service.provider(email));
+            return Ok(Some(service.provider(email)));
         }
         // A server under the domain's own name proves itself by certificate.
         let names = |first: &str| [format!("{first}.{domain}"), format!("mail.{domain}"), domain.clone()];
         let imap = names("imap").map(|host| endpoint((&host, 993)));
         let smtp = [465, 587].map(|port| names("smtp").map(|host| endpoint((&host, port))));
         let (imap, smtp) = tokio::join!(first(imap, imap::answers), first(smtp.into_iter().flatten(), smtp::answers));
-        let server = Server { username: email.to_owned(), imap: imap?, smtp: smtp?, keeps_sent: false };
-        Some(Provider { name: domain, server: Some(server), password_page: None, advice: None })
+        let (Some(imap), Some(smtp)) = (imap, smtp) else {
+            // Where not even the name server answers, nothing can be said of the domain.
+            return answer.map(|_| None);
+        };
+        let server = Server { username: email.to_owned(), imap, smtp, keeps_sent: false };
+        Ok(Some(Provider { name: domain, server: Some(server), password_page: None, words: None }))
     })
 }
 
@@ -324,31 +324,13 @@ async fn first(
     None
 }
 
-/// The host that receives a domain's mail (its MX record), as the name server
-/// of this machine has it.
-async fn receives_for(domain: &str) -> Option<String> {
-    let settings = fs::read_to_string("/etc/resolv.conf").ok()?;
-    let server: IpAddr = settings.lines().find_map(|line| line.strip_prefix("nameserver")?.trim().parse().ok())?;
-    let here: IpAddr = if server.is_ipv4() { Ipv4Addr::UNSPECIFIED.into() } else { Ipv6Addr::UNSPECIFIED.into() };
-    let socket = UdpSocket::bind((here, 0)).await.ok()?;
-    socket.connect((server, 53)).await.ok()?;
-
-    let mut question = Packet::new_query(1);
-    question.set_flags(PacketFlag::RECURSION_DESIRED);
-    question.questions.push(Question::new(Name::new(domain).ok()?, TYPE::MX.into(), CLASS::IN.into(), false));
-    let question = question.build_bytes_vec().ok()?;
-    let mut answer = [0; 4096];
-    for _ in 0..3 {
-        socket.send(&question).await.ok()?;
-        let Ok(Ok(length)) = timeout(Duration::from_secs(2), socket.recv(&mut answer)).await else { continue };
-        let answer = Packet::parse(&answer[..length]).ok()?;
-        let hosts = answer.answers.iter().filter_map(|record| match &record.rdata {
-            RData::MX(host) => Some(host),
-            _ => None,
-        });
-        return hosts.min_by_key(|host| host.preference).map(|host| host.exchange.to_string().to_lowercase());
-    }
-    None
+/// The host that receives a domain's mail (its MX record), if one does.
+async fn receives_for(domain: &str) -> Result<Option<String>> {
+    let hosts = dns::records(domain, TYPE::MX).await?.into_iter().filter_map(|record| match record {
+        RData::MX(host) => Some(host),
+        _ => None,
+    });
+    Ok(hosts.min_by_key(|host| host.preference).map(|host| host.exchange.to_string().to_lowercase()))
 }
 
 #[cfg(test)]
@@ -365,7 +347,7 @@ mod tests {
         let icloud = for_email("mei@icloud.com").unwrap().server.unwrap();
         assert_eq!((icloud.imap.security, icloud.smtp.security), (Security::Tls, Security::StartTls));
         assert_eq!(for_email("mei@hotmail.com").unwrap().server, None);
-        assert_eq!((for_email("mei@pens.example"), for_email("mei"), guess("mei")), (None, None, None));
+        assert_eq!((for_email("mei@pens.example"), for_email("mei"), guess("mei").unwrap()), (None, None, None));
 
         let mut domains = HashSet::new();
         assert!(SERVICES.iter().flat_map(|s| s.domains).all(|domain| domains.insert(domain)), "one service each");
@@ -397,7 +379,7 @@ mod tests {
         for (domain, name) in
             [("google.com", "Google Workspace"), ("microsoft.com", "Microsoft 365"), ("fastmail.com", "Fastmail")]
         {
-            assert_eq!(guess(&format!("x@{domain}")).map(|found| found.name).as_deref(), Some(name));
+            assert_eq!(guess(&format!("x@{domain}")).unwrap().map(|found| found.name).as_deref(), Some(name));
         }
     }
 }

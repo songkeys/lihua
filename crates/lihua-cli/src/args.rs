@@ -35,13 +35,15 @@ pub enum Command {
     /// List conversations, newest first
     #[command(visible_alias = "ls")]
     List(List),
-    /// Search all mail
+    /// Search all mail but spam and trash
     ///
     /// Words match anywhere. Narrow it with from: to: subject: account:
     /// is:unread|read|pinned|unanswered|person|newsletter|notice
-    /// has:attachment|note|code in:inbox|later|done|sent|spam|trash
+    /// has:attachment|note|code in:inbox|later|done|sent|spam|trash|anywhere
     /// before:2026-03-04 after:2026-03-04 newer_than:7d older_than:3m,
-    /// and turn any of them around with a minus sign: "invoice -from:tom"
+    /// and turn any of them around with a minus sign: "invoice -from:tom".
+    /// Spam and trash are left out unless you ask for in:spam, in:trash or
+    /// in:anywhere.
     Search(Search),
     /// Read conversations
     Show {
@@ -116,7 +118,7 @@ pub enum Command {
         #[arg(value_name = "ADDRESS|THREAD")]
         address: String,
     },
-    /// Send a sender's mail straight to Done from now on
+    /// Turn a sender away: their mail is spam from now on
     Block {
         #[arg(value_name = "ADDRESS|THREAD")]
         address: String,

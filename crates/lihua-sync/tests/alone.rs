@@ -155,9 +155,12 @@ fn only_a_real_mailbox_asks_to_be_taken_off_a_list() {
     let mut leave = |actor: &Actor, message| unsubscribe(&mut store, &Machine::Own, actor, message, Some("too many"));
     assert_eq!(leave(&Actor::User, &sample).unwrap(), Unsubscribed::Done);
     assert_eq!(leave(&Actor::User, &real).unwrap(), Unsubscribed::Page(page.into()));
-    let log = store.activity(false, 5).unwrap();
-    assert!(log.len() == 2 && log.iter().all(|it| it.verb == Verb::Unsubscribe), "{log:?}");
-    assert_eq!(log[0].reason.as_deref(), Some("too many"));
+    let log = store.activity(&Actor::User, false, 5).unwrap();
+    // What the user has yet to do on that page is not done.
+    assert_eq!(
+        log.iter().map(|it| (it.verb, it.reason.as_deref())).collect::<Vec<_>>(),
+        [(Verb::Unsubscribe, Some("too many"))]
+    );
 
     change(&mut store, &real.account_id, "agentLevel", "read");
     assert!(unsubscribe(&mut store, &Machine::Own, &Actor::Agent("codex".into()), &real, None).is_err());

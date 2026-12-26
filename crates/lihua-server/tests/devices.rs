@@ -416,7 +416,6 @@ fn accounts_are_kept_by_the_server() {
     let message = laptop.store.messages(&laptop.thread("New bread").unwrap().id).unwrap().remove(0);
     let asked = lihua_sync::unsubscribe(&mut laptop.store, &Machine::Own, &Actor::User, &message, None).unwrap();
     assert_eq!(asked, Unsubscribed::Page("https://bakery.example/out".into()));
-    assert_eq!(laptop.store.activity(false, 1).unwrap()[0].verb, lihua_core::Verb::Unsubscribe);
 }
 
 #[test]

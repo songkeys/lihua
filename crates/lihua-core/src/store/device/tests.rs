@@ -13,7 +13,7 @@ use tempfile::TempDir;
 
 use super::*;
 use crate::{
-    Draft, DraftKind, DraftState, Held, Kind as What, Person, Place, Problem, ProblemKind, Role, mime,
+    Counts, Draft, DraftKind, DraftState, Held, Kind as What, Look, Person, Place, Problem, ProblemKind, Role, mime,
     store::{Change, Filter, LARGEST_FILE, Letter, Outcome, Sending, ThreadRef, View, Words, Write},
 };
 
@@ -410,6 +410,17 @@ fn what_was_told_too_late_changes_nothing() {
 }
 
 #[test]
+fn a_device_knows_how_much_deleted_mail_only_the_mail_service_has() {
+    let mut server = server();
+    server.store.set_mailboxes(&server.account, &[("Trash".into(), Role::Trash)]).unwrap();
+    server.store.db.execute("UPDATE mailboxes SET older = 7", []).unwrap();
+    server.store.synced(&server.account, None).unwrap();
+    let device = device_of(&server);
+    assert_eq!(device.store.accounts().unwrap()[0].older_trash, 7);
+    device.same_as(&server);
+}
+
+#[test]
 fn an_agent_is_known_from_its_first_order() {
     let mut server = server();
     let order =
@@ -453,17 +464,25 @@ fn a_device_tells_the_user_what_is_new() {
     server.store.order::<Value>(&Actor::User, Command::Welcome { address: "mei@pens.example".into() }).unwrap();
     let mut device = device_of(&server);
 
+    let stranger = server.receive("rex@pitch.example", None, Role::Inbox);
+    let heard = device.listen_to_all(&server);
+    assert!(matches!(&heard[..], [Event::Arrived { thread_id, .. }] if *thread_id == stranger), "a stranger knocks");
     server.receive("rex@pitch.example", None, Role::Inbox);
-    assert_eq!(device.listen_to_all(&server), [], "a stranger waits in the screener");
+    assert_eq!(device.listen_to_all(&server), [], "but only once");
     server.receive("mei@pens.example", Some(1), Role::Inbox);
     let Event::Arrived { thread_id, message_id } = device.listen_to_all(&server).remove(0) else { panic!() };
-    assert_eq!((thread_id, device.store.message(&message_id).unwrap().subject), (known, "Letter 3".to_owned()));
+    assert_eq!((&thread_id, &*device.store.message(&message_id).unwrap().subject), (&known, "Letter 4"));
 
     // Even when the conversation is on the next page.
     server.receive("mei@pens.example", None, Role::Inbox);
-    server.store.db.execute("UPDATE threads SET pinned = 1 WHERE subject = 'Letter 4'", []).unwrap();
+    server.store.db.execute("UPDATE threads SET pinned = 1 WHERE subject = 'Letter 5'", []).unwrap();
     while !matches!(device.listen(&server, 1).1[..], [Event::Arrived { .. }]) {}
     assert_eq!(device.listen_to_all(&server), []);
+
+    server.store.order::<Value>(&Actor::User, act(Change::Later { until: Some(now() + DAY) }, &known)).unwrap();
+    assert_eq!(device.listen_to_all(&server), []);
+    server.store.wake(now() + DAY).unwrap();
+    assert_eq!(device.listen_to_all(&server), [Event::Due { thread_id: known }]);
 
     let [sent, stuck] = ["Sent", "Stuck"].map(|body| {
         let draft: Draft = device.order(write(&server.account, body));
@@ -638,7 +657,8 @@ fn live_through(seeds: impl IntoIterator<Item = u64>) {
         for device in &mut devices {
             device.listen_to_all(&server);
             device.same_as(&server);
-            assert_eq!(device.store.counts(None).unwrap(), server.store.counts(None).unwrap());
+            let counts = |store: &Store| Counts { look: Look::default(), ..store.counts(None).unwrap() };
+            assert_eq!(counts(&device.store), counts(&server.store));
         }
         device_of(&server).same_as(&server);
     }

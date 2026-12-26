@@ -9,7 +9,9 @@
 
 mod account;
 mod accounts;
+mod dns;
 mod download;
+mod faces;
 mod follow;
 mod imap;
 mod join;
@@ -52,8 +54,9 @@ use tokio::{
 use tracing::{Span, error};
 
 use accounts::Accounts;
+pub use faces::{Face, choose_face, face, find_face};
 use follow::{Follower, Following, PATIENCE, WAIT};
-pub use join::{about, device, enter, join, leave, let_agent_in, move_out, new_code, revoke, tokens};
+pub use join::{about, device, enter, join, leave, let_agent_in, move_out, new_code, revoke, tokens, user};
 pub use machine::{Key, Machine};
 pub use net::{Error, Result};
 pub use sign_in::{SignIn, check, keep_account, remove_account, sign_in};
@@ -417,12 +420,13 @@ impl Pulse {
         // Only the clock on the wall runs on while the machine sleeps.
         let (wall, running) = mem::replace(&mut self.ticked, (SystemTime::now(), Instant::now()));
         let slept = wall.elapsed().unwrap_or_default().saturating_sub(running.elapsed()) > Duration::from_secs(30);
-        shared.store().wake(now())?;
+        let due = shared.store().wake(now())?;
         let version = shared.store().version()?;
         let changes = (version, shared.store().total_changes());
         if self.told.replace(changes) != Some(changes) {
             shared.tell(Event::Changed);
         }
+        due.into_iter().for_each(|thread_id| shared.tell(Event::Due { thread_id }));
         if self.tidied.is_none_or(|at| at.elapsed() > Duration::from_secs(3600)) {
             self.tidied = Some(Instant::now());
             shared.store().tidy(shared.machine.keeps_since())?;

@@ -5,11 +5,11 @@ use std::path::{Path, PathBuf};
 
 use jiff::{Timestamp, tz::TimeZone};
 use mail_builder::{MessageBuilder, headers::address::Address, mime::MimePart};
-use pulldown_cmark::{Event, Options, Parser};
+use pulldown_cmark::{Event, Options, Parser, TagEnd};
 
 use crate::{
     Account, Draft, DraftKind, Error, Message, Person, Result,
-    body::{self, Document},
+    body::{self, DOCTYPE, Document},
     ids,
 };
 
@@ -39,6 +39,7 @@ pub fn compose(
         html.push_str(&format!("<p class=\"lihua_signature\" style=\"color:#777\">{}</p>", lines(signature)));
     }
     let mut pictures = vec![];
+    let mut styles = None;
     if let Some(message) = original {
         // With what it quotes itself, for whoever joins the conversation here.
         let mut document = Document::of(message);
@@ -64,18 +65,32 @@ pub fn compose(
             }
         };
         text.push_str(&format!("\n\n{intro}\n{quote_text}"));
-        let quote_html = document.html() + &document.history_html();
+        // What was drawn goes on as it was drawn.
+        let drawn = message.html.as_deref().filter(|_| draft.kind == DraftKind::Forward && document.designed);
+        let quote_html = match drawn.and_then(body::passed_on) {
+            Some((its_styles, page)) => {
+                styles = Some(its_styles);
+                page
+            }
+            None => document.html() + &document.history_html(),
+        };
+        if !html.is_empty() {
+            html.push_str("<br>");
+        }
         // The class is what makes other clients fold it away.
         html.push_str(&match draft.kind {
-            DraftKind::Forward => format!("<br><div class=\"gmail_quote\">{}<br><br>{quote_html}</div>", lines(&intro)),
+            DraftKind::Forward => format!("<div class=\"gmail_quote\">{}<br><br>{quote_html}</div>", lines(&intro)),
             _ => format!(
-                "<br><div class=\"gmail_quote\"><div class=\"gmail_attr\">{}</div><blockquote type=\"cite\" \
+                "<div class=\"gmail_quote\"><div class=\"gmail_attr\">{}</div><blockquote type=\"cite\" \
                  style=\"margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex\">{quote_html}</blockquote></div>",
                 lines(&intro)
             ),
         });
     }
 
+    if let Some(styles) = styles {
+        html = format!("{DOCTYPE}<html><head><meta charset=\"utf-8\">{styles}</head><body>{html}</body></html>");
+    }
     let mut html = MimePart::new("text/html", html);
     if !pictures.is_empty() {
         html = MimePart::new("multipart/related", [vec![html], pictures].concat());
@@ -119,11 +134,23 @@ fn read(path: &Path) -> Result<Vec<u8>> {
 }
 
 /// What Markdown says. A line break in it is a line break, as in a letter,
-/// and HTML in it is text.
+/// and HTML in it is text. Only a table may be HTML: that is how the editor
+/// writes one that Markdown cannot say, such as one without a head.
 pub fn markdown(source: &str) -> Document {
     let options = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS;
+    let mut table = false;
     let events = Parser::new_ext(source, options).map(|event| match event {
         Event::SoftBreak => Event::HardBreak,
+        Event::Html(html) if table => Event::Html(html),
+        Event::Html(html) if html.starts_with("<table") => {
+            table = true;
+            // Unlike those in other mail, it is there for what is in it.
+            Event::Html(html.replacen("<table", "<table border=\"1\"", 1).into())
+        }
+        Event::End(TagEnd::HtmlBlock) => {
+            table = false;
+            event
+        }
         Event::Html(html) | Event::InlineHtml(html) => Event::Text(html),
         // Mail has no checkboxes.
         Event::TaskListMarker(done) => Event::Text(if done { "☑ " } else { "☐ " }.into()),
@@ -200,5 +227,38 @@ mod tests {
             letter.text(),
             "Hi Mei,\nsee <b>this</b>：https://a.example/b，谢谢\n\n- ☑ 3 * 4\n- the plan <https://a.example>"
         );
+        let indented = markdown("　　你好。\n　　张三　李四\n\n　　再见");
+        assert_eq!(indented.html(), "<p>　　你好。<br>　　张三　李四</p><p>　　再见</p>");
+        assert_eq!(indented.text(), "　　你好。\n　　张三　李四\n\n　　再见");
+    }
+
+    #[test]
+    fn a_table_without_a_head_goes_out_as_one() {
+        let table = |rows: &[&[&str]]| {
+            let cell = |text: &&str| format!("<td colspan=\"1\" rowspan=\"1\"><p>{text}</p></td>");
+            let row = |cells: &&[&str]| format!("<tr>{}</tr>", cells.iter().map(cell).collect::<String>());
+            format!(
+                "<table style=\"min-width: 50px;\"><tbody>{}</tbody></table>",
+                rows.iter().map(row).collect::<String>()
+            )
+        };
+        let written = format!("See:\n\n{}\n\n<b>Mei</b>", table(&[&["Desk", "300"], &["Lamp", "40"]]));
+        assert_eq!(
+            markdown(&written).html(),
+            "<p>See:</p><table><tr><td>Desk</td><td>300</td></tr><tr><td>Lamp</td><td>40</td></tr></table>\
+             <p>&lt;b&gt;Mei&lt;/b&gt;</p>"
+        );
+        // However much is in it, and however little.
+        let long = "a word ".repeat(20);
+        for rows in [
+            &[&["Desk", &*long][..], &["Lamp", "40"]][..],
+            &[&["Name", "Phone", "Size"]],
+            &[&["Prices"], &["Desk", "300"]],
+            &[&["Name", "Size"], &["", ""], &["", ""]],
+        ] {
+            let html = markdown(&table(rows)).html();
+            assert_eq!(html.matches("<tr>").count(), rows.len(), "{html}");
+            assert_eq!(html.matches("<td>").count(), rows.iter().map(|row| row.len()).sum::<usize>(), "{html}");
+        }
     }
 }

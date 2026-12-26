@@ -4,12 +4,16 @@ use rusqlite::{Connection, Row, params};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    Actor, Arrived, By, Letter, Store, activity::Batch, agents::check, all, arrive, find_account, json, json_or_none,
-    one, settings, threads::Recipients, to_json,
+    Actor, Arrived, By, Letter, Store,
+    activity::Batch,
+    agents::check,
+    all, arrive, find_account, json, json_or_none, one, settings,
+    threads::{self, Recipients, State},
+    to_json,
 };
 use crate::{
-    Draft, DraftFile, DraftKind, DraftState, Error, Level, Message, Person, Problem, ProblemKind, Result, Role, Verb,
-    ids,
+    Draft, DraftFile, DraftKind, DraftState, Error, Level, Message, Person, Place, Problem, ProblemKind, Result, Role,
+    Verb, ids,
     mime::Incoming,
     subject::{self, Prefix},
 };
@@ -18,6 +22,21 @@ use crate::{
 const RETRY: i64 = 60_000;
 /// How long an agent's mail waits before it leaves, so the user can stop it.
 const AGENT_DELAY: i64 = 60_000;
+
+/// Of a draft `d`, whether it is a letter that an agent asked to send and the
+/// user does without: they said no and nothing else, have answered by
+/// themselves since, or put the letter it answers away. It stays with its
+/// conversation, and nobody is waiting for them.
+macro_rules! passed_over {
+    () => {
+        "(d.state = 'declined' AND d.feedback IS NULL
+          OR d.state = 'waiting' AND d.kind = 'reply' AND EXISTS (SELECT 1 FROM threads o WHERE o.id = d.thread_id AND (o.sent_at > d.updated_at
+            OR o.place <> 'inbox' AND EXISTS (SELECT 1 FROM activity a WHERE a.thread_id = o.id AND a.agent IS NULL
+              AND NOT a.undone AND a.at > d.updated_at
+              AND a.verb IN ('done', 'later', 'spam', 'trash', 'mute', 'block')))))"
+    };
+}
+pub(super) use passed_over;
 
 /// What a draft says and to whom.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -41,12 +60,6 @@ pub struct Write {
     pub body: String,
     #[serde(default)]
     pub files: Vec<DraftFile>,
-}
-
-impl Write {
-    fn recipients(&self) -> impl Iterator<Item = &Person> {
-        self.to.iter().chain(&self.cc).chain(&self.bcc)
-    }
 }
 
 impl Store {
@@ -103,7 +116,7 @@ impl Store {
 
     /// The address of the user's that `message` came to or went out from,
     /// which is the one its people know.
-    fn met_at(&self, message: &Message) -> Result<String> {
+    pub(super) fn met_at(&self, message: &Message) -> Result<String> {
         let account = self.account(&message.account_id)?;
         let met = |address: &&String| match message.outgoing {
             true => message.from.address == **address,
@@ -195,6 +208,16 @@ impl Store {
         all(&self.db, "SELECT * FROM drafts WHERE state <> 'sent' ORDER BY updated_at DESC, rowid DESC", [], read)
     }
 
+    /// The same, but for what the user has passed over.
+    pub fn drafts_at_hand(&self) -> Result<Vec<Draft>> {
+        let sql = concat!(
+            "SELECT * FROM drafts d WHERE state <> 'sent' AND NOT ",
+            passed_over!(),
+            " ORDER BY updated_at DESC, rowid DESC"
+        );
+        all(&self.db, sql, [], read)
+    }
+
     pub fn thread_drafts(&self, thread_id: &str) -> Result<Vec<Draft>> {
         all(
             &self.db,
@@ -255,6 +278,15 @@ impl Store {
     /// Files a draft that went out as the message it became.
     pub fn file_draft(&mut self, id: &str, mail: &Incoming) -> Result<Arrived> {
         let draft = self.draft(id)?;
+        if draft.kind == DraftKind::Reply
+            && let Some(thread) = &draft.thread_id
+        {
+            let was = threads::state(&self.db, thread)?;
+            // What was answered is no longer thrown away, and the answer is found in Sent.
+            if was.place.is_thrown() {
+                threads::set_state(&self.db, thread, &was, &State { place: Place::Done, ..was.clone() })?;
+            }
+        }
         let arrived = self.arrive(&draft.account_id, &Letter { seen: true, ..Letter::new(Role::Sent, mail) })?;
         self.db.execute(
             "UPDATE drafts SET rfc_id = ?2, thread_id = ?3 WHERE id = ?1",
@@ -328,16 +360,22 @@ pub(super) fn write(db: &Connection, by: &By, over: Option<&str>, write: &Write)
     if !account.addresses().any(|address| *address == write.from) {
         return Err(Error::Refused(format!("{} is no address of {}", write.from, account.email)));
     }
-    for person in write.recipients() {
-        valid(&person.address)?;
-    }
-    let thread_id: Option<String> = match &write.message_id {
-        Some(id) => {
-            let thread = one(db, "SELECT thread_id FROM messages WHERE id = ?", [id], |r| r.get(0))?;
-            Some(thread.ok_or_else(|| Error::NotFound(id.clone()))?)
-        }
+    let answered = match &write.message_id {
+        Some(id) => match one(db, "SELECT thread_id FROM messages WHERE id = ?", [id], |r| r.get::<_, String>(0))? {
+            Some(thread) => {
+                // What is answered is a conversation, also if it was thrown away.
+                if write.kind == DraftKind::Reply {
+                    threads::note_ids(db, &thread)?;
+                }
+                Some((id, thread))
+            }
+            // The mail service has cleared the letter meanwhile. What the user wrote stays.
+            None if by.actor == Actor::User => None,
+            None => return Err(Error::NotFound(id.clone())),
+        },
         None => None,
     };
+    let (message_id, thread_id) = answered.unzip();
     let recipients =
         Recipients { to: write.to.clone(), cc: write.cc.clone(), bcc: write.bcc.clone(), reply_to: vec![] };
     let written_over = match over.map(|version| changeable(db, &by.actor, version)) {
@@ -351,6 +389,7 @@ pub(super) fn write(db: &Connection, by: &By, over: Option<&str>, write: &Write)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'editing', ?12, ?13)
          ON CONFLICT (id) DO UPDATE SET version = ?2, account_id = ?3, from_address = ?7, recipients = ?8, subject = ?9,
            body = ?10, files = ?11, updated_at = ?13, error = NULL,
+           send_at = CASE state WHEN 'waiting' THEN send_at END,
            state = CASE state WHEN 'waiting' THEN 'waiting' ELSE 'editing' END",
         params![
             id,
@@ -358,7 +397,7 @@ pub(super) fn write(db: &Connection, by: &By, over: Option<&str>, write: &Write)
             write.account_id,
             write.kind,
             thread_id,
-            write.message_id,
+            message_id,
             write.from,
             to_json(&recipients)?,
             write.subject.trim(),
@@ -400,6 +439,7 @@ pub(super) fn send(db: &Connection, by: &By, version: &str, at: Option<i64>, rea
     if recipients.is_empty() {
         return Err(Error::Refused("this draft goes to nobody yet".into()));
     }
+    recipients.iter().try_for_each(|person| valid(&person.address))?;
     if draft.body.trim().is_empty() && draft.files.is_empty() && draft.kind != DraftKind::Forward {
         return Err(Error::Refused("this draft is empty".into()));
     }
@@ -440,8 +480,16 @@ pub(super) fn decline(db: &Connection, by: &By, version: &str, feedback: &str) -
     let draft = seen(db, version)?;
     step(db, by, &draft, &[DraftState::Waiting], DraftState::Declined)?;
     let feedback = Some(feedback.trim()).filter(|f| !f.is_empty());
-    db.execute("UPDATE drafts SET feedback = ?2, send_at = NULL WHERE id = ?1", params![draft.id, feedback])?;
+    db.execute("UPDATE drafts SET feedback = ?2 WHERE id = ?1", params![draft.id, feedback])?;
     Batch::new(by, feedback).log_draft(db, Verb::Decline, &draft)?;
+    find(db, &draft.id)
+}
+
+/// Takes back a no: the draft waits for the user's word again.
+pub(super) fn reconsider(db: &Connection, by: &By, version: &str) -> Result<Draft> {
+    let draft = seen(db, version)?;
+    step(db, by, &draft, &[DraftState::Declined], DraftState::Waiting)?;
+    db.execute("UPDATE drafts SET feedback = NULL WHERE id = ?", [&draft.id])?;
     find(db, &draft.id)
 }
 
@@ -450,7 +498,15 @@ pub(super) fn unsend(db: &Connection, by: &By, version: &str) -> Result<Draft> {
     owned(&by.actor, &draft)?;
     step(db, by, &draft, &[DraftState::Queued], DraftState::Editing)?;
     db.execute("UPDATE drafts SET send_at = NULL, try_at = NULL, error = NULL WHERE id = ?", [&draft.id])?;
+    never_left(db, &draft)?;
     find(db, &draft.id)
+}
+
+/// Notes that a letter in the queue was not sent after all. Its version is the
+/// command that put it there.
+fn never_left(db: &Connection, queued: &Draft) -> Result<()> {
+    db.execute("UPDATE activity SET undone = 1 WHERE batch = ?", [&queued.version])?;
+    Ok(())
 }
 
 pub(super) fn discard(db: &Connection, by: &By, version: &str) -> Result<()> {
@@ -459,13 +515,18 @@ pub(super) fn discard(db: &Connection, by: &By, version: &str) -> Result<()> {
     if matches!(draft.state, DraftState::Sending | DraftState::Sent) {
         return Err(Error::Refused(format!("this draft is {}", draft.state)));
     }
+    if draft.state == DraftState::Queued {
+        never_left(db, &draft)?;
+    }
     db.execute("DELETE FROM drafts WHERE id = ?", [&draft.id])?;
     Ok(())
 }
 
+/// Whether that can be an address. Its domain may be a single word, as on a
+/// company's own network: whether mail gets there is for the mail server to say.
 pub(super) fn valid(address: &str) -> Result<()> {
     let fits = address.split_once('@').is_some_and(|(local, domain)| {
-        !local.is_empty() && domain.contains('.') && !domain.starts_with('.') && !domain.ends_with('.')
+        !local.is_empty() && !domain.is_empty() && !domain.starts_with('.') && !domain.ends_with('.')
     }) && !address
         .contains(|c: char| c.is_whitespace() || c.is_control() || matches!(c, '<' | '>' | ',' | ';'));
     if fits { Ok(()) } else { Err(Error::Refused(format!("{address:?} is no mail address"))) }

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 760 330" width="760" height="330">
+  <rect width="760" height="330" fill="#fffdf8"/>
+  <!-- the awning -->
+  <path d="M0 0h760v70a38 38 0 0 1-76 0 38 38 0 0 1-76 0 38 38 0 0 1-76 0 38 38 0 0 1-76 0 38 38 0 0 1-76 0 38 38 0 0 1-76 0 38 38 0 0 1-76 0 38 38 0 0 1-76 0 38 38 0 0 1-76 0 38 38 0 0 1-76 0z" fill="#f3dfc3"/>
+  <path d="M0 0h76v70a38 38 0 0 1-76 0zM152 0h76v70a38 38 0 0 1-76 0zM304 0h76v70a38 38 0 0 1-76 0zM456 0h76v70a38 38 0 0 1-76 0zM608 0h76v70a38 38 0 0 1-76 0z" fill="#d9694a"/>
+  <!-- the board -->
+  <path d="M104 292h552q10 0 10 9t-10 9H104q-10 0-10-9t10-9z" fill="#b5784f"/>
+  <!-- the loaf -->
+  <path d="M132 292c-24-10-28-52 6-78 36-28 168-30 208 0 36 26 32 68 8 78z" fill="#a4633a"/>
+  <path d="M146 280c-14-10-10-38 14-54 32-22 136-24 170 0 24 16 28 44 12 54z" fill="#bd7a4a"/>
+  <g fill="none" stroke="#f0d3a5" stroke-width="11" stroke-linecap="round"><path d="M182 218c12 10 18 24 16 40M232 210c12 12 18 28 16 46M282 214c12 10 18 24 16 40"/></g>
+  <g fill="#7c4626"><circle cx="164" cy="252" r="5"/><circle cx="216" cy="268" r="5"/><circle cx="266" cy="238" r="5"/><circle cx="322" cy="254" r="5"/><circle cx="212" cy="230" r="4"/><circle cx="304" cy="272" r="4"/></g>
+  <!-- the flatbreads -->
+  <g id="flat"><path d="M404 292c-16 0-18-34 4-42 48-16 152-16 200 0 22 8 20 42 4 42z" fill="#d9a05c"/><path d="M414 264c40-14 148-14 188 0 6 2 6 8 0 10-44 12-144 12-188 0-6-2-6-8 0-10z" fill="#e9bd7d"/></g>
+  <use xlink:href="#flat" x="12" y="-43"/>
+  <g fill="#fff6e3"><path id="seed" d="M452 218q8-5 12 0-4 5-12 0z"/><use xlink:href="#seed" x="34" y="-6"/><use xlink:href="#seed" x="66" y="4"/><use xlink:href="#seed" x="96" y="-5"/><use xlink:href="#seed" x="124" y="3"/><use xlink:href="#seed" x="20" y="8"/><use xlink:href="#seed" x="52" y="11"/><use xlink:href="#seed" x="86" y="10"/><use xlink:href="#seed" x="112" y="10"/></g>
+</svg>

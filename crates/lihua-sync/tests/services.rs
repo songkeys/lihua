@@ -5,8 +5,8 @@ mod support;
 use lihua_core::{Endpoint, Place, ProblemKind, Server, store::Change};
 use lihua_sync::{Machine, check};
 use support::{
-    Desk, MEI, PASSWORD, id_of, letter, plain, reply,
-    services::{ALL_MAIL, Imap, Service, TRASH},
+    Desk, MEI, PASSWORD, aged, id_of, letter, plain, reply,
+    services::{ALL_MAIL, Imap, SPAM, Service, TRASH},
 };
 
 fn desk(test: &str, service: Service) -> (Desk, Imap) {
@@ -79,6 +79,44 @@ fn gmail_may_show_new_mail_in_all_mail_first() {
 }
 
 #[test]
+fn what_gmail_keeps_in_spam_and_trash_is_here_too() {
+    let (mut desk, gmail) = desk("thrown", Service::Gmail);
+    let (shop, ann) = ("Shop <ad@shop.example>", "Ann <ann@new.example>");
+    gmail.put(&["INBOX"], &letter("1@pens.example", MEI, "Friday", "Hello"));
+    gmail.put(&[SPAM], &letter("2@shop.example", shop, "Sale", "Buy"));
+    gmail.put(&[SPAM], &letter("3@new.example", ann, "Invitation", "Come"));
+    gmail.put(&[TRASH], &letter("4@pens.example", MEI, "Old news", "Hi"));
+    desk.start_and_sync();
+    let (spam, trash) = (Some((Place::Spam, true, 1)), Some((Place::Trash, true, 1)));
+    assert_eq!(["Sale", "Invitation", "Old news"].map(|it| desk.about(it)), [spam, spam, trash]);
+
+    // What is caught later comes as well, and nobody hears of it.
+    gmail.put(&[SPAM], &letter("5@shop.example", shop, "Another sale", "Buy"));
+    desk.refresh();
+    desk.until("it is here", |desk| desk.about("Another sale") == spam);
+    assert_eq!(desk.told(), 0);
+
+    // Taken out here, it is taken out there. Taken out there, it comes like any
+    // other letter.
+    desk.act(Change::Inbox, "Sale");
+    desk.until_told();
+    assert_eq!(gmail.subjects(SPAM), ["Invitation", "Another sale"]);
+    desk.other.run(&format!("SELECT \"{SPAM}\""));
+    desk.other.run("UID MOVE 2 \"INBOX\"");
+    desk.refresh();
+    desk.until("a stranger's letter has come", |desk| desk.about("Invitation") == Some((Place::Screener, true, 1)));
+    assert_eq!(gmail.subjects("INBOX"), ["Friday", "Sale", "Invitation"]);
+
+    // What the service has cleared is gone here too, whoever threw it away.
+    desk.act(Change::Trash, "Friday");
+    desk.until_told();
+    gmail.leave_out(&["Friday", "Another sale", "Old news"]);
+    desk.refresh();
+    desk.until("it is cleared", |desk| desk.threads().len() == 2);
+    assert_eq!(desk.about("Sale"), Some((Place::Inbox, true, 1)));
+}
+
+#[test]
 fn a_message_gmail_cannot_hand_over_is_asked_for_again() {
     let (mut desk, gmail) = desk("damaged", Service::Gmail);
     gmail.put_broken(&letter("1@pens.example", MEI, "Thursday", "Hello"));
@@ -144,6 +182,26 @@ fn yahoo_may_show_only_the_newest() {
     // It would tell of new mail two minutes late, and has no CONDSTORE.
     let not_for_it = |said: &String| said == "IDLE" || said.contains("CHANGEDSINCE");
     assert!(!yahoo.commands("").iter().any(not_for_it));
+}
+
+#[test]
+fn what_yahoo_has_cleared_of_its_spam_is_gone() {
+    let (mut desk, yahoo) = desk("cleared", Service::Yahoo);
+    let sales = ["One", "Two", "Three", "Four", "Five"];
+    let caught = |subject: &str| {
+        yahoo.put(&["Bulk"], &letter(&format!("{subject}@shop.example"), MEI, subject, "Buy"));
+    };
+    sales[..4].iter().for_each(|it| caught(it));
+    desk.start_and_sync();
+    assert_eq!(desk.threads().len(), 4);
+    // However much there is, so that it may not show all of it.
+    caught(sales[4]);
+    yahoo.leave_out(&sales[..1]);
+    desk.refresh();
+    let here = Some((Place::Spam, true, 1));
+    desk.until("the newest is here instead of the oldest", |desk| {
+        sales.map(|it| desk.about(it)) == [None, here, here, here, here]
+    });
 }
 
 #[test]
@@ -260,13 +318,62 @@ fn qq_mail_may_leave_out_mail_that_is_there() {
     assert!(qq.commands("").len() < said + 10, "it is asked again and again");
     assert_eq!((desk.about("Two"), desk.about("Three")), (Some((Place::Done, false, 1)), here));
 
+    // But of its spam nothing is lost when it turns out to be there.
+    let caught = Some((Place::Spam, true, 1));
+    let sales = ["Sale", "Another sale", "Last sale"];
+    for (id, about) in sales.iter().enumerate() {
+        qq.put(&["Junk"], &letter(&format!("{id}@shop.example"), MEI, about, "Buy"));
+    }
+    desk.refresh();
+    desk.until("they were caught and read", |desk| {
+        sales.map(|it| desk.about(it)) == [caught; 3] && desk.account().reaches.is_none()
+    });
+    desk.stop();
+    desk.act(Change::Trash, "Last sale");
+    qq.leave_out(&sales);
+    desk.start_and_sync();
+    let thrown = Some((Place::Trash, false, 1));
+    assert_eq!(sales.map(|it| desk.about(it)), [None, None, thrown], "the user has said where that one goes");
+
     qq.mend();
     desk.refresh();
-    desk.until("the new one is here", |desk| desk.about("Five") == here);
+    desk.until("the new one is here", |desk| {
+        desk.about("Five") == here && sales.map(|it| desk.about(it)) == [caught, caught, thrown]
+    });
     desk.until_told();
+    assert_eq!(qq.subjects("Deleted Messages"), ["Four", "Last sale"]);
+    qq.leave_out(&["Last sale"]);
+    desk.refresh();
+    desk.until("it is cleared", |desk| desk.about("Last sale").is_none());
     assert_eq!(qq.subjects("INBOX"), ["Three", "Five", "Six"]);
     assert_eq!(qq.subjects("&UXZO1mWHTvZZOQ-/Archive"), ["One", "Two"]);
     assert_eq!((desk.about("Three"), desk.told()), (here, 2));
+}
+
+#[test]
+fn what_qq_mail_has_cleared_is_gone_once_it_is_old() {
+    let (mut desk, qq) = desk("cleared-qq", Service::QqMail);
+    qq.put(&["INBOX"], &aged(40, &letter("old@pens.example", MEI, "Old", "Hi")));
+    put(&qq, &["New", "Stays"]);
+    desk.start_and_sync();
+    desk.act(Change::Trash, "Old");
+    desk.act(Change::Trash, "New");
+    desk.until_told();
+    let look = |desk: &mut Desk| {
+        let synced = desk.account().synced_at;
+        desk.refresh();
+        desk.until("another round is over", |desk| desk.account().synced_at > synced);
+        ["Old", "New"].map(|it| desk.about(it).map(|(place, ..)| place))
+    };
+
+    // They are counted before they are listed.
+    qq.hide();
+    assert_eq!(look(&mut desk), [Some(Place::Trash); 2]);
+    qq.mend();
+    assert_eq!(look(&mut desk), [Some(Place::Trash); 2]);
+    // One that has just come may only be left out for a while.
+    qq.leave_out(&["Old", "New"]);
+    assert_eq!(look(&mut desk), [None, Some(Place::Trash)]);
 }
 
 #[test]

@@ -1,10 +1,10 @@
 //! What the store promises, tried the way the app, an agent and sync use it.
 
 use lihua_core::{
-    Draft, DraftKind, DraftState, Held, Kind, Level, Person, Place, Problem, ProblemKind, Role, Store, mime,
+    Draft, DraftKind, DraftState, Held, Kind, Level, Person, Place, Problem, ProblemKind, Role, Store, Verb, mime,
     store::{
-        Actor, Change, Command, Filter, Letter, Mailbox, Outcome, Sending, ServerChange, Standing, Sweep, ThreadRef,
-        View, Want, Write,
+        Actor, Arrived, Change, Command, Filter, Letter, Mailbox, Outcome, Part, Sending, ServerChange, Standing,
+        Sweep, ThreadRef, View, Want, Write,
     },
 };
 use serde::de::DeserializeOwned;
@@ -33,13 +33,17 @@ impl Mail {
     }
 
     fn receive_in(&mut self, role: Role, at: Option<(i64, u32)>, id: &str, from: &str, re: &str, body: &str) -> String {
+        self.arrive(role, at, id, from, re, body).thread_id
+    }
+
+    fn arrive(&mut self, role: Role, at: Option<(i64, u32)>, id: &str, from: &str, re: &str, body: &str) -> Arrived {
         self.clock += 60_000;
         let reference = if re.is_empty() { String::new() } else { format!("References: <{re}>\r\n") };
         let raw = format!(
             "From: {from}\r\nTo: hua@lihua.example\r\nMessage-ID: <{id}>\r\n{reference}Subject: About {id}\r\n\r\n{body}\r\n"
         );
         let mail = mime::read(raw.as_bytes(), self.clock, Held::Whole).unwrap();
-        self.store.arrive(&self.account, &Letter { at, ..Letter::new(role, &mail) }).unwrap().thread_id
+        self.store.arrive(&self.account, &Letter { at, ..Letter::new(role, &mail) }).unwrap()
     }
 
     /// Sync sees the header of a message it may know. Says whether it does.
@@ -103,7 +107,8 @@ impl Mail {
     }
 
     fn sweep(&mut self, what: Sweep) -> Outcome {
-        let threads = self.store.sweep(what, None).unwrap();
+        let look = self.store.counts(None).unwrap().look;
+        let threads = self.store.sweep(what, None, look).unwrap();
         self.order(&Actor::User, Command::Act { change: Change::Done, threads, reason: None })
     }
 
@@ -203,13 +208,36 @@ fn a_full_inbox_is_swept_at_once() {
     let places = |mail: &Mail| [&old, &kept, &notice].map(|id| mail.place(id));
 
     let counts = mail.store.counts(None).unwrap();
-    assert_eq!((counts.inbox, counts.machines, counts.old), (4, 1, 1));
+    assert_eq!((counts.inbox, counts.notices, counts.old), (4, 1, 1));
     let swept = mail.sweep(Sweep::Old);
+    mail.sweep(Sweep::Newsletters);
     assert_eq!(places(&mail), [Place::Done, Place::Inbox, Place::Inbox]);
-    mail.sweep(Sweep::Machines);
+    mail.sweep(Sweep::Notices);
     assert_eq!(places(&mail), [Place::Done, Place::Inbox, Place::Done]);
     mail.undo(&swept.batch.unwrap());
     assert_eq!(places(&mail), [Place::Inbox, Place::Inbox, Place::Done]);
+}
+
+#[test]
+fn a_sweep_takes_what_was_counted_and_no_code_that_is_waited_for() {
+    let mut mail = mail();
+    mail.clock = lihua_core::now() - 2 * 3_600_000;
+    let old = mail.receive("1", "no-reply@bank.example", "", "Your security code is 482913");
+    let notice = mail.receive("2", "no-reply@shop.example", "", "Your pens are on their way");
+    mail.clock = lihua_core::now() - 600_000;
+    let codes = ["3", "4"].map(|id| mail.receive(id, &format!("no-reply@{id}.example"), "", "Your code is 771204"));
+    let counts = mail.store.counts(None).unwrap();
+    // One that came in when the user had looked, and dates from before.
+    mail.clock -= 3_600_000;
+    let late = mail.receive("5", "no-reply@rail.example", "", "Your ticket");
+
+    let threads = mail.store.sweep(Sweep::Notices, None, counts.look).unwrap();
+    assert_eq!(threads.len() as u32, counts.notices);
+    mail.order::<Outcome>(&Actor::User, Command::Act { change: Change::Done, threads, reason: None });
+    assert_eq!([&old, &notice].map(|id| mail.place(id)), [Place::Done; 2]);
+    assert_eq!([&codes[0], &codes[1], &late].map(|id| mail.place(id)), [Place::Inbox; 3]);
+    let on_top = Filter { part: Some(Part::Codes), limit: 10, ..Filter::default() };
+    assert_eq!(mail.store.threads(&on_top).unwrap().iter().map(|t| &t.id).collect::<Vec<_>>(), [&codes[1], &codes[0]]);
 }
 
 #[test]
@@ -257,7 +285,7 @@ fn undo_takes_back_only_what_still_holds() {
     assert_eq!((mail.place(&one), mail.place(&two)), (Place::Inbox, Place::Later));
     assert!(mail.store.thread(&two).unwrap().unread, "reading it is taken back too");
     assert_eq!(mail.undo(&batch).failed(), 2, "only once");
-    assert_eq!(mail.store.activity(true, 10).unwrap()[0].reason.as_deref(), Some("both answered"));
+    assert_eq!(mail.store.activity(&Actor::User, true, 10).unwrap()[0].reason.as_deref(), Some("both answered"));
 
     // Nobody has seen the next letter, so its conversation stays in the inbox.
     let back = mail.act(&Actor::User, Change::Inbox, &two).unwrap();
@@ -297,10 +325,126 @@ fn strangers_wait_and_blocked_senders_vanish() {
     let block = Command::Block { address: "rex@pitch.example".into() };
     let batch = mail.order::<Outcome>(&Actor::User, block).batch.unwrap();
     let again = mail.receive("3", "rex@pitch.example", "", "Did you see my mail?");
-    assert_eq!((mail.place(&pitch), mail.place(&again)), (Place::Done, Place::Done));
+    assert_eq!((mail.place(&pitch), mail.place(&again)), (Place::Spam, Place::Spam));
+    assert_eq!(mail.store.blocked().unwrap()[0].address, "rex@pitch.example");
+    // Taking one of their letters out of Spam lets them in again.
+    let back = mail.act(&Actor::User, Change::Inbox, &again).unwrap();
+    assert!(mail.store.blocked().unwrap().is_empty());
+    mail.undo(&back);
+    assert_eq!((mail.place(&again), mail.store.blocked().unwrap().len()), (Place::Spam, 1));
     mail.undo(&batch);
     assert_eq!(mail.place(&pitch), Place::Screener);
     assert_eq!(mail.store.contact("rex@pitch.example").unwrap().unwrap().standing, Standing::New);
+    assert!(mail.store.blocked().unwrap().is_empty());
+}
+
+#[test]
+fn the_user_deals_with_whom_they_let_in_and_whose_mail_is_on_the_desk() {
+    let mut mail = mail();
+    mail.know("mei@pens.example");
+    mail.receive("1", "rex@pitch.example", "", "Quick call?");
+    mail.receive("2", "noreply@bank.example", "", "Your verification code is 482913");
+    mail.receive_in(Role::Spam, None, "3", "prize@luck.example", "", "You won");
+    let all = ["mei@pens.example", "rex@pitch.example", "noreply@bank.example", "prize@luck.example"];
+    let dealt_with = |mail: &Mail| all.map(|address| mail.store.deals_with(address).unwrap());
+    assert_eq!(dealt_with(&mail), [false; 4], "a mailbox without a server is a sample");
+
+    let at = json!({ "host": "mail.lihua.example", "port": 993, "security": "tls" });
+    let server = json!({ "username": "hua", "imap": at, "smtp": at, "keepsSent": false });
+    mail.order::<Value>(&Actor::User, mail.account_with("server", server));
+    assert_eq!(dealt_with(&mail), [true, false, true, false]);
+    mail.order::<Outcome>(&Actor::User, Command::Block { address: "mei@pens.example".into() });
+    assert_eq!(dealt_with(&mail), [false, false, true, false]);
+}
+
+#[test]
+fn a_blocked_sender_takes_nobody_elses_conversation_along() {
+    let mut mail = mail();
+    mail.know("mei@pens.example");
+    let ours = mail.receive("1", "mei@pens.example", "", "Lunch, all of us?");
+    let theirs = mail.receive("2", "rex@pitch.example", "", "Quick call?");
+    mail.receive("3", "rex@pitch.example", "1", "Without me");
+    mail.order::<Outcome>(&Actor::User, Command::Block { address: "rex@pitch.example".into() });
+    assert_eq!((mail.place(&ours), mail.place(&theirs)), (Place::Inbox, Place::Spam));
+    assert!(mail.store.thread(&ours).unwrap().unread);
+
+    // What Rex adds to it from now on is quiet, and moves it nowhere.
+    let until = Some(lihua_core::now() + DAY);
+    for (id, change, place) in [
+        ("4", Change::Read, Place::Inbox),
+        ("5", Change::Later { until }, Place::Later),
+        ("6", Change::Done, Place::Done),
+    ] {
+        mail.act(&Actor::User, change, &ours).unwrap();
+        assert!(!mail.arrive(Role::Inbox, None, id, "rex@pitch.example", "1", "And another thing").notify);
+        assert_eq!(mail.place(&ours), place);
+    }
+    assert_eq!(mail.store.thread(&ours).unwrap().count, 5);
+}
+
+#[test]
+fn somebody_new_knocks_once() {
+    let mut mail = mail();
+    let mut knocks = |id: &str, from: &str, re: &str| mail.arrive(Role::Inbox, None, id, from, re, "Hello").notify;
+    assert!(knocks("1", "Yuki <yuki@school.example>", ""));
+    assert!(!knocks("2", "Yuki <yuki@school.example>", "1"));
+    assert!(!knocks("3", "Yuki <yuki@school.example>", ""));
+    assert!(!knocks("4", "Growth <noreply@growth.example>", ""));
+    // An answer that a program gave in somebody's name was not them.
+    assert!(!knocks("5", "Tom <tom@pens.example>\r\nAuto-Submitted: auto-replied", ""));
+    assert!(knocks("6", "Tom <tom@pens.example>", ""));
+    assert!(!knocks("7", "Tom <tom@pens.example>", ""));
+}
+
+#[test]
+fn whoever_wrote_last_stands_last() {
+    let mut mail = mail();
+    let thread = mail.receive("1", "Mei <mei@pens.example>", "", "Lunch?");
+    mail.receive("2", "Tom <tom@pens.example>", "1", "Yes!");
+    mail.receive("3", "Mei <mei@pens.example>", "2", "At one.");
+    assert_eq!(mail.store.thread(&thread).unwrap().senders, ["Tom", "Mei"]);
+}
+
+#[test]
+fn a_machine_without_a_name_is_known_by_its_domain() {
+    let mut mail = mail();
+    let from = |mail: &mut Mail, id, address| {
+        let thread = mail.receive(id, address, "", "Your statement is ready.");
+        mail.store.thread(&thread).unwrap().senders
+    };
+    assert_eq!(from(&mut mail, "1", "no-reply@bank.example"), ["bank.example"]);
+    assert_eq!(from(&mut mail, "2", "Bank <no-reply@bank.example>"), ["Bank"]);
+    assert_eq!(from(&mut mail, "3", "mei@pens.example"), ["mei"]);
+}
+
+#[test]
+fn a_muted_conversation_is_quiet_until_it_is_not() {
+    let mut mail = mail();
+    mail.know("mei@pens.example");
+    let thread = mail.receive("1", "mei@pens.example", "", "Who brings what?");
+    mail.act(&Actor::User, Change::Mute, &thread).unwrap();
+    mail.receive("2", "mei@pens.example", "1", "Napkins!");
+    assert_eq!(mail.place(&thread), Place::Done);
+    mail.act(&Actor::User, Change::Unmute, &thread).unwrap();
+    assert_eq!(mail.place(&thread), Place::Inbox);
+}
+
+#[test]
+fn a_letter_in_done_says_when_it_was_put_there() {
+    let mut mail = mail();
+    mail.know("mei@pens.example");
+    let thread = mail.receive("1", "mei@pens.example", "", "one");
+    let done_at = |mail: &Mail| mail.store.thread(&thread).unwrap().done_at;
+    assert_eq!(done_at(&mail), None);
+    let batch = mail.act(&Actor::User, Change::Done, &thread).unwrap();
+    assert_eq!(done_at(&mail), Some(mail.store.activity(&Actor::User, false, 1).unwrap()[0].at));
+    mail.undo(&batch);
+    assert_eq!(done_at(&mail), None);
+    // What came after that was put there somewhere else, and nobody knows when.
+    mail.act(&Actor::User, Change::Done, &thread).unwrap();
+    mail.clock = lihua_core::now();
+    mail.receive_in(Role::Archive, None, "2", "mei@pens.example", "1", "two");
+    assert_eq!((mail.place(&thread), done_at(&mail)), (Place::Done, None));
 }
 
 #[test]
@@ -443,6 +587,64 @@ fn the_user_says_what_a_sender_is() {
     let sort = Command::Sort { address: "orders@bakery.example".into(), kind: Kind::Person };
     mail.order::<Outcome>(&Actor::User, sort);
     assert_eq!(mail.store.thread(&thread).unwrap().kind, Kind::Person);
+
+    // It decides what rings, too. A code is waited for all the same.
+    let rings =
+        |mail: &mut Mail, id: &str, from: &str, body: &str| mail.arrive(Role::Inbox, None, id, from, "", body).notify;
+    assert!(rings(&mut mail, "2", "orders@bakery.example", "The cake is ready"));
+    mail.know("noreply@bank.example");
+    for address in ["orders@bakery.example", "noreply@bank.example"] {
+        mail.order::<Outcome>(&Actor::User, Command::Sort { address: address.into(), kind: Kind::Notice });
+    }
+    assert!(!rings(&mut mail, "3", "orders@bakery.example", "The cake is ready"));
+    assert!(rings(&mut mail, "4", "noreply@bank.example", "Your verification code is 482913"));
+}
+
+#[test]
+fn whoever_writes_in_person_is_no_stranger_from_then_on() {
+    let mut mail = mail();
+    mail.receive("1", "orders@bakery.example", "", "It is me, Ada, from the bakery");
+    let sort = Command::Sort { address: "orders@bakery.example".into(), kind: Kind::Person };
+    mail.order::<Outcome>(&Actor::User, sort);
+    let next = mail.receive("2", "orders@bakery.example", "", "The cake is ready");
+    assert_eq!(mail.place(&next), Place::Inbox);
+
+    // What waited in the screener waits no longer.
+    let hello = mail.receive("3", "tom@pens.example", "", "Do you have a minute?");
+    assert_eq!(mail.place(&hello), Place::Screener);
+    let sort = Command::Sort { address: "tom@pens.example".into(), kind: Kind::Person };
+    let sorted = mail.order::<Outcome>(&Actor::User, sort);
+    assert_eq!(mail.place(&hello), Place::Inbox);
+    mail.undo(&sorted.batch.unwrap());
+    assert_eq!(mail.place(&hello), Place::Screener);
+}
+
+#[test]
+fn whom_the_user_wrote_to_is_a_person_unless_the_letter_says_otherwise() {
+    let mut mail = mail();
+    let first = mail.receive("1", "orders@pens.example", "", "Your pens are on their way");
+    let raw =
+        "From: hua@lihua.example\r\nTo: orders@pens.example, no-reply@rail.example\r\nMessage-ID: <2>\r\n\r\nHello";
+    let sent = mime::read(raw.as_bytes(), mail.clock, Held::Whole).unwrap();
+    mail.store.arrive(&mail.account, &Letter::new(Role::Sent, &sent)).unwrap();
+    let answer = mail.receive("3", "orders@pens.example", "", "Which blue did you mean?");
+    let ticket = mail.receive("4", "no-reply@rail.example", "", "Your ticket");
+    let kinds = [first, answer, ticket].map(|id| mail.store.thread(&id).unwrap().kind);
+    assert_eq!(kinds, [Kind::Notice, Kind::Person, Kind::Notice]);
+}
+
+#[test]
+fn what_nobody_answered_yet_is_with_whom_it_went_to() {
+    let mut mail = mail();
+    mail.know("mei@pens.example");
+    let raw = "From: hua@lihua.example\r\nTo: Mei <mei@pens.example>\r\nMessage-ID: <1>\r\n\r\nLunch?";
+    let sent = mime::read(raw.as_bytes(), mail.clock, Held::Whole).unwrap();
+    let thread = mail.store.arrive(&mail.account, &Letter::new(Role::Sent, &sent)).unwrap().thread_id;
+    assert_eq!(mail.store.thread(&thread).unwrap().address, "mei@pens.example");
+    // It is still the user's letter, and stays when Mei goes.
+    let place = mail.place(&thread);
+    mail.order::<Outcome>(&Actor::User, Command::Block { address: "mei@pens.example".into() });
+    assert_eq!(mail.place(&thread), place);
 }
 
 #[test]
@@ -491,6 +693,24 @@ fn an_account_closed_to_agents_is_not_there_for_them() {
     assert_eq!(seen(&mail, &Actor::User), (2, 1, 1));
     let closed = Filter { actor: agent, account_id: Some(mail.account.clone()), limit: 10, ..Filter::default() };
     assert!(mail.store.threads(&closed).is_err());
+}
+
+#[test]
+fn agents_hear_of_nothing_that_was_done_in_an_account_closed_to_them() {
+    let mut mail = mail();
+    mail.know("lin@clinic.example");
+    let draft = mail.draft(&Actor::User, "lawyer@papers.example");
+    mail.send(&Actor::User, &draft, None);
+    let log = |mail: &Mail, actor: &Actor| mail.store.activity(actor, false, 10).unwrap();
+    let verbs: Vec<_> = log(&mail, &agent()).iter().map(|entry| entry.verb).collect();
+    assert_eq!(verbs, [Verb::Send, Verb::Welcome, Verb::Welcome]);
+
+    let closed = mail.account_with("agentLevel", json!("off"));
+    mail.order::<()>(&Actor::User, closed);
+    assert_eq!(log(&mail, &agent()), []);
+    let welcome = log(&mail, &Actor::User).pop().unwrap();
+    let undo = Command::Undo { id: welcome.batch };
+    assert!(mail.refused(&agent(), undo).starts_with("nothing here is called"));
 }
 
 #[test]
@@ -557,8 +777,10 @@ fn an_agent_asks_before_it_sends() {
 
     let decline = Command::Decline { draft: asked.draft.version, feedback: "Warmer, please".into() };
     assert_eq!(mail.refused(&agent(), decline.clone()), "only the user can do this");
-    mail.order::<Draft>(&Actor::User, decline);
-    assert_eq!(mail.store.draft(&draft).unwrap().feedback.as_deref(), Some("Warmer, please"));
+    let declined = mail.order::<Draft>(&Actor::User, decline);
+    assert_eq!(declined.feedback.as_deref(), Some("Warmer, please"));
+    let back = mail.order::<Draft>(&Actor::User, Command::Reconsider { draft: declined.version });
+    assert_eq!((back.state, back.feedback), (DraftState::Waiting, None));
     mail.send(&agent(), &draft, None);
 
     // The user approves it by sending it, and may still take it back.
@@ -575,6 +797,45 @@ fn an_agent_asks_before_it_sends() {
     let users = mail.write(&Actor::User, None, letter).version;
     let send = Command::Send { draft: users, at: None, reason: None };
     assert!(mail.refused(&agent(), send).contains("was not written by"), "the user's drafts are the user's");
+}
+
+#[test]
+fn an_answer_waits_only_as_long_as_its_letter_does() {
+    let mut mail = mail();
+    mail.know("mei@pens.example");
+    let thread = mail.receive("1", "mei@pens.example", "", "Lunch on Friday?");
+    let letter = mail.store.messages(&thread).unwrap().remove(0);
+    let write = Write { body: "Gladly".into(), ..mail.store.reply(&letter, false).unwrap() };
+    let draft = mail.write(&agent(), None, write).id;
+    mail.send(&agent(), &draft, None);
+    let waits = |mail: &Mail| {
+        let shown = mail.store.thread(&thread).unwrap().draft.is_some();
+        (mail.store.drafts_at_hand().unwrap().len(), mail.store.counts(None).unwrap().waiting, shown)
+    };
+    assert_eq!(waits(&mail), (1, 1, true));
+
+    // An agent that files the letter leaves the answer to the user.
+    std::thread::sleep(std::time::Duration::from_millis(2));
+    mail.act(&agent(), Change::Done, &thread).unwrap();
+    assert_eq!(waits(&mail), (1, 1, true));
+    mail.act(&Actor::User, Change::Inbox, &thread).unwrap();
+
+    // The user files it, and with it goes the answer, but not for good.
+    let batch = mail.act(&Actor::User, Change::Done, &thread).unwrap();
+    assert_eq!(waits(&mail), (0, 0, false));
+    assert_eq!(mail.store.thread_drafts(&thread).unwrap().len(), 1);
+    mail.undo(&batch);
+    assert_eq!(waits(&mail), (1, 1, true));
+
+    // They have answered by themselves.
+    let forward = Write { to: vec![Person::new("", "tom@pens.example")], ..mail.store.forward(&letter).unwrap() };
+    let forward = mail.write(&agent(), None, forward).id;
+    mail.send(&agent(), &forward, None);
+    mail.clock = lihua_core::now();
+    mail.receive_in(Role::Sent, None, "2", "hua@lihua.example", "1", "See you there");
+    // That Tom gets the letter is another matter.
+    assert_eq!(waits(&mail), (1, 1, true));
+    assert_eq!(mail.store.drafts_at_hand().unwrap()[0].id, forward);
 }
 
 #[test]
@@ -613,6 +874,17 @@ fn the_user_sends_what_they_have_seen() {
 }
 
 #[test]
+fn where_a_letter_goes_is_only_asked_when_it_is_sent() {
+    let mut mail = mail();
+    let printer = mail.draft(&Actor::User, "printer@office");
+    assert_eq!(mail.send(&Actor::User, &printer, None).draft.state, DraftState::Queued);
+    let letter = mail.letter("mei at pens");
+    let draft = mail.write(&Actor::User, None, letter).version;
+    let why = mail.refused(&Actor::User, Command::Send { draft, at: None, reason: None });
+    assert!(why.contains("is no mail address"), "{why}");
+}
+
+#[test]
 fn only_the_user_sends_again_what_may_have_gone_out() {
     let mut mail = mail();
     mail.allow(Level::Send);
@@ -636,6 +908,8 @@ fn a_letter_that_was_put_off_is_not_taken() {
     // Before it is taken, the user sends it tomorrow and from elsewhere.
     let work = mail.store.add_account("hua@work.example", "Li Hua", "Work", None).unwrap().id;
     let back = mail.unsend(&draft);
+    let logged = mail.store.activity(&Actor::User, false, 1).unwrap().remove(0);
+    assert_eq!((logged.verb, logged.undone), (Verb::Send, true));
     let write = Write { account_id: work.clone(), from: "hua@work.example".into(), ..mail.letter("mei@pens.example") };
     mail.write(&Actor::User, Some(&back), write);
     mail.send(&Actor::User, &draft, Some(at + DAY));
@@ -717,6 +991,7 @@ fn what_is_sent_joins_its_conversation() {
     mail.receive("2", "Mei <mei@pens.example>", "1", "See you there");
     let sent = mail.store.threads(&Filter { view: View::Sent, limit: 5, ..Filter::default() }).unwrap();
     assert_eq!((sent[0].count, sent[0].snippet.as_str()), (3, "Yes! At noon"));
+    assert_eq!((&sent[0].senders, &sent[0].recipients), (&vec!["".into(), "Mei".into()], &vec!["Mei".into()]));
 }
 
 #[test]
@@ -755,6 +1030,40 @@ fn a_forward_takes_the_pictures_along_and_an_answer_names_them() {
 }
 
 #[test]
+fn what_was_drawn_is_passed_on_as_it_was_drawn() {
+    let mut mail = mail();
+    let raw = "From: Lamps <news@lamps.example>\r\nMessage-ID: <1>\r\nSubject: New lamps\r\n\
+               Content-Type: multipart/related; boundary=x\r\n\r\n\
+               --x\r\nContent-Type: text/html\r\n\r\n<html><head><title>Lamps</title><style>.wide{width:600px}</style></head>\
+               <body bgcolor=\"#f4f4f4\"><table class=\"wide\" bgcolor=\"#ffffff\"><tr><td><script>count()</script>\
+               <img src=\"cid:logo@lamps\" width=\"80\"><img src=\"https://lamps.example/lamp.png\" width=\"600\" height=\"300\">\
+               <h1>New lamps</h1><p>They are here.</p><img src=\"https://lamps.example/opened.gif\" width=\"1\" height=\"1\">\
+               </td></tr></table></body></html>\r\n\
+               --x\r\nContent-Type: image/png; name=logo.png\r\nContent-ID: <logo@lamps>\r\n\r\npng\r\n--x--\r\n";
+    let letter = mime::read(raw.as_bytes(), mail.clock, Held::Whole).unwrap();
+    let came = mail.store.arrive(&mail.account, &Letter::new(Role::Inbox, &letter)).unwrap();
+    let message = mail.store.message(&came.message_id).unwrap();
+    let start = mail.store.forward(&message).unwrap();
+    let write = Write { to: vec![Person::new("", "tom@pens.example")], body: "The *left* one?".into(), ..start };
+    let draft = mail.write(&Actor::User, None, write).id;
+
+    let sent = mime::read(&mail.store.compose(&draft).unwrap().raw, mail.clock, Held::Whole).unwrap();
+    assert_eq!(sent.files.iter().map(|file| file.content_id.as_deref()).collect::<Vec<_>>(), [Some("logo@lamps")]);
+    let page = sent.html.unwrap();
+    for part in [
+        "<head><meta charset=\"utf-8\"><style>.wide{width:600px}</style></head><body><p>The <em>left</em> one?</p>",
+        "---------- Forwarded message ---------<br>From: Lamps &lt;news@lamps.example&gt;",
+        "<td bgcolor=\"#f4f4f4\">",
+        "src=\"cid:logo@lamps\"",
+        "src=\"https://lamps.example/lamp.png\"",
+    ] {
+        assert!(page.contains(part), "{part}: {page}");
+    }
+    assert!(!page.contains("count()") && !page.contains("opened.gif"), "{page}");
+    assert!(sent.text.contains("The left one?") && sent.text.contains("They are here."), "{}", sent.text);
+}
+
+#[test]
 fn search_reads_operators_and_chinese() {
     let mut mail = mail();
     mail.know("mei@pens.example");
@@ -771,6 +1080,23 @@ fn search_reads_operators_and_chinese() {
     assert_eq!(found("subject:about -museum from:mei -hi"), std::slice::from_ref(&trip));
     assert_eq!(found("\"museum opens\""), [news]);
     assert!(found("in:done museum").is_empty());
+}
+
+#[test]
+fn search_shows_the_newest_place_it_found() {
+    let mut mail = mail();
+    mail.know("mei@pens.example");
+    let thread = mail.receive("1", "mei@pens.example", "", "The Museum closes. Bring the drawings.");
+    let last = mail.receive("2", "mei@pens.example", "1", "The museum opens again on Friday, they say.");
+    mail.receive("3", "mei@pens.example", "1", "Good night");
+    assert_eq!(thread, last);
+    let look = |query: &str| mail.store.search(&Actor::User, query, None, 10).unwrap().remove(0).found.unwrap();
+    let found = look("museum about");
+    assert_eq!(found.subject, ["", "About", " 1"]);
+    assert_eq!(found.text, ["The ", "museum", " opens again on Friday, they say."]);
+    assert_eq!(found.message_id, mail.store.messages(&thread).unwrap()[1].id);
+    // What the sender is called needs no marking: it is there to be seen.
+    assert_eq!((look("from:mei").subject, look("mei").text), (vec![], vec![]));
 }
 
 #[test]
@@ -803,7 +1129,7 @@ fn the_server_hears_only_what_still_needs_doing() {
     mail.store.want_failed(&again, &refused).unwrap();
     assert_eq!(error(&mail), Some(refused));
     mail.store.server_marked(&wants[1], &wants[1].locations[0], true).unwrap();
-    mail.store.server_moved(&wants[0], Some(&wants[0].locations[0]), Some((archive, 3))).unwrap();
+    mail.store.server_moved(&wants[0], &wants[0].locations, Some((archive, 3))).unwrap();
     assert!(mail.store.wants(&mail.account).unwrap().is_empty());
     assert_eq!(error(&mail), None);
     assert_eq!(mail.place(&thread), Place::Done);
@@ -821,6 +1147,22 @@ fn the_server_hears_only_what_still_needs_doing() {
     assert!(mail.list("1", "mei@pens.example", (inbox, 10), false));
     assert!(mail.store.thread(&thread).unwrap().unread);
     assert!(!mail.list("2", "mei@pens.example", (inbox, 11), false), "it has to be downloaded");
+}
+
+#[test]
+fn the_user_may_think_again_before_a_letter_is_seen_where_it_went() {
+    let mut mail = mail();
+    mail.know("mei@pens.example");
+    let [inbox, trash] = mail.mailboxes([Role::Inbox, Role::Trash]);
+    let thread = mail.receive_in(Role::Inbox, Some((inbox, 7)), "1", "mei@pens.example", "", "one");
+    let batch = mail.act(&Actor::User, Change::Trash, &thread).unwrap();
+    let want = moves(&mail).remove(0);
+    // The server does not say where it is now.
+    mail.store.server_moved(&want, &want.locations, None).unwrap();
+    mail.undo(&batch);
+    assert!(mail.list("1", "mei@pens.example", (trash, 1), true));
+    let back = moves(&mail).remove(0);
+    assert_eq!((back.change, back.locations[0].role), (ServerChange::Move(Role::Inbox), Role::Trash));
 }
 
 #[test]
@@ -871,7 +1213,6 @@ fn old_mail_goes_where_the_server_has_it() {
     let left = mail.list_old("left", "", (inbox, 1)).unwrap();
     let filed = mail.list_old("filed", "", (archive, 1)).unwrap();
     assert_eq!([&left, &filed].map(|thread| mail.place(thread)), [Place::Inbox, Place::Done]);
-    assert_eq!(mail.list_old("thrown", "", (trash, 1)), None);
 
     // The newest letters of a conversation come first.
     assert_eq!(mail.list_old("filed-before", "left", (archive, 2)).as_ref(), Some(&left));
@@ -898,6 +1239,170 @@ fn old_mail_goes_where_the_server_has_it() {
     assert_eq!(mail.place(&left), Place::Done);
     let archived = |id: &str| (id.to_owned(), ServerChange::Move(Role::Archive));
     assert_eq!(moving(&mail), [archived("left"), archived("left-before")]);
+}
+
+#[test]
+fn what_was_thrown_away_stays_by_itself() {
+    let mut mail = mail();
+    let [inbox, archive, spam, trash] = mail.mailboxes([Role::Inbox, Role::Archive, Role::Spam, Role::Trash]);
+    let ours = mail.list_old("ours", "", (archive, 1)).unwrap();
+    // Whatever it mentions.
+    let caught = mail.list_old("caught", "ours", (spam, 1)).unwrap();
+    let thrown = mail.list_old("thrown", "ours", (trash, 1)).unwrap();
+    let found = [&ours, &caught, &thrown].map(|thread| mail.place(thread));
+    assert_eq!(found, [Place::Done, Place::Spam, Place::Trash]);
+    assert!(mail.store.contact("thrown@old.example").unwrap().is_none());
+    let answer = mail.receive("answer", "Ben <ben@old.example>", "thrown", "Did you get this?");
+    assert_ne!(answer, thrown);
+
+    // Taken out of there, it is like any other, and so is who wrote it.
+    mail.act(&Actor::User, Change::Inbox, &thrown).unwrap();
+    assert_eq!(mail.store.contact("thrown@old.example").unwrap().unwrap().standing, Standing::Known);
+    assert!(mail.list("thrown", "Ann <thrown@old.example>", (archive, 2), false));
+    assert_eq!(mail.receive("next", "Ann <thrown@old.example>", "thrown", "Thank you"), thrown);
+    // On another device: it comes as if it were new, to where it belongs.
+    assert!(!mail.list("caught", "Ann <caught@old.example>", (inbox, 1), false));
+    assert!(mail.store.thread(&caught).is_err());
+    assert_eq!(mail.receive_in(Role::Inbox, Some((inbox, 1)), "caught", "caught@old.example", "ours", "Hi"), ours);
+    assert_eq!(mail.place(&ours), Place::Inbox);
+}
+
+#[test]
+fn what_is_answered_is_a_conversation_again() {
+    let mut mail = mail();
+    let [archive, spam] = mail.mailboxes([Role::Archive, Role::Spam]);
+    let caught = mail.list_old("caught", "", (spam, 1)).unwrap();
+    let letter = mail.store.messages(&caught).unwrap().remove(0);
+    let write = mail.store.reply(&letter, false).unwrap();
+    mail.write(&Actor::User, None, write);
+    // Somebody takes the letter out of there on another device, while the user is writing here.
+    assert!(mail.list("caught", "Ann <caught@old.example>", (archive, 1), false));
+    assert_eq!(mail.store.thread_drafts(&caught).unwrap().len(), 1);
+    assert_eq!(mail.receive("next", "Ann <caught@old.example>", "caught", "Never mind"), caught);
+
+    // Whoever passes one on is not talking to its sender.
+    let offer = mail.list_old("offer", "", (spam, 2)).unwrap();
+    let letter = mail.store.messages(&offer).unwrap().remove(0);
+    let write = mail.store.forward(&letter).unwrap();
+    let forward = mail.write(&Actor::User, None, write);
+    assert_ne!(mail.receive("reminder", "Ann <offer@old.example>", "offer", "Did you see it?"), offer);
+    assert!(mail.list("offer", "Ann <offer@old.example>", (archive, 2), false));
+    assert_eq!(mail.store.draft(&forward.id).unwrap().message_id, Some(letter.id));
+}
+
+#[test]
+fn what_was_answered_is_no_longer_thrown_away() {
+    let mut mail = mail();
+    let [trash] = mail.mailboxes([Role::Trash]);
+    let thread = mail.receive_in(Role::Trash, Some((trash, 1)), "1", "Mei <mei@pens.example>", "", "Lunch on Friday?");
+    let letter = mail.store.messages(&thread).unwrap().remove(0);
+    let post = |mail: &mut Mail, write: Write| {
+        let draft = mail.write(&Actor::User, None, write).id;
+        mail.send_and_take(&draft);
+        let raw = mail.store.compose(&draft).unwrap().raw;
+        mail.store.draft_sent(&draft).unwrap();
+        let copy = mime::read(&raw, lihua_core::now(), Held::Whole).unwrap();
+        mail.store.file_draft(&draft, &copy).unwrap().thread_id
+    };
+    // Passing it on says nothing of the kind.
+    let forward = Write { to: vec![Person::new("", "tom@pens.example")], ..mail.store.forward(&letter).unwrap() };
+    assert_ne!(post(&mut mail, forward), thread);
+    assert_eq!((mail.place(&thread), moving(&mail)), (Place::Trash, vec![]));
+
+    let answer = Write { body: "Sorry, only now".into(), ..mail.store.reply(&letter, false).unwrap() };
+    assert_eq!(post(&mut mail, answer), thread);
+    assert_eq!(moving(&mail), [("1".to_owned(), ServerChange::Move(Role::Archive))]);
+    let sent = mail.store.threads(&Filter { view: View::Sent, limit: 9, ..Filter::default() }).unwrap();
+    assert!(sent.iter().any(|it| (&*it.id, it.place, &*it.snippet) == (&*thread, Place::Done, "Sorry, only now")));
+}
+
+#[test]
+fn whoever_was_only_caught_as_spam_is_still_a_stranger() {
+    let mut mail = mail();
+    let from = "Rex <rex@pitch.example>";
+    mail.arrive(Role::Spam, None, "1", from, "", "An offer");
+    let knock = mail.arrive(Role::Inbox, None, "2", from, "", "Did you get it?");
+    assert_eq!((mail.place(&knock.thread_id), knock.notify), (Place::Screener, true));
+
+    // Also when it answers what was deleted.
+    mail.act(&Actor::User, Change::Trash, &knock.thread_id).unwrap();
+    let again = mail.arrive(Role::Inbox, None, "2b", from, "2", "Just checking");
+    assert_eq!((again.thread_id, again.notify), (knock.thread_id.clone(), false));
+    assert_eq!(mail.place(&knock.thread_id), Place::Screener);
+
+    // And can be turned away before anything else of theirs is here.
+    mail.arrive(Role::Spam, None, "3", "Max <max@pitch.example>", "", "An offer");
+    mail.order::<Outcome>(&Actor::User, Command::Block { address: "max@pitch.example".into() });
+    // But not the user, in whose name anybody can write.
+    let (me, at_work) = ("hua@lihua.example", "hua@work.example");
+    mail.receive("to-myself", at_work, "", "Buy ink");
+    mail.store.add_account(at_work, "Li Hua", "Work", None).unwrap();
+    let forged = mail.arrive(Role::Spam, None, "4", me, "", "An offer").thread_id;
+    for own in [me, at_work] {
+        assert!(mail.refused(&Actor::User, Command::Block { address: own.into() }).contains(own));
+    }
+    mail.act(&Actor::User, Change::Inbox, &forged).unwrap();
+    assert!(mail.store.contact(me).unwrap().is_none());
+    let blocked = mail.store.blocked().unwrap();
+    assert_eq!(blocked.iter().map(|person| &*person.name).collect::<Vec<_>>(), ["Max"]);
+}
+
+#[test]
+fn what_the_server_has_cleared_is_gone_here_too() {
+    let mut mail = mail();
+    mail.know("mei@pens.example");
+    let [inbox, sent, trash] = mail.mailboxes([Role::Inbox, Role::Sent, Role::Trash]);
+    let threads = [1, 2, 3, 4]
+        .map(|uid| mail.receive_in(Role::Inbox, Some((inbox, uid)), &uid.to_string(), "mei@pens.example", "", "Ink"));
+    let [alone, answered, open, rescued] = &threads;
+    mail.receive_in(Role::Sent, Some((sent, 1)), "answer", "hua@lihua.example", "2", "Yes");
+    mail.receive("only-here", "mei@pens.example", "4", "Ink");
+    let letter = mail.store.messages(open).unwrap().remove(0);
+    let write = mail.store.reply(&letter, false).unwrap();
+    let draft = mail.write(&Actor::User, None, write);
+    for thread in &threads {
+        mail.act(&Actor::User, Change::Trash, thread).unwrap();
+    }
+    for (want, uid) in moves(&mail).iter().zip(1..) {
+        mail.store.server_moved(want, &want.locations, Some((trash, uid))).unwrap();
+    }
+    let caught = mail.list_old("caught", "", (trash, 5)).unwrap();
+    let last = mail.store.last_row().unwrap();
+
+    // As long as the server says nothing of Trash, nothing is known of it.
+    let some = [("inbox".into(), Role::Inbox), ("sent".into(), Role::Sent)];
+    mail.store.set_mailboxes(&mail.account, &some).unwrap();
+    mail.store.settle(&mail.account).unwrap();
+    assert!(threads.iter().chain([&caught]).all(|thread| mail.place(thread) == Place::Trash));
+    let [.., archive] = mail.mailboxes([Role::Inbox, Role::Sent, Role::Trash, Role::Archive]);
+    mail.list("4", "mei@pens.example", (archive, 1), false);
+    mail.store.settle(&mail.account).unwrap();
+    assert!([alone, &caught].iter().all(|thread| mail.store.thread(thread).is_err()));
+    // Somebody has taken one out of there, which is whole again.
+    assert_eq!((mail.place(rescued), mail.store.messages(rescued).unwrap().len()), (Place::Done, 2));
+    assert_eq!(mail.store.search(&Actor::User, "in:trash ink", None, 9).unwrap().len(), 1);
+    // The user's own answer is still there, and what they are answering now stays until they have.
+    assert_eq!((mail.place(answered), mail.store.messages(answered).unwrap().len()), (Place::Done, 1));
+    assert_eq!(mail.place(open), Place::Trash);
+    mail.order::<()>(&Actor::User, Command::Discard { draft: draft.version });
+    // Nor does an answer hold it that the user does without.
+    let write = Write { body: "Gladly".into(), ..mail.store.reply(&letter, false).unwrap() };
+    let theirs = mail.write(&agent(), None, write.clone()).id;
+    let theirs = mail.send(&agent(), &theirs, None).draft.version;
+    mail.order::<Draft>(&Actor::User, Command::Decline { draft: theirs, feedback: String::new() });
+    mail.store.settle(&mail.account).unwrap();
+    assert!(mail.store.thread(open).is_err());
+    // What they write to it now is a letter of its own.
+    let mine = mail.write(&Actor::User, None, write.clone());
+    assert_eq!((&*mine.body, mine.thread_id, mine.message_id), ("Gladly", None, None));
+    assert!(mail.refused(&agent(), Command::Write { over: None, write }).contains("nothing here is called"));
+
+    // Nothing of that is to be undone any more, and whoever waits for news does not miss the next letter.
+    let log = mail.store.activity(&Actor::User, false, 9).unwrap();
+    let undoable = |verb| log.iter().filter(|it| it.verb == verb && it.undoable).count();
+    assert_eq!(undoable(Verb::Trash), 2);
+    mail.receive("5", "mei@pens.example", "", "Hello");
+    assert_eq!(mail.store.arrived_after(&Actor::User, last).unwrap().len(), 1);
 }
 
 #[test]
@@ -1009,7 +1514,7 @@ fn only_what_a_change_is_about_moves_on_the_server() {
     let want = moves(&mail).remove(0);
     mail.undo(&done);
     assert_eq!(moving(&mail), []);
-    mail.store.server_moved(&want, Some(&want.locations[0]), Some((archive, 2))).unwrap();
+    mail.store.server_moved(&want, &want.locations, Some((archive, 2))).unwrap();
     assert_eq!(moving(&mail), [("3".to_owned(), Move(Role::Inbox))]);
 
     // Trash takes the whole conversation along, and Undo brings it all back:
@@ -1017,7 +1522,7 @@ fn only_what_a_change_is_about_moves_on_the_server() {
     let binned = mail.act(&Actor::User, Change::Trash, &thread).unwrap();
     assert_eq!(moving(&mail), [("1".to_owned(), Move(Role::Trash)), ("3".to_owned(), Move(Role::Trash))]);
     for (want, uid) in moves(&mail).iter().zip(2..) {
-        mail.store.server_moved(want, Some(&want.locations[0]), Some((trash, uid))).unwrap();
+        mail.store.server_moved(want, &want.locations, Some((trash, uid))).unwrap();
     }
     assert_eq!(moving(&mail), []);
     mail.undo(&binned);
@@ -1037,7 +1542,7 @@ fn undo_puts_back_what_was_in_the_servers_inbox() {
 
     let done = mail.act(&Actor::User, Change::Done, &thread).unwrap();
     for (want, uid) in moves(&mail).iter().zip(2..) {
-        mail.store.server_moved(want, Some(&want.locations[0]), Some((archive, uid))).unwrap();
+        mail.store.server_moved(want, &want.locations, Some((archive, uid))).unwrap();
     }
     // By hand it takes one message to bring the conversation back.
     let back = mail.act(&Actor::User, Change::Inbox, &thread).unwrap();
@@ -1055,14 +1560,66 @@ fn a_removed_account_leaves_nothing_behind() {
     for n in 0..60 {
         mail.receive(&format!("{n}@pens"), "Tom <tom@pens.example>", "", &"The blue bicycle is yours. ".repeat(300));
     }
+    let [trash] = mail.mailboxes([Role::Trash]);
+    let cleared = mail.list_old("cleared", "", (trash, 1)).unwrap();
+    mail.act(&Actor::User, Change::Read, &cleared).unwrap();
+    mail.store.server_gone(trash, &[1]).unwrap();
+    mail.store.settle(&mail.account).unwrap();
+    assert!(mail.store.thread(&cleared).is_err());
     let id = mail.account.clone();
     mail.order::<()>(&Actor::User, Command::RemoveAccount { id });
+    assert_eq!(mail.store.activity(&Actor::User, false, 9).unwrap(), []);
     let Mail { store, _dir: dir, .. } = mail;
     let file = dir.path().join("lihua.db");
     drop(store);
     let left = std::fs::read(file).unwrap();
     assert!(!left.windows(12).any(|bytes| bytes == b"blue bicycle"));
     assert!(left.len() < 400_000, "{} bytes are left", left.len());
+}
+
+#[test]
+fn a_letter_leaves_from_where_its_reader_knows_the_user() {
+    let mut mail = mail();
+    let work = mail.store.add_account("hua@work.example", "Li Hua", "Work", None).unwrap().id;
+    let boats = mail.account_with("aliases", json!(["hua@boats.example"]));
+    mail.order::<()>(&Actor::User, boats);
+    let home = mail.account.clone();
+    let from = |mail: &Mail, to: &str| mail.store.known_to(to).unwrap();
+    let sent = |mail: &mut Mail, id: &str, from: &str, to: &str| {
+        mail.clock += 60_000;
+        let raw = format!("From: {from}\r\nTo: {to}\r\nMessage-ID: <{id}>\r\n\r\nHello\r\n");
+        let letter = mime::read(raw.as_bytes(), mail.clock, Held::Whole).unwrap();
+        mail.store.arrive(&mail.account, &Letter::new(Role::Sent, &letter)).unwrap();
+    };
+    assert_eq!(from(&mail, "tom@pens.example"), None);
+
+    // Whatever Tom writes to, he was written to from here last.
+    sent(&mut mail, "1", "hua@lihua.example", "Tom <Tom@pens.example>");
+    sent(&mut mail, "2", "hua@boats.example", "ann@pens.example, tom@pens.example");
+    // Through one account in the name of another, as Gmail does it.
+    sent(&mut mail, "3", "hua@work.example", "bo@pens.example");
+    mail.account = work.clone();
+    mail.receive("4", "tom@pens.example", "", "Hello at work");
+    mail.receive("5", "mei@pens.example", "", "Hello at work");
+    for (whom, account, address) in [
+        ("Tom@pens.example ", &home, "hua@boats.example"),
+        ("bo@pens.example", &work, "hua@work.example"),
+        ("mei@pens.example", &work, "hua@work.example"),
+    ] {
+        assert_eq!(from(&mail, whom), Some((account.clone(), address.into())), "{whom}");
+    }
+}
+
+#[test]
+fn an_address_can_get_a_mailbox_of_its_own() {
+    let mut mail = mail();
+    let both = mail.account_with("aliases", json!(["hua@boats.example", "hua@work.example"]));
+    mail.order::<()>(&Actor::User, both);
+    let mut add = || mail.store.add_account("Hua@work.example", "Li Hua", "Work", None);
+    let work = add().unwrap();
+    assert!(add().is_err(), "it is here now");
+    assert_eq!(mail.store.account("hua@work.example").unwrap().id, work.id);
+    assert_eq!(mail.store.account(&mail.account).unwrap().aliases, ["hua@boats.example"]);
 }
 
 #[test]

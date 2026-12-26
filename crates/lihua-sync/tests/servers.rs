@@ -23,7 +23,7 @@ use std::{
 
 use lihua_core::{DraftState, Event, Held, Place, ProblemKind, Role, store::Change};
 use lihua_sync::{Error, Machine, check, download, flush};
-use support::{Client, Desk, MEI, Manner, Wire, id_of, imap_server, letter, reply};
+use support::{Client, Desk, MEI, Manner, Wire, aged, id_of, imap_server, letter, reply};
 
 /// A user with one conversation in the inbox, from someone they know.
 fn desk_with(test: &str, subject: &str) -> Option<Desk> {
@@ -61,10 +61,9 @@ fn the_first_sync_brings_what_matters() {
     assert_eq!(desk.about("Letter 7"), Some((Place::Inbox, true, 2)), "with the answer from Sent");
     assert_eq!(desk.about("Put away"), Some((Place::Done, false, 1)));
     assert_eq!(desk.about("Long ago"), Some((Place::Done, false, 1)));
-    for absent in ["A draft", "Thrown away"] {
-        assert_eq!(desk.about(absent), None);
-    }
-    assert_eq!(desk.threads().len(), 232);
+    assert_eq!(desk.about("Thrown away"), trash.as_ref().map(|_| (Place::Trash, true, 1)));
+    assert_eq!(desk.about("A draft"), None);
+    assert_eq!(desk.threads().len(), 232 + usize::from(trash.is_some()));
 
     let events = desk.events();
     let progress: Vec<(u32, u32)> = events
@@ -100,12 +99,14 @@ fn new_mail_comes_by_itself() {
     desk.until("the user hears of it", |desk| desk.told() == 1);
     assert_eq!(desk.other.uids("INBOX", "UNSEEN").len(), 2);
 
-    // Someone nobody knows waits in the screener, quietly.
-    desk.other.append("INBOX", "", &letter("3@strange.example", "x@strange.example", "An offer", "Only today"));
-    desk.refresh();
-    desk.until("the stranger's letter is here", |desk| desk.about("An offer").is_some());
-    assert_eq!(desk.about("An offer").unwrap().0, Place::Screener);
-    assert_eq!(desk.told(), 1);
+    // Someone nobody knows waits in the screener. The user hears of their first letter, and of no other.
+    for (id, subject) in [("3@strange.example", "An offer"), ("4@strange.example", "A better offer")] {
+        desk.other.append("INBOX", "", &letter(id, "x@strange.example", subject, "Only today"));
+        desk.refresh();
+        desk.until("the stranger's letter is here", |desk| desk.about(subject).is_some());
+        assert_eq!(desk.about(subject).unwrap().0, Place::Screener);
+        desk.until("the user hears of the stranger", |desk| desk.told() == 2);
+    }
 }
 
 #[test]
@@ -167,7 +168,8 @@ fn done_and_undone() {
 #[test]
 fn mail_goes_to_trash_and_spam_and_comes_back() {
     let Some(mut desk) = desk_with("trash", "Friday") else { return };
-    desk.other.append("INBOX", "", &letter("ad@shop.example", "Shop <ad@shop.example>", "Sale", "Buy"));
+    let sale = aged(40, &letter("ad@shop.example", "Shop <ad@shop.example>", "Sale", "Buy"));
+    desk.other.append("INBOX", "", &sale);
     // What another client has marked as deleted is not Lihua's to remove.
     desk.other.append("INBOX", "\\Deleted", &letter("marked@pens.example", MEI, "Marked", "Hi"));
     desk.start_and_sync();
@@ -190,6 +192,14 @@ fn mail_goes_to_trash_and_spam_and_comes_back() {
     desk.until("another round is over", |desk| desk.account().synced_at > synced);
     assert_eq!(desk.about("Friday"), Some((Place::Inbox, true, 1)));
     assert_eq!(desk.about("Sale").unwrap().0, Place::Spam);
+
+    // What the server has cleared is gone here too, though the marked letter is
+    // now the oldest in the inbox.
+    let uid = desk.other.uids(&junk, "ALL")[0];
+    desk.other.run(&format!("UID STORE {uid} +FLAGS (\\Deleted)"));
+    desk.other.run("EXPUNGE");
+    desk.refresh();
+    desk.until("it is gone", |desk| desk.about("Sale").is_none());
 }
 
 #[test]
@@ -433,13 +443,15 @@ fn what_may_have_gone_out_is_not_sent_again() {
     assert_eq!(desk.smtp.taken().len(), 1, "it is for the user to send it again");
     assert_eq!(desk.store.draft(&draft).unwrap().state, DraftState::Unsure);
 
-    // Not taken in full, it has certainly not gone out.
+    // Not taken in full, it has certainly not gone out. This one is more than
+    // a connection holds by itself.
     desk.smtp.is(Manner::HangsUpDuring);
-    let long = desk.send("mei@pens.example", "Long", &"A long letter. ".repeat(1_000_000));
+    let long = desk.send("mei@pens.example", "Long", &"A long letter. ".repeat(200_000));
     desk.until("it has failed", |desk| desk.store.draft(&long).unwrap().state == DraftState::Failed);
     desk.smtp.is(Manner::Refuses);
     let refused = desk.send("nobody@pens.example", "Hello", "Hello");
-    desk.until("it was refused", |desk| desk.sending(&refused) == (DraftState::Failed, Some(ProblemKind::Refused)));
+    let no = (DraftState::Failed, Some(ProblemKind::NoSuchAddress));
+    desk.until("it was refused", |desk| desk.sending(&refused) == no);
     let error = desk.store.draft(&refused).unwrap().error.unwrap();
     assert!(error.said.is_some_and(|said| said.contains("nobody here by that name")));
     eprintln!("{}", error.text);

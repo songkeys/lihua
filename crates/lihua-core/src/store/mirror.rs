@@ -25,7 +25,8 @@ pub(super) const KINDS: [Kind; 9] = [
         name: "account",
         table: "accounts",
         key: "id",
-        columns: "id position email name label color signature aliases* agent_level server* synced_at error*",
+        columns: "id position email name label color signature aliases* agent_level server* synced_at error* \
+                  older_spam older_trash",
     },
     Kind { name: "agent", table: "agents", key: "name", columns: "name level first_seen last_seen" },
     Kind {

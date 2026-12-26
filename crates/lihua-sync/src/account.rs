@@ -395,17 +395,21 @@ impl<'a> Session<'a> {
         }
         // Every mailbox has been read, so what is missing now has not just
         // moved from one to another. What QQ Mail leaves out may be back any
-        // moment: it is gone only if it has turned up somewhere else.
-        for folder in self.folders.iter_mut().filter(|f| !f.left_out.is_empty()) {
-            let moved = self.shared.store().elsewhere(folder.mailbox.id, &folder.left_out)?;
-            self.shared.store().server_gone(folder.mailbox.id, &moved)?;
-            folder.left_out.retain(|uid| !moved.contains(uid));
+        // moment, and little of it is gone for sure. As long as it counts more
+        // than it lists, nothing is.
+        for folder in self.folders.iter_mut().filter(|f| !f.left_out.is_empty() && f.behind.is_none()) {
+            let gone = self.shared.store().surely_gone(folder.mailbox.id, &folder.left_out)?;
+            self.shared.store().server_gone(folder.mailbox.id, &gone)?;
+            folder.left_out.retain(|uid| !gone.contains(uid));
         }
         let wants = self.shared.store().wants(&self.account.id)?;
         for want in wants.iter().filter(|w| w.locations.is_empty()) {
             self.shared.store().drop_want(want)?;
         }
-        self.shared.store().settle(&self.account.id)?;
+        while self.shared.store().settle(&self.account.id)? {
+            // Others on this thread get a turn in between.
+            yield_now().await;
+        }
         self.shared.store().synced(&self.account.id, None)?;
         self.first = false;
         self.shared.tell(Event::Changed);
@@ -476,10 +480,21 @@ impl<'a> Session<'a> {
         }
     }
 
+    /// Whether all of a mailbox is listed that is wanted here. Of Spam and Trash
+    /// that is only the newest: what is older there is about to go, and stays on
+    /// the server until then.
+    fn is_listed(&self, mailbox: &Mailbox) -> Result<bool> {
+        if mailbox.older == 0 || !mailbox.role.is_thrown() {
+            return Ok(mailbox.older == 0);
+        }
+        Ok(self.shared.store().uids(mailbox.id)?.len() >= PAGE as usize)
+    }
+
     /// Lists the next messages of a mailbox, from the newest to the oldest.
     /// False when all are listed.
     async fn list_on(&mut self) -> Result<bool> {
-        let Some(i) = self.folders.iter().position(|f| f.mailbox.older > 0) else { return Ok(false) };
+        let listed: Vec<bool> = self.folders.iter().map(|f| self.is_listed(&f.mailbox)).collect::<Result<_>>()?;
+        let Some(i) = listed.iter().position(|listed| !listed) else { return Ok(false) };
         // What was deleted since has moved the others up. So this may show some
         // for the second time, but none are left out.
         let opened = self.open(i).await?;
@@ -536,7 +551,7 @@ impl<'a> Session<'a> {
         let folder = &mut self.folders[i];
         folder.due = Instant::now() + ROUND;
         folder.queue.append(&mut folder.missed);
-        let Mailbox { id, role, uid_next: next, mod_seq, older, count, .. } = folder.mailbox;
+        let Mailbox { id, uid_next: next, mod_seq, older, count, .. } = folder.mailbox;
         if opened.mod_seq.is_some() && opened.mod_seq == mod_seq && Some(opened.exists) == count {
             // Nothing has, not even since an earlier connection.
             folder.last = Some(opened);
@@ -586,13 +601,9 @@ impl<'a> Session<'a> {
 
         let folder = &mut self.folders[i];
         folder.left_out = left_out;
-        let thrown = matches!(role, Role::Trash | Role::Spam);
         let is_new = |mail: &&Fetched| {
-            // Whatever is not known belongs here, but for what was thrown away
-            // before: of that only what comes now may be known.
-            let is_news = !thrown || next.is_none_or(|next| mail.uid >= next);
             let is_known = known.binary_search_by_key(&mail.uid, |(uid, _)| *uid).is_ok();
-            is_news && !is_known && !mail.flags.hidden() && !folder.queue.contains(&mail.uid)
+            !is_known && !mail.flags.hidden() && !folder.queue.contains(&mail.uid)
         };
         let new: Vec<u32> = mails.iter().filter(is_new).map(|mail| mail.uid).collect();
         self.total += new.len() as u32;
@@ -605,11 +616,12 @@ impl<'a> Session<'a> {
         if all {
             folder.mailbox.listed_at = Some(lihua_core::now());
         }
-        // Those below the first that is known were never listed. In Trash and
-        // Spam that is no matter, unless what was known there has new numbers.
-        let is_older = if thrown { next.is_none() && !self.first } else { all };
-        let first = first.filter(|_| is_older);
-        folder.mailbox.older = first.map_or(older, |first| first - 1).min(exists);
+        // Those below the first that is known were never listed. No more of them
+        // turn up later, unless QQ Mail had left them out: what else is found
+        // there is marked as deleted.
+        let first = first.filter(|_| all);
+        let most = if next.is_some() && !self.imap.tencent { older } else { exists };
+        folder.mailbox.older = first.map_or(older, |first| first - 1).min(most).min(exists);
         if folder.behind.is_some() {
             folder.due = Instant::now() + SOON;
         }
@@ -623,15 +635,12 @@ impl<'a> Session<'a> {
     /// NetEase answer to them is not to be relied on.
     async fn list_mail(&mut self, i: usize, opened: Opened, known: &[(u32, bool)]) -> Result<Look> {
         let Folder { hidden_below, ref mailbox, ref left_out, .. } = self.folders[i];
-        let Mailbox { role, uid_next, mod_seq, count, listed_at, .. } = *mailbox;
+        let Mailbox { uid_next, mod_seq, count, listed_at, .. } = *mailbox;
         if opened.exists == 0 {
             return Ok(Look { mails: vec![], from: hidden_below, all: true });
         }
         let Some(next) = uid_next else {
-            // From Trash and Spam only mail is wanted that the store has, and
-            // at first it has none.
-            let most = if self.first && matches!(role, Role::Trash | Role::Spam) { 1 } else { PAGE };
-            let mails = self.imap.page(opened.exists.saturating_sub(most) + 1, opened.exists).await?;
+            let mails = self.imap.page(opened.exists.saturating_sub(PAGE) + 1, opened.exists).await?;
             let from = mails.first().map_or(0, |mail| mail.uid);
             return Ok(Look { mails, from, all: true });
         };
@@ -666,7 +675,10 @@ impl<'a> Session<'a> {
             }
         }
         let mails = self.imap.flags(first, None).await?;
+        // What is out of sight in Spam is as good as cleared. In Trash it may be
+        // what the user has just deleted, and wants back.
         if let Some(oldest) = mails.first()
+            && self.folders[i].mailbox.role != Role::Spam
             && self.imap.may_hide_some(opened.exists)
         {
             self.folders[i].hidden_below = oldest.uid;
@@ -732,8 +744,8 @@ impl<'a> Session<'a> {
         Ok((found, missing))
     }
 
-    /// Asks about the newest of what is queued in a mailbox. What is old or here
-    /// already is filed by its header. The rest is downloaded.
+    /// Asks about the newest of what is queued in a mailbox. What is old, here
+    /// already or thrown away is filed by its header. The rest is downloaded.
     async fn download(&mut self, i: usize) -> Result<()> {
         if !self.enter(i).await? {
             return Ok(());
@@ -757,14 +769,12 @@ impl<'a> Session<'a> {
                 role: role_of(mail, role),
                 at: Some((id, mail.uid)),
                 seen: mail.flags.seen,
-                old: self.first || received(mail) < self.since,
+                old: self.first || received(mail) < self.since || role.is_thrown(),
             };
             let letters: Vec<_> = some.iter().map(|(mail, header)| letter((mail, header))).collect();
             let here = self.shared.store().list(&self.account.id, &letters)?;
-            if !matches!(role, Role::Trash | Role::Spam) {
-                let news = some.into_iter().zip(here).filter(|(_, here)| !here);
-                new.extend(news.map(|((mail, _), _)| mail));
-            }
+            let news = some.into_iter().zip(here).filter(|(_, here)| !here);
+            new.extend(news.map(|((mail, _), _)| mail));
             // Others on this thread get a turn in between.
             yield_now().await;
         }
@@ -880,7 +890,7 @@ impl<'a> Session<'a> {
             let known = want.locations.iter().filter(|l| self.folders.iter().any(|f| f.mailbox.id == l.mailbox_id));
             known.filter(|l| which(l)).cloned().collect()
         };
-        let thrown = |l: &Location| matches!(l.role, Role::Spam | Role::Trash);
+        let thrown = |l: &Location| l.role.is_thrown();
         let first_of = |either: Vec<Location>, or: &dyn Fn(&Location) -> bool| {
             if either.is_empty() { copies(or) } else { either }
         };
@@ -933,7 +943,7 @@ impl<'a> Session<'a> {
         let from_role = self.folders[from].mailbox.role;
         let stays = self.imap.is_gmail() && from_role == Role::Archive && to_role == Role::Inbox;
         // What is there in Trash or Spam is nowhere else.
-        let alone = self.imap.is_gmail() && matches!(to_role, Role::Trash | Role::Spam);
+        let alone = self.imap.is_gmail() && to_role.is_thrown();
         let moved = if stays {
             self.imap.copy(&uids(wants), to_name).await?
         } else {
@@ -941,12 +951,13 @@ impl<'a> Session<'a> {
         };
         let moved: HashMap<u32, u32> = moved.into_iter().collect();
         for (want, location) in wants {
-            let from = (!stays).then_some(location);
+            let left = match () {
+                _ if stays => &[],
+                _ if alone => &*want.locations,
+                _ => std::slice::from_ref(location),
+            };
             let to = moved.get(&location.uid).map(|uid| (to_id, *uid));
-            self.shared.store().server_moved(want, from, to)?;
-            for other in want.locations.iter().filter(|other| alone && *other != location) {
-                self.shared.store().server_gone(other.mailbox_id, &[other.uid])?;
-            }
+            self.shared.store().server_moved(want, left, to)?;
         }
         if moved.len() < wants.len() {
             // The server does not say where they are now, so look.
