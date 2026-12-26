@@ -28,6 +28,8 @@ const HOME: &str = "lihua@letters.example";
 const WORK: &str = "hua@northlane.example";
 const SIDE: &str = "lihua@paperboat.example";
 
+// Drawn as SVG, and made into these with `rsvg-convert cat.svg -o cat.png`
+// and `rsvg-convert -f pdf signs.svg -o signs.pdf`.
 const CAT: &[u8] = include_bytes!("../sample/cat.png");
 const SIGNS: &[u8] = include_bytes!("../sample/signs.png");
 const SIGNS_PDF: &[u8] = include_bytes!("../sample/signs.pdf");

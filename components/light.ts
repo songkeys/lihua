@@ -13,6 +13,7 @@ struct Uniforms {
 const PANE = vec2f(251.0, 423.0);
 const BAR = 15.0;
 
+// pcg2d by Mark Jarzynski and Marc Olano, "Hash Functions for GPU Rendering" (2020). MIT License, see light.LICENSE.
 fn pcg(v: vec2u) -> vec2u {
   var x = v * 1664525u + vec2u(1013904223u);
   x.x += x.y * 1664525u;

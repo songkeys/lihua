@@ -3,6 +3,9 @@ curves, lit once by the sun and once by the sky, by day and by night.
 
     blender -b --factory-startup -P art/cat.py -- <folder> [size] [hairs] [samples]
     cwebp -q 84 -alpha_q 90 -m 6 -sharp_yuv <folder>/cat.png -o assets/cat.webp
+
+and the same with cat-night. `union` and `ball` are formulas by Inigo Quilez
+(https://iquilezles.org/articles, MIT License).
 """
 
 import math

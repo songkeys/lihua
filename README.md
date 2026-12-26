@@ -8,7 +8,7 @@
   <img src="docs/images/inbox-light.webp" alt="Lihua's window: a narrow rail with every place a letter can be in, the list beside it, and one open letter with a note an agent left on it. The blue sheet for the answer lies under the letter, and the next two look out at its side">
 </picture>
 
-All your mailboxes come together in one inbox, and a letter is in one of three places: Inbox, Later or Done. Deal with it and it is out of sight.
+All your mailboxes come together in one inbox, and a letter you keep is in one of three places: Inbox, Later or Done. Deal with it and it is out of sight.
 
 Agents work on the same mail through the `lihua` command. Claude Code, Codex or anything else that runs commands or speaks MCP can read, sort and draft for you. You decide how far they may go, what they move can be put back (spam and deleted mail until your mail service clears it), and nothing is sent in your name until you say so.
 
@@ -24,7 +24,7 @@ The name: for decades every Chinese student has written letters for a boy called
 - **Letters that read well.** What people write is set in the same type at a comfortable width, and newsletters, tickets and receipts look the way their sender made them. Any letter can be seen the other way too. No scripts run. Pictures from the internet show by themselves unless you switch that off. In spam, in deleted mail and in what still waits to be let in, they show only when you ask.
 - **Writing** with formatting and attachments, now or on Friday at three, and a few seconds to take a sent letter back. An answer leaves from the address its letter came to.
 - **Search** through everything: `from:lin has:file newer_than:30d`. The mail you already have comes in the background, the newest first.
-- **Keys** for what you do often, single letters too once you switch them on, and ⌘K for the rest. On a touchpad, two fingers push a letter in the list aside: to the right and it's done, to the left and it's pinned. Pushed further, it's marked unread or deleted. Take it back before you let go, and nothing happens.
+- **Keys** for what you do often, single letters too once you switch them on, and ⌘K for the rest. On a touchpad, two fingers push a letter in the list aside: to the right and it's done, to the left and it's pinned. Push it further to mark it read or unread, or to delete it. Take it back before you let go, and nothing happens.
 - English and Chinese, light and dark.
 
 ## Status
@@ -37,8 +37,9 @@ What is missing:
 - Windows and Linux. All tests pass on both, the app's own included, and on Linux its windows look the way they should. Nobody has used it on either yet, or seen it on Windows
 - a download; for now you build it yourself
 - phones
-- folders of your own. Lihua shows the inbox, the archive and what you have sent
+- folders of your own. Lihua shows the inbox, the archive, what you have sent, spam and deleted mail
 - older spam and deleted mail. The newest 500 of each come along, and whatever is caught or deleted from then on. For those before, go to your mail service's website
+- drafts from your other mail apps. They don't show in Lihua, and Lihua's don't show there
 - the official server, for those who don't want to run their own. The app lists it as coming soon
 - moving mail you already have in Lihua to a server. For now you remove the accounts and add them again there
 - opening `mailto:` links from other apps, which [Native Shell](https://nsh.dev), the framework it is built with, does not offer yet
@@ -60,7 +61,7 @@ This builds `.nsh/out/Lihua.app` and opens it. The first build takes a few minut
 One press on Settings › AI assistants installs the `lihua` command, and shows Claude Code, Codex and others that read skills how to use it. For agents that connect over MCP the command is `lihua mcp`:
 
 ```sh
-claude mcp add lihua -- lihua mcp
+claude mcp add lihua -- ~/.local/bin/lihua mcp
 ```
 
 After that, ask your agent what needs you today, or to tell Tom that Thursday works. What it writes waits for you in the app: send it, change it, or send it back with a word on what to change.
@@ -73,13 +74,13 @@ After that, ask your agent what needs you today, or to tell Tom that Thursday wo
 | Level | What agents may do |
 | --- | --- |
 | Only read | read and search |
-| Read and sort | also file mail and leave mailing lists |
+| Read and sort | also file and delete mail, block senders and leave mailing lists |
 | Read, sort and draft | also write letters, which wait for your word |
 | Read, sort, draft and send | also send by themselves to people you have written to from the same account |
 
 Read, sort and draft is where it starts. Each account can have a lower level of its own, and one switch turns all agents off.
 
-These levels keep an honest agent within what you allowed, and keep a letter that talks it into something from doing lasting harm through Lihua. They are not a sandbox: a program that runs as you could read the mail on your disk directly.
+These levels keep an honest agent within what you allowed. As long as it may not send by itself, they also keep a letter that talks it into something from doing lasting harm through Lihua. They are not a sandbox: a program that runs as you could read the mail on your disk directly.
 
 ## A server of your own
 
@@ -92,13 +93,13 @@ lihua server run    # at 127.0.0.1:8420; the first time it prints an invitation
 
 It speaks plain HTTP, so put something in front of it that speaks HTTPS, such as Caddy or `tailscale serve`. Then add your first mailbox in the app: "Keep It on a Server…" on the sheet for it leads to "Your own server", where you type its address. Settings › Devices links the next device.
 
-The server keeps what letters say, and their files, for 30 days; `--keep` changes that. Of older ones it knows who wrote, when and about what. Your devices have all of it.
+The server keeps what letters say, and their files, for 30 days; `--keep` changes that. Of older ones it knows who wrote, when, about what and how they begin. Your devices have all the words, and get the files when you open them.
 
-This part is new. It has been tried with test mailboxes and on one computer, not yet over the internet.
+This part is new. Its tests pass on Linux too, but it has only been tried with test mailboxes and on one computer, not yet over the internet.
 
 ## Your mail stays yours
 
-Mail is in a SQLite database on your computer and goes straight between it and your mail server, with the passwords in the system keychain. If you choose a server, that has your passwords and the letters of the last 30 days, and whoever runs it can read your mail. Nothing goes through a server of ours, there is no sign-up and no telemetry.
+Mail is in a SQLite database on your computer and goes straight between it and your mail server, with the passwords in the system keychain. If you choose a server, that has your passwords, the letters of the last 30 days and the beginnings of older ones, and whoever runs it can read your mail. Nothing goes through a server of ours, there is no sign-up and no telemetry.
 
 Three things are asked for elsewhere. When somebody writes from a company, Lihua gets its logo from the company's own website. A person's picture comes from Gravatar, where many people keep one for all to see, or from QQ Mail if they write from a QQ number. Gravatar is asked with a hash of the address and can tell from that whom you write with, so it has a switch of its own. And a letter gets its pictures and web fonts from where the sender keeps them, so the sender can tell when you opened it. One switch in the settings turns off all three.
 
@@ -111,6 +112,8 @@ LIHUA_DATA_DIR=$(mktemp -d) nsh test tests/*.test.ts* # the app together with it
 nsh test tests/macos/*.test.ts --target macos --headless # what only a Mac can try
 ```
 
+The tests against a real mail server do nothing until you name one; `crates/lihua-sync/tests/servers.rs` says how.
+
 - `crates/lihua-core`: the local store, reading and writing mail, search, and the rules agents work under
 - `crates/lihua-sync`: IMAP, SMTP and the keychain, and following a server
 - `crates/lihua-server`: the server, which looks after many people's mail while their devices are off
@@ -122,4 +125,4 @@ nsh test tests/macos/*.test.ts --target macos --headless # what only a Mac can t
 
 ## License
 
-Lihua is under the [Apache License 2.0](LICENSE). The icons in `assets/icons` come from [Lucide](https://lucide.dev) and keep [its license](assets/icons/LICENSE).
+Lihua is under the [Apache License 2.0](LICENSE). The icons in `assets/icons` come from [Lucide](https://lucide.dev) and keep [its license](assets/icons/LICENSE). The hash in `components/light.ts` is by Mark Jarzynski and Marc Olano, under the [MIT License](components/light.LICENSE).

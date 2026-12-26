@@ -1,6 +1,6 @@
 [package]
 name = "lihua-core"
-description = "Lihua's engine: the local mail store, sync, sending, search and the rules agents work under"
+description = "Lihua's engine: the local mail store, reading and writing mail, search and the rules agents work under"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -204,7 +204,7 @@ function letter(from: Write | Draft, threadId: string | null = null, planned: nu
 
 const ADDRESS = /^[^\s@<>,;]+@[^\s@<>,;.]+(\.[^\s@<>,;.]+)+$/;
 
-/** An address as people write them: `tom@x.com`, `Tom Whitfield <tom@x.com>`, or at the end of a sentence, Chinese ones too. */
+/** An address as people write them: `tom@pens.example`, `Tom Whitfield <tom@pens.example>`, or at the end of a sentence, Chinese ones too. */
 export function person(text: string): Person | null {
   const [, name = "", written = text] = text.match(/^\s*"?(.*?)"?\s*<(.+)>\s*$/) ?? [];
   const address = written.trim().toLowerCase().replaceAll("。", ".").replace(/\.$/, "");
