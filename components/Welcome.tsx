@@ -1,13 +1,4 @@
-import {
-  computed,
-  createAnimatedValue,
-  effect,
-  Image,
-  signal,
-  Text,
-  View,
-  type ViewRef,
-} from "nsh";
+import { computed, createAnimatedValue, effect, Image, signal, Text, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import lihua from "../assets/lihua.svg";
 import { desk, doorstep } from "../src/desk";
@@ -65,7 +56,10 @@ export function Welcome() {
   /** The cat lies as far to the right as the paper hides it, and is as large as the buttons leave room for its tail. */
   const cat = () => {
     const right = doorstep().alone + letter() + EDGE;
-    const size = Math.min(desk().fold * 1.4, (right - doorstep().alone - margin() - wide() - 20) / (CAT.right + CAT.tail));
+    const size = Math.min(
+      desk().fold * 1.4,
+      (right - doorstep().alone - margin() - wide() - 20) / (CAT.right + CAT.tail),
+    );
     return { size, at: { x: right - CAT.right * size, y: top() + high() - CAT.down * size } };
   };
   return (
@@ -111,9 +105,7 @@ export function Welcome() {
           style={{
             left: left(),
             width: letter(),
-            transform: [
-              { translateY: taken.interpolate({ inputRange: [0, 1], outputRange: [0, doorstep().height] }) },
-            ],
+            transform: [{ translateY: taken.interpolate({ inputRange: [0, 1], outputRange: [0, doorstep().height] }) }],
           }}
         >
           <View
@@ -187,7 +179,9 @@ function Letter() {
         name={t("letter.signature")}
         class={`absolute rotate-3 ${low() ? "top-5 right-6 w-[68px]" : "top-6 right-8 w-[84px]"}`}
       />
-      <Words class={`${low() ? "pr-14" : "pr-20"} text-2xl font-semibold tracking-[-0.01em]`}>{t("letter.subject")}</Words>
+      <Words class={`${low() ? "pr-14" : "pr-20"} text-2xl font-semibold tracking-[-0.01em]`}>
+        {t("letter.subject")}
+      </Words>
       <Words class={low() ? "mt-3" : "mt-4"}>{t("letter.greeting")}</Words>
       <Each of={t("letter.text").split("\n\n")}>{(paragraph) => <Words class={gap()}>{paragraph()}</Words>}</Each>
       <Words class={gap()}>{t("letter.closing")}</Words>

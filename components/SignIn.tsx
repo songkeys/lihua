@@ -20,7 +20,18 @@ import { t } from "nsh/i18n";
 import { desk, TOP } from "../src/desk";
 import { onDesk } from "../src/letters";
 import type { Endpoint, Provider, Server } from "../src/native";
-import { AWAY, codeOf, LENGTH, lengthOf, official, type Place, putAway, serviceOf, type SignInForm, signingIn } from "../src/signin";
+import {
+  AWAY,
+  codeOf,
+  LENGTH,
+  lengthOf,
+  official,
+  type Place,
+  putAway,
+  serviceOf,
+  type SignInForm,
+  signingIn,
+} from "../src/signin";
 import { chinese, hostOf, spaced } from "../src/text";
 import { Button, IconButton } from "../ui/Button";
 import { focus } from "../ui/focus";
@@ -109,13 +120,18 @@ function Asks(props: {
     return form.doing() ? t(`signin.${form.doing()!}`) : form.go();
   };
   /** Whether a password is still to be had. The page where it is made is what to press then. */
-  const later = () => form.page() === "account" && form.known() && !props.ready && Boolean(form.provider()?.passwordPage);
+  const later = () =>
+    form.page() === "account" && form.known() && !props.ready && Boolean(form.provider()?.passwordPage);
   effect(() => void (form.doing() && announce(t(`signin.${form.doing()!}`))));
   return (
     <View class="flex-1 pb-6 text-pretty">
       <View class="min-h-[118px] px-3 pt-8">
         <Kind icon="mail">{t(form.again ? "signin.again" : "signin.title")}</Kind>
-        <Text role="header" maxFontSizeMultiplier={1.15} class="mt-2 pr-20 font-letter text-2xl font-semibold tracking-[-0.01em] text-blue-ink">
+        <Text
+          role="header"
+          maxFontSizeMultiplier={1.15}
+          class="mt-2 pr-20 font-letter text-2xl font-semibold tracking-[-0.01em] text-blue-ink"
+        >
           {props.title}
         </Text>
         {props.asked}
@@ -307,15 +323,22 @@ function About(props: { form: SignInForm }) {
     const refused = form.account?.error;
     if (refused?.kind === "password") {
       const service = provider ? serviceOf(provider) : (refused.host ?? "");
-      return { text: spaced(t("signin.expired", { service, code: codeOf(provider) })), icon: "circle-alert", bad: true };
+      return {
+        text: spaced(t("signin.expired", { service, code: codeOf(provider) })),
+        icon: "circle-alert",
+        bad: true,
+      };
     }
     if (form.here()) return { text: t("signin.here"), icon: "circle-alert", bad: true };
     if (provider && !provider.server)
-      return { text: spaced(t("signin.unsupported", { service: serviceOf(provider) })), icon: "circle-alert", bad: true };
+      return {
+        text: spaced(t("signin.unsupported", { service: serviceOf(provider) })),
+        icon: "circle-alert",
+        bad: true,
+      };
     if (provider) return { text: serviceOf(provider), icon: "circle-check" };
     if (form.lost() && form.byHand()) return { text: t("signin.server.note") };
-    if (form.lost())
-      return { text: t("signin.lost", { domain: form.domain() }), icon: "circle-alert", bad: true };
+    if (form.lost()) return { text: t("signin.lost", { domain: form.domain() }), icon: "circle-alert", bad: true };
     return { text: form.account ? "" : t("signin.hint") };
   };
   return (

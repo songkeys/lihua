@@ -21,7 +21,10 @@ test("pictures are looked for a few at a time, and are there for whoever is show
 });
 
 test("a stamp has a photo on it, or the logo of a company that is not the user's own", () => {
-  engine.face = (address, company) => ({ picture: company ? "logo" : address.startsWith("mei") ? "photo" : null, due: false });
+  engine.face = (address, company) => ({
+    picture: company ? "logo" : address.startsWith("mei") ? "photo" : null,
+    due: false,
+  });
   accounts.set([{ email: "hua@letters.example", aliases: ["hua@desk.example"] } as Account]);
   mailbox.set("own");
 

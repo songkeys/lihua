@@ -65,7 +65,9 @@ export function Attachments(props: { files: Attachment[] }) {
               <Icon name={icon(file())} />
               <View class="shrink">
                 <Text class="truncate text-sm font-medium text-foreground">{file().name}</Text>
-                <If when={file().size}>{(bytes) => <Text class="text-xs text-muted-foreground">{size(bytes())}</Text>}</If>
+                <If when={file().size}>
+                  {(bytes) => <Text class="text-xs text-muted-foreground">{size(bytes())}</Text>}
+                </If>
               </View>
               <Save file={file()} class="ml-1" />
             </View>

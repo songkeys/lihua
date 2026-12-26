@@ -106,9 +106,10 @@ lihua server run    # 监听 127.0.0.1:8420，第一次运行会打印一个邀�
 ## 参与开发
 
 ```sh
-nsh run                                               # 运行 App，改动即时生效
-cargo test --workspace                                # 存储、邮件格式、同步和命令行的测试
-scripts/test.sh                                       # App 和引擎一起测
+nsh run                                                  # 运行 App，改动即时生效
+cargo fmt && npx prettier@3.10.3 --write "**/*.{ts,tsx}" # 统一代码排版，CI 会检查
+cargo test --workspace                                   # 存储、邮件格式、同步和命令行的测试
+scripts/test.sh                                          # App 和引擎一起测
 nsh test tests/macos/*.test.ts --target macos --headless # 只有 Mac 才测得了的
 ```
 

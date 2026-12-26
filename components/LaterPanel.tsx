@@ -187,7 +187,13 @@ function Times(props: { ask: Asking; onPoint: () => void; onClose: () => void })
       searchSuffix={
         <If when={typeof typed() === "number" ? rows()[0] : undefined}>
           {(row) => (
-            <Button small kind="primary" label={t("later.ok")} of={moment(row().at!, true)} onPress={() => run(row())} />
+            <Button
+              small
+              kind="primary"
+              label={t("later.ok")}
+              of={moment(row().at!, true)}
+              onPress={() => run(row())}
+            />
           )}
         </If>
       }

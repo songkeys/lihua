@@ -27,11 +27,23 @@ export function threadItems(them: Thread[], { reading = false, bar = false } = {
     ...(all(filed)
       ? []
       : [
-          { label: t("act.done"), symbol: "checkmark.circle", shortcut: key("done", bar), onSelect: () => mail.finish(them) },
+          {
+            label: t("act.done"),
+            symbol: "checkmark.circle",
+            shortcut: key("done", bar),
+            onSelect: () => mail.finish(them),
+          },
           { label: t("act.later…"), symbol: "clock", shortcut: key("later", bar), onSelect: () => askLater(them) },
         ]),
     ...(all(strange)
-      ? [{ label: t("act.welcome"), symbol: "checkmark", shortcut: key("welcome", bar), onSelect: () => mail.welcome(them) }]
+      ? [
+          {
+            label: t("act.welcome"),
+            symbol: "checkmark",
+            shortcut: key("welcome", bar),
+            onSelect: () => mail.welcome(them),
+          },
+        ]
       : all(({ place }) => place !== "inbox")
         ? [{ label: t("act.inbox"), symbol: "tray", onSelect: () => mail.toInbox(them) }]
         : []),
@@ -73,9 +85,7 @@ export function threadItems(them: Thread[], { reading = false, bar = false } = {
           ...(one.kind === "person" && !caught(one) ? pictureItems(one.address) : []),
         ]
       : []),
-    ...(all(fromOthers)
-      ? [{ label: t("act.block"), symbol: "hand.raised", onSelect: () => mail.block(them) }]
-      : []),
+    ...(all(fromOthers) ? [{ label: t("act.block"), symbol: "hand.raised", onSelect: () => mail.block(them) }] : []),
     ...(all(({ place }) => place === "spam")
       ? []
       : [{ label: t("act.spam"), symbol: "exclamationmark.octagon", onSelect: () => mail.spam(them) }]),
@@ -216,7 +226,12 @@ export const menuBar = () =>
             onSelect: inMain(() => mail.go(page)),
           })),
           line,
-          { label: t("search"), shortcut: key("search", true), disabled: away, onSelect: inMain(() => mail.search("")) },
+          {
+            label: t("search"),
+            shortcut: key("search", true),
+            disabled: away,
+            onSelect: inMain(() => mail.search("")),
+          },
           {
             label: t("palette"),
             shortcut: key("palette", true),
@@ -252,7 +267,9 @@ export const menuBar = () =>
           },
           { label: t("act.forward"), shortcut: key("forward", true), disabled: none, onSelect: () => forward() },
           line,
-          ...threadItems(them, { reading: mail.conversation() !== null, bar: true }).map((item) => ("label" in item ? { ...item, disabled: none } : item)),
+          ...threadItems(them, { reading: mail.conversation() !== null, bar: true }).map((item) =>
+            "label" in item ? { ...item, disabled: none } : item,
+          ),
         ],
       },
       {

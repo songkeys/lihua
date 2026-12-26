@@ -31,7 +31,11 @@ export function alerts() {
     if (event.type === "notSent" && !watched()) {
       const draft = drafts().find(({ id }) => id === event.draftId);
       if (!draft) return;
-      return void Notifications.show({ id: `draft:${draft.id}`, title: failure(draft), body: draft.subject || t("draft.untitled") });
+      return void Notifications.show({
+        id: `draft:${draft.id}`,
+        title: failure(draft),
+        body: draft.subject || t("draft.untitled"),
+      });
     }
     if (event.type !== "arrived" && event.type !== "due") return;
     const { thread } = engine.thread(event.threadId);

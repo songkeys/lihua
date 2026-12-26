@@ -20,7 +20,9 @@ export function LetterWindows() {
           defaultSize={{ width: 660, height: 640 }}
           minSize={{ width: 520, height: 420 }}
           // One that cannot be kept comes back to the others.
-          onOpenChange={(e) => !e.open && inWindows().includes(letter()) && !close(letter()) && letter().place.set("desk")}
+          onOpenChange={(e) =>
+            !e.open && inWindows().includes(letter()) && !close(letter()) && letter().place.set("desk")
+          }
         >
           <Sheet letter={letter()} />
         </Window>

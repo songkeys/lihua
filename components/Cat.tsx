@@ -1,4 +1,13 @@
-import { colorScheme, createAnimatedValue, effect, Image, type KeyframeValue, lifecycle, reduceMotion, ShaderEffect } from "nsh";
+import {
+  colorScheme,
+  createAnimatedValue,
+  effect,
+  Image,
+  type KeyframeValue,
+  lifecycle,
+  reduceMotion,
+  ShaderEffect,
+} from "nsh";
 import day from "../assets/cat.webp";
 import night from "../assets/cat-night.webp";
 import { ALIVE } from "./alive";
@@ -27,7 +36,8 @@ export function Cat(props: { at: { x: number; y: number }; size: number; seen: b
   });
   const alive = () => props.seen && lifecycle() === "active" && !reduceMotion();
   effect(() => {
-    if (alive() && props.whole) void breath.keyframes(BREATH, { duration: 3900, iterations: "infinite", frameRate: 30 });
+    if (alive() && props.whole)
+      void breath.keyframes(BREATH, { duration: 3900, iterations: "infinite", frameRate: 30 });
     else void breath.timing(0, { duration: 700 });
   });
   // Now and then it dreams, and the tail twitches.

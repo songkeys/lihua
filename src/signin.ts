@@ -149,7 +149,10 @@ function signInForm(account: Account | null) {
 
   // Only for the words: its server is known.
   if (account && !sure()) {
-    void engine.findServer(account.email).then((provider) => found.set({ domain: domain(), provider }), () => {});
+    void engine.findServer(account.email).then(
+      (provider) => found.set({ domain: domain(), provider }),
+      () => {},
+    );
   }
 
   /** Takes what is typed for the address. A Chinese keyboard has a full stop of its own. */

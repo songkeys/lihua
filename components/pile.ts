@@ -129,15 +129,23 @@ export const lying = computed<Lying[]>((before = []) => {
   const whole = { sheet: undefined, out: false };
   const over = returning()?.over?.thread.id;
   // What is written on is not there to be read as well.
-  const draft = conversation() ? undefined : drafts().find(({ id }) => id === selected() && id !== onDesk()?.kept()?.id);
+  const draft = conversation()
+    ? undefined
+    : drafts().find(({ id }) => id === selected() && id !== onDesk()?.kept()?.id);
   const all = [
     ...ahead().map((open) => ({ ...letterOf(open), ahead: true })),
     // It gives way to the one that comes back.
     ...(over ? [...was(over), ...was(sheetOf(over))] : []),
-    ...(conversation() ? opened(conversation()!, before) : draft ? [{ key: draft.id, id: draft.id, out: true, draft }] : []),
+    ...(conversation()
+      ? opened(conversation()!, before)
+      : draft
+        ? [{ key: draft.id, id: draft.id, out: true, draft }]
+        : []),
     ...leaving().flatMap((one) => (one.open ? [...was(one.id, one), ...was(sheetOf(one.id), one)] : [])),
     ...leaving().flatMap((one) =>
-      one.draft && !one.letter && !one.sheet ? [{ key: one.id, id: one.id, out: true, draft: one.draft, leaves: one }] : [],
+      one.draft && !one.letter && !one.sheet
+        ? [{ key: one.id, id: one.id, out: true, draft: one.draft, leaves: one }]
+        : [],
     ),
     ...leaving().flatMap((one) => (one.sheet ? was(one.sheet, one) : [])),
   ];

@@ -45,7 +45,9 @@ const revealFile = (file: File) => trying(async () => revealPath(await fetching(
 
 /** The pictures of a letter that are not on this computer yet. */
 export const missingPictures = ({ held, attachments }: Message) =>
-  held === "whole" ? attachments.filter(({ inline, mime, path }) => !path && (inline || mime.startsWith("image/"))) : [];
+  held === "whole"
+    ? attachments.filter(({ inline, mime, path }) => !path && (inline || mime.startsWith("image/")))
+    : [];
 
 /** What a Lihua server takes, which few mail services exceed. The engine refuses more as well, in English. */
 const LARGEST = 50 * 2 ** 20;
@@ -63,7 +65,11 @@ async function copied(path: string) {
 }
 
 /** Puts files in a letter. One that cannot be had keeps none of the others away. */
-const add = (letter: Letter, paths: string[]) => fill(letter, paths.map((path) => trying(() => copied(path))));
+const add = (letter: Letter, paths: string[]) =>
+  fill(
+    letter,
+    paths.map((path) => trying(() => copied(path))),
+  );
 
 /** Asks for files and puts them in a letter, which is written on while they come. */
 export async function attach(letter: Letter) {
@@ -93,5 +99,8 @@ export async function attachPasted(letter: Letter, paste: RichEditorPastedFiles)
 export const attachmentItems = (file: Attachment): MenuItem[] => [
   { label: t("file.open"), onSelect: () => void openFile(file) },
   { label: t("file.save"), onSelect: () => void saveFile(file) },
-  { label: t(platform.os === "macos" ? "file.reveal" : "file.reveal.elsewhere"), onSelect: () => void revealFile(file) },
+  {
+    label: t(platform.os === "macos" ? "file.reveal" : "file.reveal.elsewhere"),
+    onSelect: () => void revealFile(file),
+  },
 ];

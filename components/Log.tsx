@@ -310,7 +310,14 @@ function ItemView(props: { ref: (row: ViewRef) => void; item: Activity }) {
 }
 
 /** A word to press at the end of a line. The pointer takes its blue away, which is hard to read on lit paper at night. */
-function Act(props: { label: string; of?: string; quiet?: boolean; hidden?: boolean; class?: string; onPress: () => void }) {
+function Act(props: {
+  label: string;
+  of?: string;
+  quiet?: boolean;
+  hidden?: boolean;
+  class?: string;
+  onPress: () => void;
+}) {
   return (
     <View
       role="button"

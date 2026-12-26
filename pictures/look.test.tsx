@@ -186,7 +186,14 @@ const scenes: Record<string, Scene> = {
     await take("done-1", 1200);
   },
   async pages(app, take) {
-    for (const [key, page] of [["2", "later"], ["3", "done"], ["4", "sent"], ["5", "drafts"], ["6", "trash"], ["7", "spam"]]) {
+    for (const [key, page] of [
+      ["2", "later"],
+      ["3", "done"],
+      ["4", "sent"],
+      ["5", "drafts"],
+      ["6", "trash"],
+      ["7", "spam"],
+    ]) {
       await press(app, `mod+${key}`);
       await take(`page-${page}`);
     }
@@ -207,7 +214,11 @@ const scenes: Record<string, Scene> = {
     await take("machines");
     await app.press(from("铁路订票"));
     await take("ticket", 1500);
-    for (const [name, what] of [["周日边栏", "newsletter"], ["街角面包店", "receipt"], ["纸墨铺子", "advert"]]) {
+    for (const [name, what] of [
+      ["周日边栏", "newsletter"],
+      ["街角面包店", "receipt"],
+      ["纸墨铺子", "advert"],
+    ]) {
       await app.press(from(name));
       await take(what);
     }
@@ -227,7 +238,11 @@ const scenes: Record<string, Scene> = {
     const field = `label:${say("命令")}`;
     await press(app, "mod+k");
     await take("palette");
-    for (const [name, text] of [["commands", "归档"], ["letters", "发票"], ["person", "林"]]) {
+    for (const [name, text] of [
+      ["commands", "归档"],
+      ["letters", "发票"],
+      ["person", "林"],
+    ]) {
       await app.type(field, say(text));
       await take(`palette-${name}`);
       await app.clear(field);
@@ -308,7 +323,12 @@ const sizes: Record<string, Size> = {
 };
 
 for (const [size, { textSize = "usual", ...bounds }] of Object.entries(sizes))
-  for (const [appearance, language] of [["light", "zh"], ["dark", "zh"], ["light", "en"], ["dark", "en"]] as const)
+  for (const [appearance, language] of [
+    ["light", "zh"],
+    ["dark", "zh"],
+    ["light", "en"],
+    ["dark", "en"],
+  ] as const)
     for (const [name, scene] of Object.entries(scenes)) {
       const picture = [language === "en" && "english", size, appearance].filter(Boolean);
       const named = [name, ...picture].join(" ");

@@ -152,7 +152,10 @@ function Tab(props: { page: Page; icon: IconName; shortcut: Shortcut; onLayout: 
     <View
       ref={(view: ViewRef) => places.set(name, view)}
       role="tab"
-      accessibilityLabel={aloud(label(), count() ? t(name === "inbox" ? "tab.unread" : "count.drafts", { count: count() }) : "")}
+      accessibilityLabel={aloud(
+        label(),
+        count() ? t(name === "inbox" ? "tab.unread" : "count.drafts", { count: count() }) : "",
+      )}
       accessibilityState={{ selected: on() }}
       tooltip={<Tip label={label()} shortcut={keyOf(shortcut)} beside />}
       onLayout={props.onLayout}

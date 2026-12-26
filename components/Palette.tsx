@@ -55,15 +55,13 @@ function Commands(props: { onClose: () => void }) {
       : all.filter((one) => !one.rare);
     const doings = named.map((command) => ({ ...command, group: command.about }));
     if (!typed()) return doings;
-    const letters = (lookUp(typed(), null, 6) ?? []).map(
-      (thread): Line => ({
-        id: thread.id,
-        label: read(thread),
-        group: "found",
-        thread,
-        run: () => reveal(thread.id, thread.found?.messageId),
-      }),
-    );
+    const letters = (lookUp(typed(), null, 6) ?? []).map((thread): Line => ({
+      id: thread.id,
+      label: read(thread),
+      group: "found",
+      thread,
+      run: () => reveal(thread.id, thread.found?.messageId),
+    }));
     const everywhere = () =>
       batch(() => {
         account.set(null);
@@ -72,7 +70,13 @@ function Commands(props: { onClose: () => void }) {
     return [
       ...doings,
       ...letters,
-      { id: "everywhere", label: t("palette.search", { text: typed() }), group: "found", icon: "search", run: everywhere },
+      {
+        id: "everywhere",
+        label: t("palette.search", { text: typed() }),
+        group: "found",
+        icon: "search",
+        run: everywhere,
+      },
     ];
   });
   return (

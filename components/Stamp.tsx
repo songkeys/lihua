@@ -38,10 +38,7 @@ function Emblem(props: { of: string; logo: string; fade: number }) {
  * as the class says.
  */
 export function Stamp(
-  props: { doubtful?: boolean; class?: string } & (
-    | { of: string; name: string }
-    | { of: typeof OWN; name?: undefined }
-  ),
+  props: { doubtful?: boolean; class?: string } & ({ of: string; name: string } | { of: typeof OWN; name?: undefined }),
 ) {
   const found = computed(() => (props.of && !props.doubtful ? onStamp(props.of) : null));
   const print = computed(() => drawing(stamp(props.of, initial(props.name ?? ""), found())));
@@ -52,9 +49,7 @@ export function Stamp(
   return (
     <View class={`aspect-[128/156] shrink-0 ${props.class ?? ""}`} accessibilityElementsHidden>
       <Image src={print()} placeholder={late() ? first() : undefined} fadeDuration={fade()} class="absolute inset-0" />
-      <If when={found()?.logo}>
-        {(logo) => <Emblem of={props.of} logo={logo()} fade={fade()} />}
-      </If>
+      <If when={found()?.logo}>{(logo) => <Emblem of={props.of} logo={logo()} fade={fade()} />}</If>
     </View>
   );
 }

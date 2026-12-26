@@ -1,4 +1,14 @@
-import { cleanup, computed, createAnimatedValue, effect, reduceMotion, signal, untracked, type ViewStyle, windowSize } from "nsh";
+import {
+  cleanup,
+  computed,
+  createAnimatedValue,
+  effect,
+  reduceMotion,
+  signal,
+  untracked,
+  type ViewStyle,
+  windowSize,
+} from "nsh";
 import { FLIGHT, goesAt, LYING, landed, leaving, returned, returning, type Where } from "../src/mail";
 import { placeOf } from "./Rail";
 
@@ -72,7 +82,8 @@ export function flight(id: () => string, middle: () => Point | Promise<Point>) {
   const style = (): ViewStyle | undefined => {
     if (!flying()) return undefined;
     // For those who want less to move it lies there with its mark for a moment, and is gone.
-    if (reduceMotion()) return { opacity: by((t) => (t < 0.45 * FLIGHT ? 1 : Math.max(0, 1 - (t / FLIGHT - 0.45) / 0.3))) };
+    if (reduceMotion())
+      return { opacity: by((t) => (t < 0.45 * FLIGHT ? 1 : Math.max(0, 1 - (t / FLIGHT - 0.45) / 0.3))) };
     const { x, y, small } = goal();
     return {
       // It arrives as the letter it is.

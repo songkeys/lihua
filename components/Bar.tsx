@@ -69,14 +69,28 @@ function Acts() {
     <View class="h-[34px] flex-row items-center rounded-full bg-glass ring-1 ring-border">
       <If
         when={!outgoing() || picks().length}
-        else={<Act first icon="forward" label={t("act.forward.word")} shortcut={keyOf("forward")} onPress={() => void forward()} />}
+        else={
+          <Act
+            first
+            icon="forward"
+            label={t("act.forward.word")}
+            shortcut={keyOf("forward")}
+            onPress={() => void forward()}
+          />
+        }
       >
         <If
           when={!all(strange)}
           else={
             // For one alone that is asked under its letter.
             <If when={picks().length}>
-              <Act first icon="user-round-check" label={t("screener.welcome")} shortcut={keyOf("welcome")} onPress={() => welcome()} />
+              <Act
+                first
+                icon="user-round-check"
+                label={t("screener.welcome")}
+                shortcut={keyOf("welcome")}
+                onPress={() => welcome()}
+              />
               <Act icon="ban" label={t("screener.block")} shortcut={keyOf("block")} onPress={() => block()} />
             </If>
           }
@@ -183,7 +197,12 @@ function One(): JSX.Element {
         {(thread) => (
           <View class="flex-row items-center">
             <If when={thread().muted}>
-              <IconButton icon="bell-off" label={t("act.unmute")} iconClass="tint-primary" onPress={() => toggleMute()} />
+              <IconButton
+                icon="bell-off"
+                label={t("act.unmute")}
+                iconClass="tint-primary"
+                onPress={() => toggleMute()}
+              />
             </If>
             <If when={!filed(thread())}>
               <IconButton

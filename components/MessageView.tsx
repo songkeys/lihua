@@ -172,20 +172,10 @@ export function MessageRow(props: { message: Message; on: "white" | "blue"; doub
           <If
             when={message().kind === "person"}
             else={
-              <Mark
-                of={message().from.address}
-                name={senderOf(message())}
-                doubtful={props.doubtful}
-                class="size-6"
-              />
+              <Mark of={message().from.address} name={senderOf(message())} doubtful={props.doubtful} class="size-6" />
             }
           >
-            <Stamp
-              of={message().from.address}
-              name={senderOf(message())}
-              doubtful={props.doubtful}
-              class="w-6"
-            />
+            <Stamp of={message().from.address} name={senderOf(message())} doubtful={props.doubtful} class="w-6" />
           </If>
         </If>
         <Text class={`shrink-0 text-sm font-medium ${message().outgoing ? "text-blue-ink" : "text-foreground"}`}>

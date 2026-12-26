@@ -58,7 +58,9 @@ export function Head(props: {
         <If when={accounts().length > 1}>
           <View class="max-w-full flex-row items-center gap-x-1.5">
             <View class={`size-1.5 rounded-full bg-account-${(accountOf(thread().accountId)?.color ?? 0) + 1}`} />
-            <Text class="min-w-0 shrink truncate text-sm text-muted-foreground">{accountOf(thread().accountId)?.label}</Text>
+            <Text class="min-w-0 shrink truncate text-sm text-muted-foreground">
+              {accountOf(thread().accountId)?.label}
+            </Text>
           </View>
         </If>
         <Text class="text-sm text-muted-foreground" tooltip={<Tip label={fullDate(props.at)} />}>
@@ -76,7 +78,9 @@ export function Head(props: {
         role="header"
         class={`mt-1.5 ${subjects} ${clear ? "pr-28" : ""} select-text text-foreground ${thread().kind === "person" ? "font-letter" : ""}`}
       >
-        <Marked of={thread().found?.subject.length ? thread().found!.subject : [thread().subject || t("draft.untitled")]} />
+        <Marked
+          of={thread().found?.subject.length ? thread().found!.subject : [thread().subject || t("draft.untitled")]}
+        />
       </Text>
       {/* The mark lies on the stamp and on the paper beside it, in the ink that each needs. */}
       <View class="pointer-events-none absolute top-0 -right-2">
@@ -85,7 +89,14 @@ export function Head(props: {
         </If>
         <If
           when={thread().kind === "person"}
-          else={<Paid of={thread().address} name={props.name} doubtful={caught(thread())} class="top-0 right-0 size-[58px]" />}
+          else={
+            <Paid
+              of={thread().address}
+              name={props.name}
+              doubtful={caught(thread())}
+              class="top-0 right-0 size-[58px]"
+            />
+          }
         >
           <Stamp
             of={thread().address}

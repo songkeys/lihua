@@ -3,7 +3,6 @@ import { chinese, two } from "../src/text";
 import { strike } from "./motion";
 import { engraving } from "./stamps";
 
-
 /** What a post office leaves on a letter: its scenic date stamp, here with the cat, and the place the letter is in now. */
 function mark(at: number, ink: string) {
   const day = new Date(at);

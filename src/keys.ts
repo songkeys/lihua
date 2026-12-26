@@ -56,8 +56,16 @@ export function bindKeys() {
   const walk = { j: 1, down: 1, k: -1, up: -1 };
   for (const [key, by] of Object.entries(walk)) {
     const on = () => key.length > 1 || letterKeys();
-    keymap.bind(key, free(() => on() && mail.move(by)), { repeat: true });
-    keymap.bind(`shift+${key}`, free(() => on() && mail.stretch(by)), { repeat: true });
+    keymap.bind(
+      key,
+      free(() => on() && mail.move(by)),
+      { repeat: true },
+    );
+    keymap.bind(
+      `shift+${key}`,
+      free(() => on() && mail.stretch(by)),
+      { repeat: true },
+    );
   }
   for (const [what, run] of Object.entries(alone)) {
     const key: string | undefined = shortcuts[what as Shortcut][1];
@@ -66,7 +74,11 @@ export function bindKeys() {
       told = true;
       toast(t("keys.off"), { label: t("keys.on"), run: () => setLetterKeys(true) });
     };
-    if (key) keymap.bind(key, free(() => (letterKeys() ? run() : tell())));
+    if (key)
+      keymap.bind(
+        key,
+        free(() => (letterKeys() ? run() : tell())),
+      );
   }
   keymap.bind({
     "mod+a": free(mail.pickAll),

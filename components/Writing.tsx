@@ -96,7 +96,13 @@ export function Formats(props: { editor: RichEditorSession; blue?: boolean }) {
             />
           )}
         </Each>
-        <IconButton blue={props.blue} icon="link" label={t("format.link")} on={active("link")} onPress={() => linking.set(true)} />
+        <IconButton
+          blue={props.blue}
+          icon="link"
+          label={t("format.link")}
+          on={active("link")}
+          onPress={() => linking.set(true)}
+        />
       </If>
     </View>
   );

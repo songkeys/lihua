@@ -171,6 +171,7 @@ export const curable = ({ kind }: Problem) =>
 
 /** The same for an account that has worked: no connection is nobody's mistake then, and the password was right once. */
 export function trouble(problem: Problem) {
-  if (offline(problem)) return network().online ? t("status.offline", { host: problem.host ?? "" }) : t("status.unplugged");
+  if (offline(problem))
+    return network().online ? t("status.offline", { host: problem.host ?? "" }) : t("status.unplugged");
   return problem.kind === "password" ? t("status.password") : explain(problem);
 }

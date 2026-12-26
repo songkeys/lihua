@@ -9,6 +9,13 @@ permissions:
   contents: read
 
 jobs:
+  style:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo fmt --check
+      - run: npx --yes prettier@3.10.3 --check "**/*.{ts,tsx}"
+
   engine:
     strategy:
       fail-fast: false
@@ -18,7 +25,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
-      - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace --no-fail-fast
 

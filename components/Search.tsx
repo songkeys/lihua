@@ -22,7 +22,11 @@ export function Search() {
   effect(() => void (on() && input?.focus()));
   // The arrows go through what was found while the user types.
   effect(() => {
-    if (typing()) return keymap.bind({ down: () => move(1), up: () => move(-1) }, { when: "always", repeat: true, passThrough: true });
+    if (typing())
+      return keymap.bind(
+        { down: () => move(1), up: () => move(-1) },
+        { when: "always", repeat: true, passThrough: true },
+      );
   });
   return (
     <View

@@ -308,8 +308,7 @@ export type Mailbox = { mailbox: "own" | "sample" | null };
 
 /** What puts letters somewhere else. Those that are muted go to Done. */
 export type Move =
-  | { to: "done" | "inbox" | "spam" | "trash" | "mute" | "unmute" }
-  | { to: "later"; until: number | null };
+  { to: "done" | "inbox" | "spam" | "trash" | "mute" | "unmute" } | { to: "later"; until: number | null };
 export type Change = Move | { to: "read" | "unread" | "pin" | "unpin" };
 
 export type Happened =
@@ -429,8 +428,7 @@ export const engine = {
   /** Asks for a Lihua server at an address, the way somebody types it. */
   about: (server: string) => request<Lihua>("about", { server }),
   /** Links this computer to a server, with a mailbox and its password. Somebody new may need an invitation. */
-  enter: (server: string, account: SignIn, code: string | null) =>
-    request<Mailbox>("enter", { server, account, code }),
+  enter: (server: string, account: SignIn, code: string | null) => request<Mailbox>("enter", { server, account, code }),
   /** The same with a code from a device that is linked already. */
   join: (server: string, code: string) => request<Mailbox>("join", { server, code }),
   /** Unlinks it and deletes what it has: once the server has heard of everything, or `anyway`. */

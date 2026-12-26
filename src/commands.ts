@@ -117,9 +117,11 @@ export function commands(them = mail.inHand()): Command[] {
       const way = laidOut(message) ? "act.words" : "act.original";
       rarely("original", t(way), "newspaper", () => turn(message));
     }
-    if (message?.unsubscribe && !message.outgoing) often("unsubscribe", t("act.unsubscribe"), "mail-x", () => unsubscribe(message));
+    if (message?.unsubscribe && !message.outgoing)
+      often("unsubscribe", t("act.unsubscribe"), "mail-x", () => unsubscribe(message));
     if (!stranger && them.every(mail.fromOthers)) rarely("block", t("act.block"), "ban", block);
-    if (!them.every(({ place }) => place === "spam")) rarely("spam", t("act.spam"), "octagon-alert", () => mail.spam(them));
+    if (!them.every(({ place }) => place === "spam"))
+      rarely("spam", t("act.spam"), "octagon-alert", () => mail.spam(them));
     if (!them.every(({ place }) => place === "trash"))
       often("trash", t("act.trash"), "trash-2", () => mail.trash(them), keyOf("trash"));
   }

@@ -27,7 +27,9 @@ export function Status() {
     <>
       <If when={mailbox() === "sample"}>
         <Card>
-          <Text class="min-w-0 flex-1 basis-[140px] text-[13px]/[18px] text-muted-foreground">{t("status.sample")}</Text>
+          <Text class="min-w-0 flex-1 basis-[140px] text-[13px]/[18px] text-muted-foreground">
+            {t("status.sample")}
+          </Text>
           <AddAccount />
         </Card>
       </If>
@@ -40,7 +42,9 @@ export function Status() {
         )}
       </If>
       <If when={own() && cutOff() && !unplugged() ? following() : null}>{(server) => <CutOff from={server()} />}</If>
-      <If when={own() && !cutOff() && !unplugged() ? refused() : null}>{(account) => <Trouble account={account()} />}</If>
+      <If when={own() && !cutOff() && !unplugged() ? refused() : null}>
+        {(account) => <Trouble account={account()} />}
+      </If>
       <If when={own() && !cutOff() && !troubled().length ? back() : null}>{(draft) => <Back draft={draft()} />}</If>
       <If when={well() && arriving()}>
         <Fetching />
@@ -55,9 +59,7 @@ export function Status() {
   );
 }
 
-const AddAccount = () => (
-  <Button small kind="primary" label={t("account.add…")} onPress={() => signIn()} />
-);
+const AddAccount = () => <Button small kind="primary" label={t("account.add…")} onPress={() => signIn()} />;
 
 function Fetching() {
   const share = () => {
@@ -118,9 +120,7 @@ const Back = (props: { draft: Draft }) => (
   <Card>
     <View class="min-w-0 shrink flex-row items-center gap-1.5">
       <Icon name="circle-alert" class="size-4 tint-destructive" />
-      <Text class="shrink truncate text-sm font-medium text-foreground">
-        {failure(props.draft)}
-      </Text>
+      <Text class="shrink truncate text-sm font-medium text-foreground">{failure(props.draft)}</Text>
     </View>
     <Button small label={t("look")} onPress={() => openDraft(props.draft)} />
   </Card>

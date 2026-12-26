@@ -255,7 +255,10 @@ function Line(props: {
           <Text class={`mt-0.5 ${serif} text-base text-blue-ink/85 ${oneLine}`}>{props.below}</Text>
         </If>
       </View>
-      <View class="pointer-events-none absolute" style={{ left: margin() - 27, top: 0, bottom: 0, justifyContent: "center" }}>
+      <View
+        class="pointer-events-none absolute"
+        style={{ left: margin() - 27, top: 0, bottom: 0, justifyContent: "center" }}
+      >
         <Icon name={props.icon} class={`size-4 ${props.bad ? "tint-destructive" : "tint-blue-ink/80"}`} />
       </View>
       {props.children}
@@ -273,7 +276,13 @@ function Question(props: { thread: Thread }) {
       </Text>
       <Text class="text-pretty text-sm text-blue-ink/85">{t("screener.note")}</Text>
       <View class="mt-2 -mb-0.5 flex-row gap-1.5">
-        <Button kind="primary" icon="user-round-check" label={t("screener.welcome")} shortcut={keyOf("welcome")} onPress={() => welcome()} />
+        <Button
+          kind="primary"
+          icon="user-round-check"
+          label={t("screener.welcome")}
+          shortcut={keyOf("welcome")}
+          onPress={() => welcome()}
+        />
         <Button kind="clear" icon="ban" label={t("screener.block")} shortcut={keyOf("block")} onPress={() => block()} />
       </View>
     </View>
@@ -297,7 +306,9 @@ const Pick = (props: { icon: IconName; label: string; on: boolean; onPress: () =
     class={`h-7 flex-row items-center gap-1.5 rounded-full px-3 transition-colors duration-120 ${focus} ${props.on ? "bg-blue-ink/20 shadow-xs" : "hover:bg-blue-line"}`}
   >
     <Icon name={props.icon} class={`size-3.5 ${props.on ? "tint-blue-ink" : "tint-blue-ink/75"}`} />
-    <Text class={`text-[13px]/[18px] font-medium ${props.on ? "text-blue-ink" : "text-blue-ink/85"}`}>{props.label}</Text>
+    <Text class={`text-[13px]/[18px] font-medium ${props.on ? "text-blue-ink" : "text-blue-ink/85"}`}>
+      {props.label}
+    </Text>
   </View>
 );
 
@@ -555,7 +566,12 @@ function Ready(props: { draft: Draft; gone: boolean }) {
       >
         <Button kind="clear" label={t("draft.edit")} onPress={() => edit(draft())} class="px-3" />
         <Button kind="clear" label={t("draft.again…")} onPress={() => again.set(true)} class="px-3" />
-        <IconButton blue icon="trash-2" label={t("draft.decline")} onPress={() => Date.now() - since > LAIN && decline(draft())} />
+        <IconButton
+          blue
+          icon="trash-2"
+          label={t("draft.decline")}
+          onPress={() => Date.now() - since > LAIN && decline(draft())}
+        />
       </SendRow>
     </If>
   );

@@ -37,7 +37,7 @@ export function ThreadList() {
   let first = 0;
   const last = signal(Infinity);
   /** The one that is lit. Its row is another one after every change, and then the list has to stay where it is. */
-  const lit = computed(() => rows().find((row) => "at" in row || "draft" in row ? isOn(row) : false)?.id);
+  const lit = computed(() => rows().find((row) => ("at" in row || "draft" in row ? isOn(row) : false))?.id);
   // The keys walk past the edge of what is in full view, and the list follows.
   effect(() => {
     const id = lit();
@@ -45,7 +45,9 @@ export function ThreadList() {
       const index = rows().findIndex((row) => row.id === id);
       if (index < 0) return;
       // The first one, over which there are only headings.
-      const topmost = rows().slice(0, index).every(({ type }) => type === "label");
+      const topmost = rows()
+        .slice(0, index)
+        .every(({ type }) => type === "label");
       if (topmost) list?.scrollToOffset({ offset: 0, animated: true });
       else if (index < first) list?.scrollToIndex({ index, viewOffset: FADE.start, animated: true });
       else if (index > last()) list?.scrollToIndex({ index, viewPosition: 1, viewOffset: -FADE.end, animated: true });

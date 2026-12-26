@@ -181,12 +181,7 @@ function Seal(props: { of: Row }) {
             </View>
           }
         >
-          <Stamp
-            of={thread().address}
-            name={face(thread())}
-            doubtful={caught(thread())}
-            class={`${STAMP} rotate-3`}
-          />
+          <Stamp of={thread().address} name={face(thread())} doubtful={caught(thread())} class={`${STAMP} rotate-3`} />
         </If>
       )}
     </If>
@@ -284,7 +279,9 @@ function Words(props: { open: Open; turned?: boolean; ahead?: boolean }) {
   let height = 0;
   const turn = (by: number) => () =>
     !beside(thread().id) && !onDesk() && scroll?.scrollTo({ y: top + by * height, animated: true });
-  effect(() => (ahead() ? undefined : keymap.bind({ space: turn(0.85), "shift+space": turn(-0.85) }, { repeat: true })));
+  effect(() =>
+    ahead() ? undefined : keymap.bind({ space: turn(0.85), "shift+space": turn(-0.85) }, { repeat: true }),
+  );
   return (
     <>
       <Scroll
@@ -314,11 +311,7 @@ function Words(props: { open: Open; turned?: boolean; ahead?: boolean }) {
             <View class={`mt-8 border-t ${main().outgoing ? "border-blue-line" : "border-border"}`}>
               <Each of={others()} key={(message: Message) => message.id}>
                 {(message) => (
-                  <MessageRow
-                    message={message()}
-                    on={main().outgoing ? "blue" : "white"}
-                    doubtful={caught(thread())}
-                  />
+                  <MessageRow message={message()} on={main().outgoing ? "blue" : "white"} doubtful={caught(thread())} />
                 )}
               </Each>
             </View>

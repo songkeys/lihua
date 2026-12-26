@@ -107,7 +107,13 @@ function press(id: string, { modifiers }: PressEvent) {
 /** What a menu over a row is about: all that were picked, if it is one of them. */
 const among = (thread: Thread) => (picks().some((one) => one.id === thread.id) ? picks() : [thread]);
 
-const deletes = (run: () => void): Act => ({ icon: "trash-2", name: t("act.trash"), tone: "destructive", leaves: true, run });
+const deletes = (run: () => void): Act => ({
+  icon: "trash-2",
+  name: t("act.trash"),
+  tone: "destructive",
+  leaves: true,
+  run,
+});
 
 /** What two fingers do to a row. What is done more often takes the shorter way. */
 const sides = (thread: Thread): Sides => {
@@ -118,14 +124,24 @@ const sides = (thread: Thread): Sides => {
     const waiting = them.filter(strange);
     return {
       right: {
-        near: { icon: "user-round-check", name: t("screener.welcome"), tone: "primary", leaves: true, run: () => welcome(waiting) },
+        near: {
+          icon: "user-round-check",
+          name: t("screener.welcome"),
+          tone: "primary",
+          leaves: true,
+          run: () => welcome(waiting),
+        },
       },
-      left: { far: { icon: "ban", name: t("screener.block"), tone: "destructive", leaves: true, run: () => block(waiting) } },
+      left: {
+        far: { icon: "ban", name: t("screener.block"), tone: "destructive", leaves: true, run: () => block(waiting) },
+      },
     };
   }
   if (filed(thread))
     return {
-      right: { near: { icon: "inbox", name: t("page.inbox"), tone: "primary", leaves: true, run: () => toInbox(them) } },
+      right: {
+        near: { icon: "inbox", name: t("page.inbox"), tone: "primary", leaves: true, run: () => toInbox(them) },
+      },
       left: thread.place === "trash" ? {} : { far: trashed },
     };
   const [unread, pinned] = [them.some((one) => one.unread), them.every((one) => one.pinned)];
@@ -140,14 +156,23 @@ const sides = (thread: Thread): Sides => {
       },
     },
     left: {
-      near: { icon: "pin", name: t(pinned ? "act.unpin" : "act.pin"), tone: "pin", leaves: home(), run: () => togglePin(them) },
+      near: {
+        icon: "pin",
+        name: t(pinned ? "act.unpin" : "act.pin"),
+        tone: "pin",
+        leaves: home(),
+        run: () => togglePin(them),
+      },
       far: trashed,
     },
   };
 };
 
 /** The same for a letter that did not leave yet. By the time it is thrown out its row may be used for another. */
-const draftSides = (draft: Draft): Sides => ({ right: {}, left: sending(draft) ? {} : { far: deletes(() => throwOut(draft)) } });
+const draftSides = (draft: Draft): Sides => ({
+  right: {},
+  left: sending(draft) ? {} : { far: deletes(() => throwOut(draft)) },
+});
 
 /** What can be done to a row without opening it, over its end while the pointer is there. */
 function Quick(props: { thread: Thread }) {
@@ -158,8 +183,20 @@ function Quick(props: { thread: Thread }) {
         when={!strange(thread())}
         else={
           <>
-            <IconButton small icon="ban" label={t("screener.block")} shortcut={keyOf("block")} onPress={() => block([thread()])} />
-            <IconButton small icon="user-round-check" label={t("screener.welcome")} shortcut={keyOf("welcome")} onPress={() => welcome([thread()])} />
+            <IconButton
+              small
+              icon="ban"
+              label={t("screener.block")}
+              shortcut={keyOf("block")}
+              onPress={() => block([thread()])}
+            />
+            <IconButton
+              small
+              icon="user-round-check"
+              label={t("screener.welcome")}
+              shortcut={keyOf("welcome")}
+              onPress={() => welcome([thread()])}
+            />
           </>
         }
       >
@@ -182,7 +219,13 @@ function Quick(props: { thread: Thread }) {
             shortcut={keyOf("later")}
             onPress={() => askLater([thread()], thread().id)}
           />
-          <IconButton small icon="check" label={t("act.done")} shortcut={keyOf("done")} onPress={() => finish([thread()])} />
+          <IconButton
+            small
+            icon="check"
+            label={t("act.done")}
+            shortcut={keyOf("done")}
+            onPress={() => finish([thread()])}
+          />
         </If>
       </If>
     </View>
@@ -227,7 +270,9 @@ const Chip = (props: { icon: IconName; red?: boolean; children: string }) => (
     class={`h-[19px] shrink-0 flex-row items-center gap-1 rounded-[5px] px-1.5 ring-1 ${props.red ? "bg-destructive-soft ring-destructive/25" : "bg-blue ring-blue-line"}`}
   >
     <Icon name={props.icon} class={`size-3 ${props.red ? "tint-destructive" : "tint-blue-ink"}`} />
-    <Text class={`text-[11px]/[15px] font-medium ${props.red ? "text-destructive" : "text-blue-ink"}`}>{props.children}</Text>
+    <Text class={`text-[11px]/[15px] font-medium ${props.red ? "text-destructive" : "text-blue-ink"}`}>
+      {props.children}
+    </Text>
   </View>
 );
 
@@ -263,7 +308,9 @@ export function ThreadRow(props: { thread: Thread; at: string }) {
         <If when={fresh()}>
           <View class="absolute top-1/2 left-[42px] -mt-[3px] size-1.5 rounded-full bg-primary" />
         </If>
-        <View class={`min-w-0 flex-1 ${comes() || moving().includes(thread().id) ? "opacity-0" : "transition-opacity duration-180"}`}>
+        <View
+          class={`min-w-0 flex-1 ${comes() || moving().includes(thread().id) ? "opacity-0" : "transition-opacity duration-180"}`}
+        >
           <View class="flex-row items-center gap-1.5">
             <Text
               class={`shrink ${person() ? "text-base" : "text-sm"} text-foreground ${oneLine} ${fresh() ? "font-semibold" : ""}`}
@@ -285,7 +332,9 @@ export function ThreadRow(props: { thread: Thread; at: string }) {
             <View class="flex-1" />
             <If when={!code()}>
               {/* Where it was found, if that is not the inbox. */}
-              <If when={query() !== null ? lies(thread()) : undefined}>{(icon) => <Icon name={icon()} class="size-3" />}</If>
+              <If when={query() !== null ? lies(thread()) : undefined}>
+                {(icon) => <Icon name={icon()} class="size-3" />}
+              </If>
               <Text class="text-xs text-muted-foreground transition-opacity duration-120 group-hover:opacity-0">
                 {props.at}
               </Text>
@@ -324,7 +373,9 @@ function About(props: { thread: Thread; fresh: boolean }) {
           <Text
             class={`max-w-full truncate pr-2.5 ${small()} ${props.fresh && person() ? "text-foreground" : "text-muted-foreground"}`}
           >
-            <Marked of={thread().found?.subject.length ? thread().found!.subject : [thread().subject || t("draft.untitled")]} />
+            <Marked
+              of={thread().found?.subject.length ? thread().found!.subject : [thread().subject || t("draft.untitled")]}
+            />
           </Text>
           {/* Once it finds room it is there, and does not come from down there across the subject. */}
           <Each of={found() || !person() ? [] : [chip()]}>
@@ -435,10 +486,21 @@ export function DraftRow(props: { row: Extract<Row, { type: "draft" }> }) {
           <View class="flex-row items-center gap-2.5">
             <Text class={`min-w-0 flex-1 text-sm text-muted-foreground ${oneLine}`}>
               {draft().subject || t("draft.untitled")}
-              <Text class="text-faint">{back() ? "" : `　${draft().error ? t("draft.offline") : begins(draft())}`}</Text>
+              <Text class="text-faint">
+                {back() ? "" : `　${draft().error ? t("draft.offline") : begins(draft())}`}
+              </Text>
             </Text>
-            <If when={back()} else={<If when={waits()}><Chip icon="bot">{t("answered.short")}</Chip></If>}>
-              <Chip red icon="circle-alert">{t(draft().state === "unsure" ? "draft.unsure.short" : "draft.failed")}</Chip>
+            <If
+              when={back()}
+              else={
+                <If when={waits()}>
+                  <Chip icon="bot">{t("answered.short")}</Chip>
+                </If>
+              }
+            >
+              <Chip red icon="circle-alert">
+                {t(draft().state === "unsure" ? "draft.unsure.short" : "draft.failed")}
+              </Chip>
             </If>
           </View>
         </View>

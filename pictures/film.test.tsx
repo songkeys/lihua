@@ -90,33 +90,33 @@ const films: Record<string, Film> = {
 };
 
 // "still" is for those who want things to move less.
-for (const [how, appearance] of [["", "light"], ["", "dark"], ["still ", "light"]] as const)
+for (const [how, appearance] of [
+  ["", "light"],
+  ["", "dark"],
+  ["still ", "light"],
+] as const)
   for (const [name, { first, before, go }] of Object.entries(films))
-    test(
-      `film ${how}${name} ${appearance}`,
-      async () => {
-        const app = await open("../App.tsx", {
-          platform: "macos",
-          width: 1000,
-          height: 745,
-          storage: { language: "zh", appearance },
-          clock: {},
-          reducedMotion: how !== "",
-        });
-        await app.clock!.runFor(100);
-        if (!first && app.shows("text:先用示例邮件试试")) await app.press("先用示例邮件试试");
-        await app.clock!.runFor(1500);
-        if (before) await before(app);
-        await app.clock!.runFor(1500);
-        app.clock!.pause();
-        await app.screenshot(`.nsh/film/${how.trim()}${name}-${appearance}-before.png`);
-        let now = 0;
-        await go(app);
-        for (const at of TIMES) {
-          if (at > now) await app.clock!.runFor(at - now);
-          now = at;
-          await app.screenshot(`.nsh/film/${how.trim()}${name}-${appearance}-${String(at).padStart(4, "0")}.png`);
-        }
-      },
-      90_000,
-    );
+    test(`film ${how}${name} ${appearance}`, async () => {
+      const app = await open("../App.tsx", {
+        platform: "macos",
+        width: 1000,
+        height: 745,
+        storage: { language: "zh", appearance },
+        clock: {},
+        reducedMotion: how !== "",
+      });
+      await app.clock!.runFor(100);
+      if (!first && app.shows("text:先用示例邮件试试")) await app.press("先用示例邮件试试");
+      await app.clock!.runFor(1500);
+      if (before) await before(app);
+      await app.clock!.runFor(1500);
+      app.clock!.pause();
+      await app.screenshot(`.nsh/film/${how.trim()}${name}-${appearance}-before.png`);
+      let now = 0;
+      await go(app);
+      for (const at of TIMES) {
+        if (at > now) await app.clock!.runFor(at - now);
+        now = at;
+        await app.screenshot(`.nsh/film/${how.trim()}${name}-${appearance}-${String(at).padStart(4, "0")}.png`);
+      }
+    }, 90_000);

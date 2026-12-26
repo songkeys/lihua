@@ -157,7 +157,9 @@ const PATIENCE = 5000;
  */
 export function Original(props: { message: Message; inset?: boolean }) {
   /** Whoever sent it would think that it was opened. So it has no pictures as long as it only lies ready, and is loaded anew with them. */
-  const bare = computed(() => pictured(props.message) && ahead().some(({ thread }) => thread.id === props.message.threadId));
+  const bare = computed(
+    () => pictured(props.message) && ahead().some(({ thread }) => thread.id === props.message.threadId),
+  );
   const html = computed(() => engine.original(props.message.id, pictured(props.message) && !bare()));
   const high = signal<number | null>(null);
   const seen = signal(false);

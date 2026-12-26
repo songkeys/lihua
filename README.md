@@ -106,9 +106,10 @@ Three things are asked for elsewhere. When somebody writes from a company, Lihua
 ## Working on it
 
 ```sh
-nsh run                                               # the app, reloading as you edit
-cargo test --workspace                                # the store, mail formats, sync and the command
-scripts/test.sh                                       # the app together with its engine
+nsh run                                                  # the app, reloading as you edit
+cargo fmt && npx prettier@3.10.3 --write "**/*.{ts,tsx}" # lays the code out the way CI wants it
+cargo test --workspace                                   # the store, mail formats, sync and the command
+scripts/test.sh                                          # the app together with its engine
 nsh test tests/macos/*.test.ts --target macos --headless # what only a Mac can try
 ```
 

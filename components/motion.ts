@@ -1,4 +1,11 @@
-import { type AnimatedValue, createAnimatedValue, type LayoutAnimationAnimation, reduceMotion, type SpringConfig, type ViewRef } from "nsh";
+import {
+  type AnimatedValue,
+  createAnimatedValue,
+  type LayoutAnimationAnimation,
+  reduceMotion,
+  type SpringConfig,
+  type ViewRef,
+} from "nsh";
 import { Haptics } from "nsh/mobile";
 
 // How things move on the desk. Paper is opaque: it is covered, pulled out or thrown, and only ink and glass fade. Every

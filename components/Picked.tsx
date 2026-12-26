@@ -107,7 +107,9 @@ function Small(props: { thread: Thread; at: number; many: number; from?: Place }
             <Text class="shrink-0 text-[13px]/[18px] text-muted-foreground">{moment(thread().date)}</Text>
           </View>
           <View class="mt-1 pr-16">
-            <Text class={`text-xl font-semibold tracking-[-0.012em] text-foreground ${person() ? serif : ""} ${oneLine}`}>
+            <Text
+              class={`text-xl font-semibold tracking-[-0.012em] text-foreground ${person() ? serif : ""} ${oneLine}`}
+            >
               {thread().subject || t("draft.untitled")}
             </Text>
           </View>

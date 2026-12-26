@@ -1,6 +1,17 @@
 // The mail as the app shows it: what is on screen, and everything that can be
 // done to it. Buttons, menus, keys and the palette all call the functions here.
-import { announce, batch, computed, effect, Keyboard, LayoutAnimation, network, reduceMotion, signal, untracked } from "nsh";
+import {
+  announce,
+  batch,
+  computed,
+  effect,
+  Keyboard,
+  LayoutAnimation,
+  network,
+  reduceMotion,
+  signal,
+  untracked,
+} from "nsh";
 import { t } from "nsh/i18n";
 import { complain, meanwhile, toast } from "../ui/Toast";
 import {
@@ -477,10 +488,7 @@ type How = {
  * its letters, if not at the newest. `out` takes out the answer that is written to it, as is done at once with one that
  * did not get through.
  */
-export function select(
-  id: string | null,
-  { at, out = false, through = false, seen = SEEN, typing = false }: How = {},
-) {
+export function select(id: string | null, { at, out = false, through = false, seen = SEEN, typing = false }: How = {}) {
   // What the assistants did leaves no room for a letter, but what was found from there does.
   if (id && page() === "activity" && query() === null) go("inbox");
   // From here the keys are for the letter.
@@ -1076,6 +1084,8 @@ export function start() {
 
 /** Opens the sample. The letter that greeted the user is in it, among those that are dealt with. */
 export function lookAround() {
-  const letter = (["greeting", "text", "closing", "signature"] as const).map((part) => t(`letter.${part}`)).join("\n\n");
+  const letter = (["greeting", "text", "closing", "signature"] as const)
+    .map((part) => t(`letter.${part}`))
+    .join("\n\n");
   settled(engine.openSample(chinese(), t("letter.subject"), letter).mailbox);
 }

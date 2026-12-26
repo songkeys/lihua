@@ -174,7 +174,11 @@ export const Kind = (props: { icon: IconName; bad?: boolean; from?: string; chil
 /** What a new letter grows out of, and goes back into: the paper of the button that starts one. */
 export const BLANK = "blank";
 
-const kinds = { new: ["square-pen", "compose.new"], reply: ["reply", "act.reply"], forward: ["forward", "act.forward.word"] } as const;
+const kinds = {
+  new: ["square-pen", "compose.new"],
+  reply: ["reply", "act.reply"],
+  forward: ["forward", "act.forward.word"],
+} as const;
 
 /** A letter while it is written, and until it is gone from there. One in a window of its own asks for a time there. */
 export function Composer(props: {
@@ -533,7 +537,13 @@ function Actions(props: { letter: Letter; asking?: Signal<Asking | null>; gone: 
         pale={!ready(letter)}
         onSend={(done) => complete(letter) && send(letter, { at: plan(letter), done })}
       >
-        <IconButton blue icon="type" label={t("compose.formats")} on={formats()} onPress={() => formats.set(!formats())} />
+        <IconButton
+          blue
+          icon="type"
+          label={t("compose.formats")}
+          on={formats()}
+          onPress={() => formats.set(!formats())}
+        />
         <IconButton blue icon="paperclip" label={t("compose.attach")} onPress={() => void attach(letter)} />
         <IconButton
           ref={(view) => (later = view)}

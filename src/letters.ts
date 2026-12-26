@@ -641,7 +641,8 @@ export async function leave() {
 export const sendNow = (draft: Draft) => attempt(() => post(engine.unsend(draft), { was: draft.sendAt }));
 
 /** Goes back to a letter that is being written, wherever that is. */
-const goBack = (letter: Letter) => (letter.place() === "window" ? Window.get(letter.id)?.focus() : letter.editor.focus());
+const goBack = (letter: Letter) =>
+  letter.place() === "window" ? Window.get(letter.id)?.focus() : letter.editor.focus();
 
 /** Goes on with a draft where it lies already, and else beside its conversation or on the desk. */
 function write(draft: Draft, planned?: number | null) {
@@ -677,11 +678,7 @@ export function goThrough() {
 export function written(threadId: string) {
   const mine = drafts().filter((draft) => draft.threadId === threadId && draft.kind === "reply");
   const by = (are: (draft: Draft) => unknown) => mine.filter(are);
-  return [
-    ...by(sentOff),
-    ...by(({ state }) => state === "waiting"),
-    ...by(({ state }) => state === "declined"),
-  ];
+  return [...by(sentOff), ...by(({ state }) => state === "waiting"), ...by(({ state }) => state === "declined")];
 }
 
 /** Does without what an agent wrote. */
@@ -725,7 +722,9 @@ export const settleFor = (draft: Draft) => attempt(() => engine.reconsider(draft
 
 /** Takes a draft into the user's hands, wherever it stood. */
 export const edit = (draft: Draft) =>
-  attempt(() => (draft.state === "queued" ? write(engine.unsend(draft), due(draft) ? null : draft.sendAt) : write(draft)));
+  attempt(() =>
+    draft.state === "queued" ? write(engine.unsend(draft), due(draft) ? null : draft.sendAt) : write(draft),
+  );
 
 /** Lays a letter beside the one it goes with, in the place of another that may lie there. */
 function add(made: Letter) {
@@ -866,7 +865,10 @@ export function composeTo(link: string, start: Partial<Write> = {}) {
       .filter(([name]) => name.toLowerCase() === field)
       .map(([, value]) => value)
       .join(",");
-  const people = (field: string) => asked(field).split(/[,;]/).flatMap((one) => person(one) ?? []);
+  const people = (field: string) =>
+    asked(field)
+      .split(/[,;]/)
+      .flatMap((one) => person(one) ?? []);
   // Plain text, line by line, as Markdown.
   const body = asked("body")
     .replace(/[\\`*_~[<]/g, "\\$&")
