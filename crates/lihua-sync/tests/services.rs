@@ -84,16 +84,16 @@ fn what_gmail_keeps_in_spam_and_trash_is_here_too() {
     let (shop, ann) = ("Shop <ad@shop.example>", "Ann <ann@new.example>");
     gmail.put(&["INBOX"], &letter("1@pens.example", MEI, "Friday", "Hello"));
     gmail.put(&[SPAM], &letter("2@shop.example", shop, "Sale", "Buy"));
-    gmail.put(&[SPAM], &letter("3@new.example", ann, "Invitation", "Come"));
-    gmail.put(&[TRASH], &letter("4@pens.example", MEI, "Old news", "Hi"));
+    gmail.put(&[TRASH], &letter("3@pens.example", MEI, "Old news", "Hi"));
     desk.start_and_sync();
     let (spam, trash) = (Some((Place::Spam, true, 1)), Some((Place::Trash, true, 1)));
-    assert_eq!(["Sale", "Invitation", "Old news"].map(|it| desk.about(it)), [spam, spam, trash]);
+    assert_eq!(["Sale", "Old news"].map(|it| desk.about(it)), [spam, trash]);
 
     // What is caught later comes as well, and nobody hears of it.
+    gmail.put(&[SPAM], &letter("4@new.example", ann, "Invitation", "Come"));
     gmail.put(&[SPAM], &letter("5@shop.example", shop, "Another sale", "Buy"));
     desk.refresh();
-    desk.until("it is here", |desk| desk.about("Another sale") == spam);
+    desk.until("they are here", |desk| ["Invitation", "Another sale"].iter().all(|it| desk.about(it) == spam));
     assert_eq!(desk.told(), 0);
 
     // Taken out here, it is taken out there. Taken out there, it comes like any
