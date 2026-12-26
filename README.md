@@ -24,7 +24,7 @@ The name: for decades every Chinese student has written letters for a boy called
 - **Letters that read well.** What people write is set in the same type at a comfortable width, and newsletters, tickets and receipts look the way their sender made them. Any letter can be seen the other way too. No scripts run. Pictures from the internet show by themselves unless you switch that off. In spam, in deleted mail and in what still waits to be let in, they show only when you ask.
 - **Writing** with formatting and attachments, now or on Friday at three, and a few seconds to take a sent letter back. An answer leaves from the address its letter came to.
 - **Search** through everything: `from:lin has:file newer_than:30d`. The mail you already have comes in the background, the newest first.
-- **Keys** for all of it, single letters too once you switch them on, and ⌘K for what you don't use every day. On a touchpad, two fingers push a letter aside: to the right and it's done, to the left and it comes back later.
+- **Keys** for what you do often, single letters too once you switch them on, and ⌘K for the rest. On a touchpad, two fingers push a letter in the list aside: to the right and it's done, to the left and it's pinned. Pushed further, it's marked unread or deleted. Take it back before you let go, and nothing happens.
 - English and Chinese, light and dark.
 
 ## Status
@@ -108,6 +108,7 @@ Three things are asked for elsewhere. When somebody writes from a company, Lihua
 nsh run                                               # the app, reloading as you edit
 cargo test --workspace                                # the store, mail formats, sync and the command
 LIHUA_DATA_DIR=$(mktemp -d) nsh test tests/*.test.ts* # the app together with its engine
+nsh test tests/macos/*.test.ts --target macos --headless # what only a Mac can try
 ```
 
 - `crates/lihua-core`: the local store, reading and writing mail, search, and the rules agents work under

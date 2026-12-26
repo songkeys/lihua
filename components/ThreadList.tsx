@@ -8,6 +8,7 @@ import {
   elsewhere,
   home,
   isOn,
+  known,
   lookElsewhere,
   more,
   page,
@@ -42,8 +43,11 @@ export function ThreadList() {
     const id = lit();
     untracked(() => {
       const index = rows().findIndex((row) => row.id === id);
-      if (index === 0) list?.scrollToOffset({ offset: 0, animated: true });
-      else if (index > 0 && index < first) list?.scrollToIndex({ index, viewOffset: FADE.start, animated: true });
+      if (index < 0) return;
+      // The first one, over which there are only headings.
+      const topmost = rows().slice(0, index).every(({ type }) => type === "label");
+      if (topmost) list?.scrollToOffset({ offset: 0, animated: true });
+      else if (index < first) list?.scrollToIndex({ index, viewOffset: FADE.start, animated: true });
       else if (index > last()) list?.scrollToIndex({ index, viewPosition: 1, viewOffset: -FADE.end, animated: true });
     });
   });
@@ -69,7 +73,7 @@ export function ThreadList() {
         <List
           ref={list}
           each={rows()}
-          keyExtractor={(row) => row.id}
+          keyExtractor={(row) => (row.type === "thread" ? known(row.thread) : row.id)}
           estimatedItemSize={58}
           contentClass="pt-1 pb-8"
           fadingEdgeLength={FADE}

@@ -1,13 +1,12 @@
 // The mail as the app shows it: what is on screen, and everything that can be
 // done to it. Buttons, menus, keys and the palette all call the functions here.
-import { batch, computed, effect, Keyboard, LayoutAnimation, network, reduceMotion, signal, untracked } from "nsh";
+import { announce, batch, computed, effect, Keyboard, LayoutAnimation, network, reduceMotion, signal, untracked } from "nsh";
 import { t } from "nsh/i18n";
 import { complain, meanwhile, toast } from "../ui/Toast";
 import {
   type Account,
   type Activity,
   type Agent,
-  type Change,
   type Conversation,
   type Counts,
   type Draft,
@@ -215,11 +214,16 @@ function section(part: Part): Row[] {
   const rest = count - shown.length;
   const first = all.slice(shown.length).map(row);
   const sweeps = part === "notices" || part === "newsletters" ? part : undefined;
+  // What is pinned lies among the letters from people, before all others. Whoever is new waits where they are.
+  const pinned = part === "people" ? shown.filter((thread) => thread.pinned) : [];
+  const others = shown.slice(pinned.length);
   return [
-    ...(part !== "people" && shown.length
-      ? [{ type: "label", id: `label ${part}`, text: t(`part.${part}`), count, sweeps } as const]
+    ...(pinned.length ? [{ type: "label", id: "label pinned", text: t("part.pinned") } as const] : []),
+    ...pinned.map(row),
+    ...((part !== "people" || pinned.length) && others.length
+      ? [{ type: "label", id: `label ${part}`, text: t(`part.${part}`), count: count - pinned.length, sweeps } as const]
       : []),
-    ...shown.map(row),
+    ...others.map(row),
     ...(rest > 0 ? [{ type: "more", id: `more ${part}`, part, count: rest, first } as const] : []),
   ];
 }
@@ -247,6 +251,8 @@ export const arriving = computed(
 
 /** Whether the inbox is what one looks at, and not something found. */
 export const home = () => page() === "inbox" && query() === null;
+/** By what the list knows a letter. One that is pinned comes up in a part of its own, and is gone where it was. */
+export const known = (thread: Thread) => (thread.pinned && home() ? `pinned ${thread.id}` : thread.id);
 /** Whether it is what was not sent yet. */
 export const amongDrafts = () => page() === "drafts" && query() === null;
 
@@ -892,19 +898,32 @@ export const later = (until: number | null, them?: Thread[]) =>
     them,
   );
 
-/** Changes threads where they are. That is seen on them, so there is a way back, but no word about it. */
-function mark(change: Change, them: Thread[]) {
+const marks = { read: "read", unread: "unread", pin: "pinned", unpin: "unpinned" } as const;
+/** Changes threads where they are. That is seen on them, so there is a way back, but no word about it except aloud. */
+function mark(to: keyof typeof marks, them: Thread[], before = () => {}) {
   let made: Outcome | undefined;
-  if (!them.length || !attempt(() => (made = engine.act(change, them))) || !made?.batch) return;
+  before();
+  if (!them.length || !attempt(() => (made = engine.act({ to }, them))) || !made?.batch) return;
   const { batch: id } = made;
+  announce(t(marks[to]));
   const way = () => {
     forget(way);
+    before();
     revert([id]);
   };
   back.push(way);
 }
 
-export const togglePin = (them = inHand()) => mark({ to: them.every((one) => one.pinned) ? "unpin" : "pin" }, them);
+/** What was just pinned, or is not any more, until the others have made room for its words where it is now. */
+export const moving = signal<string[]>([]);
+export function togglePin(them = inHand()) {
+  glide();
+  mark(them.every((one) => one.pinned) ? "unpin" : "pin", them, () => {
+    if (!home()) return;
+    moving.set(them.map(({ id }) => id));
+    setTimeout(() => moving.set([]), 90);
+  });
+}
 /** What is muted goes to Done, with whatever else is written in it, until it is wanted back. */
 export function toggleMute(them = inHand()) {
   if (!them.length) return;
@@ -915,8 +934,8 @@ export function toggleMute(them = inHand()) {
   else attempt(() => engine.act({ to }, them), said());
 }
 export function toggleRead(them = inHand()) {
-  clearTimeout(reading);
-  mark({ to: them.some((one) => one.unread) ? "read" : "unread" }, them);
+  if (them.some(({ id }) => id === selected())) clearTimeout(reading);
+  mark(them.some((one) => one.unread) ? "read" : "unread", them);
 }
 
 /** Clears a part of the inbox at once, as much of it as it was said to have. */

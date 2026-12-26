@@ -57,6 +57,8 @@ const films: Record<string, Film> = {
     before: (app) => app.hover("label:/沈若澜/ >> nth=0"),
     go: on("label:处理完 >> nth=1"),
   },
+  pin: { before: key("down", "down"), go: key("mod+shift+p") },
+  unpin: { before: then(key("down", "down"), key("mod+shift+p")), go: key("mod+shift+p") },
   two: { before: key("down"), go: key("shift+down") },
   three: { before: then(key("down"), key("shift+down")), go: key("shift+down") },
   one: { before: then(key("down"), key("shift+down", "shift+down")), go: key("escape") },

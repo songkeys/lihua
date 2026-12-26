@@ -16,7 +16,7 @@ const alone: Partial<Record<Shortcut, () => unknown>> = {
   done: () => mail.inHand().every(mail.filed) || mail.finish(),
   later: () => mail.inHand().every(mail.filed) || askLater(),
   undo: () => mail.undo(),
-  pin: () => mail.togglePin(),
+  pin: () => mail.inHand().every(mail.filed) || mail.togglePin(),
   read: () => mail.toggleRead(),
   reply: () => answer(false),
   replyAll: () => answer(true),

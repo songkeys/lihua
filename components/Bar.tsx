@@ -185,12 +185,12 @@ function One(): JSX.Element {
             <If when={thread().muted}>
               <IconButton icon="bell-off" label={t("act.unmute")} iconClass="tint-primary" onPress={() => toggleMute()} />
             </If>
-            <If when={!strange(thread())}>
+            <If when={!filed(thread())}>
               <IconButton
                 icon="pin"
                 label={t(thread().pinned ? "act.unpin" : "act.pin")}
                 shortcut={keyOf("pin")}
-                iconClass={thread().pinned ? "tint-primary" : undefined}
+                iconClass={thread().pinned ? "tint-pin" : undefined}
                 onPress={() => togglePin()}
               />
             </If>

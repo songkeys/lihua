@@ -152,8 +152,10 @@ shortcuts.unread: { en: Mark as unread, zh: 标为未读 }
 shortcuts.several: { en: Select several, zh: 选多封 }
 shortcuts.all: { en: Select all, zh: 全选 }
 shortcuts.deal: { en: Dealing with emails, zh: 处理 }
-shortcuts.right: { en: Swipe right with two fingers, zh: 双指向右扫 }
-shortcuts.left: { en: Swipe left with two fingers, zh: 双指向左扫 }
+shortcuts.right: { en: Swipe right, zh: 双指右扫 }
+shortcuts.right.far: { en: Swipe further right, zh: 双指右扫，扫远一点 }
+shortcuts.left: { en: Swipe left, zh: 双指左扫 }
+shortcuts.left.far: { en: Swipe further left, zh: 双指左扫，扫远一点 }
 shortcuts.welcome: { en: Accept a new sender, zh: 收下第一次来信的人 }
 shortcuts.block: { en: Block a new sender, zh: 不收第一次来信的人 }
 shortcuts.write: { en: Writing, zh: 写信 }

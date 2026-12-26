@@ -59,6 +59,7 @@ The tokens are in [`theme.json`](../theme.json), each with a light and a dark va
 | Blue | `primary` | the one main action of a surface, what is new, what is switched on, links |
 | Blue paper, and the ink on it | `blue`, `blue-ink` | what the user writes, or what is written for them |
 | Green | `done` | dealt with |
+| Amber | `pin` | pinned |
 | Red | `destructive` | something failed, or will be gone |
 
 Accounts have six colours of their own, shown only as a small dot. The colours of the stamps are theirs alone and are used for nothing else.
@@ -110,7 +111,7 @@ Two rules hold for all of it. Paper is opaque: it is covered, pulled out or thro
 | Putting it anywhere else | 320 ms | what gets no mark goes at once: to its place on the rail, or over the lower edge of the window if it is thrown away | it is gone after a moment |
 | What it leaves behind | as it lands | its place on the rail gives a little. Only then a message at the foot of the list says what became of it, with the way back | the message is there |
 | Taking back | 420 ms | it comes the way it went and is laid down where it was, and so do several that went together. An answer comes out from under its letter again | it is there |
-| Pushing a row aside | the fingers' own | what lies behind is pale until letting go would file it, then takes its full colour with a tick in the touchpad | the same |
+| Pushing a row aside | the fingers' own | what will be done comes out beside it, pale until letting go would do it, then in its full colour with a tick in the touchpad. Further on it is another thing, but a flick only does the first, and what throws a letter away always takes the long way. Whoever takes it back has changed their mind, so the other side does nothing until they have let go. What goes somewhere else goes on that way, and anything else comes back | the same |
 | The list, and what opens within a sheet | 220 ms | everything glides to its new place, and what comes or goes fades | it is there |
 | The light | spring | goes on to what is taken up. That of a time which is pointed at falls in at the window in 600 ms, by way of all that lies between | it is there |
 | The inbox is empty | 1.4 s | the light comes in slowly, as when a cloud has passed | it is there |

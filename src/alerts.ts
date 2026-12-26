@@ -39,7 +39,7 @@ export function alerts() {
     const due = event.type === "due" && t("alert.due", { subject });
     if (watched()) {
       // Someone looking at the inbox sees new mail come in. What is back is no news, so that is said.
-      if (due) toast(due, { label: t("read"), run: () => reveal(thread.id) });
+      if (due) toast(due, { label: t("open"), run: () => reveal(thread.id) });
       return;
     }
     const name = face(thread);

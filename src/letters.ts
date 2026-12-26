@@ -358,15 +358,19 @@ function lay(letter: Letter) {
   showMain();
 }
 
-/** Lets a letter go from where it lies: by itself on the desk, or beside the one that is open. Gives its way back. */
-function off(what: Leaving) {
+/**
+ * Lets a letter go from where it lies: by itself on the desk, if it is what was `open`, or beside the one that is. Gives
+ * its way back.
+ */
+function off(what: Leaving, open = selected()) {
   const { id, to, letter, draft } = what;
   const place = letter?.place() ?? lies(draft!);
   const { threadId } = (letter ?? draft)!;
-  if (place === "desk") fly(what);
+  const seen = place === "desk" && (letter !== undefined || open === id);
+  if (seen) fly(what);
   else if (place === "beside" && conversation()?.thread.id === threadId) fly({ ...what, sheet: takeSheet(threadId!) });
   // Beside a letter it comes out from under that again.
-  return () => place === "desk" && flyBack([id], to);
+  return () => seen && flyBack([id], to);
 }
 
 /** Remembers what lies among the drafts before one is thrown away, for the next one to be open afterwards. */
@@ -424,14 +428,14 @@ export function discard(letter: Letter) {
   });
 }
 
-export const discardDraft = (draft: Draft) =>
+const discardDraft = (draft: Draft) =>
   attempt(() => {
     const planned = draft.state === "queued" ? engine.unsend(draft) : null;
+    const open = selected();
     throwAway(planned ?? draft, { draft }, () => {
       if (planned) engine.send(planned, draft.sendAt);
       load();
-      const at = lies(draft) === "beside" ? draft.threadId : draft.id;
-      if (inList(at)) select(at);
+      if (open === under(draft) && inList(open)) select(open);
     });
   });
 
@@ -536,6 +540,8 @@ function takeSheet(threadId: string) {
 
 /** Where a stored draft lies to be read: an answer beside what it answers, the others by themselves. */
 const lies = (draft: Draft): Place => (draft.kind === "reply" && draft.threadId ? "beside" : "desk");
+/** What is open then. */
+const under = (draft: Draft) => (lies(draft) === "beside" ? draft.threadId! : draft.id);
 
 /** That a letter leaves later, and when. */
 const scheduled = (draft: Draft) =>
@@ -664,8 +670,7 @@ export function goThrough() {
   const place = ({ threadId }: Draft) => order.get(threadId ?? "") ?? Infinity;
   const [next] = [...waiting()].sort((a, b) => place(a) - place(b));
   if (!next) return;
-  const id = lies(next) === "beside" ? next.threadId! : next.id;
-  select(id, { out: true, through: true });
+  select(under(next), { out: true, through: true });
 }
 
 /** What is written to a letter and not there yet: first what leaves or did not get through, then what an agent wrote. */
@@ -687,8 +692,9 @@ export function decline(draft: Draft) {
   let was: Draft | undefined;
   const back = batch(() => {
     if (!attempt(() => (was = engine.decline(draft, "")))) return;
-    const back = off({ id: draft.id, to: "gone", draft });
-    pulled.set(false);
+    const back = off({ id: draft.id, to: "gone", draft }, open);
+    // The sheet that is out may be for another letter.
+    if (open === draft.id || open === draft.threadId) pulled.set(false);
     if (open === draft.id) select(null);
     if (through) goThrough();
     else goOn(draft);
@@ -702,7 +708,7 @@ export function decline(draft: Draft) {
       if (!attempt(() => (was = engine.reconsider(was!)))) return;
       leaving.set([]);
       back();
-      show(was!);
+      if (open === under(draft)) show(was!);
     }),
   );
 }
@@ -799,12 +805,19 @@ export const writeOwn = () =>
     answer(false);
   });
 
+/** Throws away a letter that did not leave yet, also while it is being written. One that an agent wrote goes back to it. */
+export function throwOut(draft: Draft) {
+  if (draft.state === "waiting") return decline(draft);
+  const letter = begun().find((one) => one.kept()?.id === draft.id);
+  letter ? discard(letter) : discardDraft(draft);
+}
+
 /** Throws away the letter that is lit in Drafts, as the button on it does. Gives whether that is what is in hand. */
 export function throwLit() {
   if (!amongDrafts()) return false;
   const id = conversation()?.thread.id;
   const draft = id ? (pulled() ? written(id)[0] : foremost(id)) : drafts().find((one) => one.id === selected());
-  if (draft) draft.state === "waiting" ? decline(draft) : discardDraft(draft);
+  if (draft && !sending(draft)) throwOut(draft);
   return true;
 }
 

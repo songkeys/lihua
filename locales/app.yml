@@ -3,16 +3,18 @@ _version: 2
 you: { en: you, zh: 我 }
 me: { en: Me, zh: 我 }
 to: { en: "To %{names}", zh: "发给 %{names}" }
+read: { en: Read, zh: 已读 }
 unread: { en: Unread, zh: 未读 }
 tab.unread: { en: "%{count} unread", zh: "%{count} 封未读" }
 pinned: { en: Pinned, zh: 已置顶 }
+unpinned: { en: Unpinned, zh: 已取消置顶 }
 muted: { en: Muted, zh: 不再提醒 }
 undo: { en: Undo, zh: 撤销 }
 close: { en: Close, zh: 收起 }
 cancel: { en: Cancel, zh: 取消 }
 back: { en: Back, zh: 返回 }
 more: { en: More, zh: 更多 }
-read: { en: Open, zh: 看信 }
+open: { en: Open, zh: 看信 }
 look: { en: View, zh: 看看 }
 search: { en: Search, zh: 搜索 }
 compose: { en: Write, zh: 写信 }
@@ -63,6 +65,7 @@ tidied.short: { en: "%{count} done for you", zh: "替你处理了 %{count} 封" 
 several: { en: "%{count} selected", zh: "选了 %{count} 封" }
 several.drop: { en: Clear Selection, zh: 取消选择 }
 next: { en: "Next: %{name}", zh: "下一封：%{name}" }
+part.pinned: { en: Pinned, zh: 置顶 }
 part.people: { en: People, zh: 真人来信 }
 part.screener: { en: New senders, zh: 第一次来信 }
 part.notices: { en: Updates, zh: 通知 }

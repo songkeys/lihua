@@ -3,7 +3,7 @@ import { Menu } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { copyCode } from "../src/files";
 import { askLater, stand } from "../src/later";
-import { foremost, goesTo, openDraft, sending, standing } from "../src/letters";
+import { foremost, goesTo, openDraft, sending, standing, throwOut } from "../src/letters";
 import {
   account,
   accountOf,
@@ -12,7 +12,10 @@ import {
   codes,
   filed,
   finish,
+  home,
   isOn,
+  known,
+  moving,
   outgoing,
   page,
   type Part,
@@ -26,7 +29,10 @@ import {
   strange,
   stuck,
   sweep,
+  togglePin,
+  toggleRead,
   toInbox,
+  trash,
   unfold,
   welcome,
 } from "../src/mail";
@@ -35,17 +41,17 @@ import { type Draft, engine, type Sweep, type Thread } from "../src/native";
 import { keyOf } from "../src/shortcuts";
 import { aloud, assistant, face, grouped, moment, others, senders, to, when } from "../src/text";
 import { IconButton } from "../ui/Button";
-import { focus } from "../ui/focus";
+import { focus, focusWithin } from "../ui/focus";
 import { Icon } from "../ui/Icon";
 import type { IconName } from "../ui/icons";
 import { oneLine } from "../ui/line";
-import { type Sides, Swipe } from "../ui/Swipe";
+import { type Act, type Sides, Swipe } from "../ui/Swipe";
 import { Tip } from "../ui/Tip";
 import { point, pointed } from "./pile";
 import { Sign } from "./Sign";
 import { Stamp } from "./Stamp";
 
-const row = `group flex-row items-center gap-3.5 rounded-[12px] pr-3 pl-2.5 transition-colors duration-120 active:bg-glass ${focus}`;
+const row = `group flex-row items-center gap-3.5 rounded-[12px] pr-3 pl-2.5 transition-colors duration-120 active:bg-glass ${focusWithin}`;
 /** The one that is open is the only one with a place of its own. */
 const lit = (on: boolean) => (on ? "bg-glass-press" : "hover:bg-glass-hover");
 /** Where the words of all rows begin, whatever stands before them. */
@@ -101,20 +107,47 @@ function press(id: string, { modifiers }: PressEvent) {
 /** What a menu over a row is about: all that were picked, if it is one of them. */
 const among = (thread: Thread) => (picks().some((one) => one.id === thread.id) ? picks() : [thread]);
 
-/** What two fingers do to a row: what its buttons do, on the side they push it to. */
+const deletes = (run: () => void): Act => ({ icon: "trash-2", name: t("act.trash"), tone: "destructive", leaves: true, run });
+
+/** What two fingers do to a row. What is done more often takes the shorter way. */
 const sides = (thread: Thread): Sides => {
-  const them = () => among(thread);
-  if (strange(thread))
+  const them = among(thread);
+  const trashed = deletes(() => trash(them));
+  if (strange(thread)) {
+    // Whoever was let in long ago stays that, if they were picked along.
+    const waiting = them.filter(strange);
     return {
-      right: { icon: "user-round-check", tone: "primary", run: () => welcome(them()) },
-      left: { icon: "ban", tone: "destructive", run: () => block(them()) },
+      right: {
+        near: { icon: "user-round-check", name: t("screener.welcome"), tone: "primary", leaves: true, run: () => welcome(waiting) },
+      },
+      left: { far: { icon: "ban", name: t("screener.block"), tone: "destructive", leaves: true, run: () => block(waiting) } },
     };
-  if (filed(thread)) return { right: { icon: "inbox", tone: "primary", run: () => toInbox(them()) } };
+  }
+  if (filed(thread))
+    return {
+      right: { near: { icon: "inbox", name: t("page.inbox"), tone: "primary", leaves: true, run: () => toInbox(them) } },
+      left: thread.place === "trash" ? {} : { far: trashed },
+    };
+  const [unread, pinned] = [them.some((one) => one.unread), them.every((one) => one.pinned)];
   return {
-    right: { icon: "check", tone: "done", run: () => finish(them()) },
-    left: { icon: "alarm-clock", tone: "plain", asks: true, run: () => askLater(them(), thread.id) },
+    right: {
+      near: { icon: "check", name: t("act.done"), tone: "done", leaves: true, run: () => finish(them) },
+      far: {
+        icon: unread ? "mail-open" : "mail",
+        name: t(unread ? "read" : "unread"),
+        tone: "primary",
+        run: () => toggleRead(them),
+      },
+    },
+    left: {
+      near: { icon: "pin", name: t(pinned ? "act.unpin" : "act.pin"), tone: "pin", leaves: home(), run: () => togglePin(them) },
+      far: trashed,
+    },
   };
 };
+
+/** The same for a letter that did not leave yet. By the time it is thrown out its row may be used for another. */
+const draftSides = (draft: Draft): Sides => ({ right: {}, left: sending(draft) ? {} : { far: deletes(() => throwOut(draft)) } });
 
 /** What can be done to a row without opening it, over its end while the pointer is there. */
 function Quick(props: { thread: Thread }) {
@@ -134,6 +167,14 @@ function Quick(props: { thread: Thread }) {
           when={!filed(thread())}
           else={<IconButton small icon="inbox" label={t("act.inbox")} onPress={() => toInbox([thread()])} />}
         >
+          <IconButton
+            small
+            icon="pin"
+            iconClass={thread().pinned ? "tint-pin" : undefined}
+            label={t(thread().pinned ? "act.unpin" : "act.pin")}
+            shortcut={keyOf("pin")}
+            onPress={() => togglePin([thread()])}
+          />
           <IconButton
             small
             icon="alarm-clock"
@@ -205,7 +246,7 @@ export function ThreadRow(props: { thread: Thread; at: string }) {
   effect(() => stand(thread().id, place));
   const on = () => isOn({ type: "thread", id: thread().id, thread: thread(), at: props.at });
   return (
-    <Swipe id={thread().id} sides={sides(thread())}>
+    <Swipe id={known(thread())} sides={sides(thread())}>
       <View
         ref={place}
         role="button"
@@ -222,7 +263,7 @@ export function ThreadRow(props: { thread: Thread; at: string }) {
         <If when={fresh()}>
           <View class="absolute top-1/2 left-[42px] -mt-[3px] size-1.5 rounded-full bg-primary" />
         </If>
-        <View class={`min-w-0 flex-1 ${comes() ? "opacity-0" : "transition-opacity duration-180"}`}>
+        <View class={`min-w-0 flex-1 ${comes() || moving().includes(thread().id) ? "opacity-0" : "transition-opacity duration-180"}`}>
           <View class="flex-row items-center gap-1.5">
             <Text
               class={`shrink ${person() ? "text-base" : "text-sm"} text-foreground ${oneLine} ${fresh() ? "font-semibold" : ""}`}
@@ -236,7 +277,7 @@ export function ThreadRow(props: { thread: Thread; at: string }) {
               <Icon name="paperclip" class="size-3" />
             </If>
             <If when={thread().pinned && !filed(thread())}>
-              <Icon name="pin" class="size-3" />
+              <Icon name="pin" class="size-3 tint-pin" />
             </If>
             <If when={thread().muted}>
               <Icon name="bell-off" class="size-3" />
@@ -274,7 +315,7 @@ function About(props: { thread: Thread; fresh: boolean }) {
   return (
     <>
       {/* The words make room for the buttons, and are not seen to go on under them. */}
-      <View class="flex-row items-center gap-2.5 group-hover:pr-16">
+      <View class="flex-row items-center gap-2.5 group-hover:pr-24">
         {/* What does not find at least a few words' room beside the subject falls out of sight below it. */}
         <View
           class="-mr-2.5 min-w-0 flex-1 flex-row flex-wrap overflow-hidden"
@@ -371,35 +412,37 @@ export function DraftRow(props: { row: Extract<Row, { type: "draft" }> }) {
     return draft().state === "declined" ? t("draft.rewriting") : when(draft().sendAt ?? draft().updatedAt);
   };
   return (
-    <View
-      role="button"
-      accessibilityLabel={readDraft(draft())}
-      accessibilityState={{ selected: on() }}
-      onPress={() => openDraft(draft())}
-      class={`min-h-[58px] py-1.5 ${row} ${lit(on())}`}
-    >
-      <Stamp of={draft().to[0]?.address || names()} name={goesTo(draft())} class="w-7" />
-      <View class="min-w-0 flex-1">
-        <View class="flex-row items-center gap-1.5">
-          <Text class={`shrink text-base text-foreground ${oneLine} ${back() ? "font-semibold" : ""}`}>
-            {page() === "drafts" ? names() : to(names())}
-          </Text>
-          <View class="flex-1" />
-          <If when={draft().state === "queued" && !sending(draft())}>
-            <Icon name="clock" class="size-3" />
-          </If>
-          <Text class="text-xs text-muted-foreground">{at()}</Text>
-        </View>
-        <View class="flex-row items-center gap-2.5">
-          <Text class={`min-w-0 flex-1 text-sm text-muted-foreground ${oneLine}`}>
-            {draft().subject || t("draft.untitled")}
-            <Text class="text-faint">{back() ? "" : `　${draft().error ? t("draft.offline") : begins(draft())}`}</Text>
-          </Text>
-          <If when={back()} else={<If when={waits()}><Chip icon="bot">{t("answered.short")}</Chip></If>}>
-            <Chip red icon="circle-alert">{t(draft().state === "unsure" ? "draft.unsure.short" : "draft.failed")}</Chip>
-          </If>
+    <Swipe id={draft().id} sides={draftSides(draft())}>
+      <View
+        role="button"
+        accessibilityLabel={readDraft(draft())}
+        accessibilityState={{ selected: on() }}
+        onPress={() => openDraft(draft())}
+        class={`min-h-[58px] py-1.5 ${row} ${lit(on())}`}
+      >
+        <Stamp of={draft().to[0]?.address || names()} name={goesTo(draft())} class="w-7" />
+        <View class="min-w-0 flex-1">
+          <View class="flex-row items-center gap-1.5">
+            <Text class={`shrink text-base text-foreground ${oneLine} ${back() ? "font-semibold" : ""}`}>
+              {page() === "drafts" ? names() : to(names())}
+            </Text>
+            <View class="flex-1" />
+            <If when={draft().state === "queued" && !sending(draft())}>
+              <Icon name="clock" class="size-3" />
+            </If>
+            <Text class="text-xs text-muted-foreground">{at()}</Text>
+          </View>
+          <View class="flex-row items-center gap-2.5">
+            <Text class={`min-w-0 flex-1 text-sm text-muted-foreground ${oneLine}`}>
+              {draft().subject || t("draft.untitled")}
+              <Text class="text-faint">{back() ? "" : `　${draft().error ? t("draft.offline") : begins(draft())}`}</Text>
+            </Text>
+            <If when={back()} else={<If when={waits()}><Chip icon="bot">{t("answered.short")}</Chip></If>}>
+              <Chip red icon="circle-alert">{t(draft().state === "unsure" ? "draft.unsure.short" : "draft.failed")}</Chip>
+            </If>
+          </View>
         </View>
       </View>
-    </View>
+    </Swipe>
   );
 }

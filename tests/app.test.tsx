@@ -137,20 +137,14 @@ test("several letters are filed in one go, and taken back in one", async () => {
   expect(done()).toBe(filed - 3);
 });
 
-test("two fingers push a letter aside, and it goes once it is far enough", async () => {
+test("what is pinned stands before the others, and under its own name", async () => {
   const app = await start();
-  const letter = row("Table manners (urgent)");
-  await app.wheel(letter, { x: -40 });
-  await app.wait(500);
-  expect(placeOf("Table manners (urgent)")).toBe("inbox");
-  await app.wheel(letter, { x: -100 });
-  await app.wait(500);
-  expect(placeOf("Table manners (urgent)")).toBe("done");
-  await app.keyboard.press("z");
-  await app.wheel(letter, { x: 100 });
-  await app.wait(500);
-  await app.press("text:Tomorrow");
-  expect(placeOf("Table manners (urgent)")).toBe("later");
+  const inbox = () => app.texts().join("\n");
+  await app.press(row("Table manners (urgent)"));
+  await app.press("label:Pin");
+  expect(inbox()).toMatch(/Pinned[^]*Mei Lin[^]*Table manners[^]*People\n6/);
+  await app.keyboard.press("p");
+  expect(inbox()).toMatch(/Pinned[^]*Mei Lin[^]*People\n7[^]*Table manners/);
 });
 
 test("someone new is let in from their letter", async () => {

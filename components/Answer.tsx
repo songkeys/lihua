@@ -8,7 +8,6 @@ import {
   beside,
   close,
   decline,
-  discardDraft,
   edit,
   foldUp,
   foremost,
@@ -25,6 +24,7 @@ import {
   settleFor,
   standing,
   takeOut,
+  throwOut,
   why,
   writeOwn,
   writing,
@@ -599,7 +599,7 @@ function Own(props: { draft: Draft }) {
           <Button kind="clear" label={t("draft.edit")} onPress={() => edit(draft())} class="px-3" />
         </If>
         <If when={is("editing", "queued", "failed", "unsure")}>
-          <IconButton blue icon="trash-2" label={t("compose.discard")} onPress={() => discardDraft(draft())} />
+          <IconButton blue icon="trash-2" label={t("compose.discard")} onPress={() => throwOut(draft())} />
         </If>
       </View>
     </View>

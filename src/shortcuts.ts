@@ -6,7 +6,7 @@ export const shortcuts = {
   later: ["mod+l", "h"],
   trash: ["backspace"],
   undo: ["mod+z", "z"],
-  pin: [null, "p"],
+  pin: ["mod+shift+p", "p"],
   read: ["mod+shift+u", "u"],
   reply: ["mod+r", "r"],
   replyAll: ["mod+shift+r", "shift+r"],

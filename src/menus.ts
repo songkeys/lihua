@@ -36,7 +36,7 @@ export function threadItems(them: Thread[], { reading = false, bar = false } = {
         ? [{ label: t("act.inbox"), symbol: "tray", onSelect: () => mail.toInbox(them) }]
         : []),
     line,
-    ...(all(strange)
+    ...(all(filed)
       ? []
       : [
           {
@@ -45,6 +45,10 @@ export function threadItems(them: Thread[], { reading = false, bar = false } = {
             shortcut: key("pin", bar),
             onSelect: () => mail.togglePin(them),
           },
+        ]),
+    ...(all(strange)
+      ? []
+      : [
           {
             label: t(all((one) => one.muted) ? "act.unmute" : "act.mute"),
             symbol: "bell.slash",

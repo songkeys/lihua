@@ -1,111 +1,297 @@
-import { createAnimatedValue, type JSX, signal, View } from "nsh";
+import {
+  type AnimatedValue,
+  computed,
+  createAnimatedValue,
+  effect,
+  type JSX,
+  linkedSignal,
+  type Point,
+  Scroll,
+  type ScrollRef,
+  Text,
+  View,
+  type WheelEvent,
+} from "nsh";
 import { Haptics } from "nsh/mobile";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 
-const tones = {
-  done: { bare: "bg-done-soft", armed: "bg-done", icon: "tint-done" },
-  primary: { bare: "bg-primary-soft", armed: "bg-primary", icon: "tint-primary" },
-  destructive: { bare: "bg-destructive-soft", armed: "bg-destructive", icon: "tint-destructive" },
-  plain: { bare: "bg-selected", armed: "bg-muted-foreground", icon: "tint-muted-foreground" },
-};
-
-/** What happens to a row that is pushed to one side. */
-type Side = {
+/** What becomes of a row that is pushed aside. */
+export type Act = {
   icon: IconName;
-  tone: keyof typeof tones;
+  /** In a word, or two. */
+  name: string;
+  tone: "done" | "pin" | "primary" | "destructive";
   run: () => void;
-  /** It asks for something first, so the row comes back. */
-  asks?: boolean;
+  /** The row goes. Any other comes back. */
+  leaves?: boolean;
 };
-export type Sides = { right: Side; left?: Side };
+/**
+ * What a push to a side does: a little way, and further on. What throws something away takes the long way, so that it is
+ * never done by accident. A row does not move to a side that has neither.
+ */
+type Side = { near?: Act; far?: Act };
+export type Sides = { right: Side; left: Side };
 
-/** From here on a row goes when it is let go, and from there on at once. */
-const ARMED = 72;
-const FAR = 200;
-/** A touchpad does not say when the fingers leave it. They have if nothing comes for this many milliseconds, … */
-const STILL = 140;
-/** … or if this many steps in a row got shorter, as they do when a push runs out by itself. */
-const ROLLING = 6;
+/** From here on it does the near one, and from there on the far one. */
+const NEAR = 64;
+const FAR = 180;
+/** So long it shows past NEAR before it can do the far one, in milliseconds. A flick is over sooner. */
+const SEEN = 200;
+/** No list is as wide, so a row that is pushed this far is out of it. */
+const OUT = 420;
 
-/** The one row that is being pushed: which way, whether it would go, and whether it is on its way out. */
-type Push = { id: string; to: "left" | "right"; armed: boolean; gone?: boolean };
-const pushed = signal<Push | null>(null, {
-  equals: (a, b) => a?.id === b?.id && a?.to === b?.to && a?.armed === b?.armed && a?.gone === b?.gone,
-});
-const offset = createAnimatedValue(0);
+/** What is uncovered beside a row. */
+type Push = {
+  to: keyof Sides;
+  /** Whether letting go does nothing yet, the near one or the far one. */
+  stage: 0 | 1 | 2;
+  /** The one that is shown. */
+  act: Act;
+  /** The row is on its way out. */
+  goes?: boolean;
+};
 
-let at = 0;
-let step = 0;
-let shorter = 0;
-/** Whether this push has had its effect. What is left of it has none. */
-let spent = false;
-let still: ReturnType<typeof setTimeout> | undefined;
+const room = ({ near, far }: Side) => (near || far ? OUT : 0);
 
-function push(id: string, by: number, sides: Sides) {
-  clearTimeout(still);
-  still = setTimeout(() => {
-    if (!spent) letGo(id, sides);
-    at = step = shorter = 0;
-    spent = false;
-  }, STILL);
-  if (spent) return;
-  shorter = Math.abs(by) < step ? shorter + 1 : 0;
-  step = Math.abs(by);
-  at = sides.left ? at + by : Math.max(0, at + by);
-  offset.set(at);
-  const far = Math.abs(at);
-  const armed = far >= ARMED;
-  if (armed && !pushed()?.armed) Haptics.selection();
-  pushed.set({ id, to: at < 0 ? "left" : "right", armed });
-  if (far >= FAR || (armed && shorter >= ROLLING)) letGo(id, sides);
+/**
+ * Says how far to the right two fingers have gone since they began to move, and nothing until it is sure that they go
+ * sideways. NSH passes over what cannot scroll the way they go and asks again with their next movement, but what it has
+ * found once gets all they do. A row that could always scroll would be found by the first crooked bit of a way up or
+ * down, and by keys. So it only scrolls once this is sure.
+ */
+function sideways() {
+  let [across, along, last] = [0, 0, 0];
+  return ({ delta, deltaMode }: WheelEvent) => {
+    // The wheel of a mouse has no fingers that let go.
+    if (deltaMode === "lines") return 0;
+    const now = performance.now();
+    // Fingers that stop a glide need longer than this to go on.
+    if (now - last > 30) across = along = 0;
+    last = now;
+    across -= delta.x;
+    along += Math.abs(delta.y);
+    return Math.abs(across) >= Math.max(6, along) ? across : 0;
+  };
 }
 
-async function letGo(id: string, sides: Sides) {
-  spent = true;
-  const to = at < 0 ? "left" : "right";
-  const side = Math.abs(at) < ARMED ? null : sides[to]!;
-  const rest = () => pushed()?.id === id && pushed.set(null);
-  if (side && !side.asks) {
-    pushed.set({ id, to, armed: true, gone: true });
-    await offset.timing(at < 0 ? -420 : 420, { duration: 160, easing: "easeOut" });
-    side.run();
-    // It stays away until the other rows have closed the gap.
-    setTimeout(rest, 240);
-  } else {
-    side?.run();
-    if ((await offset.spring(0, { stiffness: 420, damping: 38 })).finished) rest();
-  }
-}
-
-/** A row that two fingers on a touchpad push aside. */
+/**
+ * A row that two fingers push aside. It is a view that scrolls sideways, so that it follows them as anything that scrolls
+ * does, and leaves it to the list to scroll up and down.
+ */
 export function Swipe(props: { id: string; sides: Sides; children?: JSX.Element }) {
-  const mine = () => (pushed()?.id === props.id ? pushed() : null);
+  let scroll!: ScrollRef;
+  // Rows are used again for other letters.
+  const id = computed(() => props.id);
+  /**
+   * What is uncovered beside it, from when it leaves its place until it is back. Acts are made anew whenever they are
+   * read, so they are not compared: the one that is shown first stays, and is the one that is done.
+   */
+  const push = linkedSignal<Push | null>(() => (id(), null), {
+    equals: (a, b) => a?.to === b?.to && a?.stage === b?.stage && a?.goes === b?.goes,
+  });
+  /** Where it shows as NSH counts, which is below 0 to the right. */
+  const place = createAnimatedValue(0);
+  /** Whether it is open to two fingers, so that they can take it along. */
+  const open = linkedSignal(() => (id(), false));
+  /** Whether they have it, and whether they have moved since. */
+  let held = false;
+  let moving = false;
+  /** How far to the right they have gone with it, and how far it shows there, which is a moment behind. */
+  let way = 0;
+  let shown = 0;
+  /**
+   * The side it was pushed to first, past NEAR. Whoever takes it back from there has changed their mind, so the other
+   * side does nothing until they have let go.
+   */
+  let side: keyof Sides | undefined;
+  /** Whether it has shown out there. A flick may be over before it has. */
+  let out = false;
+  /** For how long it has shown past NEAR. */
+  let seen = 0;
+  const aim = sideways();
+  /** What is to happen to it in a moment. */
+  let next: ReturnType<typeof setTimeout> | undefined;
+  const soon = (what: () => void, after: number) => {
+    clearTimeout(next);
+    next = setTimeout(what, after);
+  };
+
+  const both = () => !!room(props.sides.left) && !!room(props.sides.right);
+  const go = (to: number, animated = true) => scroll.scrollTo({ x: -to, animated });
+  /**
+   * Shows what letting go would do now. How far they went says it best. But NSH moves it too when they go up or down,
+   * which does not count, and nothing is done once it is home again.
+   */
+  const show = () => {
+    const to = side ?? ((way || shown) < 0 ? "left" : "right");
+    const [went, at] = to === "left" ? [-way, -shown] : [way, shown];
+    if (side && at > 10) out = true;
+    const home = out && at <= 10;
+    const { near, far } = props.sides[to];
+    const stage = home ? 0 : far && went >= FAR && seen >= SEEN ? 2 : near && went >= NEAR ? 1 : 0;
+    if (stage > (push()?.stage ?? 0)) Haptics.selection();
+    const act = [near ?? far, near, far][stage];
+    push.set((way || shown) && act ? { to, stage, act } : null);
+  };
+  let frame = 0;
+  /** Looks after it in every frame while they have it. */
+  const watch = (last: number) => {
+    show();
+    frame = requestAnimationFrame((now) => {
+      // While the computer is too busy to draw it nobody sees it.
+      seen = Math.abs(shown) < NEAR ? 0 : seen + Math.min(now - last, 34);
+      watch(now);
+    });
+  };
+
+  /** They have gone on with it. */
+  const goOn = (step: number) => {
+    way += step;
+    // One that bounces turns back with them at its end. Any other stands there until they are back.
+    if (both()) way = Math.max(-OUT, Math.min(OUT, way));
+    const to = way < 0 ? "left" : "right";
+    if (Math.abs(way) >= NEAR && room(props.sides[to])) side ??= to;
+  };
+  const feel = (e: WheelEvent) => {
+    const went = aim(e);
+    const step = -e.delta.x;
+    if (held) {
+      // What they went before they had it counts too, but at most as far as the near one: the glide of the last push may
+      // be in it, where they went on at once.
+      const start = Math.max(-NEAR, Math.min(NEAR, went));
+      goOn(!moving && went * step > 0 ? start : step);
+      moving = true;
+    } else if (went && !push()?.goes && Math.abs(shown) < NEAR) {
+      // On its way out it is not caught any more, and on its way home only once it shows nothing in full colour.
+      open.set(true);
+      // Often nobody comes: this is the glide after a flick, or they have stopped just then, or have the list already.
+      soon(() => open.set(false), 300);
+    }
+  };
+  const take = () => {
+    // It was closed to them in the same moment.
+    if (!open()) return go(0);
+    clearTimeout(next);
+    cancelAnimationFrame(frame);
+    held = true;
+    moving = out = false;
+    side = undefined;
+    way = seen = 0;
+    watch(performance.now());
+  };
+  const moved = (e: { offset: Point }) => {
+    shown = Math.round(-e.offset.x);
+    if (!shown || held || push()) return;
+    // NSH does not say so when they take it along after they had rested on it while it was closed.
+    if (open()) take();
+    // What gets the focus is brought a little in from the edge.
+    else go(0, false);
+  };
+  /** Does what is shown, and nothing else. */
+  const letGo = (e: { offset: Point }) => {
+    if (!held) return;
+    moved(e);
+    // A flick may be over before anything is shown. The far one is only done where it was.
+    if (push()?.stage !== 2) seen = 0;
+    show();
+    cancelAnimationFrame(frame);
+    held = false;
+    open.set(false);
+    const last = push();
+    const act = last?.stage ? last.act : null;
+    if (last && act?.leaves) {
+      push.set({ ...last, goes: true });
+      go(last.to === "right" ? OUT : -OUT);
+      // The list closes over it as it goes. Where it stays in the list after all, it comes back.
+      setTimeout(act.run, 130);
+      soon(() => go(0), 420);
+    } else {
+      act?.run();
+      go(0);
+    }
+  };
+  const rest = (e: { offset: Point }) => {
+    // NSH does not always say that they let go, but always that it has come to rest.
+    if (held) letGo(e);
+    else if (!Math.round(e.offset.x)) push.set(null);
+    else if (!push()?.goes) go(0);
+  };
+  // NSH begins where the inset does, with the row out to the right. So it is put in its place, and again when it is used
+  // for another letter.
+  effect(() => {
+    id();
+    go(0, false);
+    return () => {
+      clearTimeout(next);
+      cancelAnimationFrame(frame);
+      held = false;
+    };
+  });
+  return (
+    <Scroll
+      ref={scroll}
+      horizontal
+      scrollable={open()}
+      scrollbar={false}
+      accessible={false}
+      contentInset={{ left: room(props.sides.right), right: room(props.sides.left) }}
+      // One that bounces turns back with them at once, however far they were past its end. But it also gives a little to
+      // a side that has nothing, so a row with only one does not.
+      bounces={both()}
+      scrollValue={place}
+      onWheel={feel}
+      onScroll={moved}
+      onScrollDragStart={take}
+      onScrollDragEnd={letGo}
+      onScrollEnd={rest}
+      class="rounded-[12px]"
+      contentClass="w-full"
+    >
+      <If when={push()}>{(push) => <Uncovered push={push()} place={place} />}</If>
+      <View class={`w-full ${push() ? "pointer-events-none" : ""}`}>{props.children}</View>
+    </Scroll>
+  );
+}
+
+/** What comes out from under a row beside it: what will be done to it, pale until it would be. */
+function Uncovered(props: { push: Push; place: AnimatedValue }) {
+  const act = () => props.push.act;
+  const tone = () => act().tone;
+  const stage = computed(() => props.push.stage);
+  const on = () => stage() > 0;
+  const size = createAnimatedValue(1);
+  effect(() => {
+    if (!stage()) return;
+    size.set(0.72);
+    void size.spring(1, { stiffness: 620, damping: 20 });
+  });
+  const opacity = props.place.interpolate({
+    inputRange: [-54, -34, 34, 54],
+    outputRange: [1, 0, 0, 1],
+    extrapolate: "clamp",
+  });
+  // The word goes with the row until it is a little past FAR, and stays there when the row goes on.
+  const translate = props.place.interpolate({
+    inputRange: [-OUT, -230, 230, OUT],
+    outputRange: [230 - OUT, 0, 0, OUT - 230],
+  });
+  // The ground is a little wider than OUT, for a row that bounces. At the right it is only moved there, or there would be
+  // so much more to scroll to.
   return (
     <View
-      onWheel={(e) => e.deltaMode === "points" && push(props.id, -e.delta.x, props.sides)}
-      panActivation={{ activeOffsetX: 10, failOffsetY: 10 }}
+      class={`absolute inset-y-0 w-[500px] flex-row items-center rounded-[12px] ${props.push.goes ? "opacity-0 transition-opacity duration-200" : "transition-colors duration-80"} ${props.push.to === "right" ? "right-full mr-1.5 justify-end" : "right-0 translate-x-[506px]"} ${on() ? `bg-${tone()}` : `bg-${tone()}-soft`}`}
     >
-      <If when={mine()}>
-        {(push) => {
-          const side = () => props.sides[push().to] ?? props.sides.right;
-          const tone = () => tones[side().tone];
-          return (
-            <View
-              class={`absolute inset-0 justify-center rounded-[14px] px-[27px] ${push().to === "left" ? "items-end" : "items-start"} ${push().armed ? tone().armed : tone().bare} ${push().gone ? "opacity-0 transition-opacity delay-80 duration-100" : "transition-colors duration-120"}`}
-            >
-              <View class={`transition-transform duration-120 ${push().armed ? "scale-110" : "scale-90"}`}>
-                <Icon name={side().icon} class={`size-[18px] ${push().armed ? "tint-background" : tone().icon}`} />
-              </View>
-            </View>
-          );
-        }}
-      </If>
-      <View
-        class={mine() ? "pointer-events-none" : ""}
-        style={{ translate: mine() ? [offset, 0] : undefined }}
-      >
-        {props.children}
+      <View class="min-w-[58px] items-center gap-px" style={{ scale: size, opacity, translate }}>
+        <Icon
+          name={act().icon}
+          class={`size-[18px] transition-colors duration-80 ${on() ? "tint-background" : `tint-${tone()}`}`}
+        />
+        <Text
+          class={`text-[11px]/[14px] font-semibold transition-colors duration-80 ${on() ? "text-background" : `text-${tone()}`}`}
+        >
+          {act().name}
+        </Text>
       </View>
     </View>
   );
