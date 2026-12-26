@@ -34,10 +34,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
+      # GreenMail takes any password, and Dovecot does not.
+      - run: docker run -d -p 127.0.0.1:4143:3143 -v ./crates/lihua-sync/tests/dovecot.conf:/etc/dovecot/dovecot.conf:ro dovecot/dovecot:2.4.5
       - run: cargo test -p lihua-sync --no-fail-fast
         env:
           LIHUA_TEST_IMAP: 127.0.0.1:3143
           LIHUA_TEST_SMTP: 127.0.0.1:3025
+      - run: cargo test -p lihua-sync --test servers --no-fail-fast
+        env:
+          LIHUA_TEST_IMAP: 127.0.0.1:4143
 
   app:
     strategy:
