@@ -1,36 +1,69 @@
 // What the reader can do with a message beside showing it.
 import { openUrl, signal } from "nsh";
 import { t } from "nsh/i18n";
-import { complain, toast } from "../ui/Toast";
+import { toast, trying } from "../ui/Toast";
 import { composeTo } from "./letters";
 import { settings } from "./mail";
 import { engine, type Message } from "./native";
-import { nameOf, spaced } from "./text";
+import { senderOf, spaced } from "./text";
 
-/** The message shown as its sender laid it out, and whether its pictures may come from the sender's server. */
-export const original = signal<string | null>(null);
-export const pictures = signal(false);
-
-export function openOriginal(message: Message, load = settings().remoteImages) {
-  pictures.set(load);
-  original.set(original() === message.id ? null : message.id);
+/** Letters the user wants to see the other way than they are shown at first. */
+const turned = signal<ReadonlySet<string>>(new Set());
+/** Whether a letter is shown as its sender laid it out, and not by its words alone. */
+export const laidOut = ({ id, page, designed }: Message) => page && designed !== turned().has(id);
+export function turn({ id }: Message) {
+  const all = new Set(turned());
+  if (!all.delete(id)) all.add(id);
+  turned.set(all);
 }
 
-export function openLink(url: string) {
-  if (url.startsWith("mailto:")) composeTo(url);
+/** Letters whose pictures the user asked for. */
+const asked = signal<ReadonlySet<string>>(new Set());
+/** Whether the pictures of a letter may come from their sender's server, who then knows that it was opened. */
+export const pictured = ({ id, doubtful }: Message) => (settings().remoteImages && !doubtful) || asked().has(id);
+export const showPictures = ({ id }: Message) => asked.set(new Set([...asked(), id]));
+
+/** Letters somebody looks at while the rest of them is not here, each with what tells them how that went. */
+const lacking = new Map<string, (coming: Promise<null>) => void>();
+let soon: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * Fetches the rest of a letter that somebody looks at. Every time takes a sign-in of its own, so what is looked at
+ * together comes together, and what is only passed by does not.
+ */
+export const fetchRest = (id: string) =>
+  new Promise<null>((resolve) => {
+    lacking.set(id, resolve);
+    clearTimeout(soon);
+    soon = setTimeout(() => {
+      const coming = engine.download([...lacking.keys()]);
+      for (const tell of lacking.values()) tell(coming);
+      lacking.clear();
+    }, 250);
+  });
+
+/** Nobody looks at that letter any more. */
+export const passBy = (id: string) => lacking.delete(id);
+
+/** What is written on account of a letter goes out from the address that came to. */
+function metAt(message: Message) {
+  const { accountId, from } = engine.reply(message.id, false);
+  return { accountId, from };
+}
+
+/** Follows a link that stands in a letter. */
+export function openLink(url: string, message: Message) {
+  if (url.startsWith("mailto:")) composeTo(url, metAt(message));
   else void openUrl(url);
 }
 
-export async function unsubscribe(message: Message) {
-  try {
+export const unsubscribe = (message: Message) =>
+  trying(async () => {
     const { page } = await engine.unsubscribe(message.id);
+    // Some lists want a letter. What it says is up to them.
     if (page?.startsWith("mailto:")) {
-      // Some lists want a letter, from the address they write to. What it says is up to them.
-      const { accountId, from } = engine.reply(message.id, false);
-      composeTo(page, { accountId, from, subject: "unsubscribe", body: "unsubscribe" });
-    } else if (page) openLink(page);
-    else toast(spaced(t("said.unsubscribed", { name: nameOf(message.from) })));
-  } catch (error) {
-    complain((error as Error).message);
-  }
-}
+      composeTo(page, { ...metAt(message), subject: "unsubscribe", body: "unsubscribe" });
+      toast(t("said.unsubscribe.letter"), undefined, 10_000);
+    } else if (page) void openUrl(page);
+    else toast(spaced(t("said.unsubscribed", { name: senderOf(message) })));
+  });

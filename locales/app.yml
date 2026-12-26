@@ -4,159 +4,236 @@ you: { en: you, zh: 我 }
 me: { en: Me, zh: 我 }
 to: { en: "To %{names}", zh: "发给 %{names}" }
 unread: { en: Unread, zh: 未读 }
+tab.unread: { en: "%{count} unread", zh: "%{count} 封未读" }
+pinned: { en: Pinned, zh: 已置顶 }
+muted: { en: Muted, zh: 不再提醒 }
 undo: { en: Undo, zh: 撤销 }
 close: { en: Close, zh: 收起 }
 cancel: { en: Cancel, zh: 取消 }
 back: { en: Back, zh: 返回 }
+more: { en: More, zh: 更多 }
+read: { en: Open, zh: 看信 }
+look: { en: View, zh: 看看 }
 search: { en: Search, zh: 搜索 }
-compose: { en: New letter, zh: 写信 }
-fetch: { en: Get new mail, zh: 收取新邮件 }
+compose: { en: Write, zh: 写信 }
+fetch: { en: Get New Mail, zh: 收取新邮件 }
 palette: { en: Commands, zh: 命令 }
 settings: { en: Settings, zh: 设置 }
 settings…: { en: Settings…, zh: 设置… }
-sidebar: { en: Mailboxes, zh: 邮箱 }
-accounts: { en: Accounts, zh: 账户 }
-agents: { en: Agents, zh: Agent }
-agents.off: { en: "Off", zh: 已关闭 }
+accounts: { en: Accounts, zh: 邮箱 }
+accounts.all: { en: All Accounts, zh: 全部邮箱 }
+accounts.all.short: { en: Accounts, zh: 全部邮箱 }
+accounts.troubled: { en: "“%{name}” needs your help…", zh: "“%{name}”出了点问题…" }
+agents: { en: AI assistants, zh: AI 助手 }
+agents.short: { en: Assistants, zh: AI 助手 }
 
 page.inbox: { en: Inbox, zh: 收件箱 }
-page.later: { en: Later, zh: 稍后 }
+page.later: { en: Later, zh: 稍后提醒 }
 page.done: { en: Done, zh: 已处理 }
-page.screener: { en: New senders, zh: 新发件人 }
 page.drafts: { en: Drafts, zh: 草稿 }
 page.sent: { en: Sent, zh: 已发送 }
 page.spam: { en: Spam, zh: 垃圾邮件 }
-page.activity: { en: What agents did, zh: Agent 做了什么 }
-page.trash: { en: Trash, zh: 废纸篓 }
+page.activity: { en: What your AI assistants did, zh: AI 助手做了什么 }
+page.trash: { en: Deleted, zh: 已删除 }
 
 time.now: { en: just now, zh: 刚刚 }
 time.today: { en: Today, zh: 今天 }
 time.yesterday: { en: Yesterday, zh: 昨天 }
 time.tomorrow: { en: Tomorrow, zh: 明天 }
-time.someday: { en: Someday, zh: 有空再说 }
+time.lastWeek: { en: Last week, zh: 上周 }
 
-status.sample: { en: These letters are a sample. Try anything you like, zh: 这些信是示例，随便试 }
-status.empty: { en: No account yet, zh: 还没有账户 }
-status.cutOff: { en: "No connection. This is your mail as of %{time}. What you do now gets to the server later.", zh: "连不上服务器。这是%{time} 的邮件，你现在做的改动等连上再同步。" }
-status.offline: { en: "No connection to %{host}. Lihua keeps trying.", zh: "连不上 %{host}，Lihua 会一直重试。" }
+status.sample: { en: "Sample emails. Nothing is really sent", zh: 示例邮件，不会真的发出去 }
+status.empty: { en: No mailbox yet, zh: 还没有添加邮箱 }
+status.cutOff: { en: "No connection. This is your mail as of %{time}. What you do now gets to the server later.", zh: "连不上服务器。这里的信停在%{time}，你现在做的改动等连上再同步。" }
+status.offline: { en: "No connection to %{host}. Lihua keeps trying.", zh: "连不上 %{host}，李华会一直重试。" }
+status.unplugged: { en: No network. New mail comes in once you are back online., zh: 现在没有网络，连上以后会自动收信。 }
+status.password: { en: "The password is not accepted any more. It may have been changed, or it has expired.", zh: 密码不对了，可能改过，也可能授权码过期了。 }
 status.again: { en: Try Now, zh: 现在重试 }
 status.fetching: { en: Fetching your mail…, zh: 正在收取邮件… }
+arriving: { en: Your mail is on its way, zh: 你的信在路上了 }
 
 alert.code: { en: "Your code is %{code}. Press to copy it", zh: "验证码 %{code}，点按复制" }
+alert.due: { en: "Back as you asked: %{subject}", zh: "到时间了：%{subject}" }
+alert.stranger: { en: "%{name}, writing for the first time", zh: "%{name}，第一次来信" }
 
-waiting.title: { en: "Waiting for you: %{count}", zh: "%{count} 封信等你点头" }
-waiting.to: { en: "To %{name}", zh: "给 %{name}" }
+waiting.title: { en: "AI drafts waiting for you: %{count}", zh: "AI 拟了 %{count} 封信，等你过目" }
+tidied.title: { en: "%{agent} took care of %{count}, take a look", zh: "%{agent} 处理了 %{count} 封，看一眼" }
+tidied.short: { en: "%{count} done for you", zh: "替你处理了 %{count} 封" }
 
 several: { en: "%{count} selected", zh: "选了 %{count} 封" }
-machines: { en: "%{count} from machines", zh: "%{count} 封机器来信" }
-machines.done: { en: All done, zh: 全部处理 }
-code.copy: { en: "Copy code %{code}", zh: "复制验证码 %{code}" }
+several.drop: { en: Clear Selection, zh: 取消选择 }
+next: { en: "Next: %{name}", zh: "下一封：%{name}" }
+part.people: { en: People, zh: 真人来信 }
+part.screener: { en: New senders, zh: 第一次来信 }
+part.notices: { en: Updates, zh: 通知 }
+part.newsletters: { en: Newsletters, zh: 订阅 }
+part.done: { en: "Mark %{count} done", zh: "处理完这 %{count} 封" }
+part.more: { en: "Show %{count} more", zh: "还有 %{count} 封" }
+count.drafts: { en: "%{count} not sent yet", zh: "%{count} 封还没发送" }
+count.search: { en: "%{count} found", zh: "找到 %{count} 封" }
+aside.later: { en: "Press Later on an email, and it comes back at the time you choose", zh: "按“稍后提醒”，信会先离开，到时间自己回来" }
+aside.done: { en: Everything you have dealt with. A reply brings it back to the inbox, zh: 处理完的信都在这里，对方一回信，它就回到收件箱 }
+aside.drafts: { en: What you have not finished is kept here, zh: 没写完的信会自动存在这里 }
+aside.sent: { en: "Every email you sent, newest first", zh: 你发出去的信都在这里 }
+aside.spam: { en: "What your mail service or you took for spam. If something is not spam, move it to the inbox", zh: 你和邮箱拦下的垃圾邮件都在这里，拦错了就放回收件箱 }
+aside.trash: { en: "What you delete stays here until your mail service clears it, often after 30 days", zh: 删除的信会留在这里，直到邮箱把它清掉，一般是 30 天后 }
+answered.short: { en: AI draft, zh: AI 草稿 }
+answer.invite: { en: "Write back to %{name}…", zh: "给 %{name} 回信…" }
+answer.waits: { en: "AI drafted a reply. It is not sent yet", zh: AI 写好了一封回信，还没发出 }
+code.copy: { en: "Copy code %{code} from %{name}", zh: "复制 %{name} 的验证码 %{code}" }
+code.take: { en: "Copy %{code}", zh: "复制 %{code}" }
+code.of: { en: "code %{code}", zh: "验证码 %{code}" }
 
-screener.welcome: { en: Let in, zh: 放行 }
-screener.block: { en: Block, zh: 拒收 }
+screener.welcome: { en: Accept, zh: 收下 }
+screener.ask: { en: "Accept mail from %{name}?", zh: "要收 %{name} 的信吗？" }
+screener.note: { en: "Accept to write back. Blocked mail goes to Spam, and they are not told", zh: 收下后可以回信。不收的话，来信进垃圾邮件，对方不会知道 }
+screener.block: { en: Block, zh: 不收 }
 
 act.done: { en: Done, zh: 处理完 }
-act.later: { en: Later, zh: 稍后 }
-act.later…: { en: Later…, zh: 稍后… }
+act.done.tip: { en: "Move to Done. Nothing is deleted", zh: 收进“已处理”，不会删除 }
+act.later: { en: Later, zh: 稍后提醒 }
+act.later…: { en: Later…, zh: 稍后提醒… }
 act.inbox: { en: Move to Inbox, zh: 放回收件箱 }
-act.more: { en: More, zh: 更多 }
+act.more: { en: More actions, zh: 更多操作 }
 act.pin: { en: Pin, zh: 置顶 }
 act.unpin: { en: Unpin, zh: 取消置顶 }
 act.read: { en: Mark as Read, zh: 标为已读 }
 act.unread: { en: Mark as Unread, zh: 标为未读 }
-act.mute: { en: Mute, zh: 静音 }
-act.unmute: { en: Unmute, zh: 取消静音 }
-act.welcome: { en: Let Sender In, zh: 放行此人 }
-act.block: { en: Block Sender, zh: 拒收此人 }
-act.spam: { en: Report Spam, zh: 垃圾邮件 }
-act.trash: { en: Move to Trash, zh: 移到废纸篓 }
+act.mute: { en: Mute Conversation, zh: 这个对话不再提醒 }
+act.unmute: { en: Unmute Conversation, zh: 恢复提醒 }
+act.welcome: { en: Accept Sender, zh: 收下 TA 的信 }
+act.block: { en: Block Sender, zh: 不收 TA 的信 }
+act.spam: { en: Report Spam, zh: 标为垃圾邮件 }
+act.trash: { en: Delete, zh: 删除 }
 act.reply: { en: Reply, zh: 回复 }
 act.replyAll: { en: Reply All, zh: 回复全部 }
 act.forward: { en: Forward…, zh: 转发… }
-act.original: { en: Show Original, zh: 查看原样 }
+act.forward.word: { en: Forward, zh: 转发 }
+act.original: { en: Show as Sent, zh: 看原来的样子 }
+act.words: { en: Show Words Only, zh: 只看文字 }
 act.unsubscribe: { en: Unsubscribe, zh: 退订 }
+act.person: { en: A Person Wrote This, zh: 这是真人写的 }
+act.machine: { en: This Is Automated, zh: 这是自动发的 }
+act.picture…: { en: Choose Sender’s Picture…, zh: 换头像… }
+act.picture.none: { en: Remove Sender’s Picture, zh: 去掉头像 }
 unsubscribed: { en: Unsubscribed, zh: 已退订 }
-act.copyText: { en: Copy Text, zh: 拷贝正文 }
-act.copyAddress: { en: Copy Address, zh: 拷贝地址 }
+act.copyText: { en: Copy Text, zh: 复制正文 }
+act.copyAddress: { en: Copy Address, zh: 复制地址 }
 
-said.changed: { en: "It has changed in the meantime, so it was left as it is", zh: 这封信刚刚有变化，先没有动它 }
-said.done: { en: Done, zh: 处理完了 }
-said.inbox: { en: Back in the inbox, zh: 已放回收件箱 }
-said.trash: { en: Moved to trash, zh: 已移到废纸篓 }
-said.spam: { en: Reported as spam, zh: 已标为垃圾邮件 }
-said.later: { en: "Back %{time}", zh: "%{time} 回来" }
-said.someday: { en: Kept for someday, zh: 先放着 }
-said.machines: { en: "%{count} done", zh: "%{count} 封处理完了" }
-said.old: { en: "%{count} done", zh: "%{count} 封处理完了" }
+said.changed: { en: "This email has changed in the meantime, so it was left as it is", zh: 这封信刚刚有变化，先没有动它 }
+said.changed.unsent: { en: "This draft has just changed, so it was not sent. Read it again, then press Send", zh: 这封草稿刚刚有改动，所以没有发。再看一遍，然后点发送 }
+said.another: { en: "%{name} wrote again, and you have not read that yet. Take a look first", zh: "%{name} 还有一封信你没看过，先看一眼" }
+said.done: { en: "%{name}’s email is in Done", zh: "%{name} 的信收进“已处理”了" }
+said.done.first: { en: "%{name}’s email is in Done. It left the inbox of your mailbox as well, but it is not deleted", zh: "%{name} 的信收进“已处理”了。在你原来的邮箱里，它也离开了收件箱，但没有删除" }
+said.done.unsent: { en: "%{name}’s email is in Done, and the reply was not sent", zh: "%{name} 的信收进“已处理”了，回信没有发" }
+said.inbox: { en: "%{name}’s email is back in the inbox", zh: "%{name} 的信放回收件箱了" }
+said.trash: { en: "%{name}’s email is deleted", zh: "%{name} 的信删除了" }
+said.spam: { en: "%{name}’s email is reported as spam", zh: "%{name} 的信标为垃圾邮件了" }
+said.later: { en: "%{name}’s email comes back %{time}", zh: "%{name} 的信，%{time} 回来" }
+said.mute: { en: "Moved to Done. Whatever else comes in this conversation goes there too", zh: 收进“已处理”了。这个对话以后的来信也直接放那里，不再提醒你 }
+said.unmute: { en: "Back in the inbox. You will hear of this conversation again", zh: 放回收件箱了，这个对话以后会再提醒你 }
+said.sort.person: { en: "From now on their emails stand at the top, with those from people", zh: 以后 TA 的信和真人的来信一起，排在前面 }
+said.sort.notice: { en: From now on their emails go under Updates, zh: 以后 TA 的信都归到“通知” }
+said.swept: { en: "%{count} done", zh: "%{count} 封处理完了" }
 said.welcome: { en: "%{name} can write to you", zh: "以后收 %{name} 的信" }
-said.block: { en: "%{name} is blocked", zh: "不再收 %{name} 的信" }
+said.block: { en: "%{name} is blocked. They are not told", zh: "不再收 %{name} 的信，对方不会知道" }
 said.fetching: { en: Looking for new mail…, zh: 正在查收… }
 said.fetched: { en: Up to date, zh: 已是最新 }
 said.copied: { en: "Copied %{code}", zh: "已复制 %{code}" }
 said.copied.quietly: { en: Copied, zh: 已复制 }
-said.unsubscribed: { en: "%{name} will stop writing", zh: "已退订 %{name}" }
-said.sending: { en: Sending…, zh: 正在发出… }
+said.unsubscribed: { en: "Unsubscribed from %{name}", zh: "已退订 %{name}" }
+said.unsubscribe.letter: { en: "This list wants an email for that. Press Send, and you are off it", zh: 这个订阅要发封信才能退，点“发送”就行 }
+said.sending: { en: "Sending to %{name} in %{seconds} s", zh: "%{seconds} 秒后发给 %{name}" }
+said.held: { en: "Goes to %{name} once you are online", zh: "联网后发给 %{name}" }
+said.sent: { en: "Sent to %{name}", zh: "已发给 %{name}" }
+said.sent.sample: { en: "This is a sample, so nothing really went to %{name}", zh: "这是示例，没有真的发给 %{name}" }
+said.notSent: { en: "Your email to %{name} was not sent", zh: "给 %{name} 的信没发出去" }
+said.unsure: { en: "Your email to %{name} may not have been sent", zh: "给 %{name} 的信可能没发出去" }
 said.leaving: { en: "Sending, then quitting…", zh: 发完就退出… }
-said.handing: { en: "Telling your server, then quitting…", zh: 和服务器同步完就退出… }
-said.refused: { en: "Your server did not do that: %{why}", zh: "服务器没有照做：%{why}" }
-said.removing: { en: Removing the account…, zh: 正在移除账户… }
-said.scheduled: { en: "Leaves %{time}", zh: "%{time} 发出" }
-said.discarded: { en: Letter discarded, zh: 已丢弃这封信 }
-said.declined: { en: "Sent back to %{agent}", zh: "已退回给 %{agent}" }
+said.handing: { en: "Syncing with your server, then quitting…", zh: 和服务器同步完就退出… }
+said.refused: { en: "Your server did not do that, so everything is as it was. It said: %{why}", zh: "服务器没有照做，已经改回原样。它的回复：%{why}" }
+said.removing: { en: Removing the account…, zh: 正在移除邮箱… }
+said.scheduled: { en: "Goes to %{name} %{time}", zh: "%{time} 发给 %{name}" }
+said.discarded: { en: Draft deleted, zh: 草稿已删除 }
+said.kept: { en: Draft saved, zh: 草稿存好了 }
+said.declined: { en: This draft will not be used, zh: 这封不用了 }
+said.rewrite: { en: "%{agent} rewrites this the next time you ask it about your mail", zh: "下次你让 %{agent} 处理邮件时，它会重写这封" }
+keys.off: { en: "A single letter can do things, such as E for Done. That is switched off", zh: 按一个字母就能操作，比如 E 是“处理完”。现在没打开 }
+keys.on: { en: Switch On, zh: 打开 }
 
-later.title: { en: Bring it back, zh: 什么时候再看 }
-later.send: { en: Send it, zh: 什么时候发出 }
-later.send.note: { en: "If Lihua is closed then, it goes out next time you open it", zh: 到时 Lihua 没开着的话，下次打开时寄出 }
-later.send.note.server: { en: "It goes out on time, with this computer off as well", zh: 这台电脑关着也会按时寄出 }
+later.title: { en: When should it come back?, zh: 什么时候提醒你？ }
+later.note: { en: "Until then it waits in Later", zh: 在那之前，它放在“稍后提醒”里 }
+later.take: { en: "Bring it back %{time}", zh: "%{time} 提醒" }
+later.ok: { en: OK, zh: 确定 }
+later.send: { en: When should it be sent?, zh: 什么时候发送？ }
+later.send.note: { en: "Keep Lihua open until then. Otherwise it is sent the next time you open it", zh: 到时李华要开着；没开的话，下次打开时发送 }
+later.send.note.server: { en: "It is sent on time, even while this computer is off", zh: 这台电脑关着也会按时发送 }
+later.send.take: { en: "Send %{time}", zh: "%{time} 发送" }
 later.back: { en: "back %{time}", zh: "%{time} 回来" }
+later.answer: { en: When they answer, zh: 等对方回信 }
+later.answer.back: { en: Back as soon as they do, zh: 对方一回信就回到收件箱 }
+later.answer.said: { en: "%{name}’s email comes back as soon as they write", zh: "%{name} 的信，对方一回信就回来" }
 later.today: { en: Later today, zh: 晚些时候 }
+later.morning: { en: This morning, zh: 今天早上 }
 later.evening: { en: This evening, zh: 今晚 }
 later.tomorrow: { en: Tomorrow, zh: 明天 }
 later.weekend: { en: This weekend, zh: 周末 }
 later.week: { en: Next week, zh: 下周 }
+later.date…: { en: Pick a day…, zh: 选个日子… }
+later.hour: { en: Time, zh: 时间 }
+later.part.morning: { en: Morning, zh: 早上 }
+later.part.afternoon: { en: Afternoon, zh: 下午 }
+later.part.evening: { en: Evening, zh: 晚上 }
+later.month.before: { en: Previous month, zh: 上个月 }
+later.month.after: { en: Next month, zh: 下个月 }
+later.type: { en: Type a time, zh: 写一个时间 }
+later.placeholder: { en: "Or type it: friday 3pm", zh: 或者直接写：明天下午三点 }
+later.unknown: { en: Cannot read this as a time, zh: 没看懂这个时间 }
+later.gone: { en: That time has passed, zh: 这个时间已经过了 }
+later.like: { en: "Try “tomorrow 3pm” or “in 3 days”", zh: 可以写“明天下午三点”“周五 9 点”或“3 天后” }
 
-desk.unread: { en: "%{count} unread", zh: "%{count} 封未读" }
-desk.left: { en: "%{count} to deal with", zh: "还有 %{count} 封没处理" }
-desk.back: { en: "The next one comes back %{time}", zh: "下一封%{time} 回来" }
-desk.strangers: { en: "%{count} wrote for the first time", zh: "%{count} 位第一次来信" }
-desk.agents: { en: "%{count} handled by agents today", zh: "Agent 今天经手 %{count} 封信" }
-desk.drafts: { en: "%{count} not sent yet", zh: "%{count} 封还没寄出" }
-desk.next: { en: Next, zh: 下一封 }
-desk.old: { en: "%{count} have been here for over two weeks", zh: "有 %{count} 封放了两周以上" }
-desk.old.note: { en: Done puts them in your archive. Search still finds them., zh: 处理完的会归档，搜索还能找到。 }
-desk.old.done: { en: Mark Them Done, zh: 全部处理完 }
-desk.clear: { en: All done, zh: 都处理完了 }
+desk.back: { en: "The next one comes back %{time}", zh: "下一封在%{time} 回来" }
+desk.old: { en: "%{count} over 2 weeks old", zh: "%{count} 封放了两周以上" }
+desk.old.done: { en: Mark Done, zh: 全部处理完 }
+desk.beyond: { en: "%{count} older, not in Lihua but on your mail service’s website", zh: "还有 %{count} 封更早的没收进来，要到邮箱网站上看" }
+desk.clear.note: { en: What you dealt with is in Done, zh: 处理完的信都在“已处理”里 }
 
+letter.subject: { en: Your mail is in good hands, zh: 以后你的邮件，我来收 }
 letter.greeting: { en: "Hello,", zh: 你好： }
-letter.first: { en: "I’m Li Hua. For years, students across China have written my letters for me: their English exams ask them to sign with my name.", zh: "我是李华。你多半在英语试卷上替我写过信：约朋友看展、谢绝聚会、感谢老师。" }
-letter.second: { en: "Now it’s my turn to look after yours. Give me your mailboxes and they become one inbox, where a letter you have dealt with is put away. If you work with an agent, it can sort and draft for you. Whether anything is sent is up to you.", zh: "现在换我替你管信。把几个邮箱都交给我，来信会放进同一个收件箱，处理完一封就收走一封。你要是用 Agent，它能帮你整理和起草，寄不寄由你说了算。" }
+letter.text: { en: "I am Lihua, your new mail app. Letters to all your addresses come to this one desk. When you are done with one, I put it away where you can find it again. If you use an AI assistant, it can have replies ready too, and you decide whether they go out.\n\nWhich address is yours? Write it on the reply, and I will fetch your mail.", zh: "　　我是李华。你在英语试卷上替我写过那么多信，这回轮到我了。\n\n　　几个邮箱的来信，都放在一张桌上。处理完一封，我就收好一封，随时找得回来。你要是用 AI 助手，回信也能先替你拟好，发不发由你。\n\n　　你的邮箱是哪个？回信告诉我，我这就去取信。" }
 letter.closing: { en: "Yours,", zh: "　　此致\n敬礼！" }
-letter.signature: { en: Li Hua, zh: 李华 }
-letter.look: { en: Look around first, zh: 先随便看看 }
-letter.note: { en: "Keep your mail on a server or on this computer only. You choose.", zh: 邮件放在服务器上，还是只放在这台电脑上，由你来选。 }
+letter.signature: { en: Lihua, zh: 李华 }
+letter.look: { en: Try with Sample Emails, zh: 先用示例邮件试试 }
 
-history: { en: Earlier mail quoted below, zh: 引用的往来 }
-original.from: { en: "As %{name} laid it out", zh: "%{name} 的原始排版" }
-original.pictures: { en: Load pictures, zh: 加载图片 }
-original.close: { en: Back to the text, zh: 回到正文 }
-blank: { en: This letter is empty., zh: 这封信没有内容。 }
-blank.pictures: { en: This letter is all pictures., zh: 这封信只有图片。 }
-rest.letter: { en: Fetching this letter…, zh: 正在取回这封信… }
-rest.coming: { en: The rest of this letter is on its way…, zh: 正在取回这封信剩下的部分… }
+note.by: { en: "AI assistant %{agent}", zh: "AI 助手 %{agent}" }
+history: { en: Earlier emails, zh: 更早的往来 }
+news: { en: "New from %{name}", zh: "%{name} 又来了一封信" }
+original.pictures: { en: Show Pictures, zh: 显示图片 }
+original.without: { en: Pictures were not loaded, zh: 没有加载图片 }
+blank: { en: This email is empty., zh: 这封信没有内容。 }
+blank.pictures: { en: This email is all pictures., zh: 这封信只有图片。 }
+rest.letter: { en: Fetching this email…, zh: 正在取回这封信… }
+rest.coming: { en: The rest of this email is on its way…, zh: 正在取回这封信剩下的部分… }
 rest.again: { en: Try Again, zh: 重试 }
 file.fetching: { en: "Fetching %{name}…", zh: "正在下载 %{name}…" }
+file.coming: { en: Adding…, zh: 正在添加… }
 file.open: { en: Open, zh: 打开 }
 file.save: { en: Save As…, zh: 存储为… }
 file.reveal: { en: Show in Finder, zh: 在访达中显示 }
+file.reveal.elsewhere: { en: Show in Folder, zh: 在文件夹中显示 }
 
-reply.to: { en: "Reply to %{name}", zh: "回复 %{name}" }
-compose.from: { en: From, zh: 发件地址 }
+compose.from: { en: From, zh: 从 }
+compose.new: { en: New email, zh: 新邮件 }
+compose.from.label: { en: Address it is sent from, zh: 从哪个邮箱发出 }
+compose.sender: { en: "from %{from}", zh: "用 %{from} 发送" }
+compose.people: { en: Change who it goes to, zh: 改收件人 }
+compose.forwarded: { en: The original email is added below, zh: 原信会附在后面 }
 compose.to: { en: To, zh: 发给 }
 compose.cc: { en: Cc, zh: 抄送 }
 compose.bcc: { en: Bcc, zh: 密送 }
 compose.copies: { en: Cc/Bcc, zh: 抄送/密送 }
-compose.copies.tip: { en: Send copies, zh: 添加抄送和密送 }
 compose.subject: { en: Subject, zh: 主题 }
+compose.subject.hint: { en: What is it about?, zh: 这封信讲什么 }
 compose.body: { en: Write…, zh: 写点什么… }
 format.bold: { en: Bold, zh: 粗体 }
 format.italic: { en: Italic, zh: 斜体 }
@@ -166,288 +243,183 @@ format.orderedList: { en: Numbered list, zh: 编号列表 }
 format.blockquote: { en: Quote, zh: 引用 }
 format.link: { en: Link, zh: 链接 }
 compose.send: { en: Send, zh: 发送 }
-compose.sendDone: { en: Send and mark Done, zh: 发送并处理完 }
-compose.sendLater: { en: Send later…, zh: 定时发送… }
-compose.attach: { en: Attach files…, zh: 添加附件… }
-compose.window: { en: Open in a window, zh: 在新窗口中写 }
-compose.discard: { en: Discard, zh: 丢弃 }
+compose.anyway: { en: Send Anyway, zh: 就这样发 }
+compose.lacks.people: { en: Who is it for?, zh: 还没写发给谁 }
+compose.lacks.address: { en: "“%{text}” is not a whole email address", zh: "“%{text}”不是完整的邮箱地址" }
+compose.lacks.words: { en: There is nothing in it yet, zh: 正文还空着 }
+compose.lacks.coming: { en: "A file is still being added. Give it a moment", zh: 附件还没添加好，稍等一下 }
+compose.lacks.subject: { en: It has no subject. Send it anyway?, zh: 没有写主题，就这样发吗？ }
+compose.lacks.file: { en: "It speaks of an attachment, but has none. Send it anyway?", zh: 信里提到了附件，但还没有添加。就这样发吗？ }
+compose.settle: { en: Mark as Done after sending, zh: 发出后，把来信收进“已处理” }
+more.below: { en: More below, zh: 下面还有 }
+compose.sendLater: { en: Send Later, zh: 定时发送 }
+compose.attach: { en: Attach Files…, zh: 添加附件… }
+compose.formats: { en: Text Style, zh: 文字样式 }
+compose.window: { en: Open in a Window, zh: 在新窗口中写 }
+compose.discard: { en: Delete Draft, zh: 删除草稿 }
 recipient.remove: { en: Press to remove, zh: 点按移除 }
+recipient.added: { en: "%{name} added", zh: "已添加 %{name}" }
 recipient.unknown: { en: "“%{text}” is not an address", zh: "“%{text}”不是邮箱地址" }
+recipient.hint: { en: Name or email, zh: 名字或邮箱 }
+file.lost: { en: "“%{name}” cannot be read. It may have been moved. Find it, and add it again.", zh: "“%{name}”读不了，可能被移走了。找到它再添加一次。" }
+file.unreadable: { en: "“%{name}” could not be added. See whether you can open it.", zh: "“%{name}”加不进来，看看能不能打开它。" }
+file.folder: { en: "“%{name}” is a folder. Compress it, then add the file you get.", zh: "“%{name}”是文件夹。先把它压缩成一个文件，再加进来。" }
+file.tooLarge: { en: "“%{name}” is larger than 50 MB, which is more than your Lihua server takes. Send a link to it instead.", zh: "“%{name}”超过 50 MB，你的李华服务器收不下。改发一个链接吧。" }
 file.remove: { en: "Remove %{name}", zh: "移除 %{name}" }
+file.large: { en: "%{size} of files. Many mailboxes do not take that much, so better send a link", zh: "附件一共 %{size}，很多邮箱收不下。少带几个，或者改发链接" }
 
 draft: { en: Draft, zh: 草稿 }
 draft.nobody: { en: No one yet, zh: 还没写收件人 }
 draft.untitled: { en: No subject, zh: 无主题 }
 draft.empty: { en: Empty, zh: 还没写内容 }
-draft.by.reply: { en: "%{agent} wrote a reply", zh: "%{agent} 起草的回信" }
-draft.by.new: { en: "%{agent} wrote a letter", zh: "%{agent} 起草的信" }
-draft.by.forward: { en: "%{agent} wants to forward this", zh: "%{agent} 想转发这封信" }
+# U+2060 keeps 你按发送 on one line.
+draft.by.reply: { en: "%{agent} drafted this for you. It is only sent when you press Send", zh: "AI 助手 %{agent} 起的草稿，你\u2060按\u2060发\u2060送才会寄出" }
+draft.by.new: { en: "%{agent} drafted this for you. It is only sent when you press Send", zh: "AI 助手 %{agent} 起的草稿，你\u2060按\u2060发\u2060送才会寄出" }
+draft.by.forward: { en: "%{agent} wants to forward this. It is only sent when you press Send", zh: "AI 助手 %{agent} 想转发这封信，你\u2060按\u2060发\u2060送才会寄出" }
 draft.edit: { en: Edit, zh: 修改 }
-draft.decline: { en: Send back, zh: 退回 }
-draft.decline…: { en: Send back…, zh: 退回… }
-draft.declined: { en: Sent back, zh: 已退回 }
+draft.look: { en: View Draft, zh: 看草稿 }
+draft.theirs: { en: AI draft, zh: AI 草稿 }
+draft.own: { en: Write my own, zh: 自己写 }
+draft.by: { en: "Drafted by AI assistant %{agent}", zh: "AI 助手 %{agent} 起草" }
+draft.says: { en: "AI assistant %{agent}: %{reason}", zh: "AI 助手 %{agent}：%{reason}" }
+draft.goOn: { en: Continue, zh: 继续写 }
+draft.with: { en: "Written with %{agent}", zh: "和 %{agent} 一起写的" }
+draft.decline: { en: Not Needed, zh: 不用了 }
+draft.again…: { en: AI Rewrite…, zh: 让 AI 重写… }
+draft.rewrite: { en: Have It Rewritten, zh: 让它重写 }
+draft.again.words: { en: This is not it yet. Try it another way., zh: 这样写不合适，换一种写法。 }
+draft.asked: { en: "You asked: %{words}", zh: "你说的：%{words}" }
+draft.settle: { en: Use This After All, zh: 还是用这封 }
+draft.declined: { en: "%{agent} rewrites this the next time you ask it about your mail", zh: "下次你让 %{agent} 处理邮件时，它会重写" }
+draft.rewriting: { en: To be rewritten, zh: 等着重写 }
 draft.why: { en: "What should %{agent} change? You can leave this empty", zh: "想让 %{agent} 怎么改？不写也行" }
-draft.offline: { en: Leaves when there is a connection, zh: 联网后发出 }
-draft.failed: { en: Not sent, zh: 没有寄出 }
-draft.unsure: { en: May not have been sent, zh: 不确定是否寄出 }
-draft.unsure.note: { en: It may still have arrived. Ask before you send it again., zh: 对方也可能已经收到，重新发送前先问一下。 }
+draft.offline: { en: Will be sent once there is a connection, zh: 联网后发送 }
+draft.sending: { en: Sending…, zh: 正在发送 }
+draft.queued: { en: "Goes out %{time}", zh: "%{time} 发出" }
+draft.failed: { en: Not sent, zh: 没发出去 }
+draft.refused: { en: The mail server did not take this email., zh: 邮件服务器没有收下这封信。 }
+draft.details: { en: What the server said, zh: 看服务器的原话 }
+draft.unsure: { en: This may not have been sent, zh: 不确定有没有发出去 }
+draft.unsure.short: { en: Maybe not sent, zh: 可能没发出去 }
+draft.unsure.note: { en: It may have arrived all the same. Ask before you send it again., zh: 对方也可能已经收到了，重新发送前先问一声。 }
 draft.again: { en: Send Again, zh: 重新发送 }
-draft.now: { en: Send Now, zh: 现在就发 }
+draft.now: { en: Send Now, zh: 现在发送 }
 
 menu.file: { en: File, zh: 文件 }
-menu.compose: { en: New Letter, zh: 写信 }
+menu.compose: { en: New Email, zh: 写信 }
 menu.fetch: { en: Get New Mail, zh: 收取新邮件 }
 menu.edit: { en: Edit, zh: 编辑 }
 menu.view: { en: View, zh: 显示 }
+menu.larger: { en: Larger Text, zh: 放大文字 }
+menu.smaller: { en: Smaller Text, zh: 缩小文字 }
 menu.message: { en: Message, zh: 邮件 }
 menu.window: { en: Window, zh: 窗口 }
 menu.main: { en: Main Window, zh: 主窗口 }
 menu.help: { en: Help, zh: 帮助 }
 menu.close: { en: Close Window, zh: 关闭窗口 }
-menu.source: { en: Lihua on GitHub, zh: Lihua 的 GitHub }
+menu.source: { en: Lihua on GitHub, zh: 李华的 GitHub 页面 }
 
-later.placeholder: { en: "Type a time: friday 3pm, 3d", zh: 输入时间：明天下午三点、3天后 }
-later.unknown: { en: Not a time I can read, zh: 看不懂这个时间 }
-
-palette.placeholder: { en: Do something or find a letter, zh: 输入命令，或找一封信 }
-palette.empty: { en: Nothing like that, zh: 没有找到 }
-palette.thread: { en: This conversation, zh: 这封信 }
-palette.app: { en: Lihua, zh: Lihua }
-palette.go: { en: Go to, zh: 前往 }
-palette.letters: { en: Letters, zh: 信件 }
+palette.placeholder: { en: "What to do, or an email to find", zh: 想做什么，或者找哪封信 }
+palette.app: { en: Lihua, zh: 李华 }
+palette.letters: { en: Emails, zh: 邮件 }
 palette.search: { en: "Search all mail for “%{text}”", zh: "在全部邮件里搜索“%{text}”" }
-command.old: { en: Finish everything older than two weeks, zh: 两周以前的全部处理完 }
+command.done: { en: Mark as Done, zh: 处理完 }
+command.go: { en: "Go to %{page}", zh: "前往“%{page}”" }
+command.activity: { en: See what your AI assistants did, zh: 看看 AI 助手做了什么 }
+command.old: { en: Mark everything older than two weeks as Done, zh: 两周以前的全部处理完 }
+command.answer: { en: Read the reply the AI drafted, zh: 看看 AI 拟的回信 }
 
-empty.activity: { en: "Nothing yet. What an agent does to your mail shows up here, and can be undone.", zh: 还没有。Agent 动过的邮件都会列在这里，都能撤销。 }
-activity.more: { en: "and %{count} more", zh: "还有 %{count} 封" }
+empty.activity: { en: Nothing from your AI assistants yet, zh: AI 助手还没有做过什么 }
+activity.empty: { en: "What an assistant puts away or writes for you, and why, will be written down here.\nWhatever it moved can be put back.", zh: "AI 助手替你收好了哪些信、写了哪些回信，还有为什么，都会记在这里。\n收错了，一按就放回来。" }
+activity.connect…: { en: Set Up an Assistant…, zh: 接入 AI 助手… }
+activity.earlier: { en: Show Earlier, zh: 看更早的 }
+activity.all: { en: Show All, zh: 全部显示 }
+activity.undo.all: { en: "Undo All %{count}", zh: "全部撤销（%{count}）" }
 activity.undone: { en: Undone, zh: 已撤销 }
+activity.back: { en: Put Back, zh: 放回 }
+activity.back.all: { en: "Put All %{count} Back", zh: "全部放回（%{count}）" }
+activity.back.done: { en: Put back, zh: 已放回 }
+activity.letter: { en: "%{count} emails", zh: "%{count} 封信" }
+activity.letter.one: { en: this email, zh: 这封信 }
+activity.notice: { en: "%{count} updates", zh: "%{count} 封通知" }
+activity.notice.one: { en: this update, zh: 这封通知 }
+activity.newsletter: { en: "%{count} newsletters", zh: "%{count} 封订阅邮件" }
+activity.newsletter.one: { en: this newsletter, zh: 这封订阅邮件 }
+activity.senders: { en: "%{count} senders", zh: "%{count} 位发件人" }
+activity.reply: { en: a reply, zh: 回信 }
+activity.new: { en: an email, zh: 一封信 }
+
+# What an assistant says it did.
+activity.did.done: { en: "I marked %{what} as done.", zh: "我把 %{what} 收进了“已处理”。" }
+activity.did.inbox: { en: "I put %{what} back in the inbox.", zh: "我把 %{what} 放回了收件箱。" }
+activity.did.later: { en: "I put %{what} off until later.", zh: "我把 %{what} 放进了稍后提醒。" }
+activity.did.spam: { en: "I marked %{what} as spam.", zh: "我把 %{what} 标成了垃圾邮件。" }
+activity.did.trash: { en: "I deleted %{what}.", zh: "我删除了 %{what}。" }
+activity.did.read: { en: "I marked %{what} as read.", zh: "我把 %{what} 标成了已读。" }
+activity.did.unread: { en: "I marked %{what} as unread.", zh: "我把 %{what} 标回了未读。" }
+activity.did.pin: { en: "I pinned %{what}.", zh: "我把 %{what} 置顶了。" }
+activity.did.unpin: { en: "I unpinned %{what}.", zh: "我取消了 %{what} 的置顶。" }
+activity.did.mute: { en: "I muted %{what}.", zh: "我把 %{what} 设成了不再提醒。" }
+activity.did.unmute: { en: "I unmuted %{what}.", zh: "我恢复了 %{what} 的提醒。" }
+activity.did.note: { en: "I summed up %{what} for you.", zh: "我给 %{what} 写了摘要。" }
+activity.did.draft: { en: "I wrote %{what} to %{name}.", zh: "我给 %{name} 写了%{what}。" }
+activity.did.ask: { en: "I wrote %{what} to %{name}. It goes out once you say so.", zh: "我给 %{name} 写好了%{what}，等你看过再发。" }
+activity.did.send: { en: "I sent %{what} to %{name}.", zh: "我给 %{name} 发了%{what}。" }
+activity.did.welcome: { en: "I let mail from %{name} in.", zh: "我收下了 %{name} 的信。" }
+activity.did.block: { en: "I blocked %{name}.", zh: "我替你挡住了 %{name} 的信。" }
+activity.did.unsubscribe: { en: "I unsubscribed you from %{name}.", zh: "我退订了 %{name}。" }
+activity.did.sort: { en: "I sorted the mail from %{name}.", zh: "我给 %{name} 的来信归了类。" }
 
 did.done: { en: "%{count} done", zh: "处理了 %{count} 封" }
 did.inbox: { en: "%{count} back to the inbox", zh: "放回收件箱 %{count} 封" }
-did.later: { en: "%{count} for later", zh: "推迟了 %{count} 封" }
+did.later: { en: "%{count} for later", zh: "%{count} 封稍后提醒" }
 did.spam: { en: "%{count} to spam", zh: "标了 %{count} 封垃圾邮件" }
-did.trash: { en: "%{count} to trash", zh: "移到废纸篓 %{count} 封" }
-did.read: { en: "%{count} marked read", zh: "标为已读 %{count} 封" }
-did.unread: { en: "%{count} marked unread", zh: "标为未读 %{count} 封" }
-did.pin: { en: "%{count} pinned", zh: "置顶 %{count} 封" }
-did.unpin: { en: "%{count} unpinned", zh: "取消置顶 %{count} 封" }
-did.mute: { en: "%{count} muted", zh: "静音 %{count} 封" }
-did.unmute: { en: "%{count} unmuted", zh: "取消静音 %{count} 封" }
-did.note: { en: "%{count} with a note", zh: "写了 %{count} 条备注" }
-did.draft: { en: "%{count} drafted", zh: "起草了 %{count} 封" }
-did.ask: { en: "%{count} for you to approve", zh: "请你过目 %{count} 封" }
-did.send: { en: "%{count} sent", zh: "发出 %{count} 封" }
-did.decline: { en: "%{count} sent back", zh: "退回 %{count} 封" }
-did.welcome: { en: "%{count} let in", zh: "放行 %{count} 位发件人" }
-did.block: { en: "%{count} blocked", zh: "拒收 %{count} 位发件人" }
-did.unsubscribe: { en: "%{count} unsubscribed", zh: "退订 %{count} 个" }
-did.sort: { en: "%{count} sorted", zh: "归类 %{count} 位发件人" }
+did.trash: { en: "%{count} deleted", zh: "删除了 %{count} 封" }
+did.mute: { en: "%{count} muted", zh: "%{count} 个对话不再提醒" }
+did.unmute: { en: "%{count} unmuted", zh: "%{count} 个对话恢复提醒" }
+did.welcome: { en: "%{count} accepted", zh: "收下 %{count} 个人的信" }
+did.block: { en: "%{count} blocked", zh: "不再收 %{count} 个人的信" }
 
-search.placeholder: { en: Search all mail, zh: 搜索全部邮件 }
-search.hint: { en: "Words, names, or from:tom has:file is:unread", zh: "关键词、人名，或 from:tom has:file is:unread" }
+search.placeholder: { en: Name or a few words, zh: 人名、主题或内容 }
+search.people: { en: People you write with, zh: 常写信的人 }
+search.files: { en: With files, zh: 有附件 }
+search.recent: { en: Last 7 days, zh: 最近 7 天 }
+search.deleted: { en: "%{count} more in Spam and Deleted", zh: "“垃圾邮件”和“已删除”里还有 %{count} 封" }
+search.others: { en: "%{count} more outside Spam and Deleted", zh: "“垃圾邮件”和“已删除”之外还有 %{count} 封" }
 empty.search: { en: Nothing found, zh: 没有找到 }
-search.reach: { en: "Older letters are still coming in. Those from before %{day} may not show up yet.", zh: "更早的邮件还在收取，%{day}之前的可能暂时搜不到。" }
-empty.inbox: { en: Nothing waits for you here, zh: 收件箱空了 }
-empty.later: { en: Nothing put off, zh: 没有推迟的信 }
+search.unclear: { en: "Lihua cannot search for “%{text}”", zh: "李华不会按“%{text}”搜索" }
+search.again: { en: "Try fewer words, or just a name", zh: 少写几个字，或只写对方的名字试试 }
+search.reach: { en: "Older emails are still coming in. Those from before %{day} may not show up yet.", zh: "更早的邮件还在收取，%{day}之前的可能暂时搜不到。" }
+empty.inbox: { en: All done, zh: 都处理完了 }
+empty.inbox.else: { en: The inbox is empty, zh: 收件箱空了 }
+empty.later: { en: Nothing coming back, zh: 没有要提醒的信 }
 empty.done: { en: Nothing done yet, zh: 还没有处理过的信 }
-empty.screener: { en: No one new, zh: 没有陌生人来信 }
 empty.drafts: { en: No drafts, zh: 没有草稿 }
-empty.sent: { en: Nothing sent yet, zh: 还没有寄出过信 }
+empty.sent: { en: Nothing sent yet, zh: 还没有发过信 }
 empty.spam: { en: No spam, zh: 没有垃圾邮件 }
-empty.trash: { en: The trash is empty, zh: 废纸篓是空的 }
+empty.trash: { en: Nothing deleted, zh: 没有删除的邮件 }
 
-settings.general: { en: General, zh: 通用 }
-settings.accounts: { en: Accounts, zh: 账户 }
-settings.devices: { en: Devices, zh: 设备 }
-settings.agents: { en: Agents, zh: Agent }
-settings.shortcuts: { en: Shortcuts, zh: 快捷键 }
-settings.system: { en: Same as the system, zh: 跟随系统 }
-settings.appearance: { en: Appearance, zh: 外观 }
-settings.light: { en: Light, zh: 浅色 }
-settings.dark: { en: Dark, zh: 深色 }
-settings.language: { en: Language, zh: 语言 }
-settings.login: { en: Open at login, zh: 登录时打开 }
-settings.login.note: { en: Letters leave and come back on time only while Lihua is open, zh: Lihua 开着，信才能按时寄出、按时回来 }
-settings.login.note.server: { en: So that you hear of new mail, zh: 开着才能收到新邮件通知 }
-settings.off: { en: "Off", zh: 关闭 }
-settings.seconds: { en: "%{count} seconds", zh: "%{count} 秒" }
-settings.undoSend: { en: Take back a sent letter, zh: 发出后可撤回 }
-settings.undoSend.note: { en: How long a letter waits before it leaves, zh: 信在真正寄出前等多久 }
-settings.screener: { en: Screen new senders, zh: 拦下陌生发件人 }
-settings.screener.note: { en: "People who write for the first time wait until you let them in", zh: 第一次来信的人，等你放行后才进收件箱 }
-settings.images: { en: Load pictures from the internet, zh: 加载网络图片 }
-settings.images.note: { en: Senders can see when you open a letter that has them, zh: 加载后，对方能知道你何时打开了邮件 }
+account.add…: { en: Add Email Account…, zh: 添加邮箱… }
 
-level.off: { en: Nothing, zh: 不允许 }
-level.read: { en: Read, zh: 只读 }
-level.triage: { en: Read and sort, zh: 读取和整理 }
-level.draft: { en: "Read, sort and draft", zh: 读取、整理和起草 }
-level.send: { en: Send as well, zh: 可以直接发送 }
-level.off.note: { en: They cannot open your mail, zh: 完全不能访问邮件 }
-level.read.note: { en: They can read and search, zh: 能看、能搜，不能改动 }
-level.triage.note: { en: "They can also file mail, which you can undo, and unsubscribe from lists", zh: 还能处理、推迟邮件（都可以撤销），以及退订 }
-level.draft.note: { en: They can also write letters. Only you can send them, zh: 还能起草信件，但不经你点头不会寄出 }
-level.send.note: { en: They can also send to people you have written to from the same account, zh: 还能直接发信，前提是你用同一个邮箱给对方写过信 }
-
-agents.on: { en: Let agents work with this mail, zh: 允许 Agent 使用这个邮箱 }
-agents.on.note: { en: "Through the lihua command, on this computer only", zh: 只在这台电脑上，通过 lihua 命令 }
-agents.on.note.server: { en: "Through the lihua command, or directly on your server", zh: 通过 lihua 命令，或者直接在你的服务器上 }
-agents.level: { en: What they may do, zh: 允许做什么 }
-agents.known: { en: Agents seen here, zh: 来过的 Agent }
-agents.seen: { en: "%{ago}, changes this week: %{count}", zh: "%{ago}来过，本周改动 %{count} 次" }
-agents.forget: { en: Forget This Agent, zh: 移除这个 Agent }
-agents.connect: { en: Connect an agent, zh: 接入 Agent }
-agents.connect.note: { en: Run one of these in a terminal. Any agent that can run commands or speaks MCP will do, zh: 在终端里运行其中一条。能执行命令或支持 MCP 的 Agent 都可以 }
-agents.command: { en: The lihua command, zh: lihua 命令 }
-agents.command.note: { en: "A link in ~/.local/bin", zh: 链接到 ~/.local/bin }
-agents.install: { en: Install, zh: 安装 }
-agents.installed: { en: Installed, zh: 已安装 }
-agents.skill: { en: "Claude Code, Codex and others", zh: Claude Code、Codex 等 }
-agents.mcp: { en: Over MCP, zh: 通过 MCP }
-agents.direct: { en: Directly on the server, zh: 直接连服务器 }
-agents.direct.note: { en: "With a token an agent can work on %{host} from anywhere, with all your devices off. The rules above hold there too.", zh: "Agent 有了令牌，在哪儿都能直接使用 %{host}，你的设备都关着也行。上面的权限设置同样有效。" }
-agents.direct.new: { en: New token, zh: 新令牌 }
-agents.direct.name: { en: Name of the agent, zh: Agent 的名字 }
-agents.direct.make: { en: Make, zh: 生成 }
-agents.direct.address: { en: MCP address, zh: MCP 地址 }
-agents.direct.token: { en: Token, zh: 令牌 }
-agents.direct.made: { en: "Token for %{name}", zh: "%{name} 的令牌" }
-agents.direct.once: { en: "The token is shown only now. Whoever has it can use your mail as this agent.", zh: 令牌只显示这一次。谁拿到它，谁就能以这个 Agent 的身份使用你的邮箱。 }
-agents.direct.remove.title: { en: "Take the token away from %{name}?", zh: "收回 %{name} 的令牌？" }
-agents.direct.remove.note: { en: It can no longer work with your mail on the server., zh: 它就不能再使用服务器上的邮件了。 }
-
-devices.alone: { en: Only this computer, zh: 只有这台电脑 }
-devices.alone.note: { en: "Your mail is kept here, and comes and goes while Lihua is open", zh: 邮件放在这里，Lihua 开着的时候才收发 }
-devices.alone.how: { en: "A server gets and sends mail even while this computer is off, and keeps all your devices in sync. To switch, remove your accounts here and add them again. You are then asked where to keep your mail.", zh: 用服务器的话，电脑关着也能收信、按时寄信，几台设备自动同步。要换过去，先移除这里的账户，再重新添加，到时会让你选邮件放在哪儿。 }
-devices.connected: { en: Connected, zh: 已连接 }
-devices.linked: { en: Linked devices, zh: 已连接的设备 }
-devices.this: { en: This computer, zh: 这台电脑 }
-devices.unused: { en: Not used yet, zh: 还没用过 }
-devices.recent: { en: Used within the last hour, zh: 一小时内用过 }
-devices.used: { en: "Last used %{ago}", zh: "%{ago}用过" }
-devices.another…: { en: Link Another Device…, zh: 连接另一台设备… }
-devices.another: { en: Link another device, zh: 连接另一台设备 }
-devices.another.how: { en: "On the other device, add an account and choose the same server, then press “Use a Code…” and enter this one. With your own server you can also paste the link as its address.", zh: 在另一台设备上添加账户，选同一台服务器，再点“用配对码…”，输入这个配对码。自建服务器也可以直接把链接粘贴到服务器地址里。 }
-devices.code.note: { en: "Good for one device, until %{time}", zh: "只能用一次，%{time} 前有效" }
-devices.copyLink: { en: Copy Link, zh: 拷贝链接 }
-devices.remove: { en: Remove, zh: 移除 }
-devices.remove…: { en: Remove…, zh: 移除… }
-devices.remove.title: { en: "Remove %{name}?", zh: "移除 %{name}？" }
-devices.remove.note: { en: It gets nothing new from the server. The mail that is on it already stays there until it is unlinked., zh: 它不能再从服务器取到新内容。已经在那台设备上的邮件，要在那边解除连接才会删除。 }
-devices.unlink: { en: Unlink, zh: 解除连接 }
-devices.unlink…: { en: Unlink…, zh: 解除连接… }
-devices.unlink.title: { en: "Unlink this computer from %{host}?", zh: "解除这台电脑和 %{host} 的连接？" }
-devices.unlink.note: { en: Your mail is deleted from this computer. The server keeps it and goes on looking after it., zh: 这台电脑上的邮件会删除。服务器上的还在，照常收发。 }
-devices.unlinking: { en: Unlinking…, zh: 正在解除连接… }
-devices.unlink.still: { en: Unlink this computer anyway?, zh: 仍然解除连接？ }
-devices.unlink.anyway: { en: Unlink Anyway, zh: 仍然解除 }
-devices.unlink.lost: { en: "The server has not heard of everything you did here yet. Changes that would be lost: %{count}.", zh: "有 %{count} 项改动还没同步到服务器，现在解除就没有了。" }
-devices.unlink.unheard: { en: This computer stays on the list there until you remove it from another device., zh: 这台电脑会留在服务器的设备列表里，之后可以从别的设备上移除。 }
-devices.moveOut: { en: Everything on the server, zh: 服务器上的全部内容 }
-devices.moveOut.note: { en: "Accounts, mail, drafts and settings, for all your devices", zh: 账户、邮件、草稿和设置，所有设备共用 }
-devices.moveOut…: { en: Delete…, zh: 删除… }
-devices.moveOut.title: { en: "Delete everything on %{host}?", zh: "删除 %{host} 上的全部内容？" }
-devices.moveOut.text: { en: "%{host} deletes your accounts, mail, drafts and settings, and this computer is unlinked. What is in the mailboxes themselves stays there. Other devices keep their copies until you unlink them too.", zh: "%{host} 会删除你的账户、邮件、草稿和设置，这台电脑也会解除连接。邮箱里的邮件不受影响。别的设备上的副本，要在那边解除连接才会删除。" }
-devices.moveOut.yes: { en: Delete Everything, zh: 全部删除 }
-devices.movingOut: { en: Deleting…, zh: 正在删除… }
-
-account.add…: { en: Add Account…, zh: 添加账户… }
-account.local: { en: "A sample: its letters go nowhere", zh: 示例账户，不会真的收发 }
-account.reaches: { en: "All letters since %{day} are here. Older ones are still coming in.", zh: "%{day}以来的邮件都到了，更早的还在收取。" }
-account.remove: { en: Remove Account, zh: 移除账户 }
-account.remove…: { en: Remove Account…, zh: 移除账户… }
-account.remove.title: { en: "Remove %{email}?", zh: "移除 %{email}？" }
-account.remove.note: { en: Its mail and drafts are deleted from this computer. What is in the mailbox itself stays there., zh: 它的邮件和草稿会从这台电脑上删除，邮箱里的邮件不受影响。 }
-account.remove.note.server: { en: "Its mail and drafts are deleted from %{host} and from all your devices. What is in the mailbox itself stays there.", zh: "它的邮件和草稿会从 %{host} 和你的所有设备上删除，邮箱里的邮件不受影响。" }
-account.label: { en: Label, zh: 显示名称 }
-account.name: { en: Your name on letters, zh: 信上的署名 }
-account.aliases: { en: Other addresses, zh: 其他地址 }
-account.aliases.note: { en: "Write from them as well, if your mail service allows it", zh: 也可以用它们写信，需邮箱服务商允许 }
-account.aliases.each: { en: One on each line, zh: 每行一个 }
-account.color: { en: Color, zh: 颜色 }
-account.signature: { en: Signature, zh: 签名 }
-account.agents: { en: Limit for agents, zh: Agent 权限上限 }
-account.agents.note: { en: The most they may do with this account, zh: 对这个账户，最多到这一步 }
-account.agents.none: { en: No extra limit, zh: 不另设限制 }
-
-place.official: { en: Official server, zh: 官方服务器 }
-place.official.note: { en: "Gets and sends mail even while your computer is off, and keeps all your devices in sync.", zh: 电脑关着也能收信、按时寄信，几台设备自动同步。 }
-place.own: { en: Your own server, zh: 自建服务器 }
-place.own.note: { en: "The same as the official server, but you set it up and look after it.", zh: 功能和官方服务器一样，但要自己搭建和维护。 }
-place.here: { en: This computer only, zh: 本地 }
-place.here.note: { en: "Safer: your mail is downloaded to this computer only. But Lihua has to be open to get and send mail, and nothing syncs with other devices.", zh: 更安全，邮件只下载到这台电脑上。但要开着 Lihua 才能收信、寄信，也不能和别的设备同步。 }
-place.recommended: { en: Recommended, zh: 推荐 }
-place.soon: { en: Coming soon, zh: 即将上线 }
-
-signin.title: { en: Add an account, zh: 添加账户 }
-signin.place: { en: Where to keep your mail, zh: 邮件放在哪儿 }
-signin.address: { en: Address of the server, zh: 服务器地址 }
-signin.address.note: { en: "Or paste the link that a linked device shows under Settings › Devices", zh: 如果已经有设备连着它，也可以粘贴那台设备“设置 › 设备”里的链接 }
-signin.continue: { en: Continue, zh: 继续 }
-signin.before: { en: "If you have used this server before, sign in with the mailbox you added first, or use a code.", zh: 以前用过这台服务器的话，用最早添加的那个邮箱登录，或者用配对码。 }
-signin.useCode…: { en: Use a Code…, zh: 用配对码… }
-signin.code: { en: Enter the code, zh: 输入配对码 }
-signin.code.label: { en: "Code, 10 letters and digits", zh: 配对码，10 位字母和数字 }
-signin.code.note: { en: "On a device that is linked to %{host} already, open Settings › Devices and choose Link Another Device.", zh: "在已经连到 %{host} 的设备上，打开“设置 › 设备”，选“连接另一台设备”。" }
-signin.link: { en: Link, zh: 连接 }
-signin.invitation: { en: Invitation, zh: 邀请码 }
-signin.invitation.note: { en: The first time only, zh: 第一次来才需要 }
-signin.again: { en: Sign in again, zh: 重新登录 }
-signin.again…: { en: Sign in again…, zh: 重新登录… }
-signin.email: { en: Email address, zh: 邮箱地址 }
-signin.password: { en: Password, zh: 密码 }
-signin.appPassword: { en: App password, zh: 应用专用密码 }
-signin.appPassword.note: { en: This service wants a password made for Lihua alone. The one you use on its website will not work here, zh: 这类邮箱要为 Lihua 单独生成一个密码（也叫授权码），网页登录密码在这里不能用 }
-signin.appPassword.make: { en: Make one…, zh: 去生成… }
-signin.advice.tencent: { en: "For mail older than 30 days, set 收取选项 to 全部 in the settings on its website. Turn on 收取“我的文件夹” there too, or done mail cannot be archived", zh: 想收到 30 天以前的信，在网页版设置里把“收取选项”改成“全部”；同时勾上收取“我的文件夹”，处理完的信才能归档 }
-signin.advice.netease: { en: "For mail older than 30 days, choose 收取全部邮件 in the settings on its website", zh: 想收到 30 天以前的信，在网页版设置里选“收取全部邮件” }
-signin.name: { en: Your name, zh: 你的名字 }
-signin.server: { en: Server settings, zh: 服务器设置 }
-signin.imap: { en: Receiving (IMAP), zh: 收信（IMAP） }
-signin.smtp: { en: Sending (SMTP), zh: 发信（SMTP） }
-signin.username: { en: User name, zh: 用户名 }
-signin.host: { en: Server, zh: 服务器 }
-signin.port: { en: Port, zh: 端口 }
-signin.security: { en: Security, zh: 加密方式 }
-signin.plain: { en: None, zh: 不加密 }
-signin.unsupported: { en: This service lets apps in only through a sign-in page of its own. Lihua cannot do that yet, zh: 这家邮箱只允许应用通过它自己的登录页授权，Lihua 暂时还不支持 }
-signin.noServer: { en: The mail server for this address could not be found. Fill in its names; your mail service lists them on its help pages., zh: 没找到这个地址的邮件服务器，请手动填写。邮箱服务商的帮助页面里一般会写明。 }
-signin.asking: { en: Asking the server…, zh: 正在连接服务器… }
-signin.linking: { en: Linking…, zh: 正在连接… }
-signin.looking: { en: Looking for the server…, zh: 正在查找服务器… }
-signin.checking: { en: Signing in…, zh: 正在登录… }
-signin.add: { en: Add Account, zh: 添加账户 }
-signin.go: { en: Sign In, zh: 登录 }
-signin.here: { en: This account is here already, zh: 这个账户已经添加过了 }
-signin.done: { en: "%{email} is here", zh: "%{email} 已添加" }
-
-problem.unknown: { en: "There is no server called %{host}. Check its name, and whether you are online.", zh: "找不到 %{host} 这台服务器。检查一下名字，也看看网络是否正常。" }
-problem.unreachable: { en: "%{host} does not answer. Check whether you are online, and whether the address and port are right.", zh: "%{host} 没有回应。检查一下网络，也看看地址和端口对不对。" }
-problem.private: { en: "%{host} is not on the open internet, so your Lihua server cannot reach it.", zh: "%{host} 不在公网上，你的 Lihua 服务器连不到它。" }
+problem.offline: { en: There is no connection right now., zh: 现在没有网络。 }
+problem.tooLarge: { en: "%{host} does not take an email this large. Leave out a file, or send a link to it.", zh: "这封信太大了，%{host} 不收。少带一个附件，或者改发一个链接。" }
+problem.noSuchAddress: { en: "There is nobody at %{host}. Check the address.", zh: "没有 %{host} 这个地址，看看有没有写错。" }
+problem.unknown: { en: "%{host} cannot be found. See whether you are online.", zh: "找不到 %{host}，看看网络是否正常。" }
+problem.unreachable: { en: "%{host} does not answer right now. Try again in a while.", zh: "%{host} 现在没有回应，过一会儿再试。" }
+problem.private: { en: "%{host} is not on the open internet, so your Lihua server cannot reach it.", zh: "%{host} 不在公网上，你的李华服务器连不到它。" }
 problem.lost: { en: "The connection to %{host} broke.", zh: "和 %{host} 的连接断了。" }
-problem.certificate: { en: "%{host} could not prove that it is who it says it is, so nothing was sent to it.", zh: "%{host} 的证书不可信，所以什么都没有发给它。" }
+problem.gone: { en: This email is no longer on the mail server., zh: 这封信已经不在邮箱服务器上了。 }
+problem.certificate: { en: "%{host} could not prove that it is who it says it is, so nothing was sent to it.", zh: "%{host} 没法证明它就是它自己，所以什么都没有发给它。" }
 problem.insecure: { en: "%{host} offers no secure connection, so nothing was sent to it.", zh: "%{host} 没有提供加密连接，所以什么都没有发给它。" }
 problem.password: { en: "%{host} did not take this user name and password. It said: %{said}", zh: "%{host} 没有接受这个用户名和密码。它的回复：%{said}" }
-problem.noPasswords: { en: "%{host} lets apps in only through a sign-in page of its own. Lihua cannot do that yet.", zh: "%{host} 只允许通过它自己的登录页授权，Lihua 暂时还不支持。" }
-problem.noPassword: { en: The password for this account is gone. Enter it again., zh: 这个账户的密码不在了，请重新输入。 }
-problem.keychain: { en: "The keychain did not work: %{said}", zh: "钥匙串出了问题：%{said}" }
+problem.noPasswords: { en: "%{host} lets apps in only through a sign-in page of its own. Lihua cannot do that yet.", zh: "%{host} 只允许通过它自己的登录页授权，李华暂时还不支持。" }
+problem.noPassword: { en: The password for this account is gone. Enter it again., zh: 这个邮箱的密码不在了，重新填一次。 }
+problem.keychain: { en: "Lihua was not allowed to use the saved password. Try again, and choose Allow if this computer asks. It said: %{said}", zh: "李华没能用上这台电脑保存的密码。再试一次，弹出询问时选“允许”。系统的原话：%{said}" }
 problem.refused: { en: "%{host} said no: %{said}", zh: "%{host} 没有同意：%{said}" }
-problem.hidden: { en: "%{host} hides your own folders from apps, so mail cannot be archived there. With QQ Mail, turn on 收取“我的文件夹” in its settings on the web.", zh: "%{host} 没有对应用开放你的文件夹，处理完的信归不了档。如果是 QQ 邮箱，到网页版设置里打开收取“我的文件夹”。" }
-problem.notLihua: { en: "There is no Lihua server at %{host}.", zh: "%{host} 上没有 Lihua 服务器。" }
+problem.hidden: { en: "%{host} hides your own folders from apps, so mail you are done with has no place to go. With QQ Mail, tick 我的文件夹 in its settings on the web.", zh: "%{host} 没有让李华看到你的文件夹，处理完的信没处放。如果是 QQ 邮箱，到网页版的设置里勾上“我的文件夹”。" }
+problem.notLihua: { en: "There is no Lihua server at %{host}. Check the address.", zh: "%{host} 上没有李华服务器，看看地址有没有写错。" }
 problem.signedOut: { en: "%{host} does not let this computer in any more. Your mail is still here, as it was.", zh: "%{host} 不再认得这台电脑了。邮件还在这里，停在当时的样子。" }
 problem.uninvited: { en: "%{host} takes new people by invitation only. Ask whoever runs it for one.", zh: "%{host} 只接受受邀的新用户，找管理它的人要一个邀请码。" }
-problem.wrongCode: { en: "This code is not good, or not any more. Try a new one.", zh: 这个码不对，或者已经失效了，换一个新的再试。 }
+problem.wrongCode: { en: This code is wrong or no longer works. Try a new one., zh: 这个码不对，或者已经失效了，换一个新的再试。 }
 problem.tooOften: { en: "That was tried too often. Wait a minute, then try again.", zh: 试得太频繁了，过一分钟再试。 }
-problem.interrupted: { en: Lihua was closed while this was on its way., zh: 寄出途中 Lihua 被关掉了。 }
-
-keys.next: { en: Next, zh: 下一封 }
-keys.previous: { en: Previous, zh: 上一封 }
-keys.on: { en: Read on, zh: 往下读 }
-keys.right: { en: two fingers to the right, zh: 双指向右扫 }
-keys.left: { en: two fingers to the left, zh: 双指向左扫 }
-keys.several: { en: Select several, zh: 多选 }
-keys.welcome: { en: Let a new sender in, zh: 放行新发件人 }
-keys.block: { en: Block a new sender, zh: 拒收新发件人 }
-keys.send: { en: "Send, or approve a draft", zh: 发送，或批准草稿 }
-keys.sendDone: { en: "The same, and Done", zh: 发送，并把这封信处理完 }
-keys.machines: { en: Show mail from machines, zh: 展开机器来信 }
+problem.interrupted: { en: Lihua was closed while this was on its way., zh: 发送途中李华被关掉了。 }

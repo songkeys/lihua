@@ -1,0 +1,275 @@
+import { announce, Clipboard, effect, type JSX, signal, Text, View, type ViewRef } from "nsh";
+import { Radio, RadioGroup } from "nsh/base";
+import { t } from "nsh/i18n";
+import { letIn } from "../../src/devices";
+import { agents, attempt, cutOff, following, mailbox, set, settings } from "../../src/mail";
+import { type Agent, engine, type Level } from "../../src/native";
+import { ago, assistant, hostOf, lastUsed } from "../../src/text";
+import { Button, IconButton } from "../../ui/Button";
+import { focus } from "../../ui/focus";
+import { Field, Group, Setting } from "../../ui/Form";
+import { Icon } from "../../ui/Icon";
+import { Lead } from "../../ui/Lead";
+import { hang } from "../../ui/menu";
+import { Select } from "../../ui/Select";
+import { Switch } from "../../ui/Switch";
+
+/** How far an assistant may go. Each step takes in those before it. */
+export const levels = (): { value: Level; title: string }[] =>
+  (["off", "read", "triage", "draft", "send"] as const).map((level) => ({ value: level, title: t(`level.${level}`) }));
+
+export function Assistants() {
+  const title = () => t(agents().length ? "agents.level.new" : "agents.level");
+  return (
+    <>
+      <View>
+        <Text class="pb-4 text-base text-muted-foreground">{t("agents.about")}</Text>
+        <View class="border-t border-border">
+          <Setting label={t("agents.on")} note={settings().agents ? t("agents.on.note") : undefined}>
+            <Switch label={t("agents.on")} checked={settings().agents} onChange={(on) => set({ agents: on })} />
+          </Setting>
+        </View>
+      </View>
+      <If when={settings().agents}>
+        <If when={agents().length}>
+          <Group title={t("agents.known")} note={mailbox() === "sample" ? t("agents.known.sample") : undefined}>
+            <Each of={agents()} key={(agent) => agent.name}>
+              {(agent) => <Known agent={agent()} />}
+            </Each>
+          </Group>
+        </If>
+        <Group title={title()}>
+          <Levels label={title()} value={settings().agentLevel} onChange={(agentLevel) => set({ agentLevel })} />
+        </Group>
+        <Group title={t("agents.connect")} note={t("agents.connect.note")}>
+          <Connect />
+        </Group>
+        <If when={cutOff() ? null : following()}>{(server) => <OnTheServer at={server().server} />}</If>
+      </If>
+    </>
+  );
+}
+
+/** The levels with what each of them means, one of them chosen. */
+function Levels(props: { label: string; value: Level; onChange: (level: Level) => void }) {
+  return (
+    <RadioGroup axis="vertical" accessibilityLabel={props.label} class="-mx-3">
+      <Each of={["read", "triage", "draft", "send"] as const}>
+        {(level) => (
+          <Radio
+            checked={props.value === level()}
+            onChange={() => props.onChange(level())}
+            class={`group flex-row gap-3.5 rounded-[10px] px-3 py-2.5 transition-colors duration-120 hover:bg-hover active:bg-press ${focus}`}
+          >
+            <Lead class="text-base">
+              <View class="size-[18px] rounded-full border-[1.5px] border-muted-foreground group-checked:border-[5.5px] group-checked:border-primary" />
+            </Lead>
+            <View class="min-w-0 flex-1 gap-0.5">
+              <Text class="text-base text-foreground group-checked:font-semibold">{t(`level.${level()}`)}</Text>
+              <Text class="text-sm text-faint group-hover:text-muted-foreground group-active:text-foreground">
+                {t(`level.${level()}.note`)}
+              </Text>
+            </View>
+          </Radio>
+        )}
+      </Each>
+    </RadioGroup>
+  );
+}
+
+/** An assistant that has been here, and how far this one may go. */
+function Known(props: { agent: Agent }) {
+  let more!: ViewRef;
+  const agent = () => props.agent;
+  const name = () => assistant(agent().name);
+  const forget = () => attempt(() => engine.forgetAgent(agent().name));
+  return (
+    <Setting
+      label={name()}
+      note={t(agent().recent ? "agents.seen.changes" : "agents.seen", {
+        ago: ago(agent().lastSeen),
+        count: agent().recent,
+      })}
+    >
+      <Select
+        label={name()}
+        value={agent().level}
+        options={levels()}
+        onChange={(level) => attempt(() => engine.agentLevel(agent().name, level))}
+      />
+      <IconButton
+        ref={(view) => (more = view)}
+        small
+        icon="ellipsis"
+        label={t("act.more")}
+        of={name()}
+        onPress={() => void hang(more, [{ label: t("agents.forget"), onSelect: forget }])}
+      />
+    </Setting>
+  );
+}
+
+/** What it takes for an assistant to come here, one step after the other. */
+function Connect() {
+  const command = signal(engine.command());
+  const install = () =>
+    attempt(() => {
+      engine.installCommand();
+      command.set(engine.command());
+    });
+  return (
+    <>
+      <Step at={1} label={t("agents.command")} note={t(command() ? "agents.command.note" : "agents.command.build")}>
+        <If
+          when={command()}
+          else={
+            <>
+              <Line of="cargo install --path crates/lihua-cli" />
+              <Line of="lihua skill install" />
+            </>
+          }
+        >
+          <If
+            when={command()!.installed}
+            else={<Button label={t("agents.install")} onPress={install} class="self-start" />}
+          >
+            <View class="flex-row items-center gap-1.5">
+              <Icon name="check" class="tint-done" />
+              <Text class="text-sm text-foreground">{t("agents.installed")}</Text>
+            </View>
+          </If>
+        </If>
+      </Step>
+      <Step at={2} label={t("agents.ask")} note={t("agents.ask.note")} />
+      <Text class="border-t border-border pt-4 text-sm text-faint select-text">
+        {t("agents.mcp", { command: `${command()?.path ?? "lihua"} mcp` })}
+      </Text>
+    </>
+  );
+}
+
+function Step(props: { at: number; label: string; note: string; children?: JSX.Element }) {
+  return (
+    <View class="flex-row gap-3.5 border-t border-border py-4 first:border-t-0">
+      <Lead class="text-base">
+        <View class="size-[22px] items-center justify-center rounded-full bg-press">
+          <Text allowFontScaling={false} class="text-xs font-semibold text-foreground">
+            {props.at}
+          </Text>
+        </View>
+      </Lead>
+      <View class="min-w-0 flex-1 gap-2.5">
+        <View class="gap-0.5">
+          <Text class="text-base text-foreground">{props.label}</Text>
+          <Text class="text-sm text-faint">{props.note}</Text>
+        </View>
+        {props.children}
+      </View>
+    </View>
+  );
+}
+
+/** A line to copy, which says so in its own place. */
+function Line(props: { of: string; label?: string }) {
+  const copied = signal(false);
+  let said: ReturnType<typeof setTimeout> | undefined;
+  const copy = () => {
+    void Clipboard.writeText(props.of);
+    copied.set(true);
+    announce(t("said.copied.quietly"));
+    clearTimeout(said);
+    said = setTimeout(() => copied.set(false), 2500);
+  };
+  return (
+    <View
+      role="button"
+      accessibilityLabel={`${t("agents.copy")} ${props.label ?? props.of}`}
+      onPress={copy}
+      class={`min-h-10 flex-row items-center gap-3 rounded-[10px] border border-border bg-well py-2 pr-3 pl-3.5 transition-colors duration-120 hover:bg-well/60 ${focus}`}
+    >
+      <Text class="min-w-0 flex-1 font-mono text-sm text-foreground">{props.of}</Text>
+      {/* Room for the longer of its two words, so that the line does not break anew when it is copied. */}
+      <View class="min-w-20 flex-row items-center justify-end gap-1.5">
+        <Icon name={copied() ? "check" : "copy"} class={`size-3.5 ${copied() ? "tint-done" : "tint-primary"}`} />
+        <Text class={`text-sm font-medium ${copied() ? "text-done" : "text-primary"}`}>
+          {t(copied() ? "said.copied.quietly" : "agents.copy")}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+/** Assistants that work on the server itself, wherever they run, and need none of the user's devices. */
+function OnTheServer(props: { at: string }) {
+  const tokens = letIn();
+  const name = signal("");
+  const made = signal<{ name: string; token: string } | null>(null);
+  const make = async () => {
+    const of = name().trim();
+    if (!of) return;
+    name.set("");
+    const token = await tokens.add(of);
+    if (token) made.set({ name: of, token });
+    else name.set(of);
+  };
+  return (
+    <>
+      <Group title={t("agents.direct")} note={t("agents.direct.note", { host: hostOf(props.at) })}>
+        <Each of={tokens.agents()} key={(token) => token.id}>
+          {(token) => (
+            <Setting label={token().name} note={lastUsed(token().used)}>
+              <Button
+                small
+                label={t("devices.remove…")}
+                of={token().name}
+                onPress={() => void tokens.remove(token())}
+              />
+            </Setting>
+          )}
+        </Each>
+        <Setting label={t("agents.direct.new")}>
+          <Field
+            label={t("agents.direct.name")}
+            placeholder={t("agents.direct.name")}
+            value={name()}
+            onChange={name.set}
+            onSubmit={() => void make()}
+            class="w-52"
+          />
+          <Button label={t("agents.direct.make")} disabled={!name().trim()} onPress={() => void make()} />
+        </Setting>
+      </Group>
+      <If when={made()}>{(made) => <NewToken of={made().name} token={made().token} at={props.at} />}</If>
+    </>
+  );
+}
+
+/** A token that was made just now, and what to do with it. The server does not show it again. */
+function NewToken(props: { of: string; token: string; at: string }) {
+  let place!: ViewRef;
+  // It comes at the foot of the page, below what is in view, and there the page fades out.
+  effect(() => {
+    place.reveal({ vertical: "nearest" });
+    announce(t("agents.direct.made", { name: props.of }));
+  });
+  const Labeled = (line: { label: string; of: string }) => (
+    <View class="gap-1.5">
+      <Text class="text-sm text-foreground">{line.label}</Text>
+      <Line label={line.label} of={line.of} />
+    </View>
+  );
+  return (
+    <View ref={place} class="-mb-8 pb-8">
+      <Group title={t("agents.direct.made", { name: props.of })} note={t("agents.direct.once")}>
+        <View class="gap-4 pt-1">
+          <Labeled
+            label="Claude Code"
+            of={`claude mcp add --transport http lihua ${props.at}mcp --header "Authorization: Bearer ${props.token}"`}
+          />
+          <Labeled label={t("agents.direct.address")} of={`${props.at}mcp`} />
+          <Labeled label={t("agents.direct.token")} of={props.token} />
+        </View>
+      </Group>
+    </View>
+  );
+}

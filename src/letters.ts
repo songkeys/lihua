@@ -1,48 +1,89 @@
-// Letters being written: the reply under a conversation and the ones in their
-// own windows. A letter is saved as a draft while it is written.
-import { batch, type Signal, signal } from "nsh";
+// Letters being written: beside the letter they go with, by themselves on the desk, or in a window of their own.
+// A letter is saved as a draft while it is written.
+import { batch, Keyboard, type Signal, signal } from "nsh";
 import {
+  Bold,
   command,
   createRichEditor,
   focus,
   HardBreak,
+  Italic,
   link,
   markdown,
   type RichEditorSession,
   StarterKit,
+  Strike,
   TableKit,
 } from "nsh/base";
+import { Window } from "nsh/desktop";
 import { t } from "nsh/i18n";
-import { complain, meanwhile } from "../ui/Toast";
-import { type Draft, type DraftFile, engine, type Message, type Person, type Seen, type Write } from "./native";
+import { complain, meanwhile, toast } from "../ui/Toast";
+import type { IconName } from "../ui/icons";
+import {
+  type Draft,
+  type DraftFile,
+  engine,
+  type Message,
+  type Person,
+  type Problem,
+  type Seen,
+  type Write,
+} from "./native";
 import {
   account,
+  accountOf,
   accounts,
+  amongDrafts,
   attempt,
+  attend,
+  catchUp,
   conversation,
   cutOff,
   drafts,
   following,
+  fly,
+  flyBack,
   glide,
+  go,
+  goingOn,
+  goingThrough,
+  inList,
+  type Leaving,
+  leaving,
   load,
+  mailbox,
   offer,
+  onceThere,
   onHappened,
+  type Open,
+  page,
+  pulled,
   put,
+  rows,
   select,
   selected,
   settings,
-  sought,
+  strange,
+  stuck,
   thrown,
+  waiting,
 } from "./mail";
-import { coming, explain, moment } from "./text";
+import { assistant, coming, explain, moment, nameOf, offline, people, spaced } from "./text";
+import { showMain } from "./windows";
 
 const fields = ["to", "cc", "bcc"] as const;
 export type Field = (typeof fields)[number];
 
+/** Where a letter is written: beside the one it goes with, by itself on the desk, or in a window of its own. */
+type Place = "beside" | "desk" | "window";
+
 export type Letter = Record<Field, Signal<Person[]>> & {
+  /** The name of the window it may lie in. */
+  id: string;
+  place: Signal<Place>;
   kind: Write["kind"];
   messageId: string | null;
-  /** The conversation it is a reply in. */
+  /** The conversation it lies beside. */
   threadId: string | null;
   /** The draft it is kept as, once there is one. */
   kept: Signal<Seen | null>;
@@ -51,6 +92,8 @@ export type Letter = Record<Field, Signal<Person[]>> & {
   accountId: Signal<string>;
   /** Which of the account's addresses it goes out from. */
   from: Signal<string>;
+  /** Whether that follows from whom it goes to: for a new letter, until the user picks an address. */
+  anyone: boolean;
   /** What is typed after the people in a field and is nobody yet. */
   typed: Record<Field, Signal<string>>;
   subject: Signal<string>;
@@ -58,16 +101,38 @@ export type Letter = Record<Field, Signal<Person[]>> & {
   editor: RichEditorSession;
   body: Signal<string>;
   files: Signal<DraftFile[]>;
+  /** How many files are still on their way into it. */
+  coming: Signal<number>;
+  /** What it lacked when it was to be sent, and the same until that is there. */
+  lacked: Signal<Lack | null>;
+  lacks: () => Lack | null;
   /** What the store has, to tell whether there is anything to save. */
   saved: string;
+  /** When it was to leave, if it was only taken out again to be written on. */
+  planned: number | null;
+  /** Whether it was thrown away. A file that is still on its way does not bring it back. */
+  gone: boolean;
 };
 
-/** Replies being written, each under its own conversation. */
-const replies = signal<Letter[]>([]);
-/** The one under the open conversation. */
-export const reply = () => replies().find((letter) => letter.threadId === conversation()?.thread.id) ?? null;
-/** The letters in windows of their own. */
-export const letters = signal<Letter[]>([]);
+/** What a letter goes nowhere without, and then what is only likely to be missed. */
+type Lack = "people" | "address" | "words" | "coming" | "subject" | "file";
+
+/** Every letter that is being written. */
+const begun = signal<Letter[]>([]);
+export const beside = (threadId: string) =>
+  begun().find((letter) => letter.place() === "beside" && letter.threadId === threadId) ?? null;
+export const onDesk = () => begun().find((letter) => letter.place() === "desk") ?? null;
+export const inWindows = () => begun().filter((letter) => letter.place() === "window");
+/** Those that lie on the desk by themselves: the ones that leave it, and the one that is written there. */
+export const alone = () => [
+  ...leaving().flatMap(({ letter, sheet }) => (letter && !sheet ? [letter] : [])),
+  ...(onDesk() ? [onDesk()!] : []),
+];
+/** The one in the main window that the keys are for. */
+export const writing = () => onDesk() ?? (conversation() ? beside(conversation()!.thread.id) : null);
+
+/** Leaves it to `markdown` to read what is typed: by the rules of the kit "10 * 20 * 30" has italics in it. */
+const unread = { addInputRules: () => [], addPasteRules: () => [] };
 
 /** Offers what Markdown can say, since that is how drafts are kept. */
 function editing(body: string) {
@@ -76,6 +141,9 @@ function editing(body: string) {
     format: "markdown",
     extensions: [
       StarterKit.configure({
+        bold: false,
+        italic: false,
+        strike: false,
         underline: false,
         highlight: false,
         subscript: false,
@@ -87,6 +155,9 @@ function editing(body: string) {
         trailingNode: false,
         hardBreak: false,
       }),
+      Bold.extend(unread),
+      Italic.extend(unread),
+      Strike.extend(unread),
       TableKit,
       // Without its other key, which sends.
       HardBreak.extend({ addKeyboardShortcuts: () => ({ "Shift-Enter": command("setHardBreak") }) }),
@@ -98,8 +169,12 @@ function editing(body: string) {
   return editor;
 }
 
-function letter(from: Write | Draft, threadId: string | null = null): Letter {
-  const made: Letter = {
+let made = 0;
+
+function letter(from: Write | Draft, threadId: string | null = null, planned: number | null = null): Letter {
+  const letter: Letter = {
+    id: `letter ${++made}`,
+    place: signal<Place>(threadId ? "beside" : "desk"),
     kind: from.kind,
     messageId: from.messageId,
     threadId,
@@ -107,6 +182,7 @@ function letter(from: Write | Draft, threadId: string | null = null): Letter {
     agent: "agent" in from ? from.agent : null,
     accountId: signal(from.accountId),
     from: signal(from.from),
+    anyone: from.kind === "new" && !("id" in from) && !account(),
     to: signal(from.to),
     cc: signal(from.cc),
     bcc: signal(from.bcc),
@@ -115,40 +191,51 @@ function letter(from: Write | Draft, threadId: string | null = null): Letter {
     editor: editing(from.body),
     body: signal(from.body),
     files: signal(from.files),
+    coming: signal(0),
+    lacked: signal<Lack | null>(null),
+    lacks: () => lacking(letter).find((one) => one === letter.lacked()) ?? null,
     saved: "",
+    planned,
+    gone: false,
   };
-  made.saved = JSON.stringify(written(made));
-  return made;
+  letter.saved = JSON.stringify(words(letter));
+  return letter;
 }
 
-const ADDRESS = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
+const ADDRESS = /^[^\s@<>,;]+@[^\s@<>,;.]+(\.[^\s@<>,;.]+)+$/;
 
-/** An address as people write them: `tom@x.com`, `Tom Whitfield <tom@x.com>`. */
+/** An address as people write them: `tom@x.com`, `Tom Whitfield <tom@x.com>`, or at the end of a sentence, Chinese ones too. */
 export function person(text: string): Person | null {
-  const [, name = "", address = text.trim()] = text.match(/^\s*"?(.*?)"?\s*<(.+)>\s*$/) ?? [];
-  return ADDRESS.test(address) ? { name, address: address.toLowerCase() } : null;
+  const [, name = "", written = text] = text.match(/^\s*"?(.*?)"?\s*<(.+)>\s*$/) ?? [];
+  const address = written.trim().toLowerCase().replaceAll("。", ".").replace(/\.$/, "");
+  return ADDRESS.test(address) ? { name, address } : null;
 }
 
-/** Puts someone on a letter, once. */
+/** Puts someone on a letter, once. The first one it goes to gets it from the address they know the user by. */
 export function enter(letter: Letter, field: Field, who: Person) {
   const people = letter[field];
-  if (!people().some(({ address }) => address === who.address)) people.set([...people(), who]);
-}
-
-/** Enters the addresses that were typed and left at that. Gives what is no address. */
-export function settle(letter: Letter) {
-  for (const field of fields) {
-    const typed = letter.typed[field];
-    const who = person(typed());
-    if (who) {
-      enter(letter, field, who);
-      typed.set("");
-    } else if (typed().trim()) return typed().trim();
+  if (people().some(({ address }) => address === who.address)) return;
+  if (letter.anyone && !fields.some((one) => letter[one]().length)) {
+    const [accountId, address] = engine.knownTo(who.address) ?? [];
+    if (accountId && address) {
+      letter.accountId.set(accountId);
+      letter.from.set(address);
+    }
   }
-  return null;
+  people.set([...people(), who]);
 }
 
-const written = (letter: Letter): Write => ({
+/** Enters the addresses that were typed and left at that. */
+function settle(letter: Letter) {
+  for (const field of fields) {
+    const who = person(letter.typed[field]());
+    if (!who) continue;
+    enter(letter, field, who);
+    letter.typed[field].set("");
+  }
+}
+
+const words = (letter: Letter): Write => ({
   accountId: letter.accountId(),
   kind: letter.kind,
   messageId: letter.messageId,
@@ -163,147 +250,358 @@ const written = (letter: Letter): Write => ({
 
 /** Writes the draft. */
 function store(letter: Letter) {
-  const draft = engine.write(letter.kept()?.version ?? null, written(letter));
+  const draft = engine.write(letter.kept()?.version ?? null, words(letter));
   letter.kept.set(draft);
-  letter.saved = JSON.stringify(written(letter));
+  letter.saved = JSON.stringify(words(letter));
   return draft;
 }
 
-/** Keeps what changed. */
+/** Keeps what changed. Gives whether all of it is kept that is to be. */
 export function save(letter: Letter) {
-  if (JSON.stringify(written(letter)) === letter.saved) return;
+  if (letter.gone || JSON.stringify(words(letter)) === letter.saved) return true;
   try {
     store(letter);
+    return true;
   } catch (error) {
     complain((error as Error).message);
+    return false;
   }
 }
 
 /** Reads all of a letter, so an effect that calls it runs again at every change. */
-save.watch = (letter: Letter) => void written(letter);
+save.watch = (letter: Letter) => void words(letter);
 
-const drop = (gone: Letter) =>
+/** Letters that files are still on their way into. Put away meanwhile and taken out again, each is still the same one. */
+const filling = new Set<Letter>();
+
+/** Puts files in a letter as soon as all are copied. It waits for them, or gets them where it is kept. */
+export async function fill(letter: Letter, copies: Promise<DraftFile | undefined>[]) {
+  const { files, coming, kept } = letter;
+  glide();
+  coming.update((n) => n + copies.length);
+  filling.add(letter);
+  const there = await Promise.all(copies);
+  glide();
   batch(() => {
-    for (const open of [replies, letters]) open.set(open().filter((letter) => letter !== gone));
+    files.set([...files(), ...there.filter((copy) => copy !== undefined)]);
+    coming.update((n) => n - copies.length);
   });
+  if (!coming()) filling.delete(letter);
+  if (!thrown.has(kept()?.id ?? "")) save(letter);
+}
 
-/** Puts it away; what was written stays in Drafts. */
+/** Goes on with what is kept of a letter. */
+function again(draft: Draft, threadId: string | null = null, planned: number | null = null) {
+  const same = [...filling].find((one) => one.kept()?.id === draft.id);
+  same?.place.set(threadId ? "beside" : "desk");
+  return same ?? letter(draft, threadId, planned);
+}
+
+/** When a letter is still to leave that was taken out again to be written on. */
+export const plan = ({ planned }: Letter) => (planned && planned > Date.now() ? planned : undefined);
+
+/** Has it leave then, if it has all it takes. Gives whether it does. */
+const replan = (letter: Letter) =>
+  plan(letter) !== undefined && ready(letter) && attempt(() => engine.send(letter.kept()!, plan(letter)!));
+
+/** Lets go of a letter: whatever is still seen of it can no longer be written on. */
+function drop(gone: Letter) {
+  Keyboard.dismiss();
+  begun.set(begun().filter((letter) => letter !== gone));
+}
+
+/** Whether nothing was said yet in an answer. What it is about, and to whom, was there before. */
+const unsaid = (letter: Letter) =>
+  letter.kind === "reply" && !letter.body().trim() && !letter.files().length && !letter.coming();
+
+/** Puts it away; what was written stays in Drafts. Gives whether it is: one that cannot be kept stays where it lies. */
 export function close(letter: Letter) {
+  if (unsaid(letter)) return leaveUnsaid(letter);
   settle(letter);
-  save(letter);
-  drop(letter);
-  load();
+  if (!save(letter)) return false;
+  const leaves = replan(letter);
+  const kept = letter.kept()?.id;
+  const draft = () => drafts().find(({ id }) => id === kept);
+  // An answer is still seen under the letter it is for, and one from Drafts goes back there.
+  const away = kept && (letter.place() !== "beside" || letter.kind !== "reply") && page() !== "drafts";
+  batch(() => {
+    drop(letter);
+    load();
+    if (away && letter.place() === "desk" && draft()) fly({ id: kept, draft: draft(), letter, to: "drafts" });
+  });
+  const goOn = { label: t("draft.goOn"), run: () => draft() && openDraft(draft()!) };
+  if (away) onceThere(() => (leaves && draft() ? toast(scheduled(draft()!)) : toast(t("said.kept"), goOn)));
+  return true;
+}
+
+/** Nothing is kept of an answer that says nothing. */
+function leaveUnsaid(letter: Letter) {
+  const kept = letter.kept();
+  letter.gone = true;
+  batch(() => {
+    drop(letter);
+    if (kept) attempt(() => engine.discard(kept));
+  });
+  return true;
+}
+
+/** Puts away what lies on the desk by itself, for something else to be written. Gives whether there is room now. */
+const makeRoom = () => !onDesk() || close(onDesk()!);
+
+/** Lays a letter on the desk to write it, in the place of the one that may lie there. */
+function lay(letter: Letter) {
+  batch(() => {
+    if (!makeRoom()) return;
+    if (page() === "activity") go("inbox");
+    begun.set([...begun(), letter]);
+  });
+  showMain();
+}
+
+/** Lets a letter go from where it lies: by itself on the desk, or beside the one that is open. Gives its way back. */
+function off(what: Leaving) {
+  const { id, to, letter, draft } = what;
+  const place = letter?.place() ?? lies(draft!);
+  const { threadId } = (letter ?? draft)!;
+  if (place === "desk") fly(what);
+  else if (place === "beside" && conversation()?.thread.id === threadId) fly({ ...what, sheet: takeSheet(threadId!) });
+  // Beside a letter it comes out from under that again.
+  return () => place === "desk" && flyBack([id], to);
+}
+
+/** Remembers what lies among the drafts before one is thrown away, for the next one to be open afterwards. */
+function nextDraft() {
+  const goOn = goingOn();
+  return (draft: Pick<Draft, "id" | "threadId">) => amongDrafts() && goOn(new Set([draft.id, draft.threadId ?? ""]));
 }
 
 const forGood = (draft: Seen) => thrown.delete(draft.id) && attempt(() => engine.discard(draft));
 
-/** Throws a draft away: out of sight now, for good once nobody took it back. */
-function throwAway(draft: Seen, takeBack: () => void) {
-  const lasts = 6000;
+/** Throws a draft away, as it is written or as it is stored: off the desk now, for good once nobody took it back. */
+function throwAway(draft: Seen, how: { letter: Letter } | { draft: Draft }, takeBack: () => void) {
+  const lasts = 10_000;
   const gone = setTimeout(() => forGood(draft), lasts);
   thrown.set(draft.id, draft);
-  glide();
-  load();
+  glide(0);
+  const goOn = nextDraft();
+  const back = batch(() => {
+    const back = off({ id: draft.id, to: "gone", ...how });
+    if ("letter" in how) drop(how.letter);
+    load();
+    goOn({ id: draft.id, threadId: ("letter" in how ? how.letter : how.draft).threadId });
+    return back;
+  });
   offer(
     t("said.discarded"),
     () => {
       clearTimeout(gone);
       thrown.delete(draft.id);
-      batch(takeBack);
+      glide(0);
+      batch(() => {
+        leaving.set([]);
+        back();
+        takeBack();
+      });
     },
-    lasts,
+    { lasts },
   );
 }
 
 export function discard(letter: Letter) {
   save(letter);
   const draft = letter.kept();
-  const place = letters().includes(letter) ? letters : replies;
-  drop(letter);
-  if (!draft) return;
-  throwAway(draft, () => {
-    place.set([...place(), letter]);
+  letter.gone = true;
+  if (!draft) return drop(letter);
+  throwAway(draft, { letter }, () => {
+    letter.gone = false;
+    if (letter.place() === "desk") lay(letter);
+    else if (letter.place() === "window") begun.set([...begun(), letter]);
+    else if (makeRoom()) {
+      select(letter.threadId);
+      add(letter);
+    }
     load();
-    if (letter.threadId) select(letter.threadId);
   });
 }
 
 export const discardDraft = (draft: Draft) =>
   attempt(() => {
     const planned = draft.state === "queued" ? engine.unsend(draft) : null;
-    throwAway(planned ?? draft, () => {
+    throwAway(planned ?? draft, { draft }, () => {
       if (planned) engine.send(planned, draft.sendAt);
       load();
-      select(conversation()?.thread.id ?? draft.id);
+      const at = lies(draft) === "beside" ? draft.threadId : draft.id;
+      if (inList(at)) select(at);
     });
   });
 
-/** Whether it says something to someone. */
-export const ready = (letter: Letter) =>
-  fields.some((field) => letter[field]().length > 0 || letter.typed[field]().trim() !== "") &&
-  (letter.kind === "forward" || letter.files().length > 0 || letter.body().trim() !== "");
+/** What is typed for a person and is none. */
+export const stray = (letter: Letter) =>
+  fields.map((field) => letter.typed[field]().trim()).find((text) => text && !person(text));
 
-/** When a letter leaves, and whether that settles the conversation it is in. */
-type Sending = { at?: number; done?: boolean };
+/** What it still takes before a letter goes, first things first. */
+function lacking(letter: Letter): Lack[] {
+  const all: Record<Lack, boolean> = {
+    people: !fields.some((field) => letter[field]().length || letter.typed[field]().trim()),
+    address: stray(letter) !== undefined,
+    words: letter.kind !== "forward" && !letter.files().length && !letter.coming() && !letter.body().trim(),
+    coming: letter.coming() > 0,
+    subject: letter.kind === "new" && !letter.subject().trim(),
+    file: !letter.files().length && !letter.coming() && /附件|\battach(ed|ment)/i.test(letter.body()),
+  };
+  return (Object.keys(all) as Lack[]).filter((one) => all[one]);
+}
 
-export function send(letter: Letter, how?: Sending) {
-  if (!ready(letter)) return;
-  const stray = settle(letter);
-  if (stray) return complain(t("recipient.unknown", { text: stray }));
+/** Whether a letter that lacks this can go all the same, once the user was asked about it. */
+export const optional = (lack: Lack | null) => lack === "subject" || lack === "file";
+
+/** Whether a letter has all that it goes nowhere without. */
+export const ready = (letter: Letter) => !lacking(letter).some((one) => !optional(one));
+
+/** Whether a letter may go as it is. What it lacks is asked for, and what it can do without only once. */
+export function complete(letter: Letter) {
+  const lacks = lacking(letter);
+  const next = lacks.find((one) => !optional(one)) ?? lacks[lacks.indexOf(letter.lacks()!) + 1];
+  if (next && next !== letter.lacks()) glide();
+  letter.lacked.set(next ?? null);
+  return !next;
+}
+
+/** When a letter leaves, and when it was to; whether that settles the conversation it is in; how it lies there to be written. */
+type Sending = { at?: number; was?: number | null; done?: boolean; letter?: Letter };
+
+export function send(letter: Letter, { at = Date.now(), done }: Sending = {}) {
+  settle(letter);
   try {
     const draft = store(letter);
-    drop(letter);
-    post(draft, how);
+    batch(() => {
+      drop(letter);
+      post(draft, { at, done, letter });
+    });
   } catch (error) {
     complain((error as Error).message);
   }
 }
 
-/** Sends a stored draft as it was shown, with a moment to take it back. */
-export function post(draft: Draft, { at, done }: Sending = {}) {
+/** Letters the user sent just now and wants to hear of, and whom they go to. */
+const going = new Map<string, string>();
+
+/** The letter in the open conversation that something answers. */
+export const answered = ({ messageId }: { messageId: string | null }) =>
+  conversation()?.messages.find(({ id }) => id === messageId);
+
+/** Those of these people who are not on a letter that is answered: their names alone could pass for somebody else's. */
+export function newcomers(them: Person[], letter?: Message) {
+  const known = letter ? [letter.from, ...letter.to, ...letter.cc].map(({ address }) => address) : [];
+  return them.filter(({ address }) => !known.includes(address));
+}
+
+/** Whom a letter goes to, in a sentence about it. */
+export const goesTo = (draft: Draft) => people([...draft.to, ...draft.cc, ...draft.bcc].map(nameOf));
+
+/** How a letter stands that is not there yet, over its words. */
+export function standing(draft: Draft): { icon: IconName; text: string; bad?: boolean } {
+  const { state, kind, agent, error, sendAt, updatedAt } = draft;
+  const by = { agent: assistant(agent) };
+  if (state === "waiting") return { icon: "bot", text: t(`draft.by.${kind}`, by) };
+  if (state === "declined") return { icon: "refresh-cw", text: t("draft.declined", by) };
+  if (stuck(draft)) return { icon: "circle-alert", text: t(`draft.${state as "failed" | "unsure"}`), bad: true };
+  if (state === "editing") return { icon: "file-pen", text: `${t("draft")}　${moment(updatedAt)}` };
+  if (sending(draft)) return { icon: "send", text: t("draft.sending") };
+  return { icon: "clock", text: error ? t("draft.offline") : t("draft.queued", { time: moment(sendAt!, true) }) };
+}
+
+/** Why a letter did not get through, in plain words, and what to know before it is sent again. */
+export function why({ state, error }: Draft) {
+  const reason = error && (plain(error) ? explain(error) : t("draft.refused"));
+  return [reason, state === "unsure" && t("draft.unsure.note")].filter(Boolean) as string[];
+}
+
+/** Whether something can be said of it that is not only what the server said. */
+export const plain = ({ kind }: Problem) => kind !== "refused" && kind !== "other";
+
+/** That a letter was not sent, or that nobody knows whether it was. */
+export const failure = (draft: Draft) =>
+  spaced(t(draft.state === "unsure" ? "said.unsure" : "said.notSent", { name: goesTo(draft) }));
+
+/** How many blue sheets were used up beside each letter. */
+const used = new Map<string, number>();
+/** The blue sheet that lies beside a letter. What is sent takes it along, and from then on there is another. */
+export const sheetOf = (threadId: string) => `${threadId} sheet ${used.get(threadId) ?? 0}`;
+function takeSheet(threadId: string) {
+  const sheet = sheetOf(threadId);
+  used.set(threadId, (used.get(threadId) ?? 0) + 1);
+  return sheet;
+}
+
+/** Where a stored draft lies to be read: an answer beside what it answers, the others by themselves. */
+const lies = (draft: Draft): Place => (draft.kind === "reply" && draft.threadId ? "beside" : "desk");
+
+/** That a letter leaves later, and when. */
+const scheduled = (draft: Draft) =>
+  spaced(t("said.scheduled", { name: goesTo(draft), time: moment(draft.sendAt!, true) }));
+
+/** Sends a stored draft as it was shown, at the time it was written for if there is one, with a moment to take it back. */
+export function post(draft: Draft, { at, was, done, letter }: Sending = {}) {
   let sent: Draft;
   try {
     sent = engine.send(draft, at ?? null).draft;
   } catch (error) {
     load();
     const same = drafts().some(({ version }) => version === draft.version);
-    return complain(same ? (error as Error).message : t("said.changed"));
+    return complain(same ? (error as Error).message : t("said.changed.unsent"));
   }
-  const filed = done ? put({ to: "done" }) : null;
-  glide();
-  batch(() => {
+  const planned = !due(sent);
+  const through = goingThrough();
+  const open = conversation();
+  const to = planned ? "drafts" : "away";
+  let filed: string | null = null;
+  const home = batch(() => {
+    // It leaves as it lies there, and the letter it answers goes its own way, unless there is another one now.
+    const home = off({ id: sent.id, to, draft, letter, paid: true });
+    if (done && open && !catchUp()) filed = put({ to: "done" }, [open.thread]);
+    else glide(0);
     load();
-    sought.set(sent.id);
+    if (selected() === sent.id) select(null);
+    else pulled.set(false);
+    if (through) goThrough();
+    return home;
   });
   const back = () =>
     attempt(() => {
+      going.delete(sent.id);
       const taken = engine.unsend(sent);
       if (filed) engine.undo(filed);
-      glide();
-      load();
-      write(taken);
+      glide(0);
+      batch(() => {
+        if (filed && draft.threadId) flyBack([draft.threadId], "done");
+        home();
+        leaving.set([]);
+        if (was) engine.send(taken, was);
+        load();
+        if (was) show(draft);
+        else write(taken);
+      });
     });
-  if (at) offer(t("said.scheduled", { time: moment(at, true) }), back);
-  else if (settings().undoSendSeconds) {
-    offer(t(cutOff() ? "draft.offline" : "said.sending"), back, settings().undoSendSeconds * 1000 - 300);
-  }
+  if (planned) return offer(scheduled(sent), back);
+  const name = goesTo(sent);
+  going.set(sent.id, name);
+  const error = accountOf(sent.accountId)?.error;
+  if (cutOff() || (error && offline(error))) return offer(spaced(t("said.held", { name })), back);
+  const lasts = settings().undoSendSeconds * 1000 - 300;
+  if (lasts < 0) return;
+  const until = Date.now() + lasts;
+  const left = () => Math.max(1, Math.ceil((until - Date.now()) / 1000));
+  offer(() => spaced(t("said.sending", { name, seconds: left() })), back, { lasts });
 }
 
-/** Moves the reply out of the conversation into a window. */
-export function popOut(letter: Letter) {
-  batch(() => {
-    drop(letter);
-    letters.set([...letters(), letter]);
-  });
-}
-
-/** Whether a draft did not get through and waits for the user. */
-export const stuck = (draft: Draft) => draft.state === "failed" || draft.state === "unsure";
+/** Moves a letter from the desk into a window. */
+export const popOut = (letter: Letter) => letter.place.set("window");
 
 const due = (draft: Draft) => draft.state === "queued" && draft.sendAt! - Date.now() < 60_000;
 
 /** Whether it would leave if there were a connection: to the mail server, or first to the one that sends it. */
-export const held = (draft: Draft) =>
+const held = (draft: Draft) =>
   draft.state === "queued" && (draft.error !== null || (due(draft) && cutOff() && following()!.waiting > 0));
 
 /** Whether it is on its way, or about to be. */
@@ -314,16 +612,16 @@ export const sentOff = (draft: Draft) => draft.state === "queued" || draft.state
 
 /** Keeps what is being written, and does what only waited to be taken back. */
 export function tidy() {
-  for (const letter of [...replies(), ...letters()]) {
+  for (const letter of begun()) {
     settle(letter);
-    save(letter);
+    if (save(letter)) replan(letter);
   }
   for (const draft of thrown.values()) forGood(draft);
   load();
 }
 
 /** Lets go of what is being written, once the mailbox it is in is closed. */
-export const forget = () => batch(() => [replies, letters].forEach((open) => open.set([])));
+export const forget = () => begun.set([]);
 
 /** Before the app quits. */
 export async function leave() {
@@ -334,51 +632,216 @@ export async function leave() {
 }
 
 /** Sends what was to leave later. */
-export const sendNow = (draft: Draft) => attempt(() => post(engine.unsend(draft)));
+export const sendNow = (draft: Draft) => attempt(() => post(engine.unsend(draft), { was: draft.sendAt }));
 
-/** Opens the writer on a draft: under its conversation, or in a window. */
-function write(draft: Draft) {
-  if (letters().some((open) => open.kept()?.id === draft.id)) return;
-  if (draft.kind === "reply" && draft.threadId) {
-    select(draft.threadId);
-    if (!replies().some((open) => open.kept()?.id === draft.id)) {
-      replies.set([...replies(), letter(draft, draft.threadId)]);
-    }
-  } else letters.set([...letters(), letter(draft)]);
+/** Goes back to a letter that is being written, wherever that is. */
+const goBack = (letter: Letter) => (letter.place() === "window" ? Window.get(letter.id)?.focus() : letter.editor.focus());
+
+/** Goes on with a draft where it lies already, and else beside its conversation or on the desk. */
+function write(draft: Draft, planned?: number | null) {
+  const open = begun().find((letter) => letter.kept()?.id === draft.id);
+  const at = open?.place() ?? lies(draft);
+  if (at === "window") return goBack(open!);
+  if (at === "beside") {
+    if (!makeRoom()) return;
+    select(open?.threadId ?? draft.threadId);
+    if (!open) add(again(draft, draft.threadId, planned));
+  } else if (!open) lay(again(draft, null, planned));
 }
 
-/** Opens a draft where it is written. One that was sent off is only shown, with what can be done about it. */
-export const openDraft = (draft: Draft) => (sentOff(draft) ? select(draft.id) : write(draft));
+/** Opens a draft where it is written. What waits for the user's word or was sent off lies there to be read. */
+export const openDraft = (draft: Draft) => (draft.state === "editing" ? write(draft) : show(draft));
+
+/** Lays a letter that is written there to be read: beside the one it answers, or by itself. */
+export function show(draft: Draft) {
+  if (lies(draft) === "beside") select(draft.threadId, { out: true });
+  else select(draft.id);
+}
+
+/** Goes through the letters that wait for the user's word, as they lie in the list: an answer beside its letter. */
+export function goThrough() {
+  const order = new Map(rows().map(({ id }, at) => [id, at]));
+  const place = ({ threadId }: Draft) => order.get(threadId ?? "") ?? Infinity;
+  const [next] = [...waiting()].sort((a, b) => place(a) - place(b));
+  if (!next) return;
+  const id = lies(next) === "beside" ? next.threadId! : next.id;
+  select(id, { out: true, through: true });
+}
+
+/** What is written to a letter and not there yet: first what leaves or did not get through, then what an agent wrote. */
+export function written(threadId: string) {
+  const mine = drafts().filter((draft) => draft.threadId === threadId && draft.kind === "reply");
+  const by = (are: (draft: Draft) => unknown) => mine.filter(are);
+  return [
+    ...by(sentOff),
+    ...by(({ state }) => state === "waiting"),
+    ...by(({ state }) => state === "declined"),
+  ];
+}
+
+/** Does without what an agent wrote. */
+export function decline(draft: Draft) {
+  const through = goingThrough();
+  const open = selected();
+  const goOn = nextDraft();
+  let was: Draft | undefined;
+  const back = batch(() => {
+    if (!attempt(() => (was = engine.decline(draft, "")))) return;
+    const back = off({ id: draft.id, to: "gone", draft });
+    pulled.set(false);
+    if (open === draft.id) select(null);
+    if (through) goThrough();
+    else goOn(draft);
+    // Another one takes its place as it is.
+    if (selected() === open) glide(0);
+    return back;
+  });
+  if (!back) return;
+  offer(t("said.declined"), () =>
+    batch(() => {
+      if (!attempt(() => (was = engine.reconsider(was!)))) return;
+      leaving.set([]);
+      back();
+      show(was!);
+    }),
+  );
+}
+
+/** Has the agent that wrote it write it again. It hears what to change, or at least that this is not it yet. */
+export function rewrite(draft: Draft, words: string) {
+  const done = attempt(() => engine.decline(draft, words.trim() || t("draft.again.words")));
+  if (done) toast(t("said.rewrite", { agent: assistant(draft.agent) }));
+  return done;
+}
+
+/** Takes that back: what is there will do. */
+export const settleFor = (draft: Draft) => attempt(() => engine.reconsider(draft));
 
 /** Takes a draft into the user's hands, wherever it stood. */
-export const edit = (draft: Draft) => attempt(() => write(draft.state === "queued" ? engine.unsend(draft) : draft));
+export const edit = (draft: Draft) =>
+  attempt(() => (draft.state === "queued" ? write(engine.unsend(draft), due(draft) ? null : draft.sendAt) : write(draft)));
 
-const last = () => conversation()?.messages.findLast((message) => !message.outgoing) ?? conversation()?.messages.at(-1);
-
-export function answer(all: boolean, to: Message | undefined = last()) {
-  const open = conversation();
-  if (!to || !open) return;
-  if (reply()) return reply()!.editor.focus();
-  const kept = open.drafts.find((d) => d.kind === "reply" && d.state === "editing" && !thrown.has(d.id));
-  replies.set([...replies(), letter(kept ?? engine.reply(to.id, all), open.thread.id)]);
+/** Lays a letter beside the one it goes with, in the place of another that may lie there. */
+function add(made: Letter) {
+  const there = beside(made.threadId!);
+  batch(() => {
+    if (makeRoom() && (!there || close(there))) begun.set([...begun(), made]);
+  });
+  return made;
 }
 
-export async function forward(message: Message | undefined = conversation()?.messages.at(-1)) {
-  if (!message) return;
+/** Writes a letter beside the open one. */
+const begin = (threadId: string, from: Write) => add(letter(from, threadId));
+
+/**
+ * The one answer that the strip under a letter tells of while the letter is only read. The user's own comes before what
+ * an agent wrote, but not before what did not get through.
+ */
+export function foremost(threadId: string) {
+  const [first] = written(threadId);
+  return first && sentOff(first) ? first : (unsent(threadId) ?? first);
+}
+
+/**
+ * Whether somebody is there to read what is written back to a letter. Nobody is at most machines: what goes to everyone or
+ * brings a code asks for no answer, and other senders often say by their address that they take none.
+ */
+export const answerable = ({ thread, main }: Open) => {
+  if (main.outgoing || thread.place === "spam") return false;
+  const { address } = main.replyTo[0] ?? main.from;
+  return thread.kind === "person" || (thread.kind === "notice" && !/not?[-_.]?reply/i.test(address));
+};
+
+/** The answer to a conversation that the user began and left at that. */
+export const unsent = (threadId: string) =>
+  drafts().find((draft) => draft.threadId === threadId && draft.kind === "reply" && draft.state === "editing");
+
+/**
+ * Writes back to the open letter, or to another `message` of the conversation. An answer that was begun goes on, and one
+ * that an agent wrote is looked at first.
+ */
+export function answer(all: boolean, message?: Message) {
+  const open = conversation();
+  if (!open || strange(open.thread)) return;
+  const { thread, messages, main } = open;
+  const its = ({ kind, messageId }: Pick<Write, "kind" | "messageId">) =>
+    kind === "reply" && (!message || messageId === message.id);
+  const there = begun().find((letter) => letter.threadId === thread.id && its(letter));
+  const kept = drafts().find((draft) => draft.threadId === thread.id && draft.state === "editing" && its(draft));
+  if (!there && !kept && !all && !message && !pulled() && written(thread.id)[0]?.state === "waiting") return takeOut();
+  if (there && !makeRoom()) return;
+  const newest = main.outgoing ? messages.findLast((one) => !one.outgoing) : undefined;
+  const to = message ?? newest ?? main;
+  const letter = there ?? (kept ? add(again(kept, thread.id)) : begin(thread.id, engine.reply(to.id, all)));
+  attend();
+  if (all) toAll(letter);
+  if (there) goBack(there);
+}
+
+/** Puts the user's own answer to the open letter away; it stays with that. Gives whether there is room for something else. */
+const aside = () => {
+  const letter = conversation() && beside(conversation()!.thread.id);
+  return !letter || close(letter);
+};
+
+/** Takes out what is written to the open letter already, for it to be read. */
+export const takeOut = () =>
+  batch(() => {
+    if (!conversation() || !aside()) return;
+    attend();
+    pulled.set(true);
+  });
+
+/** Lets the user write an answer of their own beside the one that an agent wrote. */
+export const writeOwn = () =>
+  batch(() => {
+    takeOut();
+    answer(false);
+  });
+
+/** Throws away the letter that is lit in Drafts, as the button on it does. Gives whether that is what is in hand. */
+export function throwLit() {
+  if (!amongDrafts()) return false;
+  const id = conversation()?.thread.id;
+  const draft = id ? (pulled() ? written(id)[0] : foremost(id)) : drafts().find((one) => one.id === selected());
+  if (draft) draft.state === "waiting" ? decline(draft) : discardDraft(draft);
+  return true;
+}
+
+/** Folds the blue sheet under the open letter again. What the user wrote on it stays there. */
+export const foldUp = () => batch(() => void (aside() && pulled.set(false)));
+
+/** Has an answer go to everybody who got the letter. */
+function toAll(letter: Letter) {
+  const all = engine.reply(letter.messageId!, true);
+  const on = new Set(fields.flatMap((field) => letter[field]().map(({ address }) => address)));
+  for (const field of ["to", "cc"] as const)
+    for (const who of all[field]) if (!on.has(who.address)) enter(letter, field, who);
+}
+
+export async function forward(which?: Message) {
+  const open = conversation();
+  const message = which ?? open?.main;
+  if (!message || !open) return;
+  const there = () => onDesk() ?? beside(open.thread.id);
+  const before = there();
   try {
-    if (message.held !== "whole") await meanwhile(coming(message), engine.download(message.id));
-    letters.set([...letters(), letter(engine.forward(message.id))]);
+    if (message.held !== "whole") await meanwhile(coming(message), engine.download([message.id]));
+    // What the user began meanwhile is not put away for it.
+    if (there() === before) begin(open.thread.id, engine.forward(message.id));
   } catch (error) {
     complain((error as Error).message);
   }
 }
 
-export function compose(start: Partial<Write> = {}) {
+/** A new letter. One that what is open asks for is written beside it. */
+export function compose(start: Partial<Write> = {}, threadId: string | null = null) {
   const by = accounts().find(({ id }) => id === account()) ?? accounts()[0];
   if (!by) return;
-  const blank = { to: [], cc: [], bcc: [], subject: "", body: "", files: [] };
-  const from = { accountId: by.id, from: by.email };
-  letters.set([...letters(), letter({ ...from, kind: "new", messageId: null, ...blank, ...start })]);
+  const blank = { messageId: null, to: [], cc: [], bcc: [], subject: "", body: "", files: [] };
+  const from: Write = { accountId: by.id, from: by.email, kind: "new", ...blank, ...start };
+  if (threadId) begin(threadId, from);
+  else lay(letter(from));
 }
 
 /** Starts the letter a `mailto:` link asks for. */
@@ -390,29 +853,42 @@ export function composeTo(link: string, start: Partial<Write> = {}) {
       .filter(([name]) => name.toLowerCase() === field)
       .map(([, value]) => value)
       .join(",");
-  const people = (field: string) =>
-    asked(field)
-      .split(",")
-      .map((address) => ({ name: "", address: address.trim() }))
-      .filter((person) => person.address);
+  const people = (field: string) => asked(field).split(/[,;]/).flatMap((one) => person(one) ?? []);
   // Plain text, line by line, as Markdown.
   const body = asked("body")
     .replace(/[\\`*_~[<]/g, "\\$&")
     .replace(/\r?\n/g, "  \n");
-  compose({
+  const asks = {
     ...start,
     to: people("to"),
     cc: people("cc"),
     subject: asked("subject") || start.subject || "",
     body: body || start.body || "",
-  });
+  };
+  compose(asks, conversation()?.thread.id);
 }
 
+/** Shows a letter where the user finds it from now on. */
+const showSent = (threadId: string | null) => {
+  go("sent");
+  if (threadId) select(threadId);
+};
+
 onHappened((event) => {
-  // The letter stays in view as what it has become.
-  if (event.type === "sent" && selected() === event.draftId) select(event.threadId);
+  if (event.type === "sent") {
+    const name = going.get(event.draftId);
+    // The letter stays in view as what it has become. Nobody turned to it, and something else may be written by now.
+    if (selected() === event.draftId) select(event.threadId, { seen: Infinity });
+    if (!going.delete(event.draftId) || !name) return;
+    const look = { label: t("look"), run: () => showSent(event.threadId) };
+    const said = spaced(t(mailbox() === "sample" ? "said.sent.sample" : "said.sent", { name }));
+    onceThere(() => toast(said, look, 5000));
+  }
   if (event.type === "notSent") {
     load();
-    complain(explain(event.error));
+    going.delete(event.draftId);
+    const draft = drafts().find(({ id }) => id === event.draftId);
+    if (!draft) return;
+    complain(failure(draft), { label: t("look"), run: () => openDraft(draft) });
   }
 });

@@ -49,21 +49,6 @@
     },
     "windows": true
   },
-  "window": {
-    "title": "Lihua",
-    "defaultSize": {
-      "width": 1240,
-      "height": 800
-    },
-    "minSize": {
-      "width": 860,
-      "height": 560
-    },
-    "titleBar": {
-      "style": "hidden",
-      "height": 52
-    }
-  },
   "watch": {
     "ignore": [
       "crates",
@@ -73,7 +58,7 @@
   },
   "tailwind": {
     "fontFamily": {
-      "letter": "'.New York', 'Songti SC', serif"
+      "letter": "ui-serif, 'Songti SC', 'Noto Serif', 'Liberation Serif', 'Noto Serif CJK SC', 'Noto Serif SC', serif"
     }
   }
 }

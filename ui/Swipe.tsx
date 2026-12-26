@@ -11,7 +11,7 @@ const tones = {
 };
 
 /** What happens to a row that is pushed to one side. */
-export type Side = {
+type Side = {
   icon: IconName;
   tone: keyof typeof tones;
   run: () => void;
@@ -92,7 +92,7 @@ export function Swipe(props: { id: string; sides: Sides; children?: JSX.Element 
           const tone = () => tones[side().tone];
           return (
             <View
-              class={`absolute inset-0 justify-center rounded-[10px] px-[27px] ${push().to === "left" ? "items-end" : "items-start"} ${push().armed ? tone().armed : tone().bare} ${push().gone ? "opacity-0 transition-opacity delay-80 duration-100" : "transition-colors duration-120"}`}
+              class={`absolute inset-0 justify-center rounded-[14px] px-[27px] ${push().to === "left" ? "items-end" : "items-start"} ${push().armed ? tone().armed : tone().bare} ${push().gone ? "opacity-0 transition-opacity delay-80 duration-100" : "transition-colors duration-120"}`}
             >
               <View class={`transition-transform duration-120 ${push().armed ? "scale-110" : "scale-90"}`}>
                 <Icon name={side().icon} class={`size-[18px] ${push().armed ? "tint-background" : tone().icon}`} />
@@ -102,7 +102,7 @@ export function Swipe(props: { id: string; sides: Sides; children?: JSX.Element 
         }}
       </If>
       <View
-        class={mine() ? "pointer-events-none rounded-[10px] bg-list" : ""}
+        class={mine() ? "pointer-events-none" : ""}
         style={{ translate: mine() ? [offset, 0] : undefined }}
       >
         {props.children}

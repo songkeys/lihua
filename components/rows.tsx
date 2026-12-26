@@ -1,56 +1,95 @@
-import { type PressEvent, Text, View } from "nsh";
+import { computed, effect, fontScale, type JSX, linkedSignal, type PressEvent, Text, View, type ViewRef } from "nsh";
 import { Menu } from "nsh/desktop";
 import { t } from "nsh/i18n";
-import type { Draft, Thread } from "../src/native";
+import { copyCode } from "../src/files";
+import { askLater, stand } from "../src/later";
+import { foremost, goesTo, openDraft, sending, standing } from "../src/letters";
 import {
   account,
   accountOf,
   accounts,
   block,
-  counts,
+  codes,
   filed,
   finish,
-  FOLD,
   isOn,
-  machinesOpen,
+  outgoing,
+  page,
+  type Part,
   pickAlso,
   picks,
   pickTo,
+  query,
+  returning,
+  type Row,
   select,
-  selected,
   strange,
+  stuck,
   sweep,
-  toggleMachines,
   toInbox,
+  unfold,
   welcome,
 } from "../src/mail";
-import { copyCode } from "../src/files";
-import { askLater } from "../src/later";
-import { openDraft, sending, stuck } from "../src/letters";
 import { threadItems } from "../src/menus";
-import { explain, nameOf, senders, when } from "../src/text";
-import { Button, IconButton } from "../ui/Button";
+import { type Draft, engine, type Sweep, type Thread } from "../src/native";
+import { keyOf } from "../src/shortcuts";
+import { aloud, assistant, face, grouped, moment, others, senders, to, when } from "../src/text";
+import { IconButton } from "../ui/Button";
+import { focus } from "../ui/focus";
 import { Icon } from "../ui/Icon";
+import type { IconName } from "../ui/icons";
+import { oneLine } from "../ui/line";
 import { type Sides, Swipe } from "../ui/Swipe";
-import { Mark, Stamp } from "./Stamp";
+import { Tip } from "../ui/Tip";
+import { point, pointed } from "./pile";
+import { Sign } from "./Sign";
+import { Stamp } from "./Stamp";
 
-const surface = "rounded-[10px] hover:bg-hover active:bg-press";
+const row = `group flex-row items-center gap-3.5 rounded-[12px] pr-3 pl-2.5 transition-colors duration-120 active:bg-glass ${focus}`;
+/** The one that is open is the only one with a place of its own. */
+const lit = (on: boolean) => (on ? "bg-glass-press" : "hover:bg-glass-hover");
+/** Where the words of all rows begin, whatever stands before them. */
+const INSET = "pl-[52px]";
 
-export const Label = (props: { text: string }) => (
-  <Text class="px-3 pt-4 pb-1.5 text-xs font-medium text-faint">{props.text}</Text>
-);
-
-/** A thread's account, as faint as it can be and still be told. */
-function AccountDot(props: { id: string }) {
+/** What stands over a part of the inbox, or over the letters of a day. */
+export function Label(props: { text: string; sweeps?: Sweep; count?: number }) {
   return (
-    <If when={!account() && accounts().length > 1}>
-      <View
-        class={`size-1.5 shrink-0 rounded-full bg-account-${(accountOf(props.id)?.color ?? 0) + 1}`}
-        accessibilityLabel={accountOf(props.id)?.label}
-      />
-    </If>
+    <View class="min-h-9 flex-row items-end gap-1.5 pt-3 pr-1 pl-2.5">
+      <Text role="header" class="pb-1.5 text-[13px]/[18px] font-semibold text-muted-foreground">
+        {props.text}
+      </Text>
+      <If when={props.count}>
+        <Text class="flex-1 pb-1.5 text-[13px]/[18px] text-faint">{props.count}</Text>
+      </If>
+      <If when={props.sweeps}>
+        {(what) => (
+          <View
+            role="button"
+            accessibilityLabel={aloud(props.text, t("part.done", { count: props.count ?? 0 }))}
+            onPress={() => sweep(what())}
+            class={`mb-0.5 h-7 flex-row items-center gap-1 rounded-full px-2.5 transition-colors duration-120 hover:bg-glass-hover active:bg-glass ${focus}`}
+          >
+            <Icon name="check" class="size-3 tint-done" />
+            <Text class="text-[13px]/[18px] text-muted-foreground">{t("part.done", { count: props.count ?? 0 })}</Text>
+          </View>
+        )}
+      </If>
+    </View>
   );
 }
+
+/** Stands for the rest of a part. */
+export const More = (props: { part: Part; count: number }) => (
+  <View
+    role="button"
+    accessibilityLabel={aloud(t(`part.${props.part}`), t("part.more", { count: props.count }))}
+    onPress={() => unfold(props.part)}
+    class={`h-9 flex-row items-center gap-1 rounded-[12px] ${INSET} transition-colors duration-120 hover:bg-glass-hover active:bg-glass ${focus}`}
+  >
+    <Text class="text-[13px]/[18px] text-muted-foreground">{t("part.more", { count: props.count })}</Text>
+    <Icon name="chevron-down" class="size-3" />
+  </View>
+);
 
 /** Opens a thread, or picks it along with others the way lists on the desktop do. */
 function press(id: string, { modifiers }: PressEvent) {
@@ -67,246 +106,299 @@ const sides = (thread: Thread): Sides => {
   const them = () => among(thread);
   if (strange(thread))
     return {
-      right: { icon: "check", tone: "primary", run: () => welcome(them()) },
+      right: { icon: "user-round-check", tone: "primary", run: () => welcome(them()) },
       left: { icon: "ban", tone: "destructive", run: () => block(them()) },
     };
   if (filed(thread)) return { right: { icon: "inbox", tone: "primary", run: () => toInbox(them()) } };
   return {
     right: { icon: "check", tone: "done", run: () => finish(them()) },
-    left: { icon: "clock", tone: "plain", asks: true, run: () => askLater(them()) },
+    left: { icon: "alarm-clock", tone: "plain", asks: true, run: () => askLater(them(), thread.id) },
   };
 };
 
-/** What can be done to a row without opening it, over its corner while the pointer is there. */
-function Quick(props: { thread: Thread; later?: boolean }) {
+/** What can be done to a row without opening it, over its end while the pointer is there. */
+function Quick(props: { thread: Thread }) {
   const thread = () => props.thread;
   return (
-    <View class="absolute top-1.5 right-1.5 hidden flex-row gap-0.5 rounded-[9px] bg-popover-solid p-0.5 shadow-md ring-1 ring-border group-hover:flex">
+    <View class="absolute top-1/2 right-2 -mt-[17px] hidden flex-row gap-0.5 rounded-full bg-popover-solid p-0.5 shadow-md ring-1 ring-border group-hover:flex">
       <If
-        when={thread().place === "inbox" || thread().place === "later"}
-        else={<IconButton small icon="inbox" label={t("act.inbox")} onPress={() => toInbox([thread()])} />}
+        when={!strange(thread())}
+        else={
+          <>
+            <IconButton small icon="ban" label={t("screener.block")} shortcut={keyOf("block")} onPress={() => block([thread()])} />
+            <IconButton small icon="user-round-check" label={t("screener.welcome")} shortcut={keyOf("welcome")} onPress={() => welcome([thread()])} />
+          </>
+        }
       >
-        <If when={props.later}>
-          <IconButton small icon="clock" label={t("act.later")} shortcut="h" onPress={() => askLater([thread()])} />
+        <If
+          when={!filed(thread())}
+          else={<IconButton small icon="inbox" label={t("act.inbox")} onPress={() => toInbox([thread()])} />}
+        >
+          <IconButton
+            small
+            icon="alarm-clock"
+            label={t("act.later")}
+            shortcut={keyOf("later")}
+            onPress={() => askLater([thread()], thread().id)}
+          />
+          <IconButton small icon="check" label={t("act.done")} shortcut={keyOf("done")} onPress={() => finish([thread()])} />
         </If>
-        <IconButton small icon="check" label={t("act.done")} shortcut="e" onPress={() => finish([thread()])} />
       </If>
     </View>
   );
 }
 
+/** What lies under a letter for the user to go on with: an answer they began, or one that waits for their word. */
+const answer = ({ id }: Thread): "draft" | "answered.short" | null => {
+  const state = foremost(id)?.state;
+  return state === "editing" ? "draft" : state === "waiting" ? "answered.short" : null;
+};
+
+const nameIn = (thread: Thread) => {
+  if (thread.kind !== "person") return face(thread);
+  return outgoing() ? others(thread) : senders(thread);
+};
+
+/** A letter as it is read out: who and what about first, then what else one sees of it. */
+export const read = (thread: Thread, at = moment(thread.date)) =>
+  aloud(
+    thread.unread && !outgoing() && t("unread"),
+    nameIn(thread),
+    thread.subject,
+    at,
+    thread.count > 1 && t("activity.letter", { count: thread.count }),
+    answer(thread) && t(answer(thread)!),
+    thread.code && t("code.of", { code: grouped(thread.code) }),
+    thread.hasAttachments && t("search.files"),
+    thread.pinned && t("pinned"),
+    thread.muted && t("muted"),
+    accounts().length > 1 && !account() && accountOf(thread.accountId)?.label,
+    thread.note?.text,
+  );
+
+/** The same for one that goes out. */
+export const readDraft = (draft: Draft) =>
+  aloud(standing(draft).text, goesTo(draft) ? to(goesTo(draft)) : t("draft.nobody"), draft.subject);
+
+/** Something in a few words, on a scrap of paper of its own. */
+const Chip = (props: { icon: IconName; red?: boolean; children: string }) => (
+  <View
+    class={`h-[19px] shrink-0 flex-row items-center gap-1 rounded-[5px] px-1.5 ring-1 ${props.red ? "bg-destructive-soft ring-destructive/25" : "bg-blue ring-blue-line"}`}
+  >
+    <Icon name={props.icon} class={`size-3 ${props.red ? "tint-destructive" : "tint-blue-ink"}`} />
+    <Text class={`text-[11px]/[15px] font-medium ${props.red ? "text-destructive" : "text-blue-ink"}`}>{props.children}</Text>
+  </View>
+);
+
+/** A letter in two lines: who wrote, and what it is about. What machines send is set smaller, and says no more. */
 export function ThreadRow(props: { thread: Thread; at: string }) {
   const thread = () => props.thread;
-  const on = () => isOn(thread().id);
-  const other = () => thread().senders.findLast((name) => name) ?? thread().recipients[0] ?? thread().address;
-  const done = () => thread().place === "done";
+  const person = () => thread().kind === "person";
+  const fresh = () => thread().unread && !outgoing();
+  /** The code somebody is probably waiting for now is ready to be copied here. */
+  const code = () => (codes().some(({ id }) => id === thread().id) ? thread().code : null);
+  /** What is taken back is there at once, but its words only once the rows that were there have made room for them. */
+  const back = computed(() => returning()?.ids.includes(thread().id) ?? false);
+  const comes = linkedSignal(back);
+  effect(() => void (comes() && setTimeout(() => comes.set(false), 90)));
+  let place!: ViewRef;
+  effect(() => stand(thread().id, place));
+  const on = () => isOn({ type: "thread", id: thread().id, thread: thread(), at: props.at });
   return (
     <Swipe id={thread().id} sides={sides(thread())}>
       <View
+        ref={place}
         role="button"
-        accessibilityLabel={`${thread().unread ? `${t("unread")}, ` : ""}${senders(thread())}, ${thread().subject}`}
+        accessibilityLabel={read(thread(), props.at)}
         accessibilityState={{ selected: on() }}
         onPress={(e) => press(thread().id, e)}
+        onMouseMove={(e) => point(thread().id, e)}
+        onMouseLeave={() => pointed.set(null)}
         onContextMenu={() => void Menu.popup(threadItems(among(thread())))}
-        class={`group flex-row gap-3 px-3 py-2.5 ${surface} ${on() ? "bg-selected hover:bg-selected" : ""}`}
+        class={`${person() ? "min-h-[58px]" : "min-h-[50px]"} py-1.5 ${row} ${lit(on())}`}
       >
-        <If when={thread().unread && thread().kind === "person"}>
-          <View class="absolute top-[27px] left-[3px] size-1.5 rounded-full bg-primary" />
+        <Sign thread={thread()} />
+        {/* It hangs in the gap, so that all names begin at one edge. */}
+        <If when={fresh()}>
+          <View class="absolute top-1/2 left-[42px] -mt-[3px] size-1.5 rounded-full bg-primary" />
         </If>
-        <If
-          when={thread().kind === "person"}
-          else={
-            <View class="w-8 items-center pt-0.5">
-              <Mark name={other()} class="size-8" />
-            </View>
-          }
-        >
-          <Stamp name={other()} address={thread().address} cancelled={done()} class="mt-0.5" />
-        </If>
-        <View class="min-w-0 flex-1">
-          <View class="h-[18px] flex-row items-center gap-1.5">
+        <View class={`min-w-0 flex-1 ${comes() ? "opacity-0" : "transition-opacity duration-180"}`}>
+          <View class="flex-row items-center gap-1.5">
             <Text
-              class={`truncate shrink text-sm text-foreground ${thread().unread ? "font-semibold" : "font-medium"}`}
+              class={`shrink ${person() ? "text-base" : "text-sm"} text-foreground ${oneLine} ${fresh() ? "font-semibold" : ""}`}
             >
-              {senders(thread())}
+              {nameIn(thread())}
             </Text>
             <If when={thread().count > 1}>
-              <Text class="text-xs text-faint">{thread().count}</Text>
-            </If>
-            <If when={thread().pinned}>
-              <Icon name="pin" class="size-3 tint-faint" />
-            </If>
-            <If when={thread().muted}>
-              <Icon name="bell-off" class="size-3 tint-faint" />
+              <Text class="text-xs text-muted-foreground">{thread().count}</Text>
             </If>
             <If when={thread().hasAttachments}>
-              <Icon name="paperclip" class="size-3 tint-faint" />
+              <Icon name="paperclip" class="size-3" />
+            </If>
+            <If when={thread().pinned && !filed(thread())}>
+              <Icon name="pin" class="size-3" />
+            </If>
+            <If when={thread().muted}>
+              <Icon name="bell-off" class="size-3" />
             </If>
             <View class="flex-1" />
-            <View
-              class={`flex-row items-center gap-1.5 transition-opacity duration-120 ${strange(thread()) ? "" : "group-hover:opacity-0"}`}
-            >
-              <AccountDot id={thread().accountId} />
-              <Text class="text-xs text-faint">{props.at}</Text>
-            </View>
+            <If when={!code()}>
+              {/* Where it was found, if that is not the inbox. */}
+              <If when={query() !== null ? lies(thread()) : undefined}>{(icon) => <Icon name={icon()} class="size-3" />}</If>
+              <Text class="text-xs text-muted-foreground transition-opacity duration-120 group-hover:opacity-0">
+                {props.at}
+              </Text>
+            </If>
           </View>
-          <Text class={`truncate text-sm ${thread().unread ? "text-foreground" : "text-foreground/85"}`}>
-            {thread().subject}
-          </Text>
-          <Text class="truncate text-sm text-faint">{thread().snippet}</Text>
-          <If when={thread().note}>
-            <View class="mt-1 flex-row items-center gap-1.5">
-              <Icon name="bot" class="size-3 tint-agent" />
-              <Text class="truncate flex-1 text-xs text-muted-foreground">{thread().note!.text}</Text>
-            </View>
-          </If>
-          <If when={strange(thread())}>
-            <View class="mt-2 flex-row gap-1.5">
-              <Button small label={t("screener.welcome")} icon="check" onPress={() => welcome([thread()])} />
-              <Button small kind="quiet" label={t("screener.block")} onPress={() => block([thread()])} />
-            </View>
-          </If>
+          <About thread={thread()} fresh={fresh()} />
         </View>
-        <If when={!strange(thread()) && !picks().length}>
-          <Quick thread={thread()} later />
+        <If when={code()} else={<If when={!picks().length}>{() => <Quick thread={thread()} />}</If>}>
+          <Code thread={thread()} />
         </If>
       </View>
     </Swipe>
   );
 }
 
-/** Everything from machines under one line, so it takes one look and one press. */
-export function FoldRow(props: { threads: Thread[]; onPress?: () => void }) {
-  const names = () => [...new Set(props.threads.map((thread) => thread.senders[0] || thread.address))];
-  const on = () => selected() === FOLD;
-  return (
-    <Swipe id={FOLD} sides={{ right: { icon: "check", tone: "done", run: () => sweep("machines") } }}>
-      <View
-        role="button"
-        accessibilityLabel={t("machines", { count: counts().machines })}
-        accessibilityState={{ expanded: machinesOpen(), selected: on() }}
-        onPress={props.onPress ?? toggleMachines}
-        class={`group flex-row items-center gap-3 px-3 py-2 ${surface} ${on() ? "bg-selected hover:bg-selected" : ""}`}
-      >
-        <View class="w-8 flex-row justify-center">
-          <Mark name={names()[0]} class="size-[18px]" />
-          <If when={names().length > 1}>
-            <Mark name={names()[1]} class="-ml-1 size-[18px]" />
-          </If>
-        </View>
-        <View class="min-w-0 flex-1">
-          <Text class="text-sm font-medium text-foreground">{t("machines", { count: counts().machines })}</Text>
-          <Text class="truncate text-xs text-faint">{names().join(", ")}</Text>
-        </View>
-        <Button
-          small
-          kind="quiet"
-          label={t("machines.done")}
-          onPress={() => sweep("machines")}
-          class={on() ? "" : "hidden group-hover:flex"}
-        />
-        <Icon name={machinesOpen() ? "chevron-down" : "chevron-right"} class="size-3.5 tint-faint" />
-      </View>
-    </Swipe>
-  );
-}
+const icons = { done: "circle-check", later: "alarm-clock", spam: "octagon-alert", trash: "trash-2" } as const;
+const lies = ({ place }: Thread): IconName | undefined => icons[place as keyof typeof icons];
 
-export function MachineRow(props: { thread: Thread; at: string }) {
+/** What a letter is called, and then what somebody noted down about it, in the blue ink of this side, or how it begins. */
+function About(props: { thread: Thread; fresh: boolean }) {
   const thread = () => props.thread;
-  const on = () => isOn(thread().id);
+  const person = () => thread().kind === "person";
+  const found = () => (thread().found?.text.length ? thread().found!.text : null);
+  const note = () => (outgoing() || thread().found ? null : thread().note);
+  const chip = () => (outgoing() ? null : answer(thread()));
+  const small = () => (person() ? "text-sm" : "text-[13px]/[18px]");
   return (
-    <Swipe id={thread().id} sides={sides(thread())}>
-      <View
-        role="button"
-        accessibilityLabel={`${thread().unread ? `${t("unread")}, ` : ""}${thread().senders[0]}, ${thread().subject}`}
-        accessibilityState={{ selected: on() }}
-        onPress={(e) => press(thread().id, e)}
-        onContextMenu={() => void Menu.popup(threadItems(among(thread())))}
-        class={`group h-9 flex-row items-center gap-3 px-3 ${surface} ${on() ? "bg-selected hover:bg-selected" : ""}`}
-      >
-        <View class="w-8 items-center">
-          <Mark name={thread().senders[0] || thread().address} />
+    <>
+      {/* The words make room for the buttons, and are not seen to go on under them. */}
+      <View class="flex-row items-center gap-2.5 group-hover:pr-16">
+        {/* What does not find at least a few words' room beside the subject falls out of sight below it. */}
+        <View
+          class="-mr-2.5 min-w-0 flex-1 flex-row flex-wrap overflow-hidden"
+          style={{ height: (person() ? 20 : 18) * fontScale() }}
+        >
+          <Text
+            class={`max-w-full truncate pr-2.5 ${small()} ${props.fresh && person() ? "text-foreground" : "text-muted-foreground"}`}
+          >
+            <Marked of={thread().found?.subject.length ? thread().found!.subject : [thread().subject || t("draft.untitled")]} />
+          </Text>
+          {/* Once it finds room it is there, and does not come from down there across the subject. */}
+          <Each of={found() || !person() ? [] : [chip()]}>
+            {() => (
+              <Text
+                class={`min-w-[82px] flex-1 basis-[82px] truncate pr-2.5 text-sm ${note() ? "text-blue-ink" : "text-faint"}`}
+                tooltip={note() ? <Tip label={noted(thread())} /> : undefined}
+              >
+                {note()?.text ?? thread().snippet}
+              </Text>
+            )}
+          </Each>
         </View>
-        <Text
-          class={`truncate max-w-[140px] shrink-0 text-sm ${thread().unread ? "font-medium text-foreground" : "text-muted-foreground"}`}
-        >
-          {thread().senders[0] || thread().address}
-        </Text>
-        <Text class="truncate min-w-0 flex-1 text-sm text-faint">{thread().subject}</Text>
-        <If
-          when={thread().code}
-          else={
-            <>
-              <Text class="text-xs text-faint transition-opacity duration-120 group-hover:opacity-0">{props.at}</Text>
-              <If when={!picks().length}>
-                <Quick thread={thread()} />
-              </If>
-            </>
-          }
-        >
-          <Code code={thread().code!} />
+        <If when={chip()}>
+          {(chip) => (
+            <View class="group-hover:hidden">
+              <Chip icon={chip() === "draft" ? "file-pen" : "bot"}>{t(chip())}</Chip>
+            </View>
+          )}
         </If>
       </View>
-    </Swipe>
+      {/* Where in the letter it was found. */}
+      <If when={found()}>
+        {(found) => (
+          <Text class={`text-[13px]/[18px] text-faint ${oneLine}`}>
+            <Marked of={found()} />
+          </Text>
+        )}
+      </If>
+    </>
   );
 }
 
-/** A sign-in code, ready to copy. */
-export function Code(props: { code: string }) {
+/** Who noted something down about a letter, and when. */
+const noted = ({ note }: Thread) =>
+  note ? aloud(note.agent ? assistant(note.agent) : t("me"), moment(note.at, true)) : "";
+
+/** Words of which every second piece is what was looked for. */
+export function Marked(props: { of: string[] }): JSX.Element {
+  return (
+    <Each of={props.of}>
+      {(piece, at) => <Text class={at() % 2 ? "font-semibold text-primary" : ""}>{piece()}</Text>}
+    </Each>
+  );
+}
+
+/** A sign-in code, ready to copy: in the list, or as what a letter is there for. */
+export function Code(props: { thread: Thread; main?: boolean }) {
+  const code = () => grouped(props.thread.code!);
   return (
     <View
       role="button"
-      accessibilityLabel={t("code.copy", { code: props.code })}
-      onPress={() => copyCode(props.code)}
-      class="h-6 flex-row items-center gap-1.5 rounded-[7px] bg-primary-soft px-2 active:opacity-70"
+      accessibilityLabel={t("code.copy", { code: code(), name: face(props.thread) })}
+      onPress={() => copyCode(props.thread.code!)}
+      class={`shrink-0 flex-row items-center gap-2 rounded-full transition-[background-color,transform] duration-120 active:scale-[0.97] ${focus} ${props.main ? "h-10 self-start bg-primary px-5 hover:bg-primary/90 active:bg-primary/80" : "-mr-1.5 h-8 bg-glass pr-3 pl-3.5 ring-1 ring-border hover:bg-glass-press"}`}
     >
-      <Text class="text-sm font-semibold text-primary" style={{ fontVariant: ["tabular-nums"], letterSpacing: 0.6 }}>
-        {props.code}
+      <If when={props.main}>
+        <Icon name="copy" class="size-4 tint-primary-foreground" />
+      </If>
+      <Text
+        class={`text-base font-semibold ${props.main ? "text-primary-foreground" : "text-foreground"}`}
+        style={{ fontVariant: ["tabular-nums"], letterSpacing: 0.6 }}
+      >
+        {props.main ? t("code.take", { code: code() }) : code()}
       </Text>
-      <Icon name="copy" class="size-3 tint-primary" />
+      <If when={!props.main}>
+        <Icon name="copy" class="size-3.5" />
+      </If>
     </View>
   );
 }
 
-export function DraftRow(props: { draft: Draft }) {
-  const draft = () => props.draft;
-  const names = () => draft().to.map(nameOf).join(", ") || t("draft.nobody");
-  const on = () => selected() === draft().id;
+/** The words of a letter that goes out, in one line. */
+export const begins = (draft: Draft) => engine.opening(draft) || t("draft.empty");
+
+export function DraftRow(props: { row: Extract<Row, { type: "draft" }> }) {
+  const draft = () => props.row.draft;
+  const names = () => goesTo(draft()) || t("draft.nobody");
+  /** One that came back lies among what came, so it says whose it is. */
+  const back = () => stuck(draft());
+  const waits = () => draft().state === "waiting";
+  const on = () => isOn(props.row);
   const at = () => {
-    if (sending(draft())) return t("said.sending");
-    return draft().state === "declined" ? t("draft.declined") : when(draft().sendAt ?? draft().updatedAt);
-  };
-  const under = () => {
-    const { state, error, body } = draft();
-    if (state === "unsure") return t("draft.unsure");
-    if (error) return state === "failed" ? explain(error) : t("draft.offline");
-    return body.replace(/\s+/g, " ") || t("draft.empty");
+    if (sending(draft())) return t("draft.sending");
+    return draft().state === "declined" ? t("draft.rewriting") : when(draft().sendAt ?? draft().updatedAt);
   };
   return (
     <View
       role="button"
-      accessibilityLabel={`${names()}, ${draft().subject}`}
+      accessibilityLabel={readDraft(draft())}
       accessibilityState={{ selected: on() }}
       onPress={() => openDraft(draft())}
-      class={`flex-row gap-3 px-3 py-2.5 ${surface} ${on() ? "bg-selected hover:bg-selected" : ""}`}
+      class={`min-h-[58px] py-1.5 ${row} ${lit(on())}`}
     >
-      <Stamp name={names()} address={draft().to[0]?.address ?? ""} class="mt-0.5" />
+      <Stamp of={draft().to[0]?.address || names()} name={goesTo(draft())} class="w-7" />
       <View class="min-w-0 flex-1">
-        <View class="h-[18px] flex-row items-center gap-1.5">
-          <Text class="truncate shrink text-sm font-medium text-foreground">{names()}</Text>
-          <If when={draft().agent}>
-            <Icon name="bot" class="size-3 tint-agent" />
-            <Text class="shrink-0 text-xs text-agent">{draft().agent}</Text>
-          </If>
+        <View class="flex-row items-center gap-1.5">
+          <Text class={`shrink text-base text-foreground ${oneLine} ${back() ? "font-semibold" : ""}`}>
+            {page() === "drafts" ? names() : to(names())}
+          </Text>
           <View class="flex-1" />
-          <AccountDot id={draft().accountId} />
           <If when={draft().state === "queued" && !sending(draft())}>
-            <Icon name="clock" class="size-3 tint-faint" />
+            <Icon name="clock" class="size-3" />
           </If>
-          <Text class="text-xs text-faint">{at()}</Text>
+          <Text class="text-xs text-muted-foreground">{at()}</Text>
         </View>
-        <Text class="truncate text-sm text-foreground/85">{draft().subject || t("draft.untitled")}</Text>
-        <Text class={`truncate text-sm ${stuck(draft()) ? "text-destructive" : "text-faint"}`}>{under()}</Text>
+        <View class="flex-row items-center gap-2.5">
+          <Text class={`min-w-0 flex-1 text-sm text-muted-foreground ${oneLine}`}>
+            {draft().subject || t("draft.untitled")}
+            <Text class="text-faint">{back() ? "" : `　${draft().error ? t("draft.offline") : begins(draft())}`}</Text>
+          </Text>
+          <If when={back()} else={<If when={waits()}><Chip icon="bot">{t("answered.short")}</Chip></If>}>
+            <Chip red icon="circle-alert">{t(draft().state === "unsure" ? "draft.unsure.short" : "draft.failed")}</Chip>
+          </If>
+        </View>
       </View>
     </View>
   );

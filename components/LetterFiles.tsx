@@ -1,57 +1,84 @@
-import { type Signal, Text, View } from "nsh";
+import { Text, View } from "nsh";
 import { t } from "nsh/i18n";
 import { openFile } from "../src/files";
+import type { Letter } from "../src/letters";
+import { glide } from "../src/mail";
 import type { DraftFile } from "../src/native";
 import { fileLabel, size } from "../src/text";
 import { IconButton } from "../ui/Button";
+import { focus } from "../ui/focus";
 import { Icon } from "../ui/Icon";
 
+/** What most mailboxes take in one letter. */
+const MOST = 25_000_000;
+
+const scraps = "flex-row flex-wrap items-center gap-2 pb-3";
+const scrap = "h-8 flex-row items-center gap-2 rounded-[8px] bg-blue-line pl-2.5";
+
+const Name = (props: { of: DraftFile }) => (
+  <>
+    <Icon name="paperclip" class="size-3.5 tint-blue-ink" />
+    <Text class="max-w-52 truncate text-sm text-blue-ink">{props.of.name}</Text>
+    <If when={props.of.size}>{(bytes) => <Text class="text-xs text-blue-ink/85">{size(bytes())}</Text>}</If>
+  </>
+);
+
 /** The files that leave with a letter, while it is written. */
-export function LetterFiles(props: { files: Signal<DraftFile[]> }) {
-  const { files } = props;
+export function LetterFiles(props: { letter: Letter }) {
+  const { files, coming } = props.letter;
+  const all = () => files().reduce((sum, file) => sum + (file.size ?? 0), 0);
   return (
-    <If when={files().length}>
-      <View class="flex-row flex-wrap gap-2 px-4 pb-1">
+    <If when={files().length || coming()}>
+      <View class={scraps}>
         <Each of={files()} key={(file) => file.id}>
           {(file) => (
-            <View class="h-8 flex-row items-center gap-2 rounded-[8px] border border-border bg-well pr-1 pl-2.5">
-              <Icon name="paperclip" class="size-3.5" />
-              <Text class="max-w-52 truncate text-sm text-foreground">{file().name}</Text>
-              <If when={file().size}>{(bytes) => <Text class="text-xs text-faint">{size(bytes())}</Text>}</If>
+            <View class={`${scrap} pr-0.5`}>
+              <Name of={file()} />
               <IconButton
+                blue
                 small
                 icon="x"
                 label={t("file.remove", { name: file().name })}
-                onPress={() => files.set(files().filter(({ id }) => id !== file().id))}
+                onPress={() => {
+                  glide();
+                  files.set(files().filter(({ id }) => id !== file().id));
+                }}
               />
             </View>
           )}
         </Each>
+        <If when={coming()}>
+          <View class={`${scrap} pr-3`}>
+            <Icon name="paperclip" class="size-3.5 tint-blue-ink" />
+            <Text class="text-sm text-blue-ink/85">{t("file.coming")}</Text>
+          </View>
+        </If>
+        <If when={all() > MOST}>
+          <Text role="alert" class="w-full text-sm text-blue-ink">
+            {t("file.large", { size: size(all()) })}
+          </Text>
+        </If>
       </View>
     </If>
   );
 }
 
 /** The same once it is written: to be opened, not taken out. */
-export function DraftFiles(props: { files: DraftFile[]; class?: string }) {
-  return (
-    <If when={props.files.length}>
-      <View class="flex-row flex-wrap gap-2">
-        <Each of={props.files} key={(file) => file.id}>
-          {(file) => (
-            <View
-              role="button"
-              accessibilityLabel={fileLabel(file())}
-              onPress={() => void openFile(file())}
-              class={`h-8 flex-row items-center gap-2 rounded-[8px] border bg-background px-2.5 hover:bg-hover ${props.class ?? "border-border"}`}
-            >
-              <Icon name="paperclip" class="size-3.5" />
-              <Text class="max-w-52 truncate text-sm text-foreground">{file().name}</Text>
-              <If when={file().size}>{(bytes) => <Text class="text-xs text-faint">{size(bytes())}</Text>}</If>
-            </View>
-          )}
-        </Each>
-      </View>
-    </If>
-  );
-}
+export const DraftFiles = (props: { files: DraftFile[] }) => (
+  <If when={props.files.length}>
+    <View class={scraps}>
+      <Each of={props.files} key={(file) => file.id}>
+        {(file) => (
+          <View
+            role="button"
+            accessibilityLabel={fileLabel(file())}
+            onPress={() => void openFile(file())}
+            class={`${scrap} pr-2.5 active:opacity-70 ${focus}`}
+          >
+            <Name of={file()} />
+          </View>
+        )}
+      </Each>
+    </View>
+  </If>
+);

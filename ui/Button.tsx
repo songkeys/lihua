@@ -1,95 +1,119 @@
-import type { JSX } from "nsh";
-import { Text } from "nsh";
+import { fontScale, Text, type ViewRef } from "nsh";
 import { Button as Base } from "nsh/base";
+import { aloud } from "../src/text";
+import { focus } from "./focus";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
-import { keys } from "./Key";
 import { Tip } from "./Tip";
 
-type Kind = "primary" | "plain" | "quiet" | "danger";
+/** `glass` lies on the desk, `blue` and `clear` on blue paper, the others on white. */
+type Kind = "primary" | "plain" | "glass" | "quiet" | "danger" | "blue" | "clear";
 
 const surface: Record<Kind, string> = {
   primary: "bg-primary hover:bg-primary/90 active:bg-primary/80",
-  plain: "border border-input bg-card hover:bg-well active:bg-press",
-  quiet: "hover:bg-hover active:bg-press aria-expanded:bg-press",
-  danger: "border border-input bg-card hover:bg-destructive-soft active:bg-destructive-soft",
+  plain: "border border-input hover:bg-hover active:bg-press",
+  glass: "border border-glass-edge bg-glass shadow-xs ring-1 ring-border hover:bg-glass-press active:bg-glass-press",
+  quiet: "hover:bg-hover active:bg-press",
+  danger: "border border-input hover:bg-destructive-soft active:bg-destructive-soft",
+  blue: "border border-blue-ink/30 hover:bg-blue-line active:bg-blue-line",
+  clear: "hover:bg-blue-line active:bg-blue-line",
 };
-const label: Record<Kind, string> = {
-  primary: "text-primary-foreground",
-  plain: "text-foreground",
-  quiet: "text-foreground",
-  danger: "text-destructive",
-};
-const tint: Record<Kind, string> = {
-  primary: "tint-primary-foreground",
-  plain: "tint-muted-foreground",
-  quiet: "tint-muted-foreground",
-  danger: "tint-destructive",
+const ink: Record<Kind, [text: string, icon: string]> = {
+  primary: ["text-primary-foreground", "tint-primary-foreground"],
+  plain: ["text-foreground", "tint-foreground"],
+  glass: ["text-foreground", "tint-foreground"],
+  quiet: ["text-foreground", "tint-foreground"],
+  danger: ["text-destructive", "tint-destructive"],
+  blue: ["text-blue-ink", "tint-blue-ink"],
+  clear: ["text-blue-ink", "tint-blue-ink"],
 };
 
-const press =
-  "transition-[background-color,transform,opacity] duration-120 active:scale-[0.98] disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-ring";
+const press = `transition-[background-color,transform,opacity] duration-120 active:scale-[0.97] disabled:opacity-40 ${focus}`;
+
+const sizes = {
+  small: { box: "h-7 gap-1.5 px-3", text: "text-[13px]/[18px]", icon: "size-3.5 -ml-0.5" },
+  usual: { box: "h-9 gap-2 px-4", text: "text-sm", icon: "size-4 -ml-0.5" },
+  large: { box: "h-10 gap-2.5 px-5", text: "text-base", icon: "size-[18px] -ml-0.5" },
+};
+
+/** How narrow what holds the buttons has to be for some to do without their words: less so, the larger those are. */
+const narrow = () => `@max-[${Math.round(420 * fontScale())}px]`;
 
 export function Button(props: {
+  ref?: (view: ViewRef) => void;
   label: string;
+  /** What it belongs to, read out after the label where there are several of the same label. */
+  of?: string;
   onPress?: () => void;
   kind?: Kind;
   icon?: IconName;
   iconClass?: string;
-  /** Keys that do the same, written after the label. */
+  /** Keys that do the same. The tooltip names them. */
   shortcut?: string;
+  /** Leaves only the icon where its container has little room for all its buttons. */
+  folds?: boolean;
   small?: boolean;
+  large?: boolean;
   disabled?: boolean;
-  busy?: boolean;
   class?: string;
 }) {
   const kind = () => props.kind ?? "plain";
+  const size = () => sizes[props.small ? "small" : props.large ? "large" : "usual"];
   return (
     <Base
-      accessibilityLabel={props.label}
-      disabled={props.disabled || props.busy}
-      busy={props.busy}
+      ref={props.ref}
+      accessibilityLabel={aloud(props.label, props.of)}
+      disabled={props.disabled}
       onPress={props.onPress}
-      class={`shrink-0 flex-row items-center justify-center gap-1.5 rounded-[8px] ${props.small ? "h-6 px-2" : "h-7 px-3"} ${press} ${surface[kind()]} ${props.class ?? ""}`}
+      tooltip={props.folds || props.shortcut ? <Tip label={props.label} shortcut={props.shortcut} /> : undefined}
+      class={`shrink-0 flex-row items-center justify-center rounded-full ${size().box} ${press} ${surface[kind()]} ${props.folds ? `${narrow()}:px-2.5` : ""} ${props.class ?? ""}`}
     >
       <If when={props.icon}>
-        <Icon name={props.icon!} class={`-ml-0.5 size-[15px] ${props.iconClass ?? tint[kind()]}`} />
+        <Icon name={props.icon!} class={`${size().icon} ${props.iconClass ?? ink[kind()][1]}`} />
       </If>
-      <Text class={`${props.small ? "text-xs" : "text-sm"} font-medium ${label[kind()]}`}>{props.label}</Text>
-      <If when={props.shortcut}>
-        <Text class={`text-xs ${label[kind()]} ${kind() === "primary" ? "opacity-75" : "opacity-55"}`}>
-          {keys(props.shortcut!)}
-        </Text>
-      </If>
+      {/* While the button glides to another width, another label comes as the old one goes, and is not cut off by it. */}
+      <Each of={[props.label]}>
+        {(label) => (
+          <Text class={`font-medium ${size().text} ${ink[kind()][0]} ${props.folds ? `${narrow()}:hidden` : ""}`}>
+            {label()}
+          </Text>
+        )}
+      </Each>
     </Base>
   );
 }
 
 /** A button that is only its icon; the label is its tooltip and its name. */
 export function IconButton(props: {
+  ref?: (view: ViewRef) => void;
   icon: IconName;
   label: string;
+  /** As for `Button`. */
+  of?: string;
   shortcut?: string;
   onPress?: () => void;
   iconClass?: string;
+  /** It lies on blue paper. */
+  blue?: boolean;
   small?: boolean;
-  primary?: boolean;
   disabled?: boolean;
+  /** What it switches is on. */
   on?: boolean;
   class?: string;
-  children?: JSX.Element;
 }) {
   return (
     <Base
-      accessibilityLabel={props.label}
+      ref={props.ref}
+      accessibilityLabel={aloud(props.label, props.of)}
       disabled={props.disabled}
+      selected={props.on}
       onPress={props.onPress}
       tooltip={<Tip label={props.label} shortcut={props.shortcut} />}
-      class={`shrink-0 items-center justify-center rounded-[8px] ${props.small ? "size-6" : "size-7"} ${press} ${props.on ? "bg-press" : ""} ${surface[props.primary ? "primary" : "quiet"]} ${props.class ?? ""}`}
+      class={`shrink-0 items-center justify-center rounded-full ${props.small ? "size-7" : "size-9"} ${press} ${props.on ? "bg-press" : ""} ${surface[props.blue ? "clear" : "quiet"]} ${props.class ?? ""}`}
     >
       <Icon
         name={props.icon}
-        class={`${props.small ? "size-3.5" : "size-4"} ${props.primary ? tint.primary : ""} ${props.iconClass ?? ""}`}
+        class={`${props.small ? "size-3.5" : "size-[17px]"} ${props.on ? "tint-primary" : (props.iconClass ?? (props.blue ? "tint-blue-ink" : ""))}`}
       />
     </Base>
   );

@@ -1,5 +1,5 @@
 // The app's icons: Lucide, drawn a little lighter.
-import arrowUp from "../assets/icons/arrow-up.svg";
+import alarmClock from "../assets/icons/alarm-clock.svg";
 import ban from "../assets/icons/ban.svg";
 import bellOff from "../assets/icons/bell-off.svg";
 import bold from "../assets/icons/bold.svg";
@@ -9,6 +9,7 @@ import calendarClock from "../assets/icons/calendar-clock.svg";
 import check from "../assets/icons/check.svg";
 import checkCheck from "../assets/icons/check-check.svg";
 import chevronDown from "../assets/icons/chevron-down.svg";
+import chevronLeft from "../assets/icons/chevron-left.svg";
 import chevronRight from "../assets/icons/chevron-right.svg";
 import circleAlert from "../assets/icons/circle-alert.svg";
 import circleCheck from "../assets/icons/circle-check.svg";
@@ -24,10 +25,8 @@ import fileArchive from "../assets/icons/file-archive.svg";
 import filePen from "../assets/icons/file-pen.svg";
 import fileText from "../assets/icons/file-text.svg";
 import forward from "../assets/icons/forward.svg";
-import history from "../assets/icons/history.svg";
 import image from "../assets/icons/image.svg";
 import inbox from "../assets/icons/inbox.svg";
-import infinity from "../assets/icons/infinity.svg";
 import italic from "../assets/icons/italic.svg";
 import keyboard from "../assets/icons/keyboard.svg";
 import laptop from "../assets/icons/laptop.svg";
@@ -35,6 +34,7 @@ import link from "../assets/icons/link.svg";
 import list from "../assets/icons/list.svg";
 import listOrdered from "../assets/icons/list-ordered.svg";
 import mail from "../assets/icons/mail.svg";
+import mailOpen from "../assets/icons/mail-open.svg";
 import mailX from "../assets/icons/mail-x.svg";
 import monitorSmartphone from "../assets/icons/monitor-smartphone.svg";
 import moon from "../assets/icons/moon.svg";
@@ -56,12 +56,14 @@ import strikethrough from "../assets/icons/strikethrough.svg";
 import sunrise from "../assets/icons/sunrise.svg";
 import textQuote from "../assets/icons/text-quote.svg";
 import trash2 from "../assets/icons/trash-2.svg";
+import type from "../assets/icons/type.svg";
 import undo2 from "../assets/icons/undo-2.svg";
+import userRoundCheck from "../assets/icons/user-round-check.svg";
 import userRoundPlus from "../assets/icons/user-round-plus.svg";
 import x from "../assets/icons/x.svg";
 
 export const icons = {
-  "arrow-up": arrowUp,
+  "alarm-clock": alarmClock,
   ban,
   "bell-off": bellOff,
   bold,
@@ -71,6 +73,7 @@ export const icons = {
   check,
   "check-check": checkCheck,
   "chevron-down": chevronDown,
+  "chevron-left": chevronLeft,
   "chevron-right": chevronRight,
   "circle-alert": circleAlert,
   "circle-check": circleCheck,
@@ -86,10 +89,8 @@ export const icons = {
   "file-pen": filePen,
   "file-text": fileText,
   forward,
-  history,
   image,
   inbox,
-  infinity,
   italic,
   keyboard,
   laptop,
@@ -97,6 +98,7 @@ export const icons = {
   list,
   "list-ordered": listOrdered,
   mail,
+  "mail-open": mailOpen,
   "mail-x": mailX,
   "monitor-smartphone": monitorSmartphone,
   moon,
@@ -118,7 +120,9 @@ export const icons = {
   sunrise,
   "text-quote": textQuote,
   "trash-2": trash2,
+  type,
   "undo-2": undo2,
+  "user-round-check": userRoundCheck,
   "user-round-plus": userRoundPlus,
   x,
 };

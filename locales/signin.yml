@@ -1,0 +1,182 @@
+_version: 2
+
+place.here: { en: This computer, zh: 这台电脑 }
+place.here.note: { en: The copy is on this computer only. Mail comes and goes only while Lihua is open., zh: 只在这台电脑上存一份，开着李华时才收发。 }
+place.official: { en: Lihua’s server, zh: 李华的服务器 }
+place.official.note: { en: "Works even while your computer is off, and all your devices show the same.", zh: 电脑关着也照样收发，几台设备上都一样。 }
+place.own: { en: Your own server, zh: 自己的服务器 }
+place.own.note: { en: "Does the same, but you set it up and look after it.", zh: 本领一样，不过要自己搭、自己照看。 }
+place.recommended: { en: Recommended, zh: 推荐 }
+place.soon: { en: Coming soon, zh: 即将上线 }
+
+signin.title: { en: Add your email, zh: 添加邮箱 }
+signin.hail: { en: "Dear Lihua,", zh: 李华： }
+signin.mine: { en: My email is, zh: 我的邮箱是 }
+signin.example: { en: you@example.com, zh: 比如 hua@qq.com }
+signin.hint: { en: "Gmail, iCloud, Yahoo and most others.\nOutlook and Microsoft 365 are not possible yet.", zh: "QQ、网易、Gmail、iCloud，公司和学校的邮箱也行。\nOutlook 和 Microsoft 365 暂时还不行。" }
+signin.here: { en: This account is here already., zh: 这个邮箱已经在这里了。 }
+signin.unsupported: { en: "%{service} is not possible yet. It lets apps in by a way of its own, which Lihua still has to learn.", zh: "%{service} 暂时还不行。它让应用登录的办法很特别，李华还没学会。" }
+signin.unknown: { en: "There is no server called %{host}. Check its name, and whether you are online.", zh: "找不到 %{host} 这台服务器。检查一下名字，也看看网络是否正常。" }
+signin.unreachable: { en: "%{host} does not answer. Check whether you are online, and whether the address and port are right.", zh: "%{host} 没有回应。检查一下网络，也看看地址和端口对不对。" }
+signin.lost: { en: "No mail service found for %{domain}. Is the address right?", zh: "没找到 %{domain} 这家邮箱。地址有没有写错？" }
+signin.byHand: { en: I know the server addresses, zh: 我知道服务器地址 }
+
+signin.is: { en: "My %{code} is", zh: "%{code}是" }
+signin.paste: { en: Paste, zh: 粘贴 }
+signin.count: { en: "%{count} of %{all} characters", zh: "填了 %{count} 位，一共 %{all} 位" }
+signin.over: { en: "%{count} characters, but there should be %{all}", zh: "填了 %{count} 位，应该只有 %{all} 位" }
+signin.length: { en: "%{all} characters", zh: "一共 %{all} 位" }
+signin.whole: { en: "All %{all} characters are there", zh: "%{all} 位，齐了" }
+signin.keychain: { en: "It stays on this computer, encrypted.", zh: 只存在这台电脑上，加密保存。 }
+
+signin.signed: { en: "My name is", zh: 我的名字是 }
+signin.signed.label: { en: Your name, zh: 你的名字 }
+signin.signed.note: { en: "Without a name, people only see your address.", zh: 不写的话，收信的人只看到邮箱地址。 }
+
+signin.kept: { en: "Lihua keeps a copy on this computer. Everything stays in your mailbox too.", zh: 李华在这台电脑上存一份，原来的邮箱里都还在。 }
+signin.kept.server: { en: "%{host} gets and keeps your mail.", zh: "%{host} 替你收信、存信。" }
+signin.kept.server…: { en: Keep It on a Server…, zh: 存到服务器上… }
+signin.kept.change…: { en: Change…, zh: 更改… }
+signin.place: { en: Where to keep mail, zh: 邮件存在哪儿 }
+
+signin.continue: { en: Continue, zh: 继续 }
+signin.add: { en: Add Account, zh: 添加邮箱 }
+signin.go: { en: Sign In, zh: 登录 }
+signin.link: { en: Link, zh: 连接 }
+signin.looking: { en: Looking for it…, zh: 正在找这家邮箱… }
+signin.checking: { en: Signing in…, zh: 正在登录… }
+signin.asking: { en: Asking the server…, zh: 正在连接服务器… }
+signin.linking: { en: Linking…, zh: 正在连接… }
+signin.stamped: { en: Done, zh: 加好了 }
+signin.stamped.again: { en: Done, zh: 登录好了 }
+signin.done: { en: "%{email} is here", zh: "%{email} 加好了" }
+signin.done.again: { en: "Signed in to %{email} again", zh: "%{email} 重新登录好了" }
+signin.another…: { en: Add Another…, zh: 再加一个… }
+
+signin.offline: { en: "There is no connection right now. Press %{go} once you are online.", zh: "现在没有网络，连上以后再点“%{go}”。" }
+signin.silent: { en: "%{service} does not answer. Wait a moment, then press %{go} again.", zh: "%{service} 没有回应，过一会儿再点“%{go}”。" }
+signin.refused: { en: "%{service} did not take this %{code}. Check that the address above is right, and that it is the account you were signed in to when you made it. If so, make a new one.", zh: "%{service} 没有接受这个%{code}。看看上面的地址对不对，拿它的时候登录的是不是这个邮箱。都没错的话，重新拿一个。" }
+signin.refused.name: { en: " If you sign in to %{service} with another name, enter it under Server settings.", zh: "要是你平时用别的名字登录 %{service}，就填到“服务器设置”里。" }
+signin.refused.length: { en: "%{service} did not take it. What goes here is the %{code} with its %{all} characters, not your usual password.", zh: "%{service} 没有接受它。这里要填的是 %{all} 位的%{code}，不是平时的登录密码。" }
+signin.refused.plain: { en: "%{service} did not take this password. Look for a typo. If you sign in there with another name, enter it under Server settings. Some services want a separate password for apps, which is made in the settings on their website.", zh: "%{service} 没有接受这个密码。看看有没有打错；要是登录名不是邮箱地址，就填到“服务器设置”里。有的邮箱还要给应用单独设一个密码，在它网页版的设置里。" }
+signin.noServer: { en: Fill in the addresses of both servers first., zh: 先把收信和寄信的服务器都填上。 }
+
+signin.again: { en: Sign in again, zh: 重新登录 }
+signin.again…: { en: Sign In Again…, zh: 重新登录… }
+signin.expired: { en: "%{service} no longer takes the old %{code}. Enter a new one.", zh: "%{service} 不再接受原来的%{code}了，重新填一个。" }
+
+signin.server: { en: Server settings, zh: 服务器设置 }
+signin.server.note: { en: The help pages of your mail service say what goes below., zh: 下面这些要填什么，你邮箱的帮助页面里会写。 }
+signin.imap: { en: Receiving (IMAP), zh: 收信（IMAP） }
+signin.smtp: { en: Sending (SMTP), zh: 寄信（SMTP） }
+signin.username: { en: User name, zh: 用户名 }
+signin.host: { en: Server, zh: 服务器 }
+signin.port: { en: Port, zh: 端口 }
+signin.security: { en: Security, zh: 加密方式 }
+signin.plain: { en: None, zh: 不加密 }
+
+signin.address: { en: Address of the server, zh: 服务器地址 }
+signin.address.note: { en: "Or paste the link from Settings › Devices on another device.", zh: 也可以粘贴另一台设备“设置 › 设备”里的链接。 }
+signin.invitation: { en: My invitation is, zh: 我的邀请码是 }
+signin.invitation.note: { en: You need it only the first time you use this server., zh: 第一次用这台服务器才要填。 }
+signin.before: { en: "If you have used this server before, sign in with the mailbox you added first, or use a code.", zh: 以前用过这台服务器的话，用最早添加的那个邮箱登录，或者用配对码。 }
+signin.useCode…: { en: Use a Code…, zh: 用配对码… }
+signin.code: { en: Enter the code, zh: 输入配对码 }
+signin.code.label: { en: "Code, 10 letters and digits", zh: 配对码，10 位字母和数字 }
+signin.code.note: { en: "On a device that is linked to %{host} already, open Settings › Devices and choose Link Another Device.", zh: "在已经连到 %{host} 的设备上，打开“设置 › 设备”，选“连接另一台设备”。" }
+
+service.qq: { en: QQ Mail, zh: QQ 邮箱 }
+service.exmail: { en: Tencent Exmail, zh: 腾讯企业邮箱 }
+service.netease: { en: NetEase Mail, zh: 网易邮箱 }
+service.alibaba: { en: Alibaba Mail, zh: 阿里邮箱 }
+
+code.google: { en: app password, zh: 应用专用密码 }
+code.apple: { en: app-specific password, zh: App 专用密码 }
+code.qq: { en: authorization code, zh: 授权码 }
+code.exmail: { en: authorization code, zh: 授权码 }
+code.netease: { en: authorization code, zh: 授权码 }
+code.alibaba: { en: client password, zh: 客户端安全密码 }
+code.other: { en: app password, zh: 应用专用密码 }
+code.plain: { en: password, zh: 密码 }
+
+# What such a code is, the button for the page it is made on, and what to do there, one step in a line. The first line
+# stands beside the button. It is all in the words of the services' own pages, as they were in December 2026.
+how.qq: { en: "An authorization code is a key that QQ Mail makes for Lihua alone. It only gets and sends mail and does not open your QQ, and you can take it back in QQ Mail at any time.", zh: 授权码是 QQ 邮箱专门发给李华的一把钥匙：只能收信、寄信，登不了你的 QQ，随时能在 QQ 邮箱里收回。 }
+how.qq.open: { en: Open QQ Mail, zh: 打开 QQ 邮箱 }
+how.qq.steps:
+  en: |-
+    Sign in as usual and go to 账号与安全 › 安全设置.
+    Turn on POP3/IMAP/SMTP… 服务. It has you send Tencent a text message, to be sure that it is you. If it is on already, press 生成授权码.
+    Copy the 16 letters and paste them below before you go on. They are shown only once.
+    Back in 安全设置, set 收取选项 to 全部 and tick 我的文件夹. Otherwise you see only the last 30 days, and mail you are done with has no place to go.
+  zh: |-
+    像平时一样登录，进入“账号与安全 › 安全设置”。
+    开启“POP3/IMAP/SMTP… 服务”，照提示发短信给腾讯，确认是你本人。已经开着的话，点“生成授权码”。
+    复制那 16 位授权码，先粘贴到下面。它只显示一次。
+    回到“安全设置”，“收取选项”选“全部”，勾上“我的文件夹”。不然看不到 30 天前的信，处理完的信也没处放。
+how.exmail: { en: "An authorization code is a key that Tencent Exmail makes for Lihua alone. It only gets and sends mail and does not open your account, and you can take it back at any time.", zh: 授权码是腾讯企业邮箱专门发给李华的一把钥匙：只能收信、寄信，登不了你的账号，随时能在那边收回。 }
+how.exmail.open: { en: Open Tencent Exmail, zh: 打开腾讯企业邮箱 }
+how.exmail.steps:
+  en: |-
+    Sign in as usual and go to 设置 › 客户端设置.
+    Tick IMAP/SMTP 服务 and 我的文件夹, set 收取选项 to 全部 and press 保存更改. Otherwise you see only the last 30 days, and mail you are done with has no place to go.
+    On the same page, find 获取授权密码 and do what it says.
+    Copy the 16 characters and paste them below.
+  zh: |-
+    像平时一样登录，进入“设置 › 客户端设置”。
+    勾上“IMAP/SMTP 服务”和“我的文件夹”，“收取选项”选“全部”，再点“保存更改”。不然看不到 30 天前的信，处理完的信也没处放。
+    在同一页找到“获取授权密码”，照提示做。
+    复制那 16 位授权码，粘贴到下面。
+how.netease: { en: "An authorization code is a key that NetEase makes for Lihua alone. It only gets and sends mail and does not open your account, and you can take it back at any time.", zh: 授权码是网易专门发给李华的一把钥匙：只能收信、寄信，登不了你的网易账号，随时能在那边收回。 }
+how.netease.open: { en: Open NetEase Mail, zh: 打开网易邮箱 }
+how.netease.steps:
+  en: |-
+    Sign in as usual and go to 设置 › POP3/SMTP/IMAP.
+    Turn on IMAP/SMTP服务. It has you scan a code and send a text message, to be sure that it is you. If it is on already, press 新增授权密码.
+    Copy the 16 characters and paste them below before you go on. They are shown only once.
+    On the same page, choose 收取全部邮件 and save. Otherwise you see only the last 30 days.
+  zh: |-
+    像平时一样登录，进入“设置 › POP3/SMTP/IMAP”。
+    开启“IMAP/SMTP 服务”，照提示用手机扫码发短信，确认是你本人。已经开着的话，点“新增授权密码”。
+    复制那 16 位授权码，先粘贴到下面。它只显示一次。
+    在同一页选“收取全部邮件”并保存，不然看不到 30 天前的信。
+how.alibaba: { en: "A client password is a key that Alibaba Mail makes for Lihua alone. It only gets and sends mail and does not open your account, and you can take it back at any time.", zh: 客户端安全密码是阿里邮箱专门发给李华的一把钥匙：只能收信、寄信，登不了你的账号，随时能在那边收回。 }
+how.alibaba.open: { en: Open Alibaba Mail, zh: 打开阿里邮箱 }
+how.alibaba.steps:
+  en: |-
+    Sign in as usual and go to 设置 › 账户与安全 › 账户安全.
+    Turn on 三方客户端安全密码 and press 生成新密码.
+    Copy the 16 characters, which are shown only once, and paste them below.
+  zh: |-
+    像平时一样登录，进入“设置 › 账户与安全 › 账户安全”。
+    开启“三方客户端安全密码”，点“生成新密码”。
+    复制那 16 位密码，粘贴到下面。它只显示一次。
+how.google: { en: "Google lets a mail app in with an app password, a code it makes for Lihua alone. You can take it back in your Google Account at any time, and Lihua never learns your own password.", zh: 登录要用“应用专用密码”。它是 Google 专门发给李华的一把钥匙，随时能在 Google 账号里收回。你自己的 Google 密码，李华不会知道。 }
+how.google.open: { en: Get an App Password, zh: 去 Google 拿一个 }
+how.google.steps: { en: "Sign in as usual, name it Lihua and press Create. Then copy the 16 letters and paste them below.", zh: 像平时一样登录，名字写“李华”，点“创建”。再复制那 16 个字母，粘贴到下面。 }
+how.google.more: { en: "If Google says you cannot have one, turn on 2-Step Verification first.", zh: 要是 Google 说不能用，先开启“两步验证”。 }
+how.google.more.open: { en: Turn It On, zh: 去开启 }
+how.apple: { en: "An app-specific password is a code that Apple makes for Lihua alone. You can take it back in your Apple Account at any time, and Lihua never learns your own password.", zh: App 专用密码是 Apple 专门发给李华的一把钥匙，随时能在 Apple 账户里收回。你自己的 Apple 账户密码，李华不会知道。 }
+how.apple.open: { en: Open Apple Account, zh: 打开 Apple 账户 }
+how.apple.steps:
+  en: |-
+    Sign in as usual and go to Sign-In and Security › App-Specific Passwords.
+    Generate one and name it Lihua.
+    Copy it and paste it below.
+  zh: |-
+    像平时一样登录，进入“登录和安全 › App 专用密码”。
+    点“生成 App 专用密码”，名字写“李华”。
+    复制显示出来的密码，粘贴到下面。
+how.other: { en: "An app password is a code that %{service} makes for Lihua alone. You can take it back there at any time, and Lihua never learns your own password.", zh: "应用专用密码是 %{service} 专门发给李华的一把钥匙，随时能在那边收回。你平时的密码，李华不会知道。" }
+how.other.open: { en: "Open %{service}", zh: "打开 %{service}" }
+how.other.steps:
+  en: |-
+    Sign in as usual and go to the security settings of your account.
+    Find App passwords, make a new one and name it Lihua.
+    Copy it and paste it below.
+    If the mail settings there have a switch for IMAP, turn it on.
+  zh: |-
+    像平时一样登录，进入账户的安全设置。
+    找到“应用专用密码”（App passwords），新建一个，名字写“李华”。
+    复制显示出来的密码，粘贴到下面。
+    那边的邮箱设置里要是有 IMAP 开关，把它打开。

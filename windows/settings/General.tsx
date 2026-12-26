@@ -1,0 +1,246 @@
+import { computed, type JSX, signal, Text, View } from "nsh";
+import { Radio, RadioGroup } from "nsh/base";
+import { t } from "nsh/i18n";
+import { attempt, following, loads, mailbox, set, settings } from "../../src/mail";
+import { engine } from "../../src/native";
+import {
+  type Appearance,
+  appearance,
+  atLogin,
+  type Language,
+  language,
+  readAtLogin,
+  setAppearance,
+  setAtLogin,
+  setLanguage,
+  setTextSize,
+  type TextSize,
+  textSize,
+  textSizes,
+} from "../../src/prefs";
+import { nameOf, spaced } from "../../src/text";
+import theme from "../../theme.json";
+import { Button } from "../../ui/Button";
+import { focus } from "../../ui/focus";
+import { Group, Setting } from "../../ui/Form";
+import { Select } from "../../ui/Select";
+import { Switch } from "../../ui/Switch";
+
+export function General() {
+  void readAtLogin();
+  return (
+    <>
+      <Group>
+        <Setting label={t("settings.appearance")}>
+          <Looks<Appearance>
+            label={t("settings.appearance")}
+            value={appearance()}
+            onChange={setAppearance}
+            of={[
+              { value: "system", name: t("settings.system"), picture: () => <DayAndNight /> },
+              { value: "light", name: t("settings.light"), picture: () => <Desk by={light} /> },
+              { value: "dark", name: t("settings.dark"), picture: () => <Desk by={dark} /> },
+            ]}
+          />
+        </Setting>
+        <Setting label={t("settings.text")}>
+          <Looks<TextSize>
+            label={t("settings.text")}
+            value={textSize()}
+            onChange={setTextSize}
+            of={(Object.keys(textSizes) as TextSize[]).map((size) => ({
+              value: size,
+              name: t(`settings.text.${size}`),
+              picture: () => <Letter times={textSizes[size]} />,
+            }))}
+          />
+        </Setting>
+        <Setting label={t("settings.language")}>
+          <Select<Language>
+            label={t("settings.language")}
+            value={language()}
+            onChange={setLanguage}
+            options={[
+              { value: "system", title: t("settings.system") },
+              { value: "en", title: "English" },
+              { value: "zh", title: "简体中文" },
+            ]}
+          />
+        </Setting>
+        <Setting
+          label={t("settings.login")}
+          note={t(following() ? "settings.login.note.server" : "settings.login.note")}
+        >
+          <Switch label={t("settings.login")} checked={atLogin()} onChange={setAtLogin} />
+        </Setting>
+      </Group>
+      <If when={mailbox()}>
+        <Letters />
+        <Blocked />
+      </If>
+    </>
+  );
+}
+
+/** One of a few looks. Each is a small picture of itself, with its name under it. */
+function Looks<T extends string>(props: {
+  label: string;
+  value: T;
+  onChange: (value: T) => void;
+  of: { value: T; name: string; picture: () => JSX.Element }[];
+}) {
+  return (
+    <RadioGroup axis="horizontal" accessibilityLabel={props.label} class="-m-1 grid auto-cols-fr grid-flow-col gap-1">
+      <Each of={props.of} key={(look) => look.value}>
+        {(look) => (
+          <Radio
+            accessibilityLabel={look().name}
+            checked={props.value === look().value}
+            onChange={() => props.onChange(look().value)}
+            class={`group items-center gap-1.5 rounded-[12px] p-1 ${focus}`}
+          >
+            <View class="self-stretch overflow-hidden rounded-[8px] ring-1 ring-input group-checked:ring-2 group-checked:ring-primary">
+              {look().picture()}
+            </View>
+            <Text class="text-sm text-muted-foreground group-checked:font-semibold group-checked:text-foreground">
+              {look().name}
+            </Text>
+          </Radio>
+        )}
+      </Each>
+    </RadioGroup>
+  );
+}
+
+const { light, dark } = theme.cssVars;
+
+/** The desk in small: some letters at the left, and one that is open. */
+function Desk(props: { by: typeof light }) {
+  const painted = (color: string) => ({ backgroundColor: color });
+  const Line = (line: { class: string }) => (
+    <View class={`h-[3px] rounded-full opacity-35 ${line.class}`} style={painted(props.by.foreground)} />
+  );
+  return (
+    <View class="h-16 w-[100px]" style={painted(props.by.desk)}>
+      <View class="absolute top-2.5 left-2 gap-1.5">
+        <Line class="w-5" />
+        <Line class="w-[22px]" />
+        <Line class="w-4" />
+      </View>
+      <View class="absolute top-3 -bottom-1 left-14 w-9 rounded-[3px]" style={painted(props.by.blue)} />
+      <View
+        class="absolute top-2 -bottom-1 left-10 w-11 gap-1.5 rounded-[3px] px-1.5 pt-2.5"
+        style={painted(props.by.paper)}
+      >
+        <Line class="w-5" />
+        <Line class="w-full" />
+        <Line class="w-7" />
+      </View>
+    </View>
+  );
+}
+
+const DayAndNight = () => (
+  <View class="flex-row">
+    <View class="w-[50px] overflow-hidden">
+      <Desk by={light} />
+    </View>
+    <View class="w-[50px] overflow-hidden">
+      <View class="-ml-[50px]">
+        <Desk by={dark} />
+      </View>
+    </View>
+  </View>
+);
+
+/** The sizes differ by more here than they do, so that one sees it. */
+const Letter = (props: { times: number }) => (
+  <View class="h-11 min-w-16 items-center justify-center">
+    <Text allowFontScaling={false} class="font-medium text-foreground" style={{ fontSize: 19 * props.times ** 2 }}>
+      A
+    </Text>
+  </View>
+);
+
+/** What becomes of letters. Most of it the engine keeps with the mail. */
+function Letters() {
+  return (
+    <Group title={t("settings.letters")}>
+      <Setting label={t("settings.undoSend")} note={t("settings.undoSend.note")}>
+        <Select
+          label={t("settings.undoSend")}
+          value={String(settings().undoSendSeconds)}
+          onChange={(value) => set({ undoSendSeconds: Number(value) })}
+          options={[0, 5, 10, 20, 30].map((n) => ({
+            value: String(n),
+            title: n ? t("settings.seconds", { count: n }) : t("settings.off"),
+          }))}
+        />
+      </Setting>
+      <Setting label={t("settings.screener")} note={t("settings.screener.note")}>
+        <Switch
+          label={t("settings.screener")}
+          checked={settings().screener}
+          onChange={(screener) => set({ screener })}
+        />
+      </Setting>
+      <Setting label={t("settings.images")} note={t("settings.images.note")}>
+        <Switch
+          label={t("settings.images")}
+          checked={settings().remoteImages}
+          onChange={(remoteImages) => set({ remoteImages })}
+        />
+      </Setting>
+      <If when={settings().remoteImages}>
+        <Setting label={t("settings.gravatar")} note={t("settings.gravatar.note")}>
+          <Switch
+            label={t("settings.gravatar")}
+            checked={settings().gravatar}
+            onChange={(gravatar) => set({ gravatar })}
+          />
+        </Setting>
+      </If>
+    </Group>
+  );
+}
+
+/** So many of those who were turned away show at first, and so many more every time. */
+const FEW = 5;
+const MORE = 20;
+
+/** The senders the user turned away, for whoever thinks better of it. */
+function Blocked() {
+  const blocked = computed(() => (loads(), engine.blocked()));
+  const shown = signal(FEW);
+  const rest = () => blocked().length - shown();
+  return (
+    <If when={blocked().length}>
+      <Group title={t("settings.blocked")} note={t("settings.blocked.note")}>
+        <Each of={blocked().slice(0, shown())} key={({ address }) => address}>
+          {(one) => (
+            <Setting label={nameOf(one())} note={one().name ? one().address : undefined}>
+              <Button
+                small
+                label={t("settings.blocked.back")}
+                of={nameOf(one())}
+                onPress={() =>
+                  attempt(() => engine.welcome(one().address), spaced(t("said.welcome", { name: nameOf(one()) })))
+                }
+              />
+            </Setting>
+          )}
+        </Each>
+        <If when={rest() > 0}>
+          <View class="flex-row border-t border-border pt-3">
+            <Button
+              kind="quiet"
+              label={t("settings.blocked.more", { count: Math.min(rest(), MORE) })}
+              onPress={() => shown.update((n) => n + MORE)}
+              class="-ml-4"
+            />
+          </View>
+        </If>
+      </Group>
+    </If>
+  );
+}

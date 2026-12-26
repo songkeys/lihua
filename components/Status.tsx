@@ -1,39 +1,53 @@
-import type { JSX } from "nsh";
-import { Text, View } from "nsh";
+import { type JSX, network, Text, View } from "nsh";
 import { Progress } from "nsh/base";
 import { t } from "nsh/i18n";
-import { accounts, cutOff, fetching, following, mailbox } from "../src/mail";
-import { type Account, engine, type Following, type Problem } from "../src/native";
-import { explain, hostOf, moment, offline, trouble } from "../src/text";
-import { signingIn } from "../src/windows";
+import { failure, openDraft } from "../src/letters";
+import { accounts, arriving, cutOff, failed, fetching, following, home, mailbox } from "../src/mail";
+import { type Account, type Draft, engine, type Following, type Problem } from "../src/native";
+import { signIn } from "../src/signin";
+import { curable, explain, hostOf, moment, offline, trouble } from "../src/text";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 
-/** What the user should know about the mailbox itself, one thing at a time: the first here that is so. */
+/** What the user should know about the mailbox itself, one thing at a time, under the list: the first here that is so. */
 export function Status() {
   const own = () => mailbox() === "own";
   // What the user has to see to comes before a connection that is only gone.
   const troubled = () => accounts().filter((account) => account.error);
   const refused = () => troubled().find((account) => !offline(account.error!)) ?? troubled()[0];
-  const well = () => own() && !cutOff() && !troubled().length;
-  // A server does not say how far it is, only when it is there.
-  const filling = () => (following() && !following()!.heardAt) || accounts().some(({ syncedAt }) => syncedAt === null);
+  // Without any network it is no use to name a server, or to press something.
+  const unplugged = () => {
+    const problem = cutOff() ? following()!.trouble : refused()?.error;
+    return own() && !network().online && problem && offline(problem) ? problem : null;
+  };
+  // In the inbox it is seen itself.
+  const back = () => (home() ? undefined : failed()[0]);
+  const well = () => own() && !cutOff() && !troubled().length && !back();
   return (
     <>
       <If when={mailbox() === "sample"}>
         <Card>
-          <Text class="text-xs text-muted-foreground">{t("status.sample")}</Text>
+          <Text class="min-w-0 flex-1 basis-[140px] text-[13px]/[18px] text-muted-foreground">{t("status.sample")}</Text>
           <AddAccount />
         </Card>
       </If>
-      <If when={own() && cutOff() ? following() : null}>{(server) => <CutOff from={server()} />}</If>
-      <If when={own() && !cutOff() ? refused() : null}>{(account) => <Trouble account={account()} />}</If>
-      <If when={well() && filling()}>
+      <If when={unplugged()}>
+        {(problem) => (
+          <Card>
+            <Icon name="cloud-off" class="size-4" />
+            <Text class="min-w-0 flex-1 text-[13px]/[18px] text-muted-foreground">{trouble(problem())}</Text>
+          </Card>
+        )}
+      </If>
+      <If when={own() && cutOff() && !unplugged() ? following() : null}>{(server) => <CutOff from={server()} />}</If>
+      <If when={own() && !cutOff() && !unplugged() ? refused() : null}>{(account) => <Trouble account={account()} />}</If>
+      <If when={own() && !cutOff() && !troubled().length ? back() : null}>{(draft) => <Back draft={draft()} />}</If>
+      <If when={well() && arriving()}>
         <Fetching />
       </If>
-      <If when={well() && !filling() && !accounts().length}>
+      <If when={well() && !arriving() && !accounts().length}>
         <Card>
-          <Text class="text-xs text-muted-foreground">{t("status.empty")}</Text>
+          <Text class="min-w-0 flex-1 text-[13px]/[18px] text-muted-foreground">{t("status.empty")}</Text>
           <AddAccount />
         </Card>
       </If>
@@ -42,7 +56,7 @@ export function Status() {
 }
 
 const AddAccount = () => (
-  <Button small label={t("account.add…")} onPress={() => signingIn.set({ account: null })} class={onGlass} />
+  <Button small kind="primary" label={t("account.add…")} onPress={() => signIn()} />
 );
 
 function Fetching() {
@@ -53,12 +67,12 @@ function Fetching() {
   };
   return (
     <Card>
-      <Text class="text-xs text-muted-foreground">{t("status.fetching")}</Text>
+      <Text class="text-[13px]/[18px] text-muted-foreground">{t("status.fetching")}</Text>
       <Progress
         value={share() ?? 0}
         indeterminate={share() === null}
         accessibilityLabel={t("status.fetching")}
-        trackClass="h-[3px] overflow-hidden rounded-full bg-glass-selected"
+        trackClass="h-[3px] w-28 overflow-hidden rounded-full bg-press"
         indicatorClass={`h-full rounded-full bg-primary ${share() === null ? "w-1/3 animate-pulse motion-reduce:animate-none" : "transition-all duration-240"}`}
       />
     </Card>
@@ -78,7 +92,7 @@ function CutOff(props: { from: Following }) {
   return (
     <Card>
       <Heading of={problem()}>{hostOf(props.from.server)}</Heading>
-      <Text class="line-clamp-6 text-xs text-muted-foreground">{said()}</Text>
+      <Text class="w-full text-[13px]/[18px] text-muted-foreground">{said()}</Text>
       <If when={signedOut()} else={<Again />}>
         <SignIn account={null} />
       </If>
@@ -86,48 +100,54 @@ function CutOff(props: { from: Following }) {
   );
 }
 
-/** The kinds of trouble that signing in again can end. */
-const signIn: Problem["kind"][] = ["password", "noPassword", "noPasswords", "certificate", "insecure"];
-
 function Trouble(props: { account: Account }) {
   const problem = () => props.account.error!;
   return (
     <Card>
       <Heading of={problem()}>{props.account.label}</Heading>
-      <Text class="line-clamp-6 text-xs text-muted-foreground">{trouble(problem())}</Text>
-      <If when={signIn.includes(problem().kind)} else={<Again />}>
+      <Text class="w-full text-[13px]/[18px] text-muted-foreground">{trouble(problem())}</Text>
+      <If when={curable(problem())} else={<Again />}>
         <SignIn account={props.account} />
       </If>
     </Card>
   );
 }
 
+/** A letter that did not get through, wherever else the user is. */
+const Back = (props: { draft: Draft }) => (
+  <Card>
+    <View class="min-w-0 shrink flex-row items-center gap-1.5">
+      <Icon name="circle-alert" class="size-4 tint-destructive" />
+      <Text class="shrink truncate text-sm font-medium text-foreground">
+        {failure(props.draft)}
+      </Text>
+    </View>
+    <Button small label={t("look")} onPress={() => openDraft(props.draft)} />
+  </Card>
+);
+
 function Heading(props: { of: Problem; children: string }) {
   return (
-    <View class="flex-row items-center gap-1.5">
+    <View class="shrink-0 flex-row items-center gap-1.5">
       <Icon
         name={offline(props.of) ? "cloud-off" : "circle-alert"}
-        class={`size-3.5 ${offline(props.of) ? "tint-faint" : "tint-destructive"}`}
+        class={`size-4 ${offline(props.of) ? "" : "tint-destructive"}`}
       />
-      <Text class="flex-1 truncate text-xs font-medium text-foreground">{props.children}</Text>
+      <Text class="truncate text-sm font-medium text-foreground">{props.children}</Text>
     </View>
   );
 }
 
-const Again = () => <Button small label={t("status.again")} onPress={() => engine.refresh()} class={onGlass} />;
+const Again = () => <Button small label={t("status.again")} onPress={() => engine.refresh()} />;
 
 const SignIn = (props: { account: Account | null }) => (
-  <Button
-    small
-    label={t("signin.again…")}
-    onPress={() => signingIn.set({ account: props.account })}
-    class={onGlass}
-  />
+  <Button small kind="primary" label={t("signin.again…")} onPress={() => signIn(props.account)} />
 );
 
-/** In the dark a button stands out from the glass by being lighter, not darker. */
-const onGlass = "self-start dark:bg-glass-selected dark:hover:bg-selected";
-
 const Card = (props: { children: JSX.Element }) => (
-  <View class="mb-2 gap-2 rounded-[10px] border border-border bg-glass-hover px-3 py-2.5">{props.children}</View>
+  <View class="shrink-0 pr-2 pb-2.5">
+    <View class="flex-row flex-wrap items-center gap-x-3 gap-y-2 rounded-[14px] bg-glass px-3.5 py-2.5 text-pretty ring-1 ring-border">
+      {props.children}
+    </View>
+  </View>
 );

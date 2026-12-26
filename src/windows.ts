@@ -1,7 +1,6 @@
 // What is open beside the mail itself.
 import { batch, signal } from "nsh";
 import { Window } from "nsh/desktop";
-import type { Account } from "./native";
 
 /** The app keeps running, and mail keeps coming, with its window closed. */
 export const mainOpen = signal(true);
@@ -25,7 +24,6 @@ export function openSettings(at?: Section) {
     settingsOpen.set(true);
     inSettings.set(true);
   });
+  // They may have been open already, behind the mail.
+  Window.get("settings")?.focus();
 }
-
-/** The window that signs in to a mail server: for a new account, or again for one that was refused. */
-export const signingIn = signal<{ account: Account | null } | null>(null);

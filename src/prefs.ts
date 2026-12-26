@@ -1,27 +1,65 @@
-// How the app looks and speaks on this machine. What concerns the mail is in
+// How the app looks, speaks and behaves on this machine. What concerns the mail is in
 // the engine's settings, where the command line sees it too.
-import { setColorScheme, signal, Storage } from "nsh";
+import { batch, setColorScheme, setFontScale, signal, Storage } from "nsh";
 import { Application } from "nsh/desktop";
 import { setLocale } from "nsh/i18n";
 import { complain } from "../ui/Toast";
 
+const chosen = new Map<string, (value: string) => void>();
+
+/** Something the user chooses, kept on this machine. */
+function choice<T extends string>(name: string, first: T, apply: (to: T) => void = () => {}) {
+  const now = signal<T>(first);
+  const take = (to: T) =>
+    batch(() => {
+      now.set(to);
+      apply(to);
+    });
+  chosen.set(name, take as (value: string) => void);
+  return [
+    now,
+    (to: T) => {
+      take(to);
+      void Storage.setItem(name, to);
+    },
+  ] as const;
+}
+
+/** The same for what is on or off. */
+function option(name: string, first: boolean) {
+  const [now, set] = choice<"yes" | "no">(name, first ? "yes" : "no");
+  return [() => now() === "yes", (on: boolean) => set(on ? "yes" : "no")] as const;
+}
+
 export type Appearance = "system" | "light" | "dark";
+export const [appearance, setAppearance] = choice<Appearance>("appearance", "system", setColorScheme);
+
 export type Language = "system" | "en" | "zh";
+export const [language, setLanguage] = choice<Language>("language", "system", (to) =>
+  setLocale(to === "system" ? null : to),
+);
 
-export const appearance = signal<Appearance>("system");
-export const language = signal<Language>("system");
-
-export function setAppearance(to: Appearance) {
-  appearance.set(to);
-  setColorScheme(to);
-  void Storage.setItem("appearance", to);
+/** How large all text is, against how it is drawn. */
+export const textSizes = { small: 0.9, usual: 1, large: 1.15, larger: 1.3 };
+export type TextSize = keyof typeof textSizes;
+export const [textSize, setTextSize] = choice<TextSize>("textSize", "usual", (to) => setFontScale(textSizes[to]));
+/** One step larger, or smaller. */
+export function resizeText(by: 1 | -1) {
+  const all = Object.keys(textSizes) as TextSize[];
+  setTextSize(all[all.indexOf(textSize()) + by] ?? textSize());
 }
 
-export function setLanguage(to: Language) {
-  language.set(to);
-  setLocale(to === "system" ? null : to);
-  void Storage.setItem("language", to);
-}
+/** Whether an answer also settles the letter it is for. */
+export const [settles, setSettles] = option("settles", true);
+
+/** Whether a letter on the keyboard does something by itself, as in “e” for Done. */
+export const [letterKeys, setLetterKeys] = option("letterKeys", false);
+
+/** Whether the user has heard what Done does to a letter in the mailbox it came from. */
+export const [heardOfDone, setHeardOfDone] = option("heardOfDone", false);
+
+/** When the user last looked at what the assistants did. */
+export const [lookedAt, setLookedAt] = choice<string>("lookedAt", "0");
 
 /** Whether the system opens Lihua when the user logs in. The system keeps this, and has a setting for it too. */
 export const atLogin = signal(false);
@@ -33,8 +71,10 @@ export const setAtLogin = (on: boolean) =>
     .then(readAtLogin);
 
 /** Puts back what the user chose, before anything shows. */
-export async function loadPrefs() {
-  const [look, tongue] = await Promise.all([Storage.getItem("appearance"), Storage.getItem("language")]);
-  if (look) setAppearance(look as Appearance);
-  if (tongue) setLanguage(tongue as Language);
-}
+export const loadPrefs = () =>
+  Promise.all(
+    [...chosen].map(async ([name, take]) => {
+      const value = await Storage.getItem(name);
+      if (value) take(value);
+    }),
+  );

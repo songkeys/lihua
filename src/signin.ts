@@ -1,32 +1,72 @@
-// Signing in: where the mail is to be kept, what the window asks for, and what
-// comes of it.
-import { computed, signal } from "nsh";
+// Signing in to a mailbox: what is asked on the sheet for it, and what comes of it.
+import { batch, computed, type InputRef, reduceMotion, signal, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
-import { toast } from "../ui/Toast";
-import { accounts, following, mailbox, settled } from "./mail";
-import { type Account, engine, type Lihua, type Mailbox, type Provider, type Server } from "./native";
-import { signingIn } from "./windows";
+import { complain, toast } from "../ui/Toast";
+import { close, onDesk } from "./letters";
+import { accounts, fly, following, go, greeting, leaving, mailbox, page as open, settled } from "./mail";
+import { type Account, engine, type Lihua, type Mailbox, type Provider, Refusal, type Server } from "./native";
+import { chinese, offline, spaced } from "./text";
+import { showMain } from "./windows";
 
-/** What the window asks for: where the mail is to be kept, a mailbox, or a code from another device. */
-export type Page = "place" | "account" | "code";
+/** What the sheet asks for: a mailbox, where its mail is to be kept, or a code from another device. */
+type Page = "account" | "place" | "code";
 /** Where the mail is kept: on the server that we run, on one that the user runs, or on this computer alone. */
 export type Place = "official" | "own" | "here";
 
 /** The address of the server that we run. It is not up yet, and until it has one nobody can choose it. */
 export const official = null as string | null;
 
-const blank = (email: string): Server => ({
-  username: email,
+/** The services most people have, to finish an address with. */
+const usual = {
+  zh: ["qq.com", "163.com", "126.com", "gmail.com", "icloud.com"],
+  en: ["gmail.com", "icloud.com", "yahoo.com"],
+};
+
+/** How long the passwords are that services make for one app. */
+export const LENGTH = 16;
+/** How many characters of one there are. Pages show it in groups, whose spaces and dashes do not count. */
+export const lengthOf = (code: string) => code.replace(/[\s-]/g, "").length;
+
+const blank: Server = {
+  username: "",
   imap: { host: "", port: 993, security: "tls" },
   smtp: { host: "", port: 465, security: "tls" },
   keepsSent: false,
-});
+};
 
-/** Everything the window shows, for a new account or for one whose password was refused. */
-export function signInForm(account: Account | null) {
+/** What the user of this computer is called, unless that is only a word to log in with. */
+function called() {
+  const name = engine.user();
+  return /\S\s\S|[^ -~]/.test(name) ? name : "";
+}
+
+const pause = (time: number) => new Promise((resolve) => setTimeout(resolve, time));
+
+/** What a mail service is called. */
+export function serviceOf({ name, words }: Provider) {
+  switch (words) {
+    case "qq":
+    case "exmail":
+    case "netease":
+    case "alibaba":
+      return t(`service.${words}`);
+    default:
+      return name;
+  }
+}
+
+/** What a service calls the password that it wants from an app. */
+export const codeOf = (provider: Provider | null) =>
+  t(`code.${provider?.passwordPage ? (provider.words ?? "other") : "plain"}`);
+
+/** Whether the server that has the mail of this computer has forgotten it, so that it has to come there again. */
+const forgotten = () => following()?.trouble?.kind === "signedOut";
+
+/** Everything the sheet shows, for a new account or for one whose password was refused. */
+function signInForm(account: Account | null) {
   /** Nobody has mail here yet, so where it is to be kept is still open. */
-  const first = !account && mailbox() !== "own";
-  const page = signal<Page>(first ? "place" : "account");
+  const first = () => !account && mailbox() !== "own";
+  const page = signal<Page>("account");
   const place = signal<Place>(official ? "official" : "here");
   /** The address of their own server as the user typed it, or the link that another device gave them. */
   const typed = signal("");
@@ -36,18 +76,180 @@ export function signInForm(account: Account | null) {
   const code = signal("");
 
   const email = signal(account?.email ?? "");
-  const name = signal(account?.name ?? "");
+  const name = signal(account?.name ?? ((!first() && accounts()[0]?.name) || called()));
   const password = signal("");
-  /** What was found out about an address whose service is not known by its name. */
-  const found = signal<{ email: string; provider: Provider | null } | null>(null);
-  /** The mail server as the user set it; before that the provider's own. */
+  /** What was found out about a domain that is not known by its name. */
+  const found = signal<{ domain: string; provider: Provider | null } | null>(null);
+  /** Whether the user knows the servers of a service that was not found. */
+  const byHand = signal(false);
+  /** The mail server as the user set it; before that the service's own. */
   const chosen = signal<Server | null>(account?.server ?? null);
   const serverOpen = signal(false);
 
   const doing = signal<"asking" | "linking" | "looking" | "checking" | null>(null);
   /** The user is done with a page and waits for what comes of it. */
   const working = signal(false);
-  const error = signal<string | null>(null);
+  /** What went wrong, and how a mail server put it. */
+  const error = signal<{ text: string; said?: string | null } | null>(null);
+  /** It is done, and the stamp comes down on it. */
+  const stamped = signal(false);
+  /**
+   * What the focus goes to: the address, the servers, the button for the page a password is made on, and the password.
+   * Where the mail is to be kept, it is the place that is chosen.
+   */
+  const at: {
+    address?: InputRef;
+    imap?: InputRef;
+    smtp?: InputRef;
+    opener?: ViewRef;
+    password?: InputRef;
+    place?: ViewRef;
+  } = {};
+
+  const again = account !== null || forgotten();
+  if (!account && forgotten()) {
+    const { server } = following()!;
+    keeper.set({ server, open: true });
+    void engine.about(server).then(keeper.set, () => {});
+  }
+
+  const address = () => email().trim();
+  const domain = () => address().split("@")[1]?.toLowerCase() ?? "";
+  const complete = () => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address());
+  /** Whether the address says which service it is. Any other may know the user by another name, or have moved. */
+  const sure = () => engine.provider(address()) !== null;
+  const provider = () => engine.provider(address()) ?? (found()?.domain === domain() ? found()!.provider : null);
+  const server = (): Server | null => {
+    const its = provider()?.server ?? (lost() ? blank : null);
+    return chosen() ?? (its && { ...its, username: address() });
+  };
+  /** Whether it was here before, so that there is nothing to add. */
+  const here = () =>
+    !account && !keeper() && !stamped() && accounts().some((one) => one.email === address().toLowerCase());
+  /** Whether nobody knows where its mail is. */
+  const lost = () => !account && found()?.domain === domain() && !found()!.provider;
+  /** Whether the address is settled, so that the password comes next. */
+  const known = () => account !== null || (!here() && (Boolean(provider()?.server) || (lost() && byHand())));
+  const ready = () => {
+    if (known()) return password() !== "";
+    return (complete() || endings().length === 1) && !here() && !provider();
+  };
+  /** What the button says that goes on. */
+  const go = () => {
+    if (page() !== "account") return t(page() === "code" ? "signin.link" : "signin.continue");
+    return t(!known() ? "signin.continue" : again ? "signin.go" : "signin.add");
+  };
+
+  /** What may be missing from the end of the address. */
+  function endings() {
+    const [who, domain = ""] = address().split("@");
+    if (!who || account || provider()) return [];
+    return usual[chinese() ? "zh" : "en"].filter((one) => one.startsWith(domain));
+  }
+
+  // Only for the words: its server is known.
+  if (account && !sure()) {
+    void engine.findServer(account.email).then((provider) => found.set({ domain: domain(), provider }), () => {});
+  }
+
+  /** Takes what is typed for the address. A Chinese keyboard has a full stop of its own. */
+  const write = (text: string) =>
+    batch(() => {
+      const before = { address: address(), domain: domain() };
+      error.set(null);
+      email.set(text.replaceAll("。", "."));
+      if (domain() !== before.domain) {
+        // What was filled in for one service is not for the next, least of all the password.
+        chosen.set(null);
+        byHand.set(false);
+        password.set("");
+      } else if (chosen()?.username === before.address) chosen.set({ ...chosen()!, username: address() });
+    });
+
+  /** The same for the password. What was wrong with the one before is said no longer. */
+  const fill = (text: string) =>
+    batch(() => {
+      error.set(null);
+      password.set(text);
+    });
+
+  const form = {
+    account,
+    again,
+    first,
+    /** Whether the password stays on this computer. */
+    alone: () => !keeper() && !following(),
+    page,
+    place,
+    typed,
+    keeper,
+    invitation,
+    code,
+    email,
+    domain,
+    sure,
+    write,
+    fill,
+    endings,
+    end(domain: string) {
+      write(`${address().split("@")[0]}@${domain}`);
+      focus();
+    },
+    name,
+    password,
+    provider,
+    server,
+    chosen,
+    serverOpen,
+    byHand,
+    setByHand() {
+      byHand.set(true);
+      focus();
+    },
+    here,
+    lost,
+    known,
+    ready,
+    go,
+    doing,
+    working,
+    error,
+    stamped,
+    at,
+    focus,
+    show,
+    back,
+    keep,
+    link,
+    submit,
+  };
+
+  /** Puts the focus on what is asked for next, once it is there. */
+  function focus() {
+    requestAnimationFrame(() => {
+      // The other pages have a field that takes it.
+      if (page() === "place" && place() !== "own") return at.place?.focus();
+      if (page() !== "account") return;
+      if (!known()) at.address?.focus();
+      else if (!server()!.imap.host) at.imap?.focus();
+      else if (!server()!.smtp.host) at.smtp?.focus();
+      else if (provider()?.passwordPage && !password()) at.opener?.focus();
+      else at.password?.focus();
+    });
+  }
+
+  function show(next: Page) {
+    error.set(null);
+    page.set(next);
+    focus();
+  }
+
+  /** Goes back one step: to the mailbox, from there to where the user was. What is under way cannot be called off. */
+  function back() {
+    if (working()) return;
+    if (page() !== "account") show("account");
+    else putAway();
+  }
 
   async function attempt(work: () => Promise<void>) {
     if (working()) return;
@@ -56,35 +258,62 @@ export function signInForm(account: Account | null) {
     try {
       await work();
     } catch (e) {
-      error.set((e as Error).message);
+      const refusal = e instanceof Refusal && e;
+      const text = refusal ? why(refusal) : (e as Error).message;
+      const refused = refusal && refusal.problem.kind === "password";
+      error.set({ text, said: refused ? refusal.problem.said : null });
+      // Nobody sees that on a sheet that was put away meanwhile.
+      if (signingIn() !== form) complain(text, { label: t("look"), run: () => lay(form) });
+      else if (refused) {
+        // Whatever comes now takes its place.
+        at.password?.focus();
+        at.password?.setSelection(0, password().length);
+      }
     } finally {
       doing.set(null);
       working.set(false);
     }
   }
 
-  const now = account ? null : following();
-  if (now?.trouble?.kind === "signedOut") {
-    // The server has forgotten this computer, which has to come to it again.
-    keeper.set({ server: now.server, open: true });
-    void engine.about(now.server).then(keeper.set, () => {});
+  /** What most likely went wrong, and what to try. */
+  function why({ problem, message }: Refusal) {
+    const of = provider();
+    const service = of ? serviceOf(of) : (problem.host ?? "");
+    /** Whether it is about a service whose servers are known, so that nothing is wrong with their names. */
+    const known = [of?.server?.imap.host, of?.server?.smtp.host].includes(problem.host ?? "");
+    if (problem.kind === "offline" || (known && problem.kind === "unknown")) return t("signin.offline", { go: go() });
+    if (known && offline(problem)) return spaced(t("signin.silent", { service, go: go() }));
+    // The user filled in what it is called themselves.
+    if (problem.kind === "unknown" || problem.kind === "unreachable")
+      return spaced(t(`signin.${problem.kind}`, { host: problem.host ?? "" }));
+    if (problem.kind !== "password") return message;
+    if (!of?.passwordPage) return spaced(t("signin.refused.plain", { service }));
+    if (of.words && lengthOf(password()) !== LENGTH)
+      return spaced(t("signin.refused.length", { service, code: codeOf(of), all: LENGTH }));
+    const refused = t("signin.refused", { service, code: codeOf(of) });
+    return spaced(sure() ? refused : refused + t("signin.refused.name", { service }));
   }
 
-  function show(next: Page) {
-    error.set(null);
-    page.set(next);
-  }
-  const before = (): Page | null =>
-    page() === "code" ? "account" : page() === "account" && first ? "place" : null;
-
-  function done({ mailbox }: Mailbox) {
+  /** Shows the mail, and sends the sheet off to it once its stamp was seen. */
+  async function done({ mailbox }: Mailbox) {
+    unfinished = null;
+    stamped.set(true);
+    await pause(reduceMotion() ? 200 : 520);
+    // The sheet goes to the mail, and not the letter it answers.
+    greeting.set(false);
     settled(mailbox);
-    signingIn.set(null);
+    if (signingIn() !== form) return;
+    // Where it goes to is only there now.
+    await pause(30);
+    batch(() => {
+      fly({ id: SHEET, to: "inbox" });
+      signingIn.set(null);
+    });
   }
 
-  /** Goes on from where the mail is to be kept. A link from another device has the code in it. */
-  const goOn = () =>
-    attempt(async () => {
+  /** Settles where the mail is to be kept. A link from another device has the code in it. */
+  function keep() {
+    return attempt(async () => {
       if (place() === "here") {
         keeper.set(null);
         return show("account");
@@ -96,50 +325,42 @@ export function signInForm(account: Account | null) {
       keeper.set(await engine.about(server));
       show("account");
     });
+  }
 
   /** Links this computer with the code from another one. */
-  const link = () =>
-    attempt(async () => {
+  function link() {
+    return attempt(async () => {
       doing.set("linking");
-      done(await engine.join(keeper()!.server, code()));
+      await done(await engine.join(keeper()!.server, code()));
     });
-
-  const address = () => email().trim();
-  const complete = () => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address());
-  const provider = computed(
-    () => engine.provider(address()) ?? (found()?.email === address() ? found()!.provider : null),
-  );
-  const server = () => chosen() ?? provider()?.server ?? null;
-  const ready = () => complete() && password() !== "" && !(provider() && !provider()!.server);
-
-  const unknown = () => !account && complete() && !engine.provider(address()) && found()?.email !== address();
-  let finding: Promise<void> | null = null;
-
-  async function find(email: string) {
-    doing.set("looking");
-    const provider = await engine.findServer(email).catch(() => null);
-    found.set({ email, provider });
-    doing.set(null);
   }
 
-  /** Finds out where the mail of an address is, once it is written out. */
+  /** Finds out where the mail of an address is that nobody knows by its name. */
   async function look() {
-    while (unknown()) await (finding ??= find(address()).finally(() => (finding = null)));
+    doing.set("looking");
+    const provider = await engine.findServer(address());
+    found.set({ domain: domain(), provider });
+    if (provider) return;
+    // Mostly it is the part after the @ that is wrong.
+    at.address?.focus();
+    at.address?.setSelection(email().indexOf("@") + 1, email().length);
   }
 
-  const submit = () =>
-    attempt(async () => {
-      if (!ready()) return;
-      const here = !account && !keeper() && accounts().some(({ email }) => email === address().toLowerCase());
-      if (here) throw new Error(t("signin.here"));
-      await look();
-      if (ready()) await signIn();
+  /** Goes on from what is filled in: to what is missing, or into the mailbox. */
+  function submit() {
+    return attempt(async () => {
+      if (!complete() && endings().length === 1) return form.end(endings()[0]);
+      if (!complete() || here()) return;
+      if (!known() && !provider()) await look();
+      if (!known()) return;
+      if (!password()) return focus();
+      await enter();
     });
+  }
 
-  async function signIn() {
-    if (!server()) chosen.set(blank(address()));
+  async function enter() {
     if (!server()!.imap.host || !server()!.smtp.host) {
-      serverOpen.set(true);
+      focus();
       throw new Error(t("signin.noServer"));
     }
     doing.set("checking");
@@ -147,42 +368,62 @@ export function signInForm(account: Account | null) {
       id: account?.id ?? null,
       email: address(),
       name: name().trim(),
-      // Google shows app passwords in groups of four; the spaces are not part of them.
+      // Some show them in groups of four; the spaces are not part of them.
       password: provider()?.passwordPage ? password().replace(/\s/g, "") : password(),
       server: server()!,
     };
     const to = keeper();
-    done(await (to ? engine.enter(to.server, who, invitation().trim() || null) : engine.signIn(who)));
-    toast(t("signin.done", { email: who.email }));
+    await done(await (to ? engine.enter(to.server, who, invitation().trim() || null) : engine.signIn(who)));
+    if (again) toast(spaced(t("signin.done.again", { email: who.email })));
+    else toast(t("signin.done", { email: who.email }), { label: t("signin.another…"), run: () => signIn() }, 10_000);
   }
 
-  return {
-    account,
-    first,
-    page,
-    show,
-    before,
-    place,
-    typed,
-    keeper,
-    invitation,
-    code,
-    goOn,
-    link,
-    email,
-    name,
-    password,
-    provider,
-    server,
-    chosen,
-    serverOpen,
-    doing,
-    working,
-    error,
-    ready,
-    look,
-    submit,
-  };
+  return form;
 }
 
 export type SignInForm = ReturnType<typeof signInForm>;
+
+/** What the user signs in with now: for a new account, or again for one that was refused. */
+export const signingIn = signal<SignInForm | null>(null);
+/** The sheet for a new account while it is put away: what is written on it stays there. */
+let unfinished: SignInForm | null = null;
+
+export function signIn(account: Account | null = null) {
+  if (signingIn()?.account === account) return showMain();
+  // A server that has forgotten this computer comes first, and its sheet is for nothing else.
+  if (unfinished?.again !== forgotten()) unfinished = null;
+  lay(account ? signInForm(account) : (unfinished ??= signInForm(null)));
+}
+
+/** Lays a sheet on the desk, the way it was left. */
+function lay(form: SignInForm) {
+  const letter = onDesk();
+  batch(() => {
+    if (letter) close(letter);
+    if (open() === "activity") go("inbox");
+    signingIn.set(form);
+    form.focus();
+  });
+  showMain();
+}
+
+/** For how long the sheet goes back over the edge of the window, where it lies among the mail. */
+export const AWAY = 280;
+const going = signal(false);
+
+/** Puts the sheet away, back to where it came from. */
+export function putAway() {
+  signingIn.set(null);
+  if (!mailbox() || reduceMotion()) return;
+  going.set(true);
+  setTimeout(() => going.set(false), AWAY);
+}
+
+/** The sheet that is for that, as it leaves the desk. */
+export const SHEET = "sign in";
+/** What it says. It is still there while it leaves. */
+export const sheet = computed<SignInForm | null>(
+  (last = null) => signingIn() ?? (going() || leaving().some(({ id }) => id === SHEET) ? last : null),
+);
+/** The same as long as it answers the letter that greets, and lies beside that. Any other is by itself among the mail. */
+export const answer = computed<SignInForm | null>((last = null) => (!mailbox() || sheet() === last ? sheet() : null));

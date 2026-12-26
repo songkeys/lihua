@@ -1,75 +1,145 @@
-// The command palette's commands: what the menus do, and what is too rare for them.
+// What the palette can do: what the menus do, and what is too rare for them.
 import { t } from "nsh/i18n";
-import type { Choice } from "../ui/Panel";
 import type { IconName } from "../ui/icons";
 import { askLater } from "./later";
-import { answer, compose, forward } from "./letters";
+import { answer, compose, forward, takeOut, written } from "./letters";
 import * as mail from "./mail";
-import { openOriginal, unsubscribe } from "./reader";
-import { openSettings, signingIn } from "./windows";
+import { laidOut, turn, unsubscribe } from "./reader";
+import { keyOf, type Shortcut } from "./shortcuts";
+import { signIn } from "./signin";
+import { openSettings } from "./windows";
 
-const pages: [mail.Page, IconName, string?][] = [
-  ["inbox", "inbox", "1"],
-  ["later", "clock", "2"],
-  ["done", "circle-check", "3"],
-  ["screener", "user-round-plus", "4"],
-  ["drafts", "file-pen"],
-  ["sent", "send"],
-  ["spam", "octagon-alert"],
-  ["trash", "trash-2"],
-  ["activity", "bot", "a"],
+type Command = {
+  id: string;
+  label: string;
+  icon: IconName;
+  /** What it is about: the letters in hand, or the app. */
+  about: "letters" | "app";
+  /** Only there for whoever asks for it by name. */
+  rare: boolean;
+  shortcut?: string;
+  run: () => void;
+};
+
+/** The pages in their order, each with its key. */
+export const pages: [mail.Page, IconName, Shortcut][] = [
+  ["inbox", "inbox", "inbox"],
+  ["later", "alarm-clock", "laterPage"],
+  ["done", "circle-check", "donePage"],
+  ["sent", "send", "sentPage"],
+  ["drafts", "file-pen", "draftsPage"],
+  ["trash", "trash-2", "trashPage"],
+  ["spam", "octagon-alert", "spamPage"],
 ];
 
-/** English names beside the translated ones, so both find a command. */
-const english = (id: string) => [id.replace(/([A-Z])/g, " $1").toLowerCase()];
+/** What else people call these, from other mail apps. */
+const also: Record<string, string> = {
+  done: "archive 归档 存档 完成",
+  later: "snooze remind 延后 稍后 提醒",
+  moveToInbox: "unarchive 移回 取回",
+  letIn: "accept 接收 允许",
+  replyAll: "回复所有人",
+  answer: "ai draft 草稿 回信",
+  pin: "star flag 星标 置顶",
+  mute: "静音 免打扰",
+  unread: "read 已读 未读",
+  original: "html 网页",
+  unsubscribe: "取消订阅",
+  block: "blacklist 拉黑 屏蔽 黑名单",
+  spam: "junk 垃圾",
+  trash: "delete 删除 扔掉",
+  compose: "new write 新邮件 写邮件",
+  fetch: "refresh sync 刷新 同步 收信",
+  search: "find 查找 找信",
+  sweep: "归档 清理",
+  addAccount: "sign in log in 登录 绑定",
+  settings: "preferences 偏好 账号 语言 字号 快捷键",
+  "go later": "snoozed 延后",
+  "go done": "archive 归档 存档",
+  "go sent": "outbox 发件箱",
+  "go drafts": "草稿箱",
+  "go spam": "junk 垃圾箱",
+  "go trash": "bin 回收站 垃圾桶 废纸篓",
+  "go activity": "log 记录 agent",
+};
 
-export function commands(): Choice[] {
-  const out: Choice[] = [];
-  const add = (group: string, id: string, label: string, icon: IconName, run: () => void, shortcut?: string) =>
-    out.push({ id, label, icon, shortcut, group, keywords: english(id), run });
+/** The English name beside the translated one, and all others, so that each finds a command. */
+const names = ({ id, label }: Command) => [label, id.replace(/([A-Z])/g, " $1"), ...(also[id]?.split(" ") ?? [])];
 
-  const open = mail.conversation();
-  const them = mail.inHand();
-  if (them.length) {
-    const here = open ? t("palette.thread") : t("several", { count: them.length });
+/** Whether a command goes by what was typed. Latin words are found by how they begin: "in" is the inbox, not a pin. */
+export const goesBy = (command: Command, typed: string) =>
+  names(command).some((name) => ` ${name.toLowerCase()}`.includes(/^[a-z]/.test(typed) ? ` ${typed}` : typed));
+
+/** Everything that can be done now, first of all to these letters. */
+export function commands(them = mail.inHand()): Command[] {
+  const out: Command[] = [];
+  const add =
+    (about: Command["about"], rare: boolean) =>
+    (id: string, label: string, icon: IconName, run: () => void, shortcut?: string) =>
+      out.push({ id, label, icon, about, rare, shortcut, run });
+
+  const [one, ...others] = them;
+  if (one) {
+    const [often, rarely] = [add("letters", false), add("letters", true)];
+    const stranger = them.every(mail.strange);
+    /** Whether it can be answered: a letter alone, from somebody who was let in. */
+    const single = !others.length && !stranger;
+    const block = () => mail.block(them);
+
+    if (stranger) {
+      often("letIn", t("act.welcome"), "user-round-check", () => mail.welcome(them), keyOf("welcome"));
+      often("block", t("act.block"), "ban", block, keyOf("block"));
+    } else if (them.every(({ place }) => place !== "inbox")) {
+      often("moveToInbox", t("act.inbox"), "inbox", () => mail.toInbox(them));
+    }
+    if (single) {
+      if (written(one.id)[0]?.state === "waiting") often("answer", t("command.answer"), "bot", takeOut);
+      const reply = one.kind === "person" ? often : rarely;
+      reply("reply", t("act.reply"), "reply", () => answer(false), keyOf("reply"));
+    }
     if (!them.every(mail.filed)) {
-      add(here, "done", t("act.done"), "check", () => mail.finish(), "e");
-      add(here, "later", t("act.later…"), "clock", () => askLater(), "h");
+      often("done", t("command.done"), "check", () => mail.finish(them), keyOf("done"));
+      often("later", t("act.later…"), "alarm-clock", () => askLater(them), keyOf("later"));
     }
-    if (them.every(mail.strange)) add(here, "letIn", t("act.welcome"), "check", () => mail.welcome(), "y");
-    else if (them.every(({ place }) => place !== "inbox"))
-      add(here, "moveToInbox", t("act.inbox"), "inbox", () => mail.toInbox());
-    if (open) {
-      add(here, "reply", t("act.reply"), "reply", () => answer(false), "r");
-      add(here, "replyAll", t("act.replyAll"), "reply-all", () => answer(true), "shift+r");
-      add(here, "forward", t("act.forward"), "forward", () => forward(), "f");
+    if (single) {
+      rarely("replyAll", t("act.replyAll"), "reply-all", () => answer(true), keyOf("replyAll"));
+      often("forward", t("act.forward"), "forward", () => void forward(), keyOf("forward"));
     }
-    const [pinned, muted] = [them.every((one) => one.pinned), them.every((one) => one.muted)];
-    const unread = them.some((one) => one.unread);
-    add(here, "pin", t(pinned ? "act.unpin" : "act.pin"), "pin", () => mail.togglePin(), "p");
-    add(here, "mute", t(muted ? "act.unmute" : "act.mute"), "bell-off", () => mail.toggleMute());
-    add(here, "unread", t(unread ? "act.read" : "act.unread"), "mail", () => mail.toggleRead(), "u");
-    const message = open?.messages.findLast((m) => !m.outgoing);
-    if (message) add(here, "original", t("act.original"), "newspaper", () => openOriginal(message));
-    if (message?.unsubscribe) add(here, "unsubscribe", t("act.unsubscribe"), "mail-x", () => unsubscribe(message));
-    add(here, "block", t("act.block"), "ban", () => mail.block());
-    add(here, "spam", t("act.spam"), "octagon-alert", () => mail.spam());
-    add(here, "trash", t("act.trash"), "trash-2", () => mail.trash(), "backspace");
+    const read = them.some((thread) => thread.unread) ? "act.read" : "act.unread";
+    (others.length ? often : rarely)("unread", t(read), "mail", () => mail.toggleRead(them), keyOf("read"));
+    if (!stranger) {
+      const [pinned, muted] = [them.every((thread) => thread.pinned), them.every((thread) => thread.muted)];
+      rarely("pin", t(pinned ? "act.unpin" : "act.pin"), "pin", () => mail.togglePin(them), keyOf("pin"));
+      rarely("mute", t(muted ? "act.unmute" : "act.mute"), "bell-off", () => mail.toggleMute(them));
+    }
+    const message = mail.conversation()?.main;
+    if (message?.page && !message.outgoing) {
+      const way = laidOut(message) ? "act.words" : "act.original";
+      rarely("original", t(way), "newspaper", () => turn(message));
+    }
+    if (message?.unsubscribe && !message.outgoing) often("unsubscribe", t("act.unsubscribe"), "mail-x", () => unsubscribe(message));
+    if (!stranger && them.every(mail.fromOthers)) rarely("block", t("act.block"), "ban", block);
+    if (!them.every(({ place }) => place === "spam")) rarely("spam", t("act.spam"), "octagon-alert", () => mail.spam(them));
+    if (!them.every(({ place }) => place === "trash"))
+      often("trash", t("act.trash"), "trash-2", () => mail.trash(them), keyOf("trash"));
   }
 
-  const app = t("palette.app");
-  add(app, "compose", t("compose"), "square-pen", () => compose(), "mod+n");
-  if (mail.mailbox() === "own") add(app, "fetch", t("fetch"), "refresh-cw", mail.fetchMail, "mod+shift+n");
-  add(app, "undo", t("undo"), "undo-2", () => mail.undo(), "z");
-  if (mail.counts().old) add(app, "sweep", t("command.old"), "check-check", () => mail.sweep("old"));
-  add(app, "addAccount", t("account.add…"), "plus", () => signingIn.set({ account: null }));
-  add(app, "settings", t("settings…"), "settings", () => openSettings(), "mod+,");
-
-  for (const [page, icon, shortcut] of pages) {
-    if (page !== "screener" || mail.settings().screener) {
-      // Done is something to do with a letter as well as somewhere to go.
-      add(t("palette.go"), `go ${page}`, t(`page.${page}`), icon, () => mail.go(page), shortcut);
-    }
+  const [often, rarely] = [add("app", false), add("app", true)];
+  often("compose", t("compose"), "square-pen", () => compose(), keyOf("compose"));
+  if (mail.mailbox() === "own") often("fetch", t("fetch"), "refresh-cw", mail.fetchMail, keyOf("fetch"));
+  rarely("search", t("search"), "search", () => mail.search(""), keyOf("search"));
+  if (mail.undoable()) rarely("undo", t("undo"), "undo-2", () => mail.undo(), keyOf("undo"));
+  // With nothing in hand, somewhere to go is what is left.
+  const leads = one ? rarely : often;
+  const to = (page: string) => t("command.go", { page });
+  for (const [page, icon, key] of pages) {
+    const offer = page === "spam" || page === "trash" ? rarely : leads;
+    offer(`go ${page}`, to(t(`page.${page}`)), icon, () => mail.go(page), keyOf(key));
   }
+  if (mail.agents().length)
+    rarely("go activity", t("command.activity"), "bot", () => mail.go("activity"), keyOf("activity"));
+  if (mail.counts().old) rarely("sweep", t("command.old"), "check-check", () => mail.sweep("old"));
+  rarely("addAccount", t("account.add…"), "plus", () => signIn());
+  often("settings", t("settings…"), "settings", () => openSettings(), keyOf("settings"));
   return out;
 }

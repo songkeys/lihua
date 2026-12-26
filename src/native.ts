@@ -5,7 +5,10 @@ import { explain } from "./text";
 
 export type Place = "inbox" | "later" | "done" | "screener" | "spam" | "trash";
 export type View = Place | "sent";
-export type Kind = "person" | "code" | "notice" | "newsletter";
+/** `returned` is a letter of the user's that could not be delivered. */
+export type Kind = "person" | "code" | "notice" | "newsletter" | "returned";
+/** What of the inbox is cleared at once: one part of what machines sent, or what nothing was added to for two weeks. */
+export type Sweep = "notices" | "newsletters" | "old";
 export type Level = "off" | "read" | "triage" | "draft" | "send";
 export type DraftState = "editing" | "waiting" | "queued" | "sending" | "sent" | "failed" | "unsure" | "declined";
 export type Verb =
@@ -41,8 +44,8 @@ export type Provider = {
   server: Server | null;
   /** Where a password for one app is made, if the service wants that kind. */
   passwordPage: string | null;
-  /** What else to set on its website, or some mail stays out of sight. */
-  advice: "tencent" | "netease" | null;
+  /** Which words tell how that is done; `null` where the usual ones do. */
+  words: "google" | "apple" | "qq" | "exmail" | "netease" | "alibaba" | null;
 };
 export type SignIn = { id: string | null; email: string; name: string; password: string; server: Server };
 
@@ -74,10 +77,13 @@ export type Token = {
 /** What went wrong with a mail server. */
 export type Problem = {
   kind:
+    // This computer has no connection at all.
+    | "offline"
     | "unknown"
     | "unreachable"
     | "private"
     | "lost"
+    | "gone"
     | "certificate"
     | "insecure"
     | "password"
@@ -85,6 +91,9 @@ export type Problem = {
     | "noPassword"
     | "keychain"
     | "refused"
+    | "tooLarge"
+    // Its `host` is the address then.
+    | "noSuchAddress"
     | "hidden"
     | "interrupted"
     // These are about a Lihua server.
@@ -116,6 +125,9 @@ export type Account = {
   error: Problem | null;
   /** How far back all of its mail is here, as long as older letters are still to come. */
   reaches: number | null;
+  /** How many older letters in Spam and in Deleted only the mail service has. */
+  olderSpam: number;
+  olderTrash: number;
 };
 
 export type Note = { text: string; agent: string | null; at: number };
@@ -125,9 +137,11 @@ export type Thread = {
   accountId: string;
   place: Place;
   kind: Kind;
-  /** Who wrote in it, oldest first; `""` is the user. */
+  /** Who wrote in it, whoever did last at the end; `""` is the user. */
   senders: string[];
+  /** Whom the letter it is listed for went to, if the user wrote that. */
   recipients: string[];
+  /** Of whoever wrote last other than the user, or of whom the user wrote to as long as nobody has. */
   address: string;
   subject: string;
   snippet: string;
@@ -138,11 +152,13 @@ export type Thread = {
   count: number;
   hasAttachments: boolean;
   laterUntil: number | null;
-  /** Came back from Later by itself. */
-  woken: boolean;
   code: string | null;
   note: Note | null;
   draft: DraftState | null;
+  /** When it was put away, for one in Done. */
+  doneAt: number | null;
+  /** Where a search found what was looked for. Every second piece of the texts is that; they are empty without any. */
+  found?: { messageId: string; subject: string[]; text: string[] };
 };
 
 export type Attachment = {
@@ -183,9 +199,14 @@ export type Message = {
   /** Clean HTML for the text view, and the mail it quotes. */
   html: string;
   history: string;
-  /** Laid out by its sender: a newsletter, a receipt. */
+  /** It can be shown as it was sent: it is a page, and all of it is here. */
+  page: boolean;
+  /** It reads best that way, as a newsletter or a receipt does. */
   designed: boolean;
+  /** It shows pictures from the internet. */
   remoteImages: boolean;
+  /** Nobody should learn that it was opened: it is spam, or was deleted, or is from somebody who waits to be let in. */
+  doubtful: boolean;
 };
 
 /** A file that goes out with a draft: a copy of the user's, or one that came with a letter. */
@@ -239,12 +260,21 @@ export type Activity = {
 
 export type Agent = { name: string; level: Level; lastSeen: number; recent: number };
 
+/** When somebody looked at the mail, and the newest letter there was: what came after it they have not seen. */
+export type Look = { at: number; row: number };
+
 export type Counts = {
   inbox: number;
-  machines: number;
+  /** What of it people wrote, or is pinned. */
+  people: number;
+  /** These two are without the codes somebody may be waiting for. */
+  notices: number;
+  newsletters: number;
   old: number;
   unread: number;
   later: number;
+  /** When the next of those comes back. */
+  back: number | null;
   screener: number;
   drafts: number;
   waiting: number;
@@ -257,6 +287,8 @@ export type Settings = {
   undoSendSeconds: number;
   screener: boolean;
   remoteImages: boolean;
+  /** Whether Gravatar is asked for pictures of people. */
+  gravatar: boolean;
 };
 
 export type Contact = {
@@ -274,44 +306,57 @@ export type Outcome = { batch: string | null; items: { id: string; subject: stri
 export type Sending = { draft: Draft; why: string | null };
 export type Mailbox = { mailbox: "own" | "sample" | null };
 
-export type Change =
-  | { to: "done" | "inbox" | "spam" | "trash" | "read" | "unread" | "pin" | "unpin" | "mute" | "unmute" }
-  | { to: "later"; until: number | null }
-  | { to: "note"; text: string };
+/** What puts letters somewhere else. Those that are muted go to Done. */
+export type Move =
+  | { to: "done" | "inbox" | "spam" | "trash" | "mute" | "unmute" }
+  | { to: "later"; until: number | null };
+export type Change = Move | { to: "read" | "unread" | "pin" | "unpin" };
 
 export type Happened =
   | { type: "changed" }
   | { type: "arrived"; threadId: string; messageId: string }
+  /** A conversation is back that the user had put off until now. */
+  | { type: "due"; threadId: string }
   | { type: "progress"; accountId: string; done: number; total: number }
   | { type: "sent"; draftId: string; threadId: string | null }
   | { type: "notSent"; draftId: string; error: Problem }
   /** The server did not do something, and it was taken back here. */
   | { type: "refused"; id: string; why: string };
 
-type Page = { view: View; account?: string | null; machines?: boolean; limit: number; offset?: number };
+type Part = "people" | "codes" | "notices" | "newsletters";
+type Page = { view: View; account?: string | null; part?: Part; limit: number };
 
 const call = <T>(name: string, args: object = {}) => JSON.parse(Mail.call(JSON.stringify({ do: name, ...args }))) as T;
 
 /** Has something changed. */
 const order = <T>(name: string, args: object) => call<T>("order", { command: { do: name, ...args } });
 
-/** Like `call`, for what waits for a server. What went wrong with one is thrown in the user's language. */
+/** What went wrong with a server, in the user's language. */
+export class Refusal extends Error {
+  constructor(readonly problem: Problem) {
+    super(explain(problem));
+  }
+}
+
+/** Like `call`, for what waits for a server. */
 const request = async <T>(name: string, args: object = {}) => {
   const said = JSON.parse(await Mail.request(JSON.stringify({ do: name, ...args }))) as
     { answer: T } | { problem: Problem };
-  if ("problem" in said) throw new Error(explain(said.problem));
+  if ("problem" in said) throw new Refusal(said.problem);
   return said.answer;
 };
 
 /** The mail on this machine. Every call answers from the local store and throws a sentence the user can read. */
 export const engine = {
   open: () => call<Mailbox>("open"),
-  openSample: (chinese: boolean) => call<Mailbox>("openSample", { chinese }),
+  /** With the letter that greeted the user, which they have read by then. */
+  openSample: (chinese: boolean, subject: string, greeting: string) =>
+    call<Mailbox>("openSample", { chinese, subject, greeting }),
   closeSample: () => call<Mailbox>("closeSample"),
   following: () => call<Following | null>("following"),
 
   accounts: () => call<Account[]>("accounts"),
-  counts: (account: string | null) => call<Counts>("counts", { account }),
+  counts: (account: string | null) => call<Counts & { look: Look }>("counts", { account }),
   threads: (page: Page) => call<Thread[]>("threads", page),
   search: (text: string, account: string | null, limit = 100) => call<Thread[]>("search", { text, account, limit }),
   thread: (id: string) => call<Conversation>("thread", { id }),
@@ -321,15 +366,28 @@ export const engine = {
   /** Changes threads as they were seen: one that got a new letter since is not put away. */
   act: (change: Change, threads: Thread[]) =>
     order<Outcome>("act", { change, threads: threads.map((thread) => `${thread.id}.${thread.count}`) }),
-  sweep: (what: "machines" | "old", account: string | null) => call<Outcome>("sweep", { what, account }),
+  sweep: (what: Sweep, account: string | null, look: Look) => call<Outcome>("sweep", { what, account, look }),
   undo: (id: string) => order<Outcome>("undo", { id }),
   welcome: (address: string) => order<Outcome>("welcome", { address }),
   block: (address: string) => order<Outcome>("block", { address }),
   sort: (address: string, kind: Kind) => order<Outcome>("sort", { address, kind }),
   contacts: (text: string) => call<Contact[]>("contacts", { text }),
+  /** The senders the user has turned away. */
+  blocked: () => call<Contact[]>("blocked"),
+  /** The picture of whoever writes from an address, or the logo of a `company`, and whether `findFace` may know more. */
+  face: (address: string, company: boolean) =>
+    call<{ picture: string | null; due: boolean }>("face", { address, company }),
+  findFace: (address: string, company: boolean) => request<string | null>("findFace", { address, company }),
+  /** Has a person shown by a picture, given as base 64, or by none. */
+  chooseFace: (address: string, picture: string | null) => call<null>("chooseFace", { address, picture }),
+  /** The account and the address of it that somebody knows the user by. */
+  knownTo: (address: string) => call<[account: string, address: string] | null>("knownTo", { address }),
 
   drafts: () => call<Draft[]>("drafts"),
-  draft: (id: string) => call<Draft>("draft", { id }),
+  /** What a letter says, as it goes out: HTML. */
+  written: (body: string) => call<string>("written", { body }),
+  /** The first words of that, in one line. */
+  opening: ({ body, to }: Draft) => call<string>("opening", { body, to }),
   reply: (message: string, all: boolean) => call<Write>("reply", { message, all }),
   forward: (message: string) => call<Write>("forward", { message }),
   /** Copies a file for a draft to take along. */
@@ -339,10 +397,12 @@ export const engine = {
   // These are for a draft as it was seen: one that says something else since is left alone.
   send: ({ version }: Seen, at: number | null) => order<Sending>("send", { draft: version, at }),
   decline: ({ version }: Seen, feedback: string) => order<Draft>("decline", { draft: version, feedback }),
+  /** Takes back a "no" to what an assistant wrote. */
+  reconsider: ({ version }: Seen) => order<Draft>("reconsider", { draft: version }),
   unsend: ({ version }: Seen) => order<Draft>("unsend", { draft: version }),
   discard: ({ version }: Seen) => order<null>("discard", { draft: version }),
 
-  activity: (agents: boolean, limit = 200) => call<Activity[]>("activity", { agents, limit }),
+  activity: (agents: boolean, limit: number) => call<Activity[]>("activity", { agents, limit }),
   agents: () => call<Agent[]>("agents"),
   agentLevel: (name: string, level: Level) => order<null>("agentLevel", { name, level }),
   forgetAgent: (name: string) => order<null>("forgetAgent", { name }),
@@ -354,10 +414,12 @@ export const engine = {
   /** Reads a time as a person writes it: "tomorrow", "fri 15:00", "3d". */
   when: (text: string) => call<number>("when", { text }),
   refresh: () => call<null>("refresh"),
-  /** Whether a shell finds the `lihua` command; `null` when this app was built without it. */
-  command: () => call<boolean | null>("command"),
+  /** Where assistants find the `lihua` command once it is installed; `null` when this app was built without it. */
+  command: () => call<{ path: string; installed: boolean } | null>("command"),
   installCommand: () => call<null>("installCommand"),
 
+  /** What the user of this computer is called. */
+  user: () => call<string>("user"),
   provider: (email: string) => call<Provider | null>("provider", { email }),
   /** Looks for the service or the server behind a domain Lihua does not know. */
   findServer: (email: string) => request<Provider | null>("findServer", { email }),
@@ -381,8 +443,8 @@ export const engine = {
   letAgentIn: (name: string) => request<string>("letAgentIn", { name }),
   revoke: (id: string) => request<null>("revoke", { id }),
 
-  /** Fetches all of a message of which not everything is here. */
-  download: (message: string) => request<null>("download", { message }),
+  /** Fetches all of these messages, of which not everything is here. */
+  download: (messages: string[]) => request<null>("download", { messages }),
   /** Fetches the files among these that only the server has yet, one after the other. */
   fetchFiles: (ids: string[]) => request<null>("fetchFiles", { ids }),
   /** Where the file of a letter or a draft is, after fetching it if it was not here. */

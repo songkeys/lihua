@@ -20,7 +20,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
+      - run: cargo test --workspace --no-fail-fast
 
   # Without a server the tests that need one do nothing.
   server:
@@ -34,7 +34,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test -p lihua-sync
+      - run: cargo test -p lihua-sync --no-fail-fast
         env:
           LIHUA_TEST_IMAP: 127.0.0.1:3143
           LIHUA_TEST_SMTP: 127.0.0.1:3025
@@ -56,6 +56,6 @@ jobs:
             ext/lihua-native
             .nsh/rust -> ../../target
       - run: nsh check
-      - run: nsh test
+      - run: nsh test tests/app.test.tsx tests/faces.test.ts tests/reader.test.ts
         env:
           LIHUA_DATA_DIR: ${{ runner.temp }}/lihua

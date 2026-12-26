@@ -1,19 +1,368 @@
-import { batch, cleanup, effect, type Signal, Text, View } from "nsh";
+import {
+  batch,
+  cleanup,
+  computed,
+  effect,
+  fontScale,
+  type InputRef,
+  type JSX,
+  keymap,
+  Scroll,
+  type ScrollRef,
+  type Signal,
+  signal,
+  Text,
+  untracked,
+  View,
+  type ViewRef,
+} from "nsh";
+import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
+import { desk } from "../src/desk";
 import { attach, attachDropped } from "../src/files";
-import { type Asking, askSendTime } from "../src/later";
-import { close, discard, type Letter, popOut, ready, save, send } from "../src/letters";
-import { accountOf, accounts, conversation } from "../src/mail";
-import type { Account } from "../src/native";
-import { nameOf } from "../src/text";
+import { type Asking, askSendTime, asking as here } from "../src/later";
+import {
+  answered,
+  complete,
+  discard,
+  type Letter,
+  newcomers,
+  optional,
+  plan,
+  popOut,
+  ready,
+  save,
+  send,
+  stray,
+  writing,
+} from "../src/letters";
+import { accountOf, accounts, conversation, filed, glide, type Leaving } from "../src/mail";
+import { setSettles, settles } from "../src/prefs";
+import { assistant, chinese, listed, moment, nameOf, to } from "../src/text";
+import { paletteOpen } from "../src/windows";
 import { Button, IconButton } from "../ui/Button";
+import { focus } from "../ui/focus";
 import { Icon } from "../ui/Icon";
+import type { IconName } from "../ui/icons";
+import { Lead } from "../ui/Lead";
 import { Select } from "../ui/Select";
 import { LetterFiles } from "./LetterFiles";
-import { Writing } from "./Writing";
+import { unfold } from "./motion";
+import { serif } from "./Paper";
+import { Recipients } from "./Recipients";
+import { Postage } from "./Stamp";
+import { Formats, Writing } from "./Writing";
+
+/**
+ * The page of a letter that goes out: what it is and a way to put it away, its words, and under them what can be done
+ * with it.
+ */
+export function Page(props: {
+  crown: JSX.Element;
+  /** What stands between the words and the foot, whatever is scrolled. */
+  under?: JSX.Element;
+  foot: JSX.Element;
+  children: JSX.Element;
+  /** Tells how high it would be with all it says in view. */
+  onHeight?: (height: number) => void;
+  /** It is there to be read: where it goes on below, it says so. */
+  reads?: boolean;
+  /** The rest of the page is the letter's too: what a press on it does. */
+  onRest?: () => void;
+  /** Whether the place for its stamp is seen before it is sent, and whether the stamp comes down on it now. */
+  stamped?: boolean;
+  paid?: boolean;
+  /** Whether it is on its way. All that is seen of it then is paper, words and a stamp. */
+  gone?: boolean;
+  /** How far from the edges its words begin: as far as those of the letter it lies under. */
+  margin?: number;
+}) {
+  const margin = () => props.margin ?? desk().letter.margin;
+  const tools = () => `shrink-0 transition-opacity duration-100 ${props.gone ? "opacity-0" : ""}`;
+  let scroll!: ScrollRef;
+  let top = 0;
+  const [head, words, foot, view, end] = [signal(0), signal(0), signal(0), signal(0), signal(false)];
+  const look = () => end.set(top + view() > words() - 12);
+  /** Whether it goes on below what is in view, where that has to be said. */
+  const more = () => props.reads && words() > view() + 12 && !end();
+  const height = (of: Signal<number>) => (e: { bounds: { size: { height: number } } }) => {
+    of.set(e.bounds.size.height);
+    look();
+    if (head() && words() && foot()) props.onHeight?.(head() + words() + foot());
+  };
+  return (
+    <View class="flex-1">
+      <View class={tools()} onLayout={height(head)}>
+        {props.crown}
+      </View>
+      <View class="min-h-0 flex-1">
+        <Scroll
+          ref={scroll}
+          class="flex-1"
+          contentClass="min-h-full"
+          contentStyle={{ paddingHorizontal: margin() }}
+          fadingEdgeLength={{ start: 8, end: more() ? 56 : 18 }}
+          onLayout={height(view)}
+          onScroll={(e) => {
+            top = e.offset.y;
+            look();
+          }}
+        >
+          <View class="pt-1 pb-4 text-pretty" onLayout={height(words)}>
+            {props.children}
+          </View>
+          <If when={props.onRest}>
+            {(run) => <View class="flex-1 cursor-text" focusable={false} accessible={false} onPress={run()} />}
+          </If>
+        </Scroll>
+        <If when={more() && !props.gone}>
+          <View class="pointer-events-box-none absolute inset-x-0 bottom-1.5 items-center">
+            <Button
+              small
+              kind="blue"
+              icon="chevron-down"
+              label={t("more.below")}
+              onPress={() => scroll.scrollTo({ y: top + 0.85 * view(), animated: true })}
+              class="border-0 bg-blue shadow-md ring-1 ring-blue-line"
+            />
+          </View>
+        </If>
+      </View>
+      <View
+        class="@container shrink-0 pt-1 pb-3"
+        style={{ paddingLeft: margin(), paddingRight: margin() - 10 }}
+        onLayout={height(foot)}
+      >
+        {props.under}
+        <View class={tools()}>{props.foot}</View>
+      </View>
+      <View
+        class={`pointer-events-none absolute transition-opacity duration-80 ${props.stamped || props.paid ? "" : "opacity-0"}`}
+        style={{ top: props.stamped ? 52 : 8, right: Math.max(18, margin() - 34) }}
+      >
+        <Postage paid={props.paid ?? false} />
+      </View>
+    </View>
+  );
+}
+
+/** The first line of a blue sheet: what it is, and at its end the way to put it away, always in the same place. */
+export const Crown = (props: { margin?: number; onClose?: () => void; children: JSX.Element }) => (
+  <View
+    class="min-h-12 shrink-0 flex-row items-center gap-2 pt-1.5 pr-2.5"
+    style={{ paddingLeft: props.margin ?? desk().letter.margin }}
+  >
+    <View class="min-w-0 flex-1 flex-row flex-wrap items-center gap-x-3">{props.children}</View>
+    <If when={props.onClose}>
+      {(close) => <IconButton blue icon="x" label={t("close")} shortcut="escape" onPress={() => close()()} />}
+    </If>
+  </View>
+);
+
+/** What a letter is, over its words. `from` names what these words were before. */
+export const Kind = (props: { icon: IconName; bad?: boolean; from?: string; children: string }) => (
+  <View sharedElement={props.from} sharedTransition={unfold} class="max-w-full flex-row gap-2 self-start">
+    <Lead class="text-sm">
+      <Icon name={props.icon} class={props.bad ? "tint-destructive" : "tint-blue-ink"} />
+    </Lead>
+    <Text class={`min-w-0 shrink text-sm font-medium ${props.bad ? "text-destructive" : "text-blue-ink"}`}>
+      {props.children}
+    </Text>
+  </View>
+);
+
+/** What a new letter grows out of, and goes back into: the paper of the button that starts one. */
+export const BLANK = "blank";
+
+const kinds = { new: ["square-pen", "compose.new"], reply: ["reply", "act.reply"], forward: ["forward", "act.forward.word"] } as const;
+
+/** A letter while it is written, and until it is gone from there. One in a window of its own asks for a time there. */
+export function Composer(props: {
+  letter: Letter;
+  /** What stands in the first line instead of what it is. */
+  crown?: JSX.Element;
+  onClose?: () => void;
+  onHeight?: (height: number) => void;
+  margin?: number;
+  asking?: Signal<Asking | null>;
+  leaves?: Leaving;
+}) {
+  const { letter } = props;
+  const [icon, kind] = kinds[letter.kind];
+  /** An answer has its people already. They can be changed once somebody wants to, or has to. */
+  const wanted = signal(letter.kind !== "reply" || letter.bcc().length > 0);
+  const people = computed<boolean>(
+    (before = false) => before || wanted() || letter.lacks() === "people" || letter.lacks() === "address",
+  );
+  const change = () => {
+    glide();
+    wanted.set(true);
+  };
+  const blank = letter.to().length === 0;
+  /** Whoever asks for them wants to change them. */
+  const asked = !untracked(people);
+  /** Whom an answer goes to is all there is to say of it. */
+  const plain = () => letter.kind === "reply" && !props.crown && !people();
+  keepSaved(letter);
+  effect(() => void (letter.lacks() === "words" && letter.editor.focus()));
+  return (
+    <View class="flex-1" onFileDrop={(e) => void attachDropped(letter, e)}>
+      <Page
+        margin={props.margin}
+        onHeight={props.onHeight}
+        stamped={letter.kind === "new"}
+        paid={props.leaves?.paid}
+        gone={props.leaves !== undefined}
+        onRest={() => letter.editor.focus()}
+        crown={
+          <Crown margin={props.margin} onClose={props.onClose}>
+            {props.crown}
+            <If when={!props.crown}>
+              <If when={!plain()} else={<Whom letter={letter} onPress={change} />}>
+                <Kind icon={icon} from={letter.kind === "new" && !letter.kept() ? `${BLANK} word` : undefined}>
+                  {letter.agent ? t("draft.with", { agent: assistant(letter.agent) }) : t(kind)}
+                </Kind>
+              </If>
+            </If>
+          </Crown>
+        }
+        under={<LetterFiles letter={letter} />}
+        foot={<Actions letter={letter} asking={props.asking} gone={props.leaves !== undefined} />}
+      >
+        <If when={people()} else={props.crown && <Whom letter={letter} onPress={change} />}>
+          <Fields letter={letter} autoFocus={blank || asked} />
+        </If>
+        <Writing letter={letter} autoFocus={!blank} class={people() ? "mt-4" : props.crown ? "mt-2.5" : "mt-1"} />
+        <Signature of={letter.accountId()} />
+        <If when={letter.kind === "forward"}>
+          <Text class="pt-5 text-sm text-blue-ink/80">{t("compose.forwarded")}</Text>
+        </If>
+      </Page>
+    </View>
+  );
+}
+
+/** Whom an answer goes to and from which address, in one line. Whoever presses on it can change that. */
+function Whom(props: { letter: Letter; onPress: () => void }) {
+  const { letter } = props;
+  const original = untracked(() => answered(letter));
+  const them = () => [...letter.to(), ...letter.cc()];
+  const said = () => to(listed(them().map(nameOf)));
+  /** Whoever is not on the letter it answers is told by address: the name alone could pass for somebody else's. */
+  const others = () => newcomers(them(), original).filter(({ name }) => name);
+  return (
+    <View class="max-w-full flex-row flex-wrap items-center gap-x-3">
+      <View
+        role="button"
+        accessibilityLabel={said()}
+        accessibilityHint={t("compose.people")}
+        onPress={props.onPress}
+        class={`-ml-2 min-h-7 max-w-full flex-row items-center gap-1 rounded-full px-2 transition-colors duration-120 hover:bg-blue-line ${focus}`}
+      >
+        <Text class="min-w-0 shrink text-sm font-semibold text-blue-ink">{said()}</Text>
+        <Icon name="chevron-down" class="size-3.5 tint-blue-ink/80" />
+      </View>
+      <If when={others().length}>
+        <Text class="text-sm text-blue-ink select-text">{listed(others().map(({ address }) => address))}</Text>
+      </If>
+      <From letter={letter} />
+    </View>
+  );
+}
+
+/** One line at the head of a letter, as on a form: what it is for, and what is filled in, below that of the others. */
+const Line = (props: { label: string; class?: string; children: JSX.Element }) => (
+  <View
+    class={`min-h-11 flex-row items-start border-b border-blue-ink/30 transition-colors duration-120 focus-within:border-primary ${props.class ?? ""}`}
+  >
+    <View class="h-11 shrink-0 justify-center pr-2.5" style={{ minWidth: (chinese() ? 44 : 62) * fontScale() }}>
+      <Text class="text-sm text-blue-ink/85">{props.label}</Text>
+    </View>
+    {props.children}
+  </View>
+);
+
+/** Whom it goes to, from which address, and what it is about. */
+function Fields(props: { letter: Letter; autoFocus: boolean }) {
+  const { letter } = props;
+  const copies = signal(letter.cc().length + letter.bcc().length > 0);
+  const asked = !copies();
+  const more = () => {
+    glide();
+    copies.set(true);
+  };
+  let subject: InputRef | undefined;
+  /** Tab goes from the people on to the subject, over what is seldom needed between them. */
+  const on = () => (subject ?? letter.editor).focus();
+  return (
+    <View>
+      <Line label={t("compose.to")} class={letter.kind === "new" ? "mr-[78px]" : ""}>
+        <Recipients
+          letter={letter}
+          field="to"
+          label={t("compose.to")}
+          autoFocus={props.autoFocus}
+          onTab={copies() ? undefined : on}
+        />
+        <If when={!copies()}>
+          <View
+            class={`mt-2 h-7 justify-center rounded-[7px] px-1.5 hover:bg-blue-line ${focus}`}
+            role="button"
+            accessibilityLabel={t("compose.copies")}
+            onPress={more}
+          >
+            <Text class="text-sm text-blue-ink/85">{t("compose.copies")}</Text>
+          </View>
+        </If>
+      </Line>
+      <If when={copies()}>
+        <Line label={t("compose.cc")} class={letter.kind === "new" ? "mr-[78px]" : ""}>
+          <Recipients letter={letter} field="cc" label={t("compose.cc")} autoFocus={asked} />
+        </Line>
+        <Line label={t("compose.bcc")}>
+          <Recipients letter={letter} field="bcc" label={t("compose.bcc")} />
+        </Line>
+      </If>
+      <If when={addresses(letter).length > 1}>
+        <Line label={t("compose.from")}>
+          <Address letter={letter} />
+        </Line>
+      </If>
+      <If when={letter.kind !== "reply"}>
+        <Line label={t("compose.subject")}>
+          <Subject ref={(input) => (subject = input)} letter={letter} />
+        </Line>
+      </If>
+    </View>
+  );
+}
+
+/** What it is about, in as many lines as that takes. */
+function Subject(props: { ref: (input: InputRef) => void; letter: Letter }) {
+  const { letter } = props;
+  let input!: InputRef;
+  const tall = signal(26);
+  effect(() => void (letter.lacks() === "subject" && input?.focus()));
+  return (
+    <Input
+      ref={(made: InputRef) => props.ref((input = made))}
+      multiline
+      scrollbar={false}
+      submitBehavior="submit"
+      onSubmit={() => letter.editor.focus()}
+      value={letter.subject()}
+      onChange={(e) => letter.subject.set(e.value.replace(/\s*[\n\t]\s*/g, " "))}
+      onContentSizeChange={(e) => tall.set(Math.max(26, Math.ceil(e.size.height)))}
+      accessibilityLabel={t("compose.subject")}
+      placeholder={t("compose.subject.hint")}
+      style={{ height: tall() }}
+      class={`my-[9px] min-w-0 flex-1 ${serif} text-xl font-semibold text-blue-ink placeholder:text-blue-ink/75`}
+    />
+  );
+}
 
 /** Saves a letter a moment after the last change to it, and when it leaves the screen. */
-export function keepSaved(letter: Letter) {
+function keepSaved(letter: Letter) {
   effect(() => {
     save.watch(letter);
     const timer = setTimeout(() => save(letter), 700);
@@ -22,91 +371,183 @@ export function keepSaved(letter: Letter) {
   cleanup(() => save(letter));
 }
 
-/** The address a letter goes out from, where there are several. */
-export function From(props: { letter: Letter; among: Account[] }) {
-  const { letter } = props;
-  const addresses = () =>
-    props.among.flatMap(({ id, email, aliases, color }) =>
-      [email, ...aliases].map((title) => ({ value: `${id} ${title}`, title, dot: `bg-account-${color + 1}` })),
+/** The addresses a letter can go out from. An answer stays in the account it came to. */
+const addresses = (letter: Letter) =>
+  accounts()
+    .filter(({ id }) => letter.kind !== "reply" || id === letter.accountId())
+    .flatMap(({ id, email, label, aliases, color }) =>
+      [email, ...aliases].map((address) => ({
+        value: `${id} ${address}`,
+        title: label === address ? address : `${label}　${address}`,
+        dot: `bg-account-${color + 1}`,
+      })),
     );
+
+/** The one it goes out from, to be changed there. */
+function Address(props: { letter: Letter }) {
+  const { letter } = props;
   const choose = (value: string) => {
     const [accountId, address] = value.split(" ");
     batch(() => {
+      letter.anyone = false;
       letter.accountId.set(accountId);
       letter.from.set(address);
     });
   };
   return (
-    <If when={addresses().length > 1}>
+    <View class="my-1.5 -ml-2.5 min-w-0 flex-1 items-start">
       <Select
-        quiet
-        label={t("compose.from")}
+        blue
+        label={t("compose.from.label")}
         value={`${letter.accountId()} ${letter.from()}`}
-        options={addresses()}
+        options={addresses(letter)}
         onChange={choose}
       />
-    </If>
+    </View>
   );
 }
 
-/** Sends a letter. One that answers the open conversation can settle it with the same press. */
-export function SendButtons(props: {
+/** Which mailbox an answer goes out from, for whoever has several. Of several addresses there one can be chosen. */
+const From = (props: { letter: Letter }) => (
+  <If
+    when={addresses(props.letter).length > 1}
+    else={<Sender accountId={props.letter.accountId()} from={props.letter.from()} />}
+  >
+    <View class="flex-row items-center gap-2">
+      <Text class="text-sm text-blue-ink/85">{t("compose.from")}</Text>
+      <Address letter={props.letter} />
+    </View>
+  </If>
+);
+
+/** The address a letter goes out from, where the user has more than one mailbox to mix up. */
+export const Sender = (props: { accountId: string; from: string }) => (
+  <If when={accounts().length > 1 ? accountOf(props.accountId) : undefined}>
+    {(account) => (
+      <View class="flex-row items-center gap-2">
+        <View class={`size-2 rounded-full bg-account-${account().color + 1}`} />
+        <Text class="min-w-0 shrink truncate text-sm text-blue-ink/85">
+          {t("compose.sender", { from: props.from })}
+        </Text>
+      </View>
+    )}
+  </If>
+);
+
+/** How long a letter has to lie there before it can be dealt with: the second press of two is for the one before it. */
+export const LAIN = 700;
+
+/**
+ * Sends a letter. One that answers the open conversation usually settles it, and says so in words the user can turn
+ * off. ⌘↩ does the same, and with Shift the other of the two.
+ */
+export function SendRow(props: {
   answers: boolean;
-  keys: boolean;
-  disabled?: boolean;
+  label?: string;
+  icon?: IconName;
+  /** Whether there is something missing that it does not go without. Whoever presses all the same is told what. */
+  pale?: boolean;
   onSend: (done: boolean) => void;
+  asking?: Signal<Asking | null>;
+  /** Whether it was sent, and stays as it was only for as long as it is seen. */
+  gone: boolean;
+  /** Whether the keys are for something else that is written now. */
+  idle?: boolean;
+  children?: JSX.Element;
 }) {
-  const settles = () => props.answers && ["inbox", "later"].includes(conversation()?.thread.place ?? "");
+  const answers = computed<boolean>((before = false) =>
+    props.gone ? before : props.answers && conversation() !== null && !filed(conversation()!.thread),
+  );
+  const idle = computed(() => props.idle ?? false);
+  /** When the keys came to be for this one. */
+  let since = 0;
+  effect(() => void (idle() || (since = Date.now())));
+  const go = (done: boolean) => Date.now() - since > LAIN && props.onSend(done);
+  const by = (other: boolean) => () => {
+    if (props.gone || idle() || paletteOpen() || (props.asking ?? here)()) return;
+    go(answers() && settles() !== other);
+  };
+  keymap.bind({ "mod+enter": by(false), "mod+shift+enter": by(true) }, { when: "always", overFocused: true });
   return (
-    <View class="flex-row gap-px">
+    // The word that sends lies where the one that opened the sheet did, and comes first for the keys.
+    <View class="flex-row-reverse flex-wrap-reverse items-center gap-x-1 gap-y-1.5">
       <Button
         kind="primary"
-        icon="arrow-up"
-        label={t("compose.send")}
-        shortcut={props.keys ? "mod+enter" : undefined}
-        disabled={props.disabled}
-        onPress={() => props.onSend(false)}
-        class={settles() ? "rounded-r-[3px]" : ""}
+        icon={props.icon ?? "send"}
+        label={props.label ?? t("compose.send")}
+        shortcut="mod+enter"
+        onPress={() => go(answers() && settles())}
+        class={`ml-1.5 ${props.pale ? "opacity-45" : ""}`}
       />
-      <If when={settles()}>
-        <IconButton
-          primary
-          icon="check"
-          label={t("compose.sendDone")}
-          shortcut={props.keys ? "mod+shift+enter" : undefined}
-          disabled={props.disabled}
-          onPress={() => props.onSend(true)}
-          class="rounded-l-[3px]"
-        />
+      <If when={answers()}>
+        <View
+          role="checkbox"
+          accessibilityLabel={t("compose.settle")}
+          accessibilityState={{ checked: settles() }}
+          onPress={() => setSettles(!settles())}
+          class={`min-h-7 flex-row items-center gap-2 rounded-[6px] pr-1.5 ${focus}`}
+        >
+          <View
+            class={`size-4 items-center justify-center rounded-[4.5px] border transition-colors duration-120 ${settles() ? "border-primary bg-primary" : "border-blue-ink/65"}`}
+          >
+            <Icon name="check" class={`size-3 tint-primary-foreground ${settles() ? "" : "opacity-0"}`} />
+          </View>
+          <Text class="shrink text-[13px]/[18px] text-blue-ink">{t("compose.settle")}</Text>
+        </View>
       </If>
+      <View class="mr-auto -ml-2 flex-row items-center">{props.children}</View>
     </View>
   );
 }
 
-/** What a letter can do, under it. One in a window of its own asks for a time there. */
-export function LetterActions(props: { letter: Letter; asking?: Signal<Asking | null> }) {
+function Actions(props: { letter: Letter; asking?: Signal<Asking | null>; gone: boolean }) {
   const { letter } = props;
+  let later!: ViewRef;
+  const formats = signal(false);
+  /** One that was only taken out again leaves when it was to, and says so. */
+  const planned = () => (plan(letter) ? t("later.send.take", { time: moment(plan(letter)!, true) }) : undefined);
   return (
-    <View class="flex-row items-center gap-1 p-2.5">
-      <SendButtons keys answers={!props.asking} disabled={!ready(letter)} onSend={(done) => send(letter, { done })} />
-      <IconButton
-        icon="calendar-clock"
-        label={t("compose.sendLater")}
-        disabled={!ready(letter)}
-        onPress={() => askSendTime((at) => send(letter, { at }), props.asking)}
-      />
-      <IconButton
-        icon="paperclip"
-        label={t("compose.attach")}
-        onPress={() => void attach(letter.files).then(() => letter.editor.focus())}
-      />
-      <View class="flex-1" />
-      <IconButton icon="trash-2" label={t("compose.discard")} onPress={() => discard(letter)} />
-      <If when={!props.asking}>
-        <IconButton icon="external-link" label={t("compose.window")} onPress={() => popOut(letter)} />
-        <IconButton icon="chevron-down" label={t("close")} shortcut="escape" onPress={() => close(letter)} />
+    <>
+      <If when={letter.lacks()}>
+        {(lack) => (
+          <View role="alert" class="flex-row items-center gap-2 pb-2.5">
+            <Icon name="circle-alert" class={optional(lack()) ? "tint-blue-ink" : "tint-destructive"} />
+            <Text class={`shrink text-sm font-medium ${optional(lack()) ? "text-blue-ink" : "text-destructive"}`}>
+              {t(`compose.lacks.${lack()}`, { text: stray(letter) ?? "" })}
+            </Text>
+          </View>
+        )}
       </If>
-    </View>
+      <If when={formats()}>
+        <View class="-ml-2 pb-1.5">
+          <Formats blue editor={letter.editor} />
+        </View>
+      </If>
+      <SendRow
+        answers={letter.kind === "reply" && !props.asking}
+        asking={props.asking}
+        gone={props.gone}
+        idle={!props.asking && writing() !== letter}
+        icon={planned() ? "calendar-clock" : undefined}
+        label={optional(letter.lacks()) ? t("compose.anyway") : planned()}
+        pale={!ready(letter)}
+        onSend={(done) => complete(letter) && send(letter, { at: plan(letter), done })}
+      >
+        <IconButton blue icon="type" label={t("compose.formats")} on={formats()} onPress={() => formats.set(!formats())} />
+        <IconButton blue icon="paperclip" label={t("compose.attach")} onPress={() => void attach(letter)} />
+        <IconButton
+          ref={(view) => (later = view)}
+          blue
+          icon="calendar-clock"
+          label={t("compose.sendLater")}
+          onPress={() => complete(letter) && askSendTime((at) => send(letter, { at }), later, props.asking ?? here)}
+        />
+        <If when={!props.asking && letter.kind === "new"}>
+          <IconButton blue icon="external-link" label={t("compose.window")} onPress={() => popOut(letter)} />
+        </If>
+        <IconButton blue icon="trash-2" label={t("compose.discard")} onPress={() => discard(letter)} />
+      </SendRow>
+    </>
   );
 }
 
@@ -115,36 +556,7 @@ export function Signature(props: { of: string }) {
   const signature = () => accountOf(props.of)?.signature.trim();
   return (
     <If when={signature()}>
-      <Text class="pt-3.5 text-sm text-faint">{signature()}</Text>
+      <Text class={`pt-3.5 ${serif} text-base text-blue-ink/80`}>{signature()}</Text>
     </If>
-  );
-}
-
-/** The reply under a conversation, while it is written. */
-export function Composer(props: { letter: Letter }) {
-  const { letter } = props;
-  keepSaved(letter);
-  return (
-    <View class="items-center px-10 pt-1 pb-5">
-      <View
-        class={`w-full max-w-[680px] rounded-[14px] border bg-card shadow-md ${letter.agent ? "border-agent-line" : "border-input"}`}
-        onFileDrop={(e) => void attachDropped(letter.files, e)}
-      >
-        <View class="flex-row items-center gap-2 px-4 pt-3">
-          <Icon name="reply" class="size-3.5 tint-faint" />
-          <Text class="flex-1 truncate text-xs text-faint">
-            {[...letter.to(), ...letter.cc()].map(nameOf).join(", ")}
-          </Text>
-          <From letter={letter} among={accounts().filter(({ id }) => id === letter.accountId())} />
-          <If when={letter.agent}>
-            <Icon name="bot" class="size-3.5 tint-agent" />
-            <Text class="text-xs text-agent">{letter.agent}</Text>
-          </If>
-        </View>
-        <Writing letter={letter} autoFocus class="max-h-80 min-h-28 px-4 py-2.5" />
-        <LetterFiles files={letter.files} />
-        <LetterActions letter={letter} />
-      </View>
-    </View>
   );
 }

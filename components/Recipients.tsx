@@ -1,18 +1,35 @@
-import { batch, cleanup, computed, effect, type InputRef, keymap, signal, Text, View } from "nsh";
+import { announce, batch, cleanup, computed, effect, type InputRef, keymap, signal, Text, View } from "nsh";
 import { Input, Popover } from "nsh/base";
 import { t } from "nsh/i18n";
 import { enter, type Field, type Letter, person } from "../src/letters";
 import { engine, type Person } from "../src/native";
-import { nameOf } from "../src/text";
+import { aloud, nameOf } from "../src/text";
+import { focus } from "../ui/focus";
 import { popup } from "../ui/Select";
+import { Tip } from "../ui/Tip";
+import { Stamp } from "./Stamp";
+
+const full = ({ name, address }: Person) => aloud(name, address);
 
 /** People a letter goes to: known ones by a few letters of their name, others by address. */
-export function Recipients(props: { letter: Letter; field: Field; label: string; autoFocus?: boolean }) {
+export function Recipients(props: {
+  letter: Letter;
+  field: Field;
+  label: string;
+  autoFocus?: boolean;
+  /** Where Tab goes from here, if not to what comes next. */
+  onTab?: () => void;
+}) {
   const { letter, field } = props;
   const people = letter[field];
   const text = letter.typed[field];
   const focused = signal(false);
   let input!: InputRef;
+  // What was asked for is written here.
+  effect(() => {
+    const lacks = letter.lacks();
+    if (lacks === "people" ? field === "to" : lacks === "address" && text() && !person(text())) input?.focus();
+  });
 
   const found = computed((): Person[] => {
     const wanted = text().trim();
@@ -26,37 +43,52 @@ export function Recipients(props: { letter: Letter; field: Field; label: string;
   const listed = signal(false);
   const at = signal(0);
   const open = () => listed() && found().length > 0;
+  // The keyboard stays in the field while one goes through them.
+  effect(() => {
+    const lit = open() ? found()[at()] : undefined;
+    if (lit) announce(full(lit));
+  });
 
   const add = (who: Person) =>
     batch(() => {
       enter(letter, field, who);
       text.set("");
+      announce(t("recipient.added", { name: nameOf(who) }));
     });
-  const take = () => add(found()[at()]);
+  /** Whoever typed a whole address sees which one is taken for it, and not only whose that is. */
+  const take = () => {
+    const lit = found()[at()];
+    const typed = person(text());
+    add(typed && typed.address !== lit.address ? { ...lit, name: "" } : lit);
+  };
   const step = (by: number) => () => at.set((at() + by + found().length) % found().length);
   effect(() => {
     if (!open()) return;
     cleanup(keymap.bind({ up: step(-1), down: step(1) }, { when: "always", repeat: true }));
     cleanup(keymap.bind("enter", take, { when: "always" }));
-    // Goes on to the next field as well.
-    cleanup(keymap.bind("tab", take, { when: "always", passThrough: true }));
   });
-  // With nothing typed, Backspace takes the last one back.
   effect(() => {
-    if (focused() && !text() && people().length) {
+    if (!focused()) return;
+    const tab = () => {
+      if (open()) take();
+      props.onTab?.();
+    };
+    if (open() || props.onTab) cleanup(keymap.bind("tab", tab, { when: "always", passThrough: !props.onTab }));
+    // With nothing typed, Backspace takes the last one back.
+    if (!text() && people().length)
       cleanup(keymap.bind("backspace", () => people.set(people().slice(0, -1)), { when: "always", forFocus: true }));
-    }
   });
 
   const type = (value: string) =>
     batch(() => {
+      const lit = found()[at()];
       at.set(0);
       listed.set(true);
       // A comma ends one, and so does a space or a new line after an address, as in a list that is pasted.
       const parts = value.replace(/(@[^\s,;<>]+>?)\s+/g, "$1,").split(/[,;，；]\s*/);
       const last = parts.pop()!;
       const nobody = parts.filter((part) => {
-        const who = person(part) ?? (part.trim() && part === text() ? found()[0] : null);
+        const who = person(part) ?? (part.trim() && part === text() ? lit : null);
         if (who) enter(letter, field, who);
         return !who && part.trim();
       });
@@ -65,36 +97,39 @@ export function Recipients(props: { letter: Letter; field: Field; label: string;
 
   return (
     <View
-      class="min-h-10 flex-row items-center gap-2"
+      class="min-w-0 flex-1"
       onFocusIn={() => focused.set(true)}
       onFocusOut={() => {
         focused.set(false);
-        const who = person(text());
+        // A name written out in full is somebody too, if only one goes by it.
+        const named = found().filter((p) => p.name === text().trim());
+        const who = person(text()) ?? (named.length === 1 ? named[0] : null);
         if (who) add(who);
       }}
     >
-      <Text class="w-7 shrink-0 self-start text-sm/[40px] text-faint">{props.label}</Text>
       <Popover
         class="flex-1"
         open={open()}
         onOpenChange={(e) => !e.open && listed.set(false)}
         align="start"
         offset={4}
-        popupClass={`${popup} min-w-72`}
+        popupClass={`${popup} min-w-80`}
         popupMacos={{ backdrop: { material: "menu", blending: "behindWindow" } }}
         trigger={
-          <View class="min-h-10 flex-1 flex-row flex-wrap items-center gap-1.5 py-1.5" focusable={false}>
+          <View class="min-h-11 flex-1 flex-row flex-wrap items-center gap-1.5 py-2" focusable={false}>
             <Each of={people()} key={(p) => p.address}>
               {(who) => (
                 <View
-                  class="h-7 flex-row items-center rounded-[8px] bg-press px-2.5"
-                  accessibilityLabel={`${nameOf(who())}, ${who().address}`}
+                  class={`h-7 max-w-full flex-row items-center gap-1.5 rounded-[7px] bg-blue-line pr-2.5 pl-1.5 active:opacity-70 ${focus}`}
+                  accessibilityLabel={full(who())}
                   accessibilityHint={t("recipient.remove")}
+                  tooltip={who().name ? <Tip label={who().address} /> : undefined}
                   role="button"
                   focusable={false}
                   onPress={() => people.set(people().filter((p) => p.address !== who().address))}
                 >
-                  <Text class="text-sm text-foreground">{nameOf(who())}</Text>
+                  <Stamp of={who().address} name={nameOf(who())} class="w-[15px]" />
+                  <Text class="shrink truncate text-sm text-blue-ink">{nameOf(who())}</Text>
                 </View>
               )}
             </Each>
@@ -104,8 +139,9 @@ export function Recipients(props: { letter: Letter; field: Field; label: string;
               value={text()}
               onChange={(e) => type(e.value)}
               accessibilityLabel={props.label}
+              placeholder={field === "to" && !people().length ? t("recipient.hint") : undefined}
               autoCorrect={false}
-              class={`h-7 min-w-32 flex-1 text-sm ${focused() ? "text-foreground" : "text-destructive"}`}
+              class={`h-7 flex-1 text-base placeholder:text-blue-ink/75 ${people().length && !text() ? "min-w-6" : "min-w-32"} ${focused() || !text() ? "text-blue-ink" : "text-destructive"}`}
             />
           </View>
         }
@@ -117,14 +153,15 @@ export function Recipients(props: { letter: Letter; field: Field; label: string;
                 role="option"
                 focusable={false}
                 accessibilityState={{ selected: index() === at() }}
-                class={`h-8 flex-row items-center gap-2 rounded-[7px] px-2.5 ${index() === at() ? "bg-selected" : "hover:bg-hover"}`}
+                class={`h-10 flex-row items-center gap-2.5 rounded-[7px] pr-3 pl-2 ${index() === at() ? "bg-selected" : "hover:bg-hover"}`}
                 onPress={() => {
                   add(who());
                   input.focus();
                 }}
               >
+                <Stamp of={who().address} name={nameOf(who())} class="w-6" />
                 <Text class="shrink truncate text-sm text-popover-foreground">{nameOf(who())}</Text>
-                <Text class="flex-1 truncate text-sm text-faint">
+                <Text class="flex-1 truncate text-sm text-muted-foreground">
                   {nameOf(who()) === who().address ? "" : who().address}
                 </Text>
               </View>

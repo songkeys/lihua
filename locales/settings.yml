@@ -1,0 +1,169 @@
+_version: 2
+
+settings.general: { en: General, zh: 通用 }
+settings.accounts: { en: Accounts, zh: 邮箱 }
+settings.devices: { en: Devices, zh: 设备 }
+settings.agents: { en: AI assistants, zh: AI 助手 }
+settings.shortcuts: { en: Shortcuts, zh: 快捷键 }
+
+settings.system: { en: System, zh: 跟随系统 }
+settings.appearance: { en: Appearance, zh: 外观 }
+settings.light: { en: Light, zh: 浅色 }
+settings.dark: { en: Dark, zh: 深色 }
+settings.language: { en: Language, zh: 语言 }
+settings.text: { en: Text size, zh: 文字大小 }
+settings.text.small: { en: Small, zh: 小 }
+settings.text.usual: { en: Standard, zh: 标准 }
+settings.text.large: { en: Large, zh: 大 }
+settings.text.larger: { en: Largest, zh: 特大 }
+settings.login: { en: Open at login, zh: 开机时自动打开 }
+settings.login.note: { en: Scheduled emails and reminders only work while Lihua is open, zh: 李华开着，才能按时发信、按时提醒 }
+settings.login.note.server: { en: Lihua only tells you about new mail while it is open, zh: 李华开着，才能收到新邮件通知 }
+
+settings.letters: { en: Reading and writing, zh: 收信和写信 }
+settings.undoSend: { en: Undo send, zh: 发送后可撤回 }
+settings.undoSend.note: { en: How long an email waits before it really leaves, zh: 点了发送，过这么久才真的寄出 }
+settings.off: { en: "Off", zh: 关闭 }
+settings.seconds: { en: "%{count} seconds", zh: "%{count} 秒" }
+settings.screener: { en: Ask me about new senders, zh: 有人第一次来信，先问我 }
+settings.screener.note: { en: "Their emails wait under “New senders” until you accept them", zh: 你收下之前，他们的信先放在“第一次来信”里 }
+settings.images: { en: Show pictures from the internet, zh: 自动显示网络图片 }
+settings.images.note: { en: "Faces and logos too. Senders can then tell when you open their email. Pictures in spam, in deleted emails and from new senders wait until you ask", zh: 发信人的头像和公司标志也会显示。对方能知道你什么时候看了信。垃圾邮件、删除的信和第一次来信里的图片，要你点了才显示 }
+settings.gravatar: { en: Get people’s pictures from Gravatar, zh: 从 Gravatar 取头像 }
+settings.gravatar.note: { en: Many people keep one there for everyone to see. Gravatar can then tell whom you write with, zh: 很多人把头像公开放在那里。Gravatar 会因此知道你和谁通信 }
+
+settings.blocked: { en: Blocked senders, zh: 不收谁的信 }
+settings.blocked.note: { en: Their emails go straight to spam. They do not learn of it., zh: 他们的来信会直接进垃圾邮件，对方不会知道。 }
+settings.blocked.back: { en: Unblock, zh: 恢复 }
+settings.blocked.more: { en: "Show %{count} More", zh: "再显示 %{count} 位" }
+
+level.off: { en: Nothing, zh: 不允许 }
+level.read: { en: Only read, zh: 只能看信 }
+level.triage: { en: Read and sort, zh: 看信、整理 }
+level.draft: { en: "Read, sort and draft", zh: 看信、整理、写草稿 }
+level.send: { en: "Read, sort, draft and send", zh: 看信、整理、写草稿、发送 }
+level.read.note: { en: "Find and read emails, and change nothing", zh: 能找信、看信，不能改动 }
+level.triage.note: { en: "Also mark emails done, put them off, delete them or report spam, and accept or block senders. You can undo all of that, until your mail service clears its spam and trash. They can also unsubscribe from lists, which cannot be undone", zh: 还能替你把信处理完、放进稍后提醒、删除、标为垃圾邮件，收下或不收某个人的信，这些都能撤销，垃圾邮件和删除的信要赶在邮箱清掉之前；也能替你退订，退订不能撤销 }
+level.draft.note: { en: "Also write emails, which leave only once you have read them and press Send", zh: 还能写好信等你看，你点了发送才会寄出 }
+level.send.note: { en: "Also send without asking you, but only to people you have written to from the same account", zh: 还能不问你就把信发出去，但只能发给你用同一个邮箱写过信的人 }
+
+agents.about: { en: "Assistants such as Claude Code and Codex do things on your computer when you ask them to. Let one use Lihua, and it finds emails for you, sorts your mail and has replies ready to read. Nothing it writes goes out until you press Send, unless you allow that.", zh: Claude Code、Codex 这样的 AI 助手，能听你的话在电脑上做事。允许它们使用李华，它们就能帮你找信、整理邮件，把回信写好等你过目。除非你另外允许，它们写的信都要你点了发送才会寄出。 }
+agents.on: { en: Let AI assistants use Lihua, zh: 允许 AI 助手使用李华 }
+agents.on.note: { en: You can set a limit for each account under Accounts, zh: 每个邮箱可以在“邮箱”里单独限制 }
+agents.level: { en: What they may do, zh: 它们可以做什么 }
+agents.level.new: { en: What a new assistant may do, zh: 新来的助手可以做什么 }
+agents.known: { en: Assistants that have been here, zh: 来过的助手 }
+agents.known.sample: { en: "These belong to the sample. None has been in your own mail.", zh: 这些是示例里的，没有助手动过你自己的邮件。 }
+agents.seen: { en: "Last here %{ago}", zh: "%{ago}来过" }
+agents.seen.changes: { en: "Last here %{ago}. Changes this week: %{count}", zh: "%{ago}来过，这周改动 %{count} 次" }
+agents.forget: { en: Remove from This List, zh: 从列表里移除 }
+agents.connect: { en: Connect your assistant, zh: 接入你的 AI 助手 }
+agents.connect.note: { en: "Lihua has none of its own. You need one on this computer already.", zh: 李华自己不带 AI 助手，这台电脑上要先装好一个。 }
+agents.command: { en: Install Lihua’s tool for assistants, zh: 安装给 AI 助手用的工具 }
+agents.command.note: { en: "Claude Code, Codex and others then know how to use Lihua", zh: 装好以后，Claude Code、Codex 等助手就知道怎么用李华了 }
+agents.command.build: { en: "You built this app yourself, so run these in the folder of its source", zh: 这个版本是你自己编译的，在源代码的文件夹里运行这两行 }
+agents.install: { en: Install, zh: 安装 }
+agents.installed: { en: Installed, zh: 已安装 }
+agents.copy: { en: Copy, zh: 复制 }
+agents.ask: { en: "Ask it: “What came in today?”", zh: 问它一句：“我今天收到了什么信？” }
+agents.ask.note: { en: Once it has been here it shows up on this page, zh: 它来过以后，会出现在这一页上 }
+agents.mcp: { en: "For an assistant that connects through MCP, the command is: %{command}", zh: "通过 MCP 接入的助手，命令填：%{command}" }
+agents.direct: { en: Straight to your server, zh: 直接连你的服务器 }
+agents.direct.note: { en: "With a token an assistant can work on %{host} from anywhere, even with all your devices off. What it may do is set above.", zh: "有了令牌，AI 助手在哪儿都能直接使用 %{host}，你的设备都关着也行。能做什么，同样按上面的设置。" }
+agents.direct.new: { en: New token, zh: 新令牌 }
+agents.direct.name: { en: Name of the assistant, zh: 助手的名字 }
+agents.direct.make: { en: Make, zh: 生成 }
+agents.direct.address: { en: MCP address, zh: MCP 地址 }
+agents.direct.token: { en: Token, zh: 令牌 }
+agents.direct.made: { en: "Token for %{name}", zh: "%{name} 的令牌" }
+agents.direct.once: { en: "The token is shown only now. Whoever has it can use your mail as this assistant.", zh: 令牌只显示这一次。谁拿到它，谁就能以这个助手的身份使用你的邮箱。 }
+agents.direct.remove.title: { en: "Take the token away from %{name}?", zh: "收回 %{name} 的令牌？" }
+agents.direct.remove.note: { en: It can no longer work with your mail on the server., zh: 它就不能再使用服务器上的邮件了。 }
+
+devices.alone: { en: Your mail is on this computer only, zh: 邮件只放在这台电脑上 }
+devices.alone.note: { en: It comes in and goes out while Lihua is open, zh: 李华开着的时候才收发邮件 }
+devices.several: { en: Want it on several devices?, zh: 想在几台设备上用？ }
+devices.alone.how: { en: "A Lihua server can get and keep your mail for you, even while this computer is off. All your devices then show the same.", zh: 可以让一台李华服务器替你收信、存信：电脑关着也照样收发，每台设备上看到的都一样。 }
+devices.alone.soon: { en: "Lihua’s own server is not up yet. For now you have to set one up yourself.", zh: 李华的官方服务器还没上线，现在想用，得自己搭一台。 }
+devices.alone.switch: { en: "To switch, remove your accounts under Accounts and add them again. Press “Keep It on a Server…” when you do.", zh: 要换过去，先在“邮箱”里移除现在的邮箱，再重新添加，添加时点“存到服务器上…”。 }
+devices.connected: { en: Connected. It gets and sends your mail even while this computer is off, zh: 已连接。这台电脑关着，它也照样收发 }
+devices.linked: { en: Your devices, zh: 你的设备 }
+devices.this: { en: This computer, zh: 这台电脑 }
+devices.unused: { en: Not used yet, zh: 还没用过 }
+devices.recent: { en: Used within the last hour, zh: 一小时内用过 }
+devices.used: { en: "Last used %{ago}", zh: "%{ago}用过" }
+devices.another…: { en: Link Another Device…, zh: 连接另一台设备… }
+devices.another: { en: Link another device, zh: 连接另一台设备 }
+devices.another.how: { en: "On the other device, add your email and press “Keep It on a Server…”. Enter %{host} as its address, then press “Use a Code…” and enter this one. Or paste the link as the address, and no code is needed.", zh: "在另一台设备上添加邮箱时，点“存到服务器上…”，服务器地址填 %{host}，再点“用配对码…”，输入这个码。也可以把链接粘贴到服务器地址里，就不用输码了。" }
+devices.code.note: { en: "Good for one device, until %{time}", zh: "只能用一次，%{time} 前有效" }
+devices.copyLink: { en: Copy Link, zh: 复制链接 }
+devices.remove: { en: Remove, zh: 移除 }
+devices.remove…: { en: Remove…, zh: 移除… }
+devices.remove.title: { en: "Remove %{name}?", zh: "移除 %{name}？" }
+devices.remove.note: { en: It gets nothing new from the server. The mail that is on it already stays there until it is unlinked., zh: 它不能再从服务器取到新内容。已经在那台设备上的邮件，要在那边解除连接才会删除。 }
+devices.unlink: { en: Unlink, zh: 解除连接 }
+devices.unlink…: { en: Unlink…, zh: 解除连接… }
+devices.unlink.title: { en: "Unlink this computer from %{host}?", zh: "解除这台电脑和 %{host} 的连接？" }
+devices.unlink.note: { en: Your mail is deleted from this computer. The server keeps it and goes on looking after it., zh: 这台电脑上的邮件会删除。服务器上的还在，照常收发。 }
+devices.unlinking: { en: Unlinking…, zh: 正在解除连接… }
+devices.unlink.still: { en: Unlink this computer anyway?, zh: 仍然解除连接？ }
+devices.unlink.anyway: { en: Unlink Anyway, zh: 仍然解除 }
+devices.unlink.lost: { en: "The server has not heard of everything you did here yet. Changes that would be lost: %{count}.", zh: "有 %{count} 项改动还没同步到服务器，现在解除就没有了。" }
+devices.unlink.unheard: { en: This computer stays on the list there until you remove it from another device., zh: 这台电脑会留在服务器的设备列表里，之后可以从别的设备上移除。 }
+devices.moveOut: { en: Everything on the server, zh: 服务器上的全部内容 }
+devices.moveOut.note: { en: "Accounts, mail, drafts and settings, for all your devices", zh: 邮箱、邮件、草稿和设置，所有设备共用 }
+devices.moveOut…: { en: Delete…, zh: 删除… }
+devices.moveOut.title: { en: "Delete everything on %{host}?", zh: "删除 %{host} 上的全部内容？" }
+devices.moveOut.text: { en: "%{host} deletes your accounts, mail, drafts and settings, and this computer is unlinked. What is in the mailboxes themselves stays there. Other devices keep their copies until you unlink them too.", zh: "%{host} 会删除你的邮箱、邮件、草稿和设置，这台电脑也会解除连接。邮箱网站上的信不受影响。别的设备上的副本，要在那边解除连接才会删除。" }
+devices.moveOut.yes: { en: Delete Everything, zh: 全部删除 }
+devices.movingOut: { en: Deleting…, zh: 正在删除… }
+
+account.local: { en: A sample. Nothing in it is really sent, zh: 示例邮箱，不会真的收发 }
+account.first: { en: Getting its mail for the first time…, zh: 正在第一次收信… }
+account.reaches: { en: "All emails since %{day} are here. Older ones are still coming in", zh: "%{day}以来的信都到了，更早的还在收取" }
+account.fine: { en: Getting and sending mail, zh: 收发正常 }
+account.label: { en: Name of this account, zh: 邮箱名称 }
+account.label.note: { en: "Only for you, such as “Work”", zh: 只有你看得到，比如“工作” }
+account.name: { en: Your name, zh: 你的名字 }
+account.name.note: { en: People you write to see it, zh: 收到信的人会看到 }
+account.signature: { en: Signature, zh: 签名 }
+account.signature.note: { en: Added to the end of every email, zh: 自动加在每封信的末尾 }
+account.aliases: { en: Other addresses, zh: 其他地址 }
+account.aliases.note: { en: "If this account has more than one address, you can write from those too", zh: 这个邮箱的其他地址，写信时也能用 }
+account.aliases.each: { en: One on each line, zh: 每行一个 }
+account.color: { en: Color, zh: 颜色 }
+account.color.note: { en: Shows which account an email came to, zh: 用来认出信是寄到哪个邮箱的 }
+account.agents: { en: Limit AI assistants, zh: 限制 AI 助手 }
+account.agents.note: { en: The most they may do with this account, zh: 在这个邮箱里，最多可以做到哪一步 }
+account.agents.none: { en: No limit, zh: 不限制 }
+account.remove: { en: Remove Account, zh: 移除邮箱 }
+account.remove…: { en: Remove Account…, zh: 移除邮箱… }
+account.remove.title: { en: "Remove %{email}?", zh: "移除 %{email}？" }
+account.remove.note: { en: Its mail and drafts are deleted from this computer. What is in the mailbox itself stays there., zh: 它的邮件和草稿会从这台电脑上删除，邮箱网站上的信不受影响。 }
+account.remove.note.server: { en: "Its mail and drafts are deleted from %{host} and from all your devices. What is in the mailbox itself stays there.", zh: "它的邮件和草稿会从 %{host} 和你的所有设备上删除，邮箱网站上的信不受影响。" }
+
+shortcuts.letters: { en: Single letters work too, zh: 按单个字母就生效 }
+shortcuts.letters.note: { en: "E alone is Done, R is Reply. While you write, letters stay letters", zh: 比如只按 E 就是处理完，只按 R 就是回复。写信时不受影响 }
+shortcuts.read: { en: Going through emails, zh: 看信 }
+shortcuts.next: { en: Next, zh: 下一封 }
+shortcuts.previous: { en: Previous, zh: 上一封 }
+shortcuts.on: { en: Scroll down, zh: 往下读 }
+shortcuts.unread: { en: Mark as unread, zh: 标为未读 }
+shortcuts.several: { en: Select several, zh: 选多封 }
+shortcuts.all: { en: Select all, zh: 全选 }
+shortcuts.deal: { en: Dealing with emails, zh: 处理 }
+shortcuts.right: { en: Swipe right with two fingers, zh: 双指向右扫 }
+shortcuts.left: { en: Swipe left with two fingers, zh: 双指向左扫 }
+shortcuts.welcome: { en: Accept a new sender, zh: 收下第一次来信的人 }
+shortcuts.block: { en: Block a new sender, zh: 不收第一次来信的人 }
+shortcuts.write: { en: Writing, zh: 写信 }
+shortcuts.replyAll: { en: Reply to all, zh: 回复全部 }
+shortcuts.sendOnly: { en: "Send, and leave the email I answer in the inbox", zh: 发送，来信留在收件箱 }
+shortcuts.sendDone: { en: "Send, and mark the email I answer as done", zh: 发送，来信也算处理完 }
+shortcuts.go: { en: Go to, zh: 前往 }
+shortcuts.palette: { en: Find a command, zh: 查找命令 }
+shortcuts.other: { en: Other, zh: 其他 }
+shortcuts.larger: { en: Larger text, zh: 放大文字 }
+shortcuts.smaller: { en: Smaller text, zh: 缩小文字 }
+shortcuts.or: { en: or, zh: 或 }
+shortcuts.space: { en: Space, zh: 空格 }

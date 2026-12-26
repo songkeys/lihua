@@ -1,9 +1,12 @@
 // How the app writes times, names and sizes.
-import { locale } from "nsh";
+import { locale, localeSettings, network } from "nsh";
 import { t } from "nsh/i18n";
 import type { Message, Person, Problem, Thread } from "./native";
 
 const DAY = 86_400_000;
+
+/** Whether the app speaks Chinese, which sets names and sentences side by side in its own way. */
+export const chinese = () => locale().startsWith("zh");
 
 const midnight = (at: number) => new Date(at).setHours(0, 0, 0, 0);
 
@@ -13,7 +16,9 @@ export const daysAgo = (at: number) => Math.round((midnight(Date.now()) - midnig
 const write = (at: number, options: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat(locale(), options).format(new Date(at));
 
-export const clock = (at: number) => write(at, { hour: "numeric", minute: "2-digit" });
+/** The time, with 24 or 12 hours as the system has it. */
+export const clock = (at: number) =>
+  write(at, { hour: "numeric", minute: "2-digit", hourCycle: localeSettings().hourCycle });
 
 /** The day, as short as it can be told apart from others. Inside a sentence, tomorrow has no capital. */
 export function day(at: number, inside = false) {
@@ -34,8 +39,11 @@ export const month = (at: number) => write(at, { month: "long", year: "numeric" 
 /** When something happened, for a list: the time today, the day before that. */
 export const when = (at: number) => (daysAgo(at) === 0 ? clock(at) : day(at));
 
-/** When something happened, for the page of it: always with the time. */
-export const moment = (at: number, inside?: boolean) => `${day(at, inside)} ${clock(at)}`;
+/** When something happened, for the page of it: always with the time. A date that ends in a number does not run into it. */
+export function moment(at: number, inside?: boolean) {
+  const date = day(at, inside);
+  return `${date}${/\d$/.test(date) ? "," : ""} ${clock(at)}`;
+}
 
 export const fullDay = (at: number) => write(at, { year: "numeric", month: "long", day: "numeric" });
 
@@ -67,31 +75,79 @@ export function size(bytes: number) {
   return `${bytes < 10 && step > 1 ? bytes.toFixed(1) : Math.round(bytes)} ${units[step]}`;
 }
 
+/** How many there are, where there is little room to say so. */
+export const many = (count: number) => (count > 99 ? "99+" : `${count}`);
+
 /** A file as it is read out. */
 export const fileLabel = (file: { name: string; size: number | null }) =>
-  file.size ? `${file.name}, ${size(file.size)}` : file.name;
+  aloud(file.name, file.size && size(file.size));
 
 /** A sentence with a name in it: Chinese puts a space next to Latin words, but none between its own. */
 export const spaced = (text: string) => text.replace(/(?<=\p{Script=Han}) (?=\p{Script=Han})/gu, "");
 
 export const nameOf = (person: Person) => person.name || person.address;
 
+export const domainOf = (address: string) => address.slice(address.lastIndexOf("@") + 1);
+
+/** Whoever sent a letter. A machine without a name is known by its domain, for `no-reply` says nothing. */
+export const senderOf = ({ from, kind }: Message) =>
+  from.name || (kind === "person" ? from.address : domainOf(from.address));
+
 /** A Lihua server as the user knows it: by its name, not by its whole address. */
 export const hostOf = (server: string) => new URL(server).host;
 
 const given = (name: string) => (/^[\p{Script=Latin}'’.-]+ /u.test(name) ? name.split(" ")[0] : name);
 
-/** Who a thread is with: "Tom Whitfield", "Tom, Leslie", "Tom, Leslie, Peter +2". */
-export function senders(thread: Thread) {
-  const others = thread.senders.filter((name) => name);
-  if (!others.length) return spaced(t("to", { names: people(thread.recipients) }));
-  return people(others);
-}
+/** Who a thread is with, or whom it went to: "Tom Whitfield", "Tom, Leslie", "Tom, Leslie, Peter +2". */
+export const others = ({ recipients, senders }: Thread) =>
+  people(recipients.length ? recipients : senders.filter((name) => name));
 
-const people = (names: string[]) =>
+/** Who else than the user wrote last in a thread, if anybody did. */
+export const writer = ({ senders }: Thread) => senders.findLast((name) => name);
+
+/** Whose stamp or mark a thread carries, and whose name stands on it. */
+export const face = (thread: Thread) => writer(thread) ?? thread.recipients[0] ?? thread.address;
+
+/** What is read out about something, one after the other. */
+export const aloud = (...parts: (string | number | false | null | undefined)[]) =>
+  parts.filter(Boolean).join(chinese() ? "，" : ", ");
+
+/** Words that stay in one line together: Chinese ones could be parted between any two characters. */
+export const unbroken = (text: string) =>
+  text.replaceAll(" ", "\u00a0").replace(/(?<=[\p{Script=Han}，])(?=\S)|(?<=\S)(?=\p{Script=Han})/gu, "\u2060");
+
+/** Names or addresses, one after the other. */
+export const listed = (names: string[]) => names.join(chinese() ? "、" : ", ");
+
+/** To whom something goes. */
+export const to = (names: string) => spaced(t("to", { names }));
+
+/** The same among letters that came, where one nobody answered yet stands out. */
+export const senders = (thread: Thread) => (thread.recipients.length ? to(others(thread)) : others(thread));
+
+/** Several names in one line. */
+export const people = (names: string[]) =>
   names.length === 1
     ? names[0]
-    : names.slice(0, 3).map(given).join(", ") + (names.length > 3 ? ` +${names.length - 3}` : "");
+    : listed(names.slice(0, 3).map(given)) + (names.length > 3 ? ` +${names.length - 3}` : "");
+
+/** Assistants by the names people know. The engine has what they call themselves. */
+const known: Record<string, string> = {
+  "claude-code": "Claude Code",
+  codex: "Codex",
+  cursor: "Cursor",
+  "gemini-cli": "Gemini CLI",
+  antigravity: "Antigravity",
+  opencode: "OpenCode",
+  copilot: "Copilot",
+};
+export const assistant = (name: string | null) => known[name ?? ""] ?? name ?? "";
+
+/** A number of one or two digits as dates and times have it. */
+export const two = (n: number) => String(n).padStart(2, "0");
+
+/** A code the way it is read out. */
+export const grouped = (code: string) => code.replace(/^(\d{3})(\d{3})$/, "$1 $2");
 
 /** The one letter that stands for a name. */
 export const initial = (name: string) => (name.match(/[\p{L}\p{N}]/u)?.[0] ?? "·").toUpperCase();
@@ -106,8 +162,15 @@ export const explain = (problem: Problem) =>
     : t(`problem.${problem.kind}`, { host: problem.host ?? "", said: problem.said ?? "" });
 
 /** Whether it is only that there is no connection now. Lihua tries again by itself. */
-export const offline = ({ kind }: Problem) => kind === "unknown" || kind === "unreachable" || kind === "lost";
+export const offline = ({ kind }: Problem) =>
+  kind === "offline" || kind === "unknown" || kind === "unreachable" || kind === "lost";
 
-/** The same for an account that has worked: its settings are right, so no connection is nobody's mistake. */
-export const trouble = (problem: Problem) =>
-  offline(problem) ? t("status.offline", { host: problem.host ?? "" }) : explain(problem);
+/** Whether signing in to the account again can end it. */
+export const curable = ({ kind }: Problem) =>
+  ["password", "noPassword", "noPasswords", "certificate", "insecure"].includes(kind);
+
+/** The same for an account that has worked: no connection is nobody's mistake then, and the password was right once. */
+export function trouble(problem: Problem) {
+  if (offline(problem)) return network().online ? t("status.offline", { host: problem.host ?? "" }) : t("status.unplugged");
+  return problem.kind === "password" ? t("status.password") : explain(problem);
+}

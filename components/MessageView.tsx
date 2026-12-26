@@ -1,180 +1,227 @@
-import { computed, effect, signal, Text, untracked, View } from "nsh";
-import { TextView } from "nsh/base";
+import { batch, computed, effect, signal, Text, untracked, View, type ViewRef } from "nsh";
+import { Collapsible, TextView } from "nsh/base";
 import { Menu } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { missingPictures, openPicture } from "../src/files";
-import { answer } from "../src/letters";
 import { messageItems } from "../src/menus";
 import { engine, type Message, type Person } from "../src/native";
-import { openLink, openOriginal } from "../src/reader";
-import { coming, fullDate, moment, nameOf, spaced } from "../src/text";
-import { accounts, cutOff } from "../src/mail";
+import { fetchRest, laidOut, openLink, passBy, showPictures, turn } from "../src/reader";
+import { cutOff, isUser } from "../src/mail";
+import { aloud, coming, fullDate, moment, nameOf, senderOf } from "../src/text";
 import { Button, IconButton } from "../ui/Button";
+import { focus } from "../ui/focus";
+import { oneLine } from "../ui/line";
+import { hang } from "../ui/menu";
 import { Tip } from "../ui/Tip";
 import { Attachments } from "./Attachments";
-import { Mark, Stamp } from "./Stamp";
+import { unfold } from "./motion";
+import { Original, Ways } from "./Original";
+import { serif } from "./Paper";
+import { Mark, OWN, Stamp } from "./Stamp";
 
-/** How letters are set: one column, quiet quotes, nothing the sender chose. */
-export const lettering = {
-  root: "gap-[13px] text-base text-foreground",
-  heading1: "font-letter text-xl font-semibold",
-  heading2: "text-[17px]/[24px] font-semibold",
-  heading3: "text-base font-semibold",
-  heading4: "text-base font-semibold",
-  heading5: "text-base font-semibold",
-  heading6: "text-base font-semibold",
+const onWhite = { quiet: "text-muted-foreground", line: "border-input", rule: "bg-input", well: "bg-well" };
+const onBlue = { quiet: "text-blue-ink/85", line: "border-blue-ink/30", rule: "bg-blue-ink/30", well: "bg-blue-line" };
+/** How letters are set: one column, quiet quotes, nothing the sender chose. People's are set like print. */
+const setting = (root: string, code: string, { quiet, line, rule, well } = onWhite) => ({
+  root,
+  heading1: "text-2xl font-semibold",
+  heading2: "text-xl font-semibold",
+  heading3: "font-semibold",
+  heading4: "font-semibold",
+  heading5: "font-semibold",
+  heading6: "font-semibold",
   strong: "font-semibold",
   link: "text-primary underline",
-  blockquote: "border-l-2 border-input pl-3.5 text-muted-foreground",
-  listMarker: "text-faint",
-  rule: "my-1 h-px bg-border",
-  code: "rounded-[4px] bg-well text-[13px]",
-  codeBlock: "rounded-[10px] bg-well",
-  codeBlockCode: "p-3 text-[13px]/[20px]",
-  image: "overflow-hidden rounded-[10px]",
-  tableGrid: "overflow-hidden rounded-[8px] border-border",
-  tableCell: "border-border px-3 py-2 text-sm",
+  blockquote: `border-l-2 pl-3.5 ${line} ${quiet}`,
+  listMarker: quiet,
+  rule: `my-1 h-px ${rule}`,
+  code: `rounded-[4px] ${code} ${well}`,
+  codeBlock: `rounded-[10px] ${well}`,
+  codeBlockCode: "p-3 text-sm",
+  image: "overflow-hidden rounded-[8px]",
+  tableGrid: `overflow-hidden rounded-[8px] ${line}`,
+  tableCell: `px-3 py-2 text-sm ${line}`,
   // The engine keeps no colors: this is small print, and the next is a block of it.
-  textStyle: "text-xs text-faint",
-  custom: "text-xs/[18px] text-faint",
+  textStyle: `text-sm ${quiet}`,
+  custom: `text-sm ${quiet}`,
+});
+export const lettering = {
+  person: setting(`gap-[14px] ${serif} text-lg text-foreground`, "text-base"),
+  machine: setting("gap-[13px] text-base text-foreground", "text-sm"),
+  mine: setting(`gap-[14px] ${serif} text-lg text-blue-ink`, "text-base", onBlue),
 };
-const asides = [{ name: "aside", tag: "aside" }];
+export const asides = [{ name: "aside", tag: "aside" }];
 
-const mine = ({ address }: Person) =>
-  accounts().some(({ email, aliases }) => [email, ...aliases].includes(address.toLowerCase()));
-const named = (person: Person) => (mine(person) ? t("you") : nameOf(person));
+export const named = (person: Person) => (isUser(person.address) ? t("you") : nameOf(person));
 
-export function MessageView(props: { message: Message; first: boolean; open: boolean; onToggle?: () => void }) {
+/** The words themselves, or those of the letters before it that it quotes. */
+function Words(props: { of: Message; html: string; quiet?: boolean }) {
+  const classes = () => lettering[props.of.outgoing ? "mine" : props.of.kind === "person" ? "person" : "machine"];
+  return (
+    <TextView
+      html={props.html}
+      extensions={asides}
+      classes={props.quiet ? { ...classes(), root: `${classes().root} opacity-75` } : classes()}
+      selectable
+      onLinkPress={(e) => openLink(e.url, props.of)}
+      onImagePress={(e) => openPicture(props.of, e.image.src)}
+    />
+  );
+}
+
+/** What a letter says, with what came along. In a row of its conversation it is `inset`. */
+export function MessageBody(props: { message: Message; inset?: boolean }) {
   const message = () => props.message;
   const history = signal(false);
-  const details = signal(false);
   // A server sends pictures when somebody looks at the letter, and each shows once it is here.
-  const bare = computed(() => props.open && !cutOff() && missingPictures(message()).length > 0);
+  const bare = computed(() => !cutOff() && missingPictures(message()).length > 0);
   effect(() => {
     if (bare()) void engine.fetchFiles(untracked(() => missingPictures(message())).map(({ id }) => id)).catch(() => {});
   });
-  const to = () => [...message().to, ...message().cc].map(named).join(", ");
-  const who = () => (message().outgoing ? t("me") : nameOf(message().from));
-  const face = () =>
-    message().kind === "person" ? (
-      <Stamp name={nameOf(message().from)} address={message().from.address} />
-    ) : (
-      <View class="w-8 items-center pt-0.5">
-        <Mark name={nameOf(message().from)} class="size-8" />
-      </View>
-    );
   return (
-    <View
-      class={`group ${props.first ? "" : "border-t border-border"}`}
-      onContextMenu={() => void Menu.popup(messageItems(message()))}
-    >
-      <View
-        role={props.onToggle ? "button" : undefined}
-        accessibilityLabel={`${who()}, ${moment(message().date)}`}
-        accessibilityState={props.onToggle ? { expanded: props.open } : undefined}
-        onPress={props.onToggle}
-        class="flex-row items-center gap-3 py-4"
-      >
-        {face()}
-        <View class="min-w-0 flex-1">
-          <View class="flex-row items-center gap-2">
-            <Text class="truncate shrink text-sm font-semibold text-foreground">{who()}</Text>
-            <If when={details() && !message().outgoing}>
-              <Text class="select-text truncate shrink text-xs text-faint">{message().from.address}</Text>
-            </If>
+    <View onContextMenu={() => void Menu.popup(messageItems(message()))}>
+      <If when={!laidOut(message())} else={<Original message={message()} inset={props.inset} />}>
+        <If when={message().html} else={<Blank message={message()} />}>
+          <Words of={message()} html={message().html} />
+        </If>
+        <If when={message().history}>
+          <View class="mt-5 self-start">
+            <Button
+              small
+              kind="quiet"
+              icon={history() ? "chevron-down" : "chevron-right"}
+              label={t("history")}
+              onPress={() => history.update((on) => !on)}
+              class="-ml-3"
+            />
           </View>
-          <If when={props.open} else={<Text class="truncate text-sm text-faint">{message().snippet}</Text>}>
-            <View onPress={() => details.update((on) => !on)} class="self-start">
-              <Text class={`text-xs text-faint ${details() ? "line-clamp-6" : "truncate"}`}>
-                {spaced(t("to", { names: to() }))}
-              </Text>
+          <If when={history()}>
+            <View class="mt-3">
+              <Words of={message()} html={message().history} quiet />
             </View>
           </If>
-        </View>
-        <If when={props.open}>
-          <View class="flex-row opacity-0 transition-opacity duration-120 group-hover:opacity-100">
-            <IconButton
-              small
-              icon="reply"
-              label={t("act.reply")}
-              shortcut="r"
-              onPress={() => answer(false, message())}
-            />
-            <IconButton
-              small
-              icon="ellipsis"
-              label={t("act.more")}
-              onPress={() => void Menu.popup(messageItems(message()))}
-            />
+        </If>
+      </If>
+      <If when={message().held !== "whole"}>
+        <Rest of={message()} />
+      </If>
+      <Attachments files={message().attachments} />
+    </View>
+  );
+}
+
+/**
+ * Another letter of the conversation: one line, until somebody wants to read it. Unread ones are open, except on the
+ * blue sheet of a letter that the user wrote. Whatever is not of its colour lies there on a piece of its own, which
+ * needs no line to part it from the next.
+ */
+export function MessageRow(props: { message: Message; on: "white" | "blue"; doubtful?: boolean }) {
+  const message = () => props.message;
+  const open = signal(untracked(() => props.on === "white" && props.message.unread));
+  /** Whether it was open before. What nobody asks for need not be laid out. */
+  const known = signal(untracked(open));
+  let row!: ViewRef;
+  let more!: ViewRef;
+  const toggle = () => {
+    batch(() => {
+      known.set(true);
+      open.update((on) => !on);
+    });
+    if (open()) row.reveal({ vertical: "nearest" });
+  };
+  const who = () => (message().outgoing ? t("me") : senderOf(message()));
+  const other = () => message().outgoing === (props.on === "white");
+  const piece = () => (other() ? (message().outgoing ? "bg-blue" : "bg-paper") : "");
+  const quiet = () => (message().outgoing ? "text-blue-ink/85" : "text-muted-foreground");
+  const line = () => (props.on === "blue" ? "border-blue-line" : "border-border");
+  return (
+    <Collapsible
+      ref={row}
+      open={open()}
+      reveal
+      revealSpring={unfold}
+      class={other() ? "" : `border-b last:border-b-0 ${line()}`}
+      content={
+        <If when={known()}>
+          <View class={other() ? `mb-3 rounded-[10px] px-6 py-5 ${piece()}` : "pt-2 pb-7"}>
+            <Ways of={message()} class="mb-4" />
+            <MessageBody inset message={message()} />
+            <View class="mt-3 -mb-2 -ml-2.5 self-start">
+              <IconButton
+                ref={(view) => (more = view)}
+                blue={message().outgoing}
+                icon="ellipsis"
+                label={t("act.more")}
+                of={who()}
+                onPress={() => void hang(more, messageItems(message()))}
+              />
+            </View>
           </View>
         </If>
-        <Text class="text-xs text-faint" tooltip={<Tip label={fullDate(message().date)} />}>
+      }
+    >
+      <View
+        role="button"
+        accessibilityLabel={aloud(who(), moment(message().date), message().snippet)}
+        accessibilityState={{ expanded: open() }}
+        onPress={toggle}
+        onContextMenu={() => void Menu.popup(messageItems(message()))}
+        class={`-mx-3 my-1.5 h-12 flex-row items-center gap-3 rounded-[10px] px-3 transition-colors duration-120 ${piece()} ${message().outgoing ? "hover:bg-blue-low" : "hover:bg-hover"} ${focus}`}
+      >
+        <If when={!message().outgoing} else={<Stamp of={OWN} class="w-6" />}>
+          <If
+            when={message().kind === "person"}
+            else={
+              <Mark
+                of={message().from.address}
+                name={senderOf(message())}
+                doubtful={props.doubtful}
+                class="size-6"
+              />
+            }
+          >
+            <Stamp
+              of={message().from.address}
+              name={senderOf(message())}
+              doubtful={props.doubtful}
+              class="w-6"
+            />
+          </If>
+        </If>
+        <Text class={`shrink-0 text-sm font-medium ${message().outgoing ? "text-blue-ink" : "text-foreground"}`}>
+          {who()}
+        </Text>
+        <Text
+          class={`min-w-0 flex-1 text-sm transition-opacity duration-120 ${oneLine} ${quiet()} ${open() ? "opacity-0" : ""}`}
+        >
+          {message().snippet}
+        </Text>
+        <Text class={`text-xs ${quiet()}`} tooltip={<Tip label={fullDate(message().date)} />}>
           {moment(message().date)}
         </Text>
       </View>
-      <If when={props.open}>
-        <View class="pb-6">
-          <If when={message().html} else={<Blank message={message()} />}>
-            <TextView
-              html={message().html}
-              extensions={asides}
-              classes={lettering}
-              selectable
-              onLinkPress={(e) => openLink(e.url)}
-              onImagePress={(e) => openPicture(message(), e.image.src)}
-            />
-          </If>
-          <If when={message().history}>
-            <View
-              role="button"
-              accessibilityLabel={t("history")}
-              accessibilityState={{ expanded: history() }}
-              onPress={() => history.update((on) => !on)}
-              tooltip={<Tip label={t("history")} />}
-              class="mt-4 h-4 w-8 items-center justify-center self-start rounded-[5px] bg-press hover:bg-selected"
-            >
-              <View class="flex-row gap-[3px]">
-                <View class="size-[3px] rounded-full bg-muted-foreground" />
-                <View class="size-[3px] rounded-full bg-muted-foreground" />
-                <View class="size-[3px] rounded-full bg-muted-foreground" />
-              </View>
-            </View>
-            <If when={history()}>
-              <TextView
-                html={message().history}
-                extensions={asides}
-                classes={{ ...lettering, root: "gap-[13px] text-base text-muted-foreground" }}
-                selectable
-                onLinkPress={(e) => openLink(e.url)}
-                onImagePress={(e) => openPicture(message(), e.image.src)}
-                class="mt-4"
-              />
-            </If>
-          </If>
-          <If when={message().held !== "whole"}>
-            <Rest of={message()} />
-          </If>
-          <Attachments files={message().attachments} />
-        </View>
-      </If>
-    </View>
+    </Collapsible>
   );
 }
 
 /** Stands in for a letter without words. */
 function Blank(props: { message: Message }) {
+  const show = () => {
+    showPictures(props.message);
+    turn(props.message);
+  };
   return (
     <If
       when={props.message.remoteImages}
       else={
         <If when={!props.message.attachments.length && props.message.held === "whole"}>
-          <Text class="text-sm text-faint">{t("blank")}</Text>
+          <Text class="text-base text-muted-foreground">{t("blank")}</Text>
         </If>
       }
     >
       <View class="flex-row items-center gap-3">
-        <Text class="text-sm text-faint">{t("blank.pictures")}</Text>
-        <Button small icon="image" label={t("original.pictures")} onPress={() => openOriginal(props.message, true)} />
+        <Text class="text-base text-muted-foreground">{t("blank.pictures")}</Text>
+        <Button small icon="image" label={t("original.pictures")} onPress={show} />
       </View>
     </If>
   );
@@ -183,15 +230,20 @@ function Blank(props: { message: Message }) {
 /** Stands at the end of a letter while the rest of it comes in, or in its place. */
 function Rest(props: { of: Message }) {
   const failed = signal<string | null>(null);
-  const fetch = () => engine.download(props.of.id).catch((error: Error) => failed.set(error.message));
-  void fetch();
+  const id = computed(() => props.of.id);
+  const fetch = () => fetchRest(id()).catch((error: Error) => failed.set(error.message));
+  effect(() => {
+    const one = id();
+    void fetch();
+    return () => passBy(one);
+  });
   const again = () => {
     failed.set(null);
     void fetch();
   };
   return (
     <View class="mt-4 flex-row items-center gap-3">
-      <Text class="shrink text-sm text-faint">{failed() ?? coming(props.of)}</Text>
+      <Text class="shrink text-sm text-muted-foreground">{failed() ?? coming(props.of)}</Text>
       <If when={failed()}>
         <Button small label={t("rest.again")} onPress={again} />
       </If>

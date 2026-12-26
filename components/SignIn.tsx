@@ -1,0 +1,735 @@
+import {
+  announce,
+  Clipboard,
+  createAnimatedValue,
+  createMotion,
+  effect,
+  fontScale,
+  type InputRef,
+  type JSX,
+  lifecycle,
+  openUrl,
+  Scroll,
+  Text,
+  untracked,
+  View,
+  type ViewRef,
+} from "nsh";
+import { Input, OtpInput, type OtpInputRef, Radio, RadioGroup } from "nsh/base";
+import { t } from "nsh/i18n";
+import { desk, TOP } from "../src/desk";
+import { onDesk } from "../src/letters";
+import type { Endpoint, Provider, Server } from "../src/native";
+import { AWAY, codeOf, LENGTH, lengthOf, official, type Place, putAway, serviceOf, type SignInForm, signingIn } from "../src/signin";
+import { chinese, hostOf, spaced } from "../src/text";
+import { Button, IconButton } from "../ui/Button";
+import { focus } from "../ui/focus";
+import { Field, Labeled } from "../ui/Form";
+import { Icon } from "../ui/Icon";
+import type { IconName } from "../ui/icons";
+import { Lead } from "../ui/Lead";
+import { Select } from "../ui/Select";
+import { Said, untilElse } from "./Answer";
+import { Kind } from "./Composer";
+import { bring, slide } from "./motion";
+import { lying, paper } from "./Paper";
+import { Postage } from "./Stamp";
+
+/** The answer to the letter that greets: whose mailbox it is, and what it takes to get in. */
+export function SignIn(props: { form: SignInForm }) {
+  const { form } = props;
+  return (
+    <>
+      {(() => {
+        switch (form.page()) {
+          case "account":
+            return <Mailbox form={form} />;
+          case "place":
+            return <Where form={form} />;
+          case "code":
+            return <Code form={form} />;
+        }
+      })()}
+    </>
+  );
+}
+
+/** The sheet for it among the mail: it comes in over the lower edge of the window and lies down, and goes back there. */
+export function SigningIn(props: { form: SignInForm }) {
+  const { form } = props;
+  const here = () => signingIn() === form || form.stamped();
+  // Once it is stamped it leaves by itself.
+  const end = () => signingIn() === form && !form.stamped() && putAway();
+  untilElse(end);
+  effect(() => void (onDesk() && untracked(end)));
+  const down = createAnimatedValue(1);
+  effect(() => (here() ? bring(down, 0, slide) : void down.timing(1, { duration: AWAY, easing: "easeIn" })));
+  const by = (most: number) => down.interpolate({ inputRange: [0, 1], outputRange: [0, most] });
+  const width = () => Math.min(desk().room.width, 580);
+  return (
+    <View
+      class={`absolute rounded-[8px] px-8 ${paper.blue}`}
+      style={{
+        top: TOP,
+        height: desk().room.height,
+        width: width(),
+        left: desk().room.left + (desk().room.width - width()) / 2,
+        boxShadow: lying(),
+        transform: [{ translateY: by(desk().height - TOP) }, { rotateZ: by(4) }],
+      }}
+      disabled={!here()}
+      accessibilityElementsHidden={!here()}
+    >
+      <SignIn form={form} />
+    </View>
+  );
+}
+
+/** Makes a primary button as wide as the one with an edge that takes its place. */
+const even = "border border-transparent";
+
+/**
+ * One page of it. What is asked for stays in view over what helps to answer that. The ways on and back come right after
+ * it, and at the end of the sheet is what else there is to know. It is 12 wider at each side than its words, so that
+ * nothing around them is cut.
+ */
+function Asks(props: {
+  form: SignInForm;
+  title: string;
+  ready: boolean;
+  onGo: () => void;
+  asked?: JSX.Element;
+  children: JSX.Element;
+  end?: JSX.Element;
+}) {
+  const { form } = props;
+  const done = () => form.stamped();
+  const says = () => {
+    if (done()) return t(form.again ? "signin.stamped.again" : "signin.stamped");
+    return form.doing() ? t(`signin.${form.doing()!}`) : form.go();
+  };
+  /** Whether a password is still to be had. The page where it is made is what to press then. */
+  const later = () => form.page() === "account" && form.known() && !props.ready && Boolean(form.provider()?.passwordPage);
+  effect(() => void (form.doing() && announce(t(`signin.${form.doing()!}`))));
+  return (
+    <View class="flex-1 pb-6 text-pretty">
+      <View class="min-h-[118px] px-3 pt-8">
+        <Kind icon="mail">{t(form.again ? "signin.again" : "signin.title")}</Kind>
+        <Text role="header" maxFontSizeMultiplier={1.15} class="mt-2 pr-20 font-letter text-2xl font-semibold tracking-[-0.01em] text-blue-ink">
+          {props.title}
+        </Text>
+        {props.asked}
+        <Postage paid={done()} waits={form.working() && !done()} class="absolute top-12 right-3" />
+        <If when={!done()}>
+          <View class="absolute top-2 -right-5">
+            <IconButton blue icon="x" label={t("close")} shortcut="escape" onPress={putAway} />
+          </View>
+        </If>
+      </View>
+      <Scroll class="min-h-0 shrink" contentClass="px-3 pt-1 pb-2" fadingEdgeLength={{ start: 12, end: 24 }}>
+        {props.children}
+      </Scroll>
+      <View class="shrink-0 flex-row items-center gap-1.5 px-3 pt-2.5">
+        <Button
+          kind={later() ? "blue" : "primary"}
+          class={later() ? "" : even}
+          label={says()}
+          disabled={!props.ready && !form.working() && !done()}
+          onPress={props.onGo}
+        />
+        <If when={!done()}>
+          <Button
+            kind="clear"
+            label={t(form.page() === "account" ? "cancel" : "back")}
+            disabled={form.working()}
+            onPress={form.back}
+          />
+        </If>
+      </View>
+      {/* Under the button, where the user looks and where it moves nothing. */}
+      <If when={form.error()}>
+        {(error) => (
+          <View class="shrink-0 flex-row gap-2 px-3 pt-4" role="alert">
+            <Lead class="text-sm">
+              <Icon name="circle-alert" class="tint-destructive" />
+            </Lead>
+            <View class="min-w-0 flex-1 gap-1">
+              <Text class="select-text text-sm font-medium text-blue-ink">{error().text}</Text>
+              <If when={error().said}>{(said) => <Said of={said()} />}</If>
+            </View>
+          </View>
+        )}
+      </If>
+      <View class="mt-auto shrink-0 px-3 pt-4">{props.end}</View>
+    </View>
+  );
+}
+
+/** A sentence with a blank in it to fill in, and under it what there is to say about that. */
+function Line(props: {
+  ref?: (field: InputRef) => void;
+  says: string;
+  label?: string;
+  value: string;
+  onChange: (value: string) => void;
+  onSubmit: () => void;
+  placeholder?: string;
+  masked?: boolean;
+  /** Set in letters that all look different, one as wide as the other, with room for all 16 in groups of four. */
+  code?: boolean;
+  readonly?: boolean;
+  autoFocus?: boolean;
+  note?: JSX.Element;
+  children?: JSX.Element;
+}) {
+  let line!: ViewRef;
+  return (
+    <View ref={line} onFocusIn={() => line.reveal({ vertical: "nearest" })}>
+      <View class="flex-row flex-wrap items-center gap-x-3">
+        <Text class="font-letter text-lg text-blue-ink">{props.says}</Text>
+        <View
+          class="flex-1 flex-row items-center gap-2 border-b border-blue-ink/65 focus-within:border-primary"
+          style={{ minWidth: props.code ? 208 * fontScale() : 200 }}
+        >
+          <Input
+            ref={props.ref}
+            accessibilityLabel={props.label ?? props.says}
+            value={props.value}
+            onChange={(e) => props.onChange(e.value)}
+            onSubmit={() => props.onSubmit()}
+            // What comes of it may be that the user has to correct it, so the focus stays.
+            submitBehavior="submit"
+            placeholder={props.placeholder}
+            masked={props.masked}
+            readonly={props.readonly}
+            autoFocus={props.autoFocus}
+            autoCorrect={false}
+            autoCapitalize="none"
+            class={`h-11 min-w-0 flex-1 text-blue-ink placeholder:text-blue-ink/85 ${props.code ? "font-mono text-lg" : "font-letter text-xl"}`}
+          />
+          {props.children}
+        </View>
+      </View>
+      <If when={props.note}>
+        <View class="pt-2 pb-3.5">{props.note}</View>
+      </If>
+    </View>
+  );
+}
+
+/** What there is to say about a line, under it. */
+const Note = (props: { icon?: IconName; bad?: boolean; children: string }) => (
+  <View class="flex-row items-start gap-1.5" role={props.bad ? "alert" : undefined}>
+    <If when={props.icon}>
+      <Lead class="text-sm">
+        <Icon name={props.icon!} class={props.bad ? "tint-destructive" : "tint-blue-ink"} />
+      </Lead>
+    </If>
+    <Text class={`min-w-0 flex-1 text-sm ${props.bad ? "font-medium text-blue-ink" : "text-blue-ink/85"}`}>
+      {props.children}
+    </Text>
+  </View>
+);
+
+/** Something to press among the words, as high as they are. */
+const Link = (props: { label: string; onPress: () => void }) => (
+  <View
+    role="button"
+    accessibilityLabel={props.label}
+    onPress={props.onPress}
+    hitSlop={4}
+    class={`relative -left-1.5 self-start rounded-[6px] px-1.5 active:opacity-70 ${focus}`}
+  >
+    <Text class="text-sm font-medium text-blue-ink underline decoration-blue-ink/40 underline-offset-[3px] hover:decoration-blue-ink">
+      {props.label}
+    </Text>
+  </View>
+);
+
+function Mailbox(props: { form: SignInForm }) {
+  const { form } = props;
+  const invited = () => form.keeper()?.open === false;
+  return (
+    <Asks
+      form={form}
+      title={t("signin.hail")}
+      ready={form.ready()}
+      onGo={form.submit}
+      asked={
+        <View class="mt-2.5 pb-3">
+          <If
+            when={form.account}
+            else={
+              <Line
+                ref={(field) => (form.at.address = field)}
+                says={t("signin.mine")}
+                autoFocus
+                readonly={form.working()}
+                placeholder={t("signin.example")}
+                value={form.email()}
+                onChange={form.write}
+                onSubmit={form.submit}
+              />
+            }
+          >
+            <View class="min-h-11 flex-row flex-wrap items-center gap-x-3">
+              <Text class="font-letter text-lg text-blue-ink">{t("signin.mine")}</Text>
+              <Text class="min-w-0 flex-1 select-text truncate font-letter text-xl text-blue-ink">{form.email()}</Text>
+            </View>
+          </If>
+          {/* As high as all that can be here before the address is known, so that the button under it stays put. */}
+          <View class={`pt-2 ${form.known() ? "" : "min-h-[68px]"}`}>
+            <About form={form} />
+          </View>
+        </View>
+      }
+      end={
+        <If when={!form.known()}>
+          <Kept form={form} />
+        </If>
+      }
+    >
+      <If when={form.known()}>
+        <Known form={form} invited={invited()} />
+        <If when={form.keeper()}>
+          <Kept form={form} />
+        </If>
+      </If>
+    </Asks>
+  );
+}
+
+/** Under the address: which services there are, how it may end, and then whose it is or what is wrong with it. */
+function About(props: { form: SignInForm }) {
+  const { form } = props;
+  const said = (): { text: string; icon?: IconName; bad?: boolean } => {
+    const provider = form.provider();
+    const refused = form.account?.error;
+    if (refused?.kind === "password") {
+      const service = provider ? serviceOf(provider) : (refused.host ?? "");
+      return { text: spaced(t("signin.expired", { service, code: codeOf(provider) })), icon: "circle-alert", bad: true };
+    }
+    if (form.here()) return { text: t("signin.here"), icon: "circle-alert", bad: true };
+    if (provider && !provider.server)
+      return { text: spaced(t("signin.unsupported", { service: serviceOf(provider) })), icon: "circle-alert", bad: true };
+    if (provider) return { text: serviceOf(provider), icon: "circle-check" };
+    if (form.lost() && form.byHand()) return { text: t("signin.server.note") };
+    if (form.lost())
+      return { text: t("signin.lost", { domain: form.domain() }), icon: "circle-alert", bad: true };
+    return { text: form.account ? "" : t("signin.hint") };
+  };
+  return (
+    <If
+      when={form.endings().length}
+      else={
+        <>
+          <Note icon={said().icon} bad={said().bad}>
+            {said().text}
+          </Note>
+          <If when={form.lost() && !form.byHand()}>
+            <View class="mt-1 ml-[22px]">
+              <Link label={t("signin.byHand")} onPress={form.setByHand} />
+            </View>
+          </If>
+        </>
+      }
+    >
+      <View class="flex-row flex-wrap gap-1.5">
+        <Each of={form.endings()} key={(domain) => domain}>
+          {(domain) => <Button small kind="blue" label={`@${domain()}`} onPress={() => form.end(domain())} />}
+        </Each>
+      </View>
+    </If>
+  );
+}
+
+/** What is asked for once the address is settled. */
+function Known(props: { form: SignInForm; invited: boolean }) {
+  const { form } = props;
+  const { opacity } = createMotion({ enter: "fadeIn", duration: 160 });
+  return (
+    <View style={{ opacity }}>
+      <If when={props.invited}>
+        <Line
+          says={t("signin.invitation")}
+          code
+          readonly={form.working()}
+          value={form.invitation()}
+          onChange={form.invitation.set}
+          onSubmit={form.submit}
+          note={<Note>{t("signin.invitation.note")}</Note>}
+        />
+      </If>
+      <Password form={form} />
+    </View>
+  );
+}
+
+/** The password, before it where one is had that a service makes for one app, and after it the name. */
+function Password(props: { form: SignInForm }) {
+  const { form } = props;
+  /** Nobody knows a password by heart that is made for one app, so it can be read while it is filled in. */
+  const page = () => form.provider()?.passwordPage ?? null;
+  const said = (): { text: string; icon?: IconName } => {
+    const count = lengthOf(form.password());
+    const fixed = page() && form.provider()!.words;
+    if (fixed && count === LENGTH) return { text: t("signin.whole", { all: LENGTH }), icon: "circle-check" };
+    if (fixed && count) return { text: t(count < LENGTH ? "signin.count" : "signin.over", { count, all: LENGTH }) };
+    if (form.alone()) return { text: t("signin.keychain") };
+    return { text: fixed ? t("signin.length", { all: LENGTH }) : "" };
+  };
+  // Whoever comes back from the page has the code to paste.
+  let fetching = false;
+  effect(() => {
+    if (lifecycle() !== "active" || !fetching) return;
+    fetching = false;
+    form.at.password?.focus();
+  });
+  const paste = async () => {
+    form.fill((await Clipboard.readText()).trim());
+    form.at.password?.focus();
+  };
+  // Until it is there the steps are what counts, and then what comes after it.
+  let rest!: ViewRef;
+  effect(() => void (form.password() && rest.reveal({ vertical: "nearest" })));
+  return (
+    <>
+      <If when={page()}>
+        <Steps
+          form={form}
+          of={form.provider()!}
+          onOpen={() => {
+            fetching = true;
+            void openUrl(page()!);
+          }}
+        />
+      </If>
+      <If when={form.lost()}>
+        <ServerFields form={form} />
+      </If>
+      <View ref={rest}>
+        <Line
+          ref={(field) => (form.at.password = field)}
+          says={spaced(t("signin.is", { code: codeOf(form.provider()) }))}
+          label={codeOf(form.provider())}
+          masked={!page()}
+          code={page() !== null}
+          readonly={form.working()}
+          value={form.password()}
+          onChange={form.fill}
+          onSubmit={form.submit}
+          note={<Note icon={said().icon}>{said().text}</Note>}
+        >
+          <If when={page() && !form.password()}>
+            <Button small kind="blue" label={t("signin.paste")} onPress={paste} />
+          </If>
+        </Line>
+        <If when={!form.lost() && !(page() && form.sure())}>
+          <ServerFields form={form} />
+        </If>
+        <If when={!form.account}>
+          <Signed form={form} />
+        </If>
+      </View>
+    </>
+  );
+}
+
+/** What such a password is, and how to get one, in the words of the page that it is made on. */
+function Steps(props: { form: SignInForm; of: Provider; onOpen: () => void }) {
+  const { form } = props;
+  const words = () => props.of.words ?? "other";
+  const service = () => ({ service: serviceOf(props.of) });
+  const steps = () => t(`how.${words()}.steps`).split("\n");
+  return (
+    <View class="mb-3 gap-3 rounded-[12px] bg-paper/50 px-4 pt-3.5 pb-4 ring-1 ring-blue-line">
+      <Text class="text-sm text-blue-ink">{spaced(t(`how.${words()}`, service()))}</Text>
+      <Each of={steps()}>
+        {(step, at) => (
+          <View class="flex-row items-start gap-2.5">
+            <If when={steps().length > 1}>
+              <Lead class={at() ? "text-sm" : "h-9"}>
+                <View class="min-h-5 min-w-5 items-center justify-center rounded-full bg-blue-ink/10">
+                  <Text class="text-xs font-semibold text-blue-ink">{String(at() + 1)}</Text>
+                </View>
+              </Lead>
+            </If>
+            <View class="min-w-0 flex-1 flex-row flex-wrap items-center gap-x-3 gap-y-1.5">
+              <If when={at() === 0}>
+                <Button
+                  ref={(view) => (form.at.opener = view)}
+                  kind={form.password() ? "blue" : "primary"}
+                  class={form.password() ? "" : even}
+                  icon="external-link"
+                  label={spaced(t(`how.${words()}.open`, service()))}
+                  onPress={props.onOpen}
+                />
+              </If>
+              <Text class="min-w-[200px] flex-1 text-sm text-blue-ink">{step()}</Text>
+            </View>
+          </View>
+        )}
+      </Each>
+      <If when={words() === "google"}>
+        <View class="flex-row flex-wrap gap-x-2">
+          <Text class="min-w-0 shrink text-sm text-blue-ink">{t("how.google.more")}</Text>
+          <Link label={t("how.google.more.open")} onPress={() => void openUrl("https://g.co/2sv")} />
+        </View>
+      </If>
+    </View>
+  );
+}
+
+/** The name that will be on the letters: another line, or at the right where a Chinese letter has it. */
+function Signed(props: { form: SignInForm }) {
+  const { form } = props;
+  let whole!: ViewRef;
+  return (
+    <If
+      when={chinese()}
+      else={
+        <Line
+          says={t("signin.signed")}
+          label={t("signin.signed.label")}
+          placeholder={t("signin.signed.label")}
+          readonly={form.working()}
+          value={form.name()}
+          onChange={form.name.set}
+          onSubmit={form.submit}
+          note={<Note>{t("signin.signed.note")}</Note>}
+        />
+      }
+    >
+      <View ref={whole} class="mt-1 items-end pb-3.5" onFocusIn={() => whole.reveal({ vertical: "nearest" })}>
+        <View class="max-w-full flex-row items-center gap-3">
+          <Text class="font-letter text-lg text-blue-ink">{t("signin.signed")}</Text>
+          {/* Without a width it has room for twenty digits, in every text size. */}
+          <Input
+            accessibilityLabel={t("signin.signed.label")}
+            value={form.name()}
+            onChange={(e) => form.name.set(e.value)}
+            onSubmit={() => void form.submit()}
+            submitBehavior="submit"
+            placeholder={t("signin.signed.label")}
+            readonly={form.working()}
+            autoCorrect={false}
+            class="h-11 min-w-0 shrink border-b border-blue-ink/65 text-right font-letter text-xl text-primary placeholder:text-blue-ink/85 focus:border-primary"
+          />
+        </View>
+        <Text class="pt-2 text-right text-sm text-blue-ink/85">{t("signin.signed.note")}</Text>
+      </View>
+    </If>
+  );
+}
+
+/** Where the mail is going to be kept, and how else to get in there. Whoever does not mind is not asked. */
+function Kept(props: { form: SignInForm }) {
+  const { form } = props;
+  const keeper = () => form.keeper();
+  const show = (page: "code" | "place") => () => !form.working() && form.show(page);
+  return (
+    <View class="gap-4">
+      <If when={keeper()}>
+        <View class="gap-2">
+          <Text class="text-sm text-blue-ink/85">{t("signin.before")}</Text>
+          <Link label={t("signin.useCode…")} onPress={show("code")} />
+        </View>
+      </If>
+      <If when={form.first()}>
+        <View class="flex-row items-start gap-2">
+          <Lead class="text-sm">
+            <Icon name={keeper() ? "server" : "laptop"} class="tint-blue-ink" />
+          </Lead>
+          <View class="min-w-0 flex-1 flex-row flex-wrap gap-x-2">
+            <Text class="min-w-0 shrink text-sm text-blue-ink/85">
+              {keeper() ? t("signin.kept.server", { host: hostOf(keeper()!.server) }) : t("signin.kept")}
+            </Text>
+            <Link label={t(keeper() ? "signin.kept.change…" : "signin.kept.server…")} onPress={show("place")} />
+          </View>
+        </View>
+      </If>
+    </View>
+  );
+}
+
+/** Asks where the mail is to be kept, as an RSS reader does: on a server, or on this computer alone. */
+function Where(props: { form: SignInForm }) {
+  const { form } = props;
+  const { place, typed } = form;
+  return (
+    <Asks form={form} title={t("signin.place")} ready={place() !== "own" || typed().trim() !== ""} onGo={form.keep}>
+      <RadioGroup axis="vertical" accessibilityLabel={t("signin.place")} class="mt-2 gap-2.5">
+        <Choice form={form} place="here" icon="laptop" />
+        <Choice form={form} place="official" icon="cloud" />
+        <Choice form={form} place="own" icon="server" />
+        <If when={place() === "own"}>
+          <View class="pt-1">
+            <Line
+              says={t("signin.address")}
+              autoFocus
+              readonly={form.working()}
+              placeholder="lihua.example.com"
+              value={typed()}
+              onChange={typed.set}
+              onSubmit={form.keep}
+              note={<Note>{t("signin.address.note")}</Note>}
+            />
+          </View>
+        </If>
+      </RadioGroup>
+    </Asks>
+  );
+}
+
+/** One place for the mail, and what comes with it. */
+function Choice(props: { form: SignInForm; place: Place; icon: IconName }) {
+  const { place, working } = props.form;
+  const soon = props.place === "official" && !official;
+  return (
+    <Radio
+      ref={(view) => place() === props.place && (props.form.at.place = view)}
+      checked={place() === props.place}
+      disabled={soon || working()}
+      onChange={() => place.set(props.place)}
+      class={`group flex-row gap-3 rounded-[12px] border border-blue-ink/30 px-4 py-3.5 transition-colors duration-120 ${soon ? "border-dashed" : "hover:bg-paper/30 checked:border-primary checked:!bg-paper/50"} ${focus}`}
+    >
+      <Lead class="text-sm">
+        <Icon name={props.icon} class="size-[18px] tint-blue-ink group-checked:tint-primary" />
+      </Lead>
+      <View class="min-w-0 flex-1 gap-1">
+        <View class="flex-row items-center gap-2">
+          <Text class="text-sm font-medium text-blue-ink">{t(`place.${props.place}`)}</Text>
+          <If when={props.place === "official"}>
+            <Text class="rounded-[5px] bg-blue-ink/10 px-1.5 py-px text-xs text-blue-ink">
+              {t(soon ? "place.soon" : "place.recommended")}
+            </Text>
+          </If>
+        </View>
+        <Text class="text-sm text-blue-ink/85">{t(`place.${props.place}.note`)}</Text>
+      </View>
+    </Radio>
+  );
+}
+
+/** Asks for the code that another device shows. */
+function Code(props: { form: SignInForm }) {
+  const { form } = props;
+  let field!: OtpInputRef;
+  // Its native field is there with the first frame; before that it takes no focus.
+  effect(() => void requestAnimationFrame(() => field.focus()));
+  return (
+    <Asks form={form} title={t("signin.code")} ready={form.code().length === 10} onGo={form.link}>
+      <Text class="mt-3 text-sm text-blue-ink/85">
+        {t("signin.code.note", { host: hostOf(form.keeper()!.server) })}
+      </Text>
+      <OtpInput
+        ref={field}
+        length={10}
+        groups={2}
+        validationType="alphanumeric"
+        accessibilityLabel={t("signin.code.label")}
+        value={form.code()}
+        onChange={(e) => form.code.set(e.value)}
+        onComplete={() => void form.link()}
+        class="mt-6 flex-row gap-4"
+        groupClass="flex-row gap-1"
+        cellClass="h-10 w-[30px] items-center justify-center rounded-[8px] border border-blue-ink/65 bg-paper/50 font-mono text-lg text-blue-ink focus:ring-2 focus:ring-ring"
+        caretClass="h-5 w-px bg-blue-ink"
+      />
+    </Asks>
+  );
+}
+
+/** The servers of a mailbox nobody knows. Those of one that is here already are only shown when asked for. */
+function ServerFields(props: { form: SignInForm }) {
+  const { form } = props;
+  const open = () => form.lost() || form.serverOpen();
+  const change = (what: Partial<Server>) => form.chosen.set({ ...form.server()!, ...what });
+  return (
+    <View class="mb-3 gap-3">
+      <If when={!form.lost()}>
+        <View
+          role="button"
+          accessibilityLabel={t("signin.server")}
+          accessibilityState={{ expanded: open() }}
+          onPress={() => form.serverOpen.update((on) => !on)}
+          hitSlop={4}
+          class={`flex-row items-center gap-1 self-start rounded-[4px] ${focus}`}
+        >
+          <Icon name={open() ? "chevron-down" : "chevron-right"} class="size-3.5 tint-blue-ink" />
+          <Text class="text-sm text-blue-ink">{t("signin.server")}</Text>
+        </View>
+      </If>
+      <If when={open() && form.server()}>
+        <View class="gap-3 rounded-[12px] bg-paper/50 px-4 pt-3.5 pb-4 ring-1 ring-blue-line">
+          <EndpointFields
+            label={t("signin.imap")}
+            at={form.server()!.imap}
+            onHost={(field) => (form.at.imap = field)}
+            onChange={(imap) => change({ imap })}
+            onSubmit={form.submit}
+          />
+          <EndpointFields
+            label={t("signin.smtp")}
+            at={form.server()!.smtp}
+            onHost={(field) => (form.at.smtp = field)}
+            onChange={(smtp) => change({ smtp })}
+            onSubmit={form.submit}
+          />
+          <Labeled label={t("signin.username")}>
+            <Field
+              label={t("signin.username")}
+              value={form.server()!.username}
+              onChange={(username) => change({ username })}
+              onSubmit={form.submit}
+            />
+          </Labeled>
+        </View>
+      </If>
+    </View>
+  );
+}
+
+function EndpointFields(props: {
+  label: string;
+  at: Endpoint;
+  onHost: (field: InputRef) => void;
+  onChange: (at: Endpoint) => void;
+  onSubmit: () => void;
+}) {
+  const change = (what: Partial<Endpoint>) => props.onChange({ ...props.at, ...what });
+  /** The two servers have the same fields, so each says which one it is for. */
+  const name = (field: string) => `${props.label} ${field}`;
+  return (
+    <Labeled label={props.label}>
+      <View class="flex-row items-center gap-2">
+        <Field
+          ref={props.onHost}
+          class="min-w-0 flex-1"
+          label={name(t("signin.host"))}
+          placeholder="mail.example.com"
+          value={props.at.host}
+          onChange={(host) => change({ host: host.trim() })}
+          onSubmit={props.onSubmit}
+        />
+        <Field
+          class="w-[60px]"
+          label={name(t("signin.port"))}
+          value={String(props.at.port || "")}
+          onChange={(port) => change({ port: Math.min(Number(port.replace(/\D/g, "").slice(0, 5)), 65535) })}
+          onSubmit={props.onSubmit}
+        />
+        <Select
+          label={name(t("signin.security"))}
+          value={props.at.security}
+          onChange={(security) => change({ security })}
+          options={[
+            { value: "tls", title: "TLS" },
+            { value: "starttls", title: "STARTTLS" },
+            { value: "plain", title: t("signin.plain") },
+          ]}
+        />
+      </View>
+    </Labeled>
+  );
+}
