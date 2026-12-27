@@ -1947,6 +1947,7 @@ dependencies = [
  "keyring-core",
  "lettre",
  "lihua-core",
+ "miniz_oxide 0.9.1",
  "percent-encoding",
  "psl",
  "reqwest",

@@ -1,16 +1,17 @@
 //! How a computer comes to follow a server, whom else it can let in there, and
 //! how it stops.
 
-use std::{fs::File, path::Path, rc::Rc};
+use std::{fs::File, path::Path, rc::Rc, time::Duration};
 
-use lihua_core::{Error as Refusal, ProblemKind, Store, store::Link};
+use lihua_core::{Error as Refusal, Event, ProblemKind, Store, store::Link};
 use reqwest::Method;
+use tracing::warn;
 
 use crate::{
-    Error, Machine, Result, Shared, block_on,
+    Error, Machine, Result, Shared, SignIn, block_on, flush,
     follow::Follower,
-    own,
-    protocol::{About, Code, Enter, Entered, Join, NewAgent, Token, Tokens},
+    keychain, own,
+    protocol::{About, Added, Code, Enter, Entered, Join, NewAgent, Token, Tokens},
     remote::Remote,
 };
 
@@ -30,6 +31,72 @@ pub fn enter(dir: &Path, server: &str, with: &Enter) -> Result<()> {
 pub fn join(dir: &Path, server: &str, code: &str) -> Result<()> {
     let with = Join { code: code.to_owned(), device: device() };
     follow(dir, server, async |server| server.post("v1/pair", &with).await)
+}
+
+/// Moves the mail of this computer to a server, which looks after it from then
+/// on: the store in `dir` becomes the copy of what the server has. When that
+/// fails, nothing has changed here or there. `tell` hears how far it is.
+pub fn move_in(dir: &Path, server: &str, code: Option<String>, tell: impl Fn(Event)) -> Result<()> {
+    let store = Store::open(dir)?;
+    store.may_move()?;
+    // Letters on their way into the Sent mailbox lie only here.
+    flush(dir, &Machine::Own, Duration::ZERO)?;
+    let _lock = alone(dir)?;
+    let accounts = store.accounts()?.into_iter().map(|account| {
+        let password = keychain::get(&account.id)?.ok_or(Error::NoPassword)?;
+        let server = account.server.ok_or_else(|| Refusal::Refused(format!("{} has no server", account.email)))?;
+        Ok((account.id, SignIn { id: None, email: account.email, name: account.name, password, server }))
+    });
+    let (ids, accounts): (Vec<_>, Vec<_>) = accounts.collect::<Result<Vec<_>>>()?.into_iter().unzip();
+    let server = guest(server)?;
+    block_on(async {
+        let mut accounts = accounts.into_iter().inspect(|account| {
+            tell(Event::Moving { account: Some(account.email.clone()), share: 0.0 });
+        });
+        let first = accounts.next().ok_or_else(|| Refusal::Refused("there is no mail on this computer yet".into()))?;
+        let SignIn { email, name, password, server: at, .. } = first;
+        let moving = Some(Store::SCHEMA);
+        let enter = Enter { email, name, password, server: Some(at), code, device: device(), moving };
+        let Entered { token } = server.errand("v1/sign-in", &enter).await?;
+        let link = Link { server: server.address(), token };
+        let server = Remote::new(&link)?;
+        let moved = hand_over(store, &link, &server, accounts, &tell).await;
+        // The server looks after the mail once this computer asks what is new.
+        // Should it not hear that nothing came of it, it finds out by itself.
+        let _ = match &moved {
+            Ok(()) => server.changes(None, 0).await.map(drop),
+            Err(_) => server.tell(Method::DELETE, "v1/person").await,
+        };
+        moved
+    })?;
+    for id in ids {
+        if let Err(error) = keychain::delete(&id) {
+            warn!("a password stays that this computer has no use for any more: {error}");
+        }
+    }
+    Ok(())
+}
+
+async fn hand_over(
+    store: Store,
+    link: &Link,
+    server: &Remote,
+    accounts: impl Iterator<Item = SignIn>,
+    tell: impl Fn(Event),
+) -> Result<()> {
+    for account in accounts {
+        server.errand::<Added>("v1/accounts", &account).await?;
+    }
+    let mut moving = store.moving()?;
+    for (id, path) in moving.files()? {
+        server.give(&id, &path).await?;
+    }
+    while let Some(rows) = moving.part()? {
+        server.give_rows(&rows).await?;
+        tell(Event::Moving { account: None, share: moving.share() });
+    }
+    moving.arrived(link)?;
+    Ok(())
 }
 
 /// What this machine is called, for the user to know it by.

@@ -15,7 +15,7 @@ use lihua_core::{
 use serde::{Deserialize, Serialize};
 
 #[cfg(doc)]
-use lihua_core::store::Page;
+use lihua_core::{Store, store::Page};
 
 /// What a server says of itself, to anybody who asks.
 #[derive(Debug, Deserialize, Serialize)]
@@ -39,6 +39,10 @@ pub struct Enter {
     pub code: Option<String>,
     /// What the user calls the device.
     pub device: String,
+    /// The device is a computer that has had its mail to itself and hands it
+    /// over next. This is [`Store::SCHEMA`] there.
+    #[serde(default)]
+    pub moving: Option<i64>,
 }
 
 /// A further device of somebody who is there already, with a code that was

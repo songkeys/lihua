@@ -4,7 +4,6 @@
 use std::{
     cell::RefCell,
     collections::{BTreeSet, HashMap},
-    fs,
     path::PathBuf,
     rc::Rc,
     time::{Duration, Instant},
@@ -134,14 +133,13 @@ impl Follower {
             if !given.insert(id.clone()) {
                 return Ok(Some(format!("{} does not keep the file {id}", self.remote.host())));
             }
-            let read = self.shared.store().file(&id).and_then(|path| Ok((fs::read(&path)?, path)));
-            let (content, path) = match read {
-                Ok(read) => read,
+            let path = match self.shared.store().file(&id) {
+                Ok(path) => path,
                 Err(error) => return Ok(Some(error.to_string())),
             };
-            let name = path.file_name().unwrap_or_default().to_string_lossy();
-            match self.remote.give(&id, &name, content).await {
+            match self.remote.give(&id, &path).await {
                 Err(Error::Told(Problem { kind: ProblemKind::Other, text, .. })) => return Ok(Some(text)),
+                Err(Error::Store(error)) => return Ok(Some(error.to_string())),
                 answer => answer?,
             }
         }

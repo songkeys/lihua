@@ -10,10 +10,9 @@ use std::{
 };
 
 use rusqlite::Row;
-use serde_json::Value;
 use tempfile::{NamedTempFile, TempPath};
 
-use super::{Store, mirror, one};
+use super::{Store, one};
 use crate::{DraftFile, Error, Result, ids, mime, now};
 
 /// The largest file that a server takes from a device, in bytes. Few mail
@@ -194,9 +193,9 @@ impl Store {
 
 /// Whether a file that a server tells of stays among the files here. A server
 /// may be anybody's, and its word is no way to the rest of this machine.
-pub(super) fn stays_inside(attachment: &mirror::Row) -> bool {
-    let text = |field: &str| attachment.get(field).and_then(Value::as_str);
-    text("message_id").is_some_and(ids::is_id) && text("name").is_some_and(|name| mime::file_name(name) == name)
+pub(super) fn stays_inside<'a>(attachment: impl Fn(&str) -> Option<&'a str>) -> bool {
+    let named = |name: &str| mime::file_name(name) == name;
+    attachment("message_id").is_some_and(ids::is_id) && attachment("name").is_some_and(named)
 }
 
 /// Tells the system where the file came from, so that it asks before running a

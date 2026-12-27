@@ -57,7 +57,7 @@ use tracing::{Span, error};
 use accounts::Accounts;
 pub use faces::{Face, choose_face, face, find_face};
 use follow::{Follower, Following, PATIENCE, WAIT};
-pub use join::{about, device, enter, join, leave, let_agent_in, move_out, new_code, revoke, tokens, user};
+pub use join::{about, device, enter, join, leave, let_agent_in, move_in, move_out, new_code, revoke, tokens, user};
 pub use machine::{Key, Machine};
 pub use net::{Error, Result};
 pub use pictures::fetch_picture;

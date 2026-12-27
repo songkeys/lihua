@@ -9,7 +9,7 @@ use lihua_server::{
     Caller, House, Options,
     axum::{Extension, Router, routing::post},
 };
-use lihua_sync::protocol::Enter;
+use lihua_sync::{SignIn, protocol::Enter};
 use reqwest::{Client, Method, StatusCode};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -69,6 +69,12 @@ impl Mailbox {
         Server { username: self.email.into(), imap, smtp, keeps_sent: true }
     }
 
+    /// What its owner adds it with.
+    pub fn sign_in(&self) -> SignIn {
+        let (email, name, password) = (self.email.into(), "Li Hua".into(), PASSWORD.into());
+        SignIn { id: None, email, name, password, server: self.server() }
+    }
+
     /// What its owner comes in with.
     pub fn enter(&self, device: &str, code: Option<&str>) -> Enter {
         Enter {
@@ -78,6 +84,7 @@ impl Mailbox {
             server: Some(self.server()),
             code: code.map(str::to_owned),
             device: device.into(),
+            moving: None,
         }
     }
 }

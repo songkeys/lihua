@@ -14,7 +14,10 @@ use tempfile::TempDir;
 use super::*;
 use crate::{
     Counts, Draft, DraftKind, DraftState, Held, Kind as What, Look, Person, Place, Problem, ProblemKind, Role, mime,
-    store::{Change, Filter, LARGEST_FILE, Letter, ListEntry, Outcome, Sending, ThreadRef, View, Words, Write},
+    store::{
+        Change, Filter, LARGEST_FILE, Letter, ListEntry, Outcome, Rows, Sending, ThreadRef, View, Words, Write,
+        moving::{TABLES as GO_ALONG, every_row},
+    },
 };
 
 const ME: &str = "hua@lihua.example";
@@ -30,9 +33,15 @@ struct Server {
 }
 
 fn server() -> Server {
+    let mut server = computer();
+    server.store.keep_feed().unwrap();
+    server
+}
+
+/// The same with no devices to tell.
+fn computer() -> Server {
     let dir = tempfile::tempdir().unwrap();
     let mut store = Store::open(dir.path()).unwrap();
-    store.keep_feed().unwrap();
     let post = json!({ "host": "mail.lihua.example", "port": 1, "security": "tls" });
     let service = json!({ "username": "hua", "imap": &post, "smtp": post, "keepsSent": false });
     let service = serde_json::from_value(service).unwrap();
@@ -501,6 +510,76 @@ fn a_device_tells_the_user_what_is_new() {
     assert!(news.iter().any(|news| matches!(news, Event::Sent { draft_id, .. } if *draft_id == sent)), "{news:?}");
     assert!(news.contains(&Event::NotSent { draft_id: stuck, error: problem() }), "{news:?}");
     assert_eq!(news.len(), 2);
+}
+
+#[test]
+fn a_computer_moves_to_a_server_with_all_it_has() {
+    let mut computer = computer();
+    let account = computer.account.clone();
+    let mut dice = Dice(7919);
+    (0..80).for_each(|_| happen(&mut dice, &mut computer));
+    let mailboxes = [ListEntry { name: "INBOX".into(), role: Role::Inbox, folder: None }, listed("Bills")];
+    let inbox = computer.store.set_mailboxes(&account, &mailboxes, false).unwrap()[0].id;
+    let map = format!(
+        "From: <mei@pens.example>\r\nTo: {ME}\r\nSubject: Map\r\nMessage-ID: <map@test>\r\n\
+         Content-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\n\r\nTurn left.\r\n\
+         --b\r\nContent-Disposition: attachment; filename=\"map.pdf\"\r\n\r\nx\r\n--b--\r\n"
+    );
+    let map = mime::read(map.as_bytes(), now(), Held::Whole).unwrap();
+    let map = Letter { at: Some((inbox, 7)), ..Letter::new(Role::Inbox, &map) };
+    let map = computer.store.arrive(&account, &map).unwrap();
+    let mut order = |command| computer.store.order::<Value>(&Actor::User, command).unwrap();
+    order(act(Change::Done, &map.thread_id));
+    order(Command::SetSettings { change: serde_json::from_value(json!({ "undoSendSeconds": 20 })).unwrap() });
+
+    let everything = |store: &Store| {
+        GO_ALONG.map(|table| {
+            let sql = every_row(&store.db, table).unwrap();
+            let mut rows = all(&store.db, &sql, [0], |r| r.get::<_, String>(0)).unwrap();
+            rows.sort();
+            assert!(!rows.is_empty(), "nothing in {table}");
+            (table, rows)
+        })
+    };
+    let had = everything(&computer.store);
+    let leave = || Store::open(computer.dir.path()).unwrap().moving().unwrap();
+    // When the line breaks on the way, nothing has changed.
+    let mut moving = leave();
+    moving.part().unwrap().unwrap();
+    drop(moving);
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut server = Store::open(dir.path()).unwrap();
+    server.keep_feed().unwrap();
+    server.add_account(ME, "", "", None).unwrap();
+    let mut moving = leave();
+    while let Some(rows) = moving.part().unwrap() {
+        let rows = serde_json::from_str(&serde_json::to_string(&rows).unwrap()).unwrap();
+        // The answer to the first may be lost.
+        (0..2).for_each(|_| server.take_rows(&rows).unwrap());
+    }
+    assert_eq!((everything(&server), moving.share()), (had, 1.0));
+    assert_eq!(server.without_words(&account, 9).unwrap(), [&*map.message_id]);
+    assert_eq!(server.search(&Actor::User, "map.pdf", None, 9).unwrap().len(), 1);
+    for (table, row) in [("link", json!(["x"])), ("agents", json!(["codex"])), ("drafts", json!(["../../key"]))] {
+        assert!(
+            server.take_rows(&Rows { table: table.into(), rows: vec![serde_json::from_value(row).unwrap()] }).is_err()
+        );
+    }
+
+    let mut copy =
+        moving.arrived(&Link { server: "https://mail.lihua.example".into(), token: "lhd_x".into() }).unwrap();
+    let mut after = None;
+    loop {
+        let page = server.page(after.as_deref(), 100).unwrap().unwrap();
+        assert_eq!(copy.take(after.as_deref(), &page).unwrap(), []);
+        if !page.more {
+            break;
+        }
+        after = Some(page.next);
+    }
+    assert_same(&copy.db, &server.db);
+    assert_eq!(copy.message(&map.message_id).unwrap().held, Held::Whole);
 }
 
 fn act(change: Change, thread: &str) -> Command {

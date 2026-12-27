@@ -14,7 +14,7 @@ use axum::{
 use futures_util::StreamExt;
 use lihua_core::{
     Held, Store, ids,
-    store::{Actor, Answer as Carried, LARGEST_FILE, Page},
+    store::{Actor, Answer as Carried, LARGEST_FILE, Page, Rows},
 };
 use lihua_sync::{
     SignIn, Unsubscribed as Asked,
@@ -30,7 +30,9 @@ use tokio::{
     sync::watch,
     time::{Instant, sleep_until},
 };
-use tower_http::{compression::CompressionLayer, services::ServeFile, trace::TraceLayer};
+use tower_http::{
+    compression::CompressionLayer, decompression::RequestDecompressionLayer, services::ServeFile, trace::TraceLayer,
+};
 use tracing::info_span;
 
 use crate::{Caller, failure::Failure, home::Home, house::House};
@@ -57,6 +59,7 @@ pub fn router(house: Arc<House>, agents: Router) -> Router {
         .route("/v1/sign-in", post(sign_in))
         .route("/v1/pair", post(pair))
         .route("/v1/codes", post(code))
+        .route("/v1/rows", post(take_rows).layer(RequestDecompressionLayer::new()))
         .route("/v1/changes", get(changes))
         .route("/v1/commands", post(commands))
         .route("/v1/letters", post(letters))
@@ -147,6 +150,16 @@ impl News {
     }
 }
 
+/// Takes a part of the mail of somebody's computer, which moves here. Of all
+/// that is here already the computer has only a copy.
+async fn take_rows(Device { home, .. }: Device, Json(rows): Json<Rows>) -> Done {
+    if home.is_looked_after() {
+        return Err(Failure::LivesHere);
+    }
+    home.store.with(move |store| store.take_rows(&rows)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 #[derive(Deserialize)]
 struct Since {
     /// The `next` of the last page, or nothing for the first look.
@@ -161,6 +174,10 @@ async fn changes(
     Device { home, .. }: Device,
     Query(Since { after, wait }): Query<Since>,
 ) -> Answer<Page> {
+    if !home.is_looked_after() {
+        // A computer asks this once it has handed over everything.
+        house.settle(&home).await?;
+    }
     let mut news = News::of(&house, &home, wait);
     loop {
         let after = after.clone();
@@ -190,7 +207,7 @@ async fn commands(
     home.changed();
     for (order, answer) in orders.iter().zip(&answers) {
         match (order.command["do"].as_str(), answer) {
-            (Some("removeAccount"), Carried::Done(_)) => house.settle(&home).await?,
+            (Some("removeAccount"), Carried::Done(_)) => house.identify(&home).await?,
             (Some("forgetAgent"), Carried::Done(_)) => {
                 let (person, name) = (home.id.clone(), order.command["name"].as_str().unwrap_or_default().to_owned());
                 house.people.with(move |people| people.revoke_agent(&person, &name)).await?;
@@ -306,7 +323,7 @@ async fn add_account(State(house): Here, Device { home, .. }: Device, Json(new):
     };
     let added = home.errand(sign_in).await?;
     home.refresh();
-    house.settle(&home).await?;
+    house.identify(&home).await?;
     Ok(Json(added))
 }
 

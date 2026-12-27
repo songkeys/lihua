@@ -100,17 +100,14 @@ impl Store {
     /// already goes on with what lets it in from now on: if that is another
     /// server, or somebody else there, the feed is another one too, and nothing
     /// of the old one stays.
-    pub fn follow(&mut self, Link { server, token }: &Link) -> Result<()> {
+    pub fn follow(&mut self, link: &Link) -> Result<()> {
         self.may_follow()?;
         if self.follows {
+            let Link { server, token } = link;
             self.db.execute("UPDATE link SET server = ?1, token = ?2, trouble = NULL", [server, token])?;
             return Ok(());
         }
-        self.write(|tx| {
-            tx.execute_batch(TABLES)?;
-            tx.execute("INSERT INTO link (server, token) VALUES (?1, ?2)", [server, token])?;
-            KINDS.iter().try_for_each(|kind| Ok(tx.execute_batch(&triggers(kind))?))
-        })?;
+        self.write(|tx| begin(tx, link))?;
         self.follows = true;
         self.expect_foreign_keys()
     }
@@ -160,10 +157,7 @@ impl Store {
             take_back(tx)?;
             tx.execute("UPDATE link SET cursor = NULL, at = NULL", [])?;
             tx.execute("UPDATE queue SET done_at = NULL", [])?;
-            for Kind { name, table, key, .. } in &KINDS {
-                let sql = format!("INSERT INTO stale SELECT ?1, {key} FROM {table} WHERE true ON CONFLICT DO NOTHING");
-                tx.execute(&sql, [name])?;
-            }
+            doubt(tx)?;
             lay(tx)
         })
     }
@@ -188,7 +182,10 @@ impl Store {
             for changed in &page.changes {
                 // A newer server may tell of what this version does not know.
                 let Some(kind) = mirror::kind(&changed.kind) else { continue };
-                if kind.name == "attachment" && !changed.now.as_ref().is_none_or(stays_inside) {
+                if kind.name == "attachment"
+                    && let Some(now) = &changed.now
+                    && !stays_inside(|field| now.get(field)?.as_str())
+                {
                     continue;
                 }
                 let was = mirror::find(tx, kind, &changed.id)?;
@@ -269,6 +266,22 @@ impl Store {
             lay(tx)
         })
     }
+}
+
+/// Makes a store what a copy is.
+pub(super) fn begin(db: &Connection, Link { server, token }: &Link) -> Result<()> {
+    db.execute_batch(TABLES)?;
+    db.execute("INSERT INTO link (server, token) VALUES (?1, ?2)", [server, token])?;
+    KINDS.iter().try_for_each(|kind| Ok(db.execute_batch(&triggers(kind))?))
+}
+
+/// Lets nothing stay that the server does not tell again.
+pub(super) fn doubt(db: &Connection) -> Result<()> {
+    for Kind { name, table, key, .. } in &KINDS {
+        let sql = format!("INSERT INTO stale SELECT ?1, {key} FROM {table} WHERE true ON CONFLICT DO NOTHING");
+        db.execute(&sql, [name])?;
+    }
+    Ok(())
 }
 
 /// Does what the user orders on this copy, and keeps the order for the server.

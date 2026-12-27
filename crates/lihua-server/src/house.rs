@@ -9,7 +9,7 @@ use std::{
 
 use axum::http::{HeaderMap, header::AUTHORIZATION};
 use governor::{DefaultKeyedRateLimiter, Quota, RateLimiter};
-use lihua_core::{Result, Server, ids};
+use lihua_core::{Result, Server, Store, ids, now};
 use lihua_sync::{
     Key, Machine, SignIn, check, keep_account,
     protocol::{Code, Enter},
@@ -23,12 +23,16 @@ use crate::{
     desk::{Desk, away},
     failure::Failure,
     home::Home,
-    people::{Bearer, Pass, People},
+    people::{Bearer, Invitation, Pass, People},
 };
 
 /// How long somebody has for typing a code on their other device.
 const PAIRING: i64 = 10 * 60_000;
-const INVITATION: i64 = 7 * 24 * 3_600_000;
+const INVITATION: i64 = 7 * DAY;
+/// After how long nobody waits any more for mail that was on its way here from
+/// somebody's computer. It is still there.
+const LOST: i64 = 30 * DAY;
+const DAY: i64 = 24 * 3_600_000;
 
 /// Everybody who lives on this server.
 pub struct House {
@@ -56,15 +60,22 @@ impl House {
         make_dir(dir)?;
         let key = Arc::new(Key::at(&key.clone().unwrap_or_else(|| dir.join("key")))?);
         let machine = Machine::Serving { key, anywhere: *anywhere, keep_days: *keep_days };
-        let people = People::open(dir)?;
+        let mut people = People::open(dir)?;
+        for id in people.lost(now() - LOST)? {
+            people.move_out(&id)?;
+            fs::remove_dir_all(dir.join("people").join(&id))?;
+        }
         let (everybody, mut homes) = (people.all()?, HashMap::new());
         for folder in fs::read_dir(dir.join("people")).into_iter().flatten().flatten() {
-            if !everybody.iter().any(|id| **id == *folder.file_name()) {
+            if !everybody.iter().any(|(id, _)| **id == *folder.file_name()) {
                 warn!("nobody lives in {}", folder.path().display());
             }
         }
-        for id in everybody {
-            match Home::open(&id, dir.join("people").join(&id), &machine) {
+        for (id, settled) in everybody {
+            let home = Home::open(&id, dir.join("people").join(&id));
+            let looked_after =
+                |home: Arc<Home>| if settled { home.look_after(&machine).map(|()| home) } else { Ok(home) };
+            match home.and_then(looked_after) {
                 Ok(home) => _ = homes.insert(id, home),
                 // The others have nothing to do with it.
                 Err(error) => error!(id, "this person's mail does not open: {error}"),
@@ -106,7 +117,10 @@ impl House {
     /// Lets in whoever has the password of a mailbox: the person who signs in
     /// with it, or somebody new. Gives a token for their device.
     pub async fn sign_in(&self, enter: Enter) -> Result<String, Failure> {
-        let Enter { email, name, password, server, code, device } = enter;
+        let Enter { email, name, password, server, code, device, moving } = enter;
+        if moving.is_some_and(|schema| schema != Store::SCHEMA) {
+            return Err(Failure::OtherVersion);
+        }
         let email = email.trim().to_lowercase();
         // One mailbox is one person, whatever their devices know about it.
         let server = providers::for_email(&email).and_then(|provider| provider.server).or(server);
@@ -135,20 +149,33 @@ impl House {
         };
 
         let _door = self.door.lock().await;
-        let known = self.people.with(move |people| people.with_identity(&at.0, &at.1)).await?;
-        if let Some(person) = known {
-            let home = self.home(&person)?;
-            self.keep(&home, account).await?;
-            return self.people.with(move |people| people.let_in(&person, false, &device)).await;
-        }
-        let (id, machine) = (ids::fresh("per"), self.machine.clone());
-        let dir = self.dir.join("people").join(&id);
-        let home = away(move || Ok(Home::open(&id, dir, &machine)?)).await?;
-        match self.move_in(&home, account, code, device).await {
-            Ok(token) => {
-                self.homes.write().unwrap().insert(home.id.clone(), home);
-                Ok(token)
+        let mut invitation = Invitation::of(code.as_deref());
+        if let Some(person) = self.people.with(move |people| people.with_identity(&at.0, &at.1)).await? {
+            let (home, id) = (self.home(&person)?, person.clone());
+            match self.people.with(move |people| people.invitation(&id)).await? {
+                None if moving.is_some() => return Err(Failure::LivesHere),
+                None => {
+                    self.keep(&home, account).await?;
+                    return self.people.with(move |people| people.let_in(&person, false, &device)).await;
+                }
+                // Their mail never got here. They begin anew.
+                Some(theirs) => invitation = theirs,
             }
+            self.move_out(&home).await?;
+        }
+        let id = ids::fresh("per");
+        let dir = self.dir.join("people").join(&id);
+        let home = away(move || Ok(Home::open(&id, dir)?)).await?;
+        self.homes.write().unwrap().insert(home.id.clone(), home.clone());
+        let token = async {
+            let token = self.move_in(&home, account, invitation, device).await?;
+            if moving.is_none() {
+                self.settle(&home).await?;
+            }
+            Ok(token)
+        };
+        match token.await {
+            Ok(token) => Ok(token),
             Err(failure) => {
                 self.move_out(&home).await?;
                 Err(failure)
@@ -156,12 +183,12 @@ impl House {
         }
     }
 
-    /// Settles somebody new in a home that was made for them.
+    /// Lets somebody new into a home that was made for them.
     async fn move_in(
         &self,
         home: &Home,
         account: SignIn,
-        code: Option<String>,
+        invitation: Invitation,
         device: String,
     ) -> Result<String, Failure> {
         let (host, user) = (account.server.imap.host.clone(), account.server.username.clone());
@@ -169,12 +196,19 @@ impl House {
         let person = home.id.clone();
         self.people
             .with(move |people| {
-                people.move_in(&person)?;
+                people.move_in(&person, &invitation)?;
                 people.identify(&person, Some((&host, &user)))?;
-                code.map_or(Ok(()), |code| people.use_up(&code))?;
                 people.let_in(&person, false, &device)
             })
             .await
+    }
+
+    /// Looks after somebody's mail from now on, since all of it is here.
+    pub async fn settle(&self, home: &Arc<Home>) -> Result<(), Failure> {
+        let person = home.id.clone();
+        self.people.with(move |people| people.settle(&person)).await?;
+        let (home, machine) = (home.clone(), self.machine.clone());
+        away(move || Ok(home.look_after(&machine)?)).await
     }
 
     /// Keeps an account whose password was tried, with that password.
@@ -200,7 +234,7 @@ impl House {
 
     /// After somebody's accounts have changed: they sign in with the first of
     /// them. Whoever gets an address after them does not get their mail.
-    pub async fn settle(&self, home: &Home) -> Result<(), Failure> {
+    pub async fn identify(&self, home: &Home) -> Result<(), Failure> {
         let accounts = home.store.with(|store| store.accounts()).await?;
         let first = accounts.into_iter().find_map(|account| account.server);
         let person = home.id.clone();

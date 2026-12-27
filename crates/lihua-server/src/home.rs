@@ -20,7 +20,9 @@ pub struct Home {
     pub id: String,
     pub dir: PathBuf,
     pub store: Desk<Store>,
-    engine: Mutex<Engine>,
+    /// None until all of the mail is here: before that, the computer it comes
+    /// from looks after it.
+    engine: Mutex<Option<Engine>>,
     /// Rings when something was written.
     bell: watch::Sender<()>,
     /// Held by whoever talks to a mail server for this person.
@@ -28,20 +30,31 @@ pub struct Home {
 }
 
 impl Home {
-    pub fn open(id: &str, dir: PathBuf, machine: &Machine) -> Result<Arc<Home>> {
+    pub fn open(id: &str, dir: PathBuf) -> Result<Arc<Home>> {
         let mut store = Store::open(&dir)?;
         store.keep_feed()?;
-        let bell = watch::Sender::new(());
-        let ring = bell.clone();
-        // The engine takes it along, so that its messages say whose they are.
-        let _span = info_span!("home", id).entered();
-        let engine = Engine::start(&dir, machine.clone(), move |event| {
-            if event == Event::Changed {
-                ring.send_replace(());
-            }
-        })?;
-        let (store, engine) = (Desk::new(store), Mutex::new(engine));
-        Ok(Arc::new(Home { id: id.to_owned(), dir, store, engine, bell, errand: Default::default() }))
+        let (id, store, bell) = (id.to_owned(), Desk::new(store), watch::Sender::new(()));
+        Ok(Arc::new(Home { id, dir, store, engine: Default::default(), bell, errand: Default::default() }))
+    }
+
+    /// Has an engine keep the mail in step from now on, if there is none yet.
+    pub fn look_after(&self, machine: &Machine) -> Result<()> {
+        let mut engine = self.engine.lock().unwrap();
+        if engine.is_none() {
+            let ring = self.bell.clone();
+            // The engine takes it along, so that its messages say whose they are.
+            let _span = info_span!("home", id = self.id).entered();
+            *engine = Some(Engine::start(&self.dir, machine.clone(), move |event| {
+                if event == Event::Changed {
+                    ring.send_replace(());
+                }
+            })?);
+        }
+        Ok(())
+    }
+
+    pub fn is_looked_after(&self) -> bool {
+        self.engine.lock().unwrap().is_some()
     }
 
     /// Hears of everything that is written from now on.
@@ -52,12 +65,12 @@ impl Home {
     /// Something was written, which the devices and the engine want to know.
     pub fn changed(&self) {
         self.bell.send_replace(());
-        self.engine.lock().unwrap().poke();
+        self.engine.lock().unwrap().as_ref().inspect(|engine| engine.poke());
     }
 
     /// Looks for new mail now, and tries again what has failed.
     pub fn refresh(&self) {
-        self.engine.lock().unwrap().refresh();
+        self.engine.lock().unwrap().as_ref().inspect(|engine| engine.refresh());
     }
 
     /// Does something that takes a mail server's time. The others get at the
@@ -75,6 +88,6 @@ impl Home {
 
     /// Stops the engine, whose thread ends when that is done.
     pub fn stop(&self) -> Option<JoinHandle<()>> {
-        self.engine.lock().unwrap().stop()
+        self.engine.lock().unwrap().as_mut()?.stop()
     }
 }

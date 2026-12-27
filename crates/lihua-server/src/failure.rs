@@ -21,6 +21,10 @@ pub enum Failure {
     WrongCode,
     /// Too many tries to sign in to one mailbox.
     Slower,
+    /// Somebody's mail is here already, so that of a computer cannot move here.
+    LivesHere,
+    /// A computer with another version wants to move its mail here.
+    OtherVersion,
     /// The feed has never said where the device goes on from.
     StartOver,
     TooLarge,
@@ -70,6 +74,10 @@ impl IntoResponse for Failure {
             Failure::Uninvited => (StatusCode::FORBIDDEN, "this server takes new people by invitation only"),
             Failure::WrongCode => (StatusCode::FORBIDDEN, "this code is not good, or not any more; make a new one"),
             Failure::Slower => (StatusCode::TOO_MANY_REQUESTS, "too many tries; wait a minute"),
+            Failure::LivesHere => (StatusCode::CONFLICT, "this server has the mail of this mailbox already"),
+            Failure::OtherVersion => {
+                (StatusCode::CONFLICT, "this server runs another version of Lihua; both have to be the same")
+            }
             Failure::StartOver => (StatusCode::GONE, "start over: this server cannot say what is new since then"),
             Failure::TooLarge => (StatusCode::PAYLOAD_TOO_LARGE, "the file is too large"),
             Failure::Mail(problem) => (StatusCode::UNPROCESSABLE_ENTITY, &*problem.text),
@@ -85,6 +93,8 @@ impl IntoResponse for Failure {
             Failure::Uninvited => Some(ProblemKind::Uninvited),
             Failure::WrongCode => Some(ProblemKind::WrongCode),
             Failure::Slower => Some(ProblemKind::TooOften),
+            Failure::LivesHere => Some(ProblemKind::LivesThere),
+            Failure::OtherVersion => Some(ProblemKind::OtherVersion),
             Failure::Mail(problem) => Some(problem.kind),
             _ => None,
         };

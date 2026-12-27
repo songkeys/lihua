@@ -364,6 +364,11 @@ named! {
         WrongCode = "wrongCode",
         /// Somebody has tried too often to sign in to this mailbox.
         TooOften = "tooOften",
+        /// The Lihua server has the mail of this mailbox already, so that of a
+        /// computer cannot move there.
+        LivesThere = "livesThere",
+        /// It runs a version of Lihua that keeps mail differently.
+        OtherVersion = "otherVersion",
         Other = "other",
     }
 }
@@ -410,6 +415,12 @@ pub enum Event {
     FolderRefused {
         folder: String,
         error: Problem,
+    },
+    /// How far the mail of this computer is on its way to a server: that is
+    /// signing in to `account`, or has so much of the mail, up to 1.
+    Moving {
+        account: Option<String>,
+        share: f64,
     },
 }
 

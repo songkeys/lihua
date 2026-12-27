@@ -7,12 +7,15 @@ use lihua_sync::protocol::Token;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
 use sha2::{Digest, Sha256};
 
-const SCHEMA: i64 = 1;
+const SCHEMA: i64 = 2;
 const TABLES: &str = "
 CREATE TABLE people (
   -- it is also the name of the folder with their mail
   id TEXT PRIMARY KEY,
-  since INTEGER NOT NULL
+  since INTEGER NOT NULL,
+  -- the hash of the invitation they came with, or nothing where that took none.
+  -- Null once all of their mail is here, and the invitation is used up
+  coming BLOB
 ) STRICT, WITHOUT ROWID;
 
 -- The mailbox somebody signs in with: whoever has its password is them.
@@ -67,6 +70,17 @@ pub enum Pass {
     Invitation,
 }
 
+/// What somebody new came with: the hash of the code, or nothing where the
+/// server takes everybody.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Invitation(Vec<u8>);
+
+impl Invitation {
+    pub fn of(code: Option<&str>) -> Invitation {
+        code.map(|code| Invitation(hash(&typed(code)))).unwrap_or_default()
+    }
+}
+
 impl People {
     pub fn open(dir: &Path) -> Result<People> {
         let mut db = Connection::open(dir.join("server.db"))?;
@@ -96,14 +110,38 @@ impl People {
         Ok(result)
     }
 
-    pub fn all(&self) -> Result<Vec<String>> {
-        let mut people = self.db.prepare("SELECT id FROM people ORDER BY since")?;
-        Ok(people.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+    /// Everybody, each with whether all of their mail is here.
+    pub fn all(&self) -> Result<Vec<(String, bool)>> {
+        let mut people = self.db.prepare("SELECT id, coming IS NULL FROM people ORDER BY since")?;
+        Ok(people.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?)
     }
 
-    pub fn move_in(&mut self, person: &str) -> Result<()> {
-        self.db.execute("INSERT INTO people VALUES (?1, ?2)", params![person, now()])?;
+    /// Lets somebody new live here, whose mail is still to come. The invitation
+    /// is good for nobody else meanwhile.
+    pub fn move_in(&mut self, person: &str, invitation: &Invitation) -> Result<()> {
+        self.db.execute("INSERT INTO people VALUES (?1, ?2, ?3)", params![person, now(), invitation.0])?;
         Ok(())
+    }
+
+    /// Notes that all of somebody's mail is here.
+    pub fn settle(&mut self, person: &str) -> Result<()> {
+        self.write(|tx| {
+            tx.execute("DELETE FROM codes WHERE hash = (SELECT coming FROM people WHERE id = ?)", [person])?;
+            tx.execute("UPDATE people SET coming = NULL WHERE id = ?", [person])
+        })?;
+        Ok(())
+    }
+
+    /// The invitation of somebody whose mail is still to come.
+    pub fn invitation(&self, person: &str) -> Result<Option<Invitation>> {
+        let sql = "SELECT coming FROM people WHERE id = ?";
+        Ok(self.db.query_row(sql, [person], |r| r.get::<_, Option<_>>(0)).optional()?.flatten().map(Invitation))
+    }
+
+    /// Those whose mail has not come since before then.
+    pub fn lost(&self, before: i64) -> Result<Vec<String>> {
+        let mut people = self.db.prepare("SELECT id FROM people WHERE coming IS NOT NULL AND since < ?")?;
+        Ok(people.query_map([before], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn move_out(&mut self, person: &str) -> Result<()> {
@@ -196,7 +234,8 @@ impl People {
     }
 
     pub fn pass(&self, code: &str) -> Result<Option<Pass>> {
-        let sql = "SELECT person FROM codes WHERE hash = ? AND until >= ?";
+        let sql = "SELECT person FROM codes WHERE hash = ? AND until >= ?
+            AND NOT EXISTS (SELECT 1 FROM people WHERE coming = hash)";
         let person = self.db.query_row(sql, params![hash(&typed(code)), now()], |r| r.get::<_, Option<_>>(0));
         Ok(person.optional()?.map(|person| person.map_or(Pass::Invitation, Pass::Device)))
     }
@@ -234,7 +273,7 @@ mod tests {
     fn a_token_lets_in_until_it_is_taken_away() {
         let dir = tempfile::tempdir().unwrap();
         let mut people = People::open(dir.path()).unwrap();
-        people.move_in("per_hua").unwrap();
+        people.move_in("per_hua", &Invitation::default()).unwrap();
         let phone = people.let_in("per_hua", false, "Phone").unwrap();
         let codex = people.let_in("per_hua", true, "codex").unwrap();
         assert!(phone.starts_with("lhd_") && codex.starts_with("lha_") && codex.len() == 44, "{codex}");
@@ -262,7 +301,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut people = People::open(dir.path()).unwrap();
         for person in ["per_hua", "per_mei"] {
-            people.move_in(person).unwrap();
+            people.move_in(person, &Invitation::default()).unwrap();
         }
         let (host, hua) = ("imap.lihua.example", "hua@lihua.example");
         people.identify("per_hua", Some((host, "Hua@lihua.example"))).unwrap();
@@ -277,7 +316,7 @@ mod tests {
     fn a_code_is_good_once() {
         let dir = tempfile::tempdir().unwrap();
         let mut people = People::open(dir.path()).unwrap();
-        people.move_in("per_hua").unwrap();
+        people.move_in("per_hua", &Invitation::default()).unwrap();
         let mine = || Pass::Device("per_hua".into());
         let (code, _) = people.new_code(&mine(), HOUR).unwrap();
         let misread = format!(" {} ", code.to_uppercase().replace('0', "O").replace('1', "l").replace('-', " "));
@@ -286,8 +325,32 @@ mod tests {
         assert_eq!(people.pass(&code).unwrap(), None);
         let (late, _) = people.new_code(&Pass::Invitation, -1).unwrap();
         assert_eq!(people.pass(&late).unwrap(), None);
-        let (code, _) = people.new_code(&Pass::Invitation, HOUR).unwrap();
-        assert_eq!(people.pass(&code).unwrap(), Some(Pass::Invitation));
         assert_eq!(people.pass("").unwrap(), None);
+    }
+
+    #[test]
+    fn an_invitation_is_used_up_once_all_is_here() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut people = People::open(dir.path()).unwrap();
+        let (code, _) = people.new_code(&Pass::Invitation, HOUR).unwrap();
+        let mut is_good = |change: &dyn Fn(&mut People) -> Result<()>| {
+            change(&mut people).unwrap();
+            people.pass(&code).unwrap() == Some(Pass::Invitation)
+        };
+        assert!(is_good(&|_| Ok(())));
+        // Nobody else comes with it meanwhile.
+        assert!(!is_good(&|people| people.move_in("per_hua", &Invitation::of(Some(&code)))));
+        assert!(is_good(&|people| people.move_out("per_hua")));
+        assert!(!is_good(&|people| {
+            people.move_in("per_hua", &Invitation::of(Some(&code)))?;
+            people.settle("per_hua")
+        }));
+        assert!(!is_good(&|people| people.move_out("per_hua")));
+
+        people.move_in("per_mei", &Invitation::default()).unwrap();
+        assert_eq!(people.lost(now() + 1).unwrap(), ["per_mei"]);
+        assert_eq!(people.invitation("per_mei").unwrap(), Some(Invitation::default()));
+        people.settle("per_mei").unwrap();
+        assert_eq!((people.lost(now() + 1).unwrap(), people.invitation("per_mei").unwrap()), (vec![], None));
     }
 }

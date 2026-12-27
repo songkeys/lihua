@@ -124,7 +124,7 @@ pub(super) fn put(db: &Connection, kind: &Kind, id: &str, now: Option<&Row>) -> 
     Ok(())
 }
 
-fn cell(value: &Value) -> Cell {
+pub(super) fn cell(value: &Value) -> Cell {
     match value {
         Value::Null => Cell::Null,
         Value::Bool(yes) => Cell::Integer((*yes).into()),

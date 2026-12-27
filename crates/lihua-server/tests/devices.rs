@@ -18,11 +18,11 @@ use lihua_core::{
     Draft, DraftKind, DraftState, Event, Held, Person, Place, ProblemKind, Store, Thread,
     store::{Actor, Change, Command, Filter, Outcome, Sending, View, Write},
 };
-use lihua_sync::{Engine, Error, Machine, SignIn, Unsubscribed, protocol::Code};
+use lihua_sync::{Engine, Error, Machine, Unsubscribed, protocol::Code};
 use running::{Mailbox, Running};
 use serde::de::DeserializeOwned;
 use serde_json::json;
-use support::{MEI, PASSWORD, Wire, aged, letter, send};
+use support::{MEI, Wire, aged, letter, send, use_memory_for_secrets};
 use tempfile::TempDir;
 use tokio::runtime::Runtime;
 
@@ -397,13 +397,7 @@ fn accounts_are_kept_by_the_server() {
     // Whether the app is open or not, what came of it is here at once.
     laptop.close();
     let work = Mailbox::new("hua@work.example");
-    let mut new = SignIn {
-        id: None,
-        email: work.email.into(),
-        name: "Li Hua".into(),
-        password: PASSWORD.into(),
-        server: work.server(),
-    };
+    let mut new = work.sign_in();
     let second = lihua_sync::sign_in(&mut laptop.store, &Machine::Own, &new).unwrap();
     assert_eq!(laptop.store.account(&second).unwrap().email, work.email);
     work.smtp.is(support::Manner::LetsNobodyIn);
@@ -417,6 +411,90 @@ fn accounts_are_kept_by_the_server() {
     let message = laptop.store.messages(&laptop.thread("New bread").unwrap().id).unwrap().remove(0);
     let asked = lihua_sync::unsubscribe(&mut laptop.store, &Machine::Own, &Actor::User, &message, None).unwrap();
     assert_eq!(asked, Unsubscribed::Page("https://bakery.example/out".into()));
+}
+
+#[test]
+fn a_computer_moves_its_mail_to_a_server() {
+    use_memory_for_secrets();
+    let world = World::new();
+    let wire = Wire::to(world.at);
+    let work = Mailbox::new("hua@work.example");
+    let mut laptop = Computer::new(TempDir::new().unwrap());
+    for mailbox in [&world.hua, &work] {
+        lihua_sync::sign_in(&mut laptop.store, &Machine::Own, &mailbox.sign_in()).unwrap();
+    }
+    laptop.open();
+    laptop.until("the mail is here", |it| it.says("Friday").is_some());
+    let noted = act(&laptop, note("He wants an answer"), "Friday");
+    laptop.order::<Outcome>(noted);
+    let plan = laptop.dir().join("plan.txt");
+    fs::write(&plan, "First the walls").unwrap();
+    let write = Write { files: vec![laptop.store.attach(&plan).unwrap()], ..draft(&laptop, "At four?") };
+    let tea: Draft = laptop.order(Command::Write { over: None, write });
+
+    let Code { code, .. } = lihua_server::invite(world.dir.path()).unwrap();
+    let go =
+        |from: &Path, tell: &dyn Fn(Event)| lihua_sync::move_in(from, &wire.at.to_string(), Some(code.clone()), tell);
+    laptop.until("the app looks after it", |it| it.is_looked_after());
+    assert!(go(laptop.dir(), &|_| {}).unwrap_err().to_string().contains("Lihua is open"));
+    laptop.close();
+    // The server is not let in to one of the accounts.
+    work.smtp.is(support::Manner::LetsNobodyIn);
+    let refused = go(laptop.dir(), &|_| {});
+    assert!(matches!(&refused, Err(Error::Told(problem)) if problem.kind == ProblemKind::Password), "{refused:?}");
+    work.smtp.is(support::Manner::Takes);
+    // The line breaks when half of it is there.
+    let cut = |event| {
+        if matches!(event, Event::Moving { account: None, .. }) {
+            wire.cut();
+        }
+    };
+    assert!(matches!(go(laptop.dir(), &cut), Err(Error::Lost(..))));
+    wire.mend();
+    // The computer goes on by itself.
+    laptop.open();
+    work.imap.put(&["INBOX"], &letter("2@pens.example", MEI, "Monday", "Or on Monday?"));
+    laptop.until("new mail comes", |it| it.says("Monday").is_some());
+
+    laptop.close();
+    let laptop = laptop.put_away();
+    let told = Mutex::new(vec![]);
+    go(laptop.path(), &|event| told.lock().unwrap().push(event)).unwrap();
+    let [first, second, .., last] = &told.into_inner().unwrap()[..] else { panic!("it tells how far it is") };
+    let signing_in = |mailbox: &Mailbox| Event::Moving { account: Some(mailbox.email.into()), share: 0.0 };
+    assert_eq!((first, second), (&signing_in(&world.hua), &signing_in(&work)));
+    assert_eq!(last, &Event::Moving { account: None, share: 1.0 });
+    let mut laptop = Computer::new(laptop);
+    for account in laptop.store.accounts().unwrap() {
+        let kept = keyring_core::Entry::new("Lihua", &account.id).unwrap().get_password();
+        assert!(matches!(kept, Err(keyring_core::Error::NoEntry)), "a password has stayed");
+    }
+
+    // From now on the server hears of new mail first.
+    laptop.open();
+    work.imap.put(&["INBOX"], &letter("3@pens.example", MEI, "Tuesday", "Or on Tuesday?"));
+    laptop.until("new mail comes", |it| it.says("Tuesday").is_some());
+    let [Event::Arrived { thread_id, .. }] = &laptop.events()[..] else { panic!("{:?}", laptop.events()) };
+    assert_eq!(*thread_id, laptop.thread("Tuesday").unwrap().id);
+    // It has all that only this computer had.
+    let mut desk = world.another(&laptop);
+    desk.open();
+    desk.until("all is there", |it| ["Friday", "Monday", "Tuesday"].iter().all(|about| it.says(about).is_some()));
+    for computer in [&laptop, &desk] {
+        assert_eq!(computer.thread("Friday").unwrap().note.unwrap().text, "He wants an answer");
+        assert_eq!(computer.store.accounts().unwrap().len(), 2);
+    }
+    desk.order::<()>(Command::SetSettings { change: [("undoSendSeconds".to_owned(), json!(0))].into_iter().collect() });
+    desk.order::<Sending>(Command::Send { draft: tea.version, at: None, reason: None });
+    desk.until("the letter has left", |it| it.store.draft(&tea.id).unwrap().state == DraftState::Sent);
+    let taken = world.hua.smtp.taken();
+    assert!(taken.len() == 1 && taken[0].contains("plan.txt"), "{taken:?}");
+
+    // The mail of another computer cannot come on top of that.
+    let mut old = Computer::new(TempDir::new().unwrap());
+    lihua_sync::sign_in(&mut old.store, &Machine::Own, &world.hua.sign_in()).unwrap();
+    let refused = go(old.dir(), &|_| {});
+    assert!(matches!(&refused, Err(Error::Told(problem)) if problem.kind == ProblemKind::LivesThere), "{refused:?}");
 }
 
 #[test]

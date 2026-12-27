@@ -1,12 +1,22 @@
 //! A Lihua server, as a device asks it. [`crate::protocol`] has the words.
 
-use std::{fs::File, io::Write, time::Duration};
+use std::{
+    fs::{self, File},
+    io::Write,
+    path::Path,
+    time::Duration,
+};
 
 use lihua_core::{
     Endpoint, Problem, ProblemKind, Security,
-    store::{Link, Page},
+    store::{Link, Page, Rows},
 };
-use reqwest::{Client, Method, RequestBuilder, Response, StatusCode, Url, redirect::Policy};
+use miniz_oxide::deflate::compress_to_vec_zlib;
+use reqwest::{
+    Client, Method, RequestBuilder, Response, StatusCode, Url,
+    header::{CONTENT_ENCODING, CONTENT_TYPE},
+    redirect::Policy,
+};
 use serde::{Serialize, de::DeserializeOwned};
 
 use crate::{
@@ -96,10 +106,27 @@ impl Remote {
     }
 
     /// Hands over a file that goes out with a letter.
-    pub async fn give(&self, id: &str, name: &str, content: Vec<u8>) -> Result<()> {
+    pub async fn give(&self, id: &str, path: &Path) -> Result<()> {
+        let content = fs::read(path).map_err(lihua_core::Error::from)?;
         let mut url = self.file(id);
-        url.query_pairs_mut().append_pair("name", name);
+        url.query_pairs_mut().append_pair("name", &path.file_name().unwrap_or_default().to_string_lossy());
         self.good(self.ask(self.request(Method::PUT, url).timeout(FILE).body(content)).await?).await.map(drop)
+    }
+
+    /// Hands over a part of a store that moves there. Packed it is a fraction of
+    /// that, and most connections are slower on the way up.
+    pub async fn give_rows(&self, rows: &Rows) -> Result<()> {
+        let packed = compress_to_vec_zlib(&serde_json::to_vec(rows).map_err(lihua_core::Error::from)?, 6);
+        let give = || {
+            let request = self.request(Method::POST, self.to("v1/rows")).timeout(ERRAND).body(packed.clone());
+            let request = request.header(CONTENT_TYPE, "application/json").header(CONTENT_ENCODING, "deflate");
+            async { self.good(self.ask(request).await?).await.map(drop) }
+        };
+        match give().await {
+            // Nobody knows whether it got there. Twice does no harm.
+            Err(Error::Lost(..)) => give().await,
+            given => given,
+        }
     }
 
     fn to(&self, path: &str) -> Url {

@@ -10,10 +10,7 @@ use lihua_core::{
     DraftFile, DraftKind, Person,
     store::{Answer, Change, Changed, Command, Order, Page, Write},
 };
-use lihua_sync::{
-    SignIn,
-    protocol::{Added, Answers, Code, Entered, Join, Letters, NewAgent, Orders, Tokens, Wanted},
-};
+use lihua_sync::protocol::{Added, Answers, Code, Entered, Join, Letters, NewAgent, Orders, Tokens, Wanted};
 use reqwest::{Method, StatusCode};
 use running::{Device, Mailbox, Running};
 use serde_json::{Value, json};
@@ -265,14 +262,7 @@ async fn accounts_and_people_come_and_go() {
     let (home, work) = (Mailbox::new("hua@lihua.example"), Mailbox::new("hua@work.example"));
     let Code { code, .. } = lihua_server::invite(dir.path()).unwrap();
     let phone = server.sign_in(&home, Some(&code)).await.unwrap();
-    let new = SignIn {
-        id: None,
-        email: work.email.into(),
-        name: "Li Hua".into(),
-        password: "letters".into(),
-        server: work.server(),
-    };
-    let Added { id: second, .. } = phone.post("/v1/accounts", new).await;
+    let Added { id: second, .. } = phone.post("/v1/accounts", work.sign_in()).await;
     let mut accounts = phone.accounts().await;
     assert_eq!((accounts.remove(&second).as_deref(), accounts.len()), (Some(work.email), 1));
     // It is not what they sign in with.
