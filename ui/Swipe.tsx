@@ -53,6 +53,8 @@ type Push = {
   stage: 0 | 1 | 2;
   /** The one that is shown. */
   act: Act;
+  /** The color of the first one that way, and that of the one after it. */
+  tones: [Act["tone"], Act["tone"]?];
   /** The row is on its way out. */
   goes?: boolean;
 };
@@ -120,11 +122,11 @@ export function Swipe(props: { id: string; sides: Sides; children?: JSX.Element 
     next = setTimeout(what, after);
   };
 
-  const both = () => !!room(props.sides.left) && !!room(props.sides.right);
-  const go = (to: number, animated = true) => scroll.scrollTo({ x: -to, animated });
   /** What is asked once it is back. */
   let ask: (() => void) | undefined;
 
+  const both = () => !!room(props.sides.left) && !!room(props.sides.right);
+  const go = (to: number, animated = true) => scroll.scrollTo({ x: -to, animated });
   /**
    * Shows what letting go would do now. How far they went says it best. But NSH moves it too when they go up or down,
    * which does not count, and nothing is done once it is home again.
@@ -141,8 +143,9 @@ export function Swipe(props: { id: string; sides: Sides; children?: JSX.Element 
     const { near, far } = props.sides[to];
     const stage = out && home ? 0 : far && went >= FAR && seen >= SEEN ? 2 : near && went >= NEAR && seen >= 0 ? 1 : 0;
     if (stage > (push()?.stage ?? 0)) Haptics.selection();
-    const act = [near ?? far, near, far][stage];
-    push.set((way || shown) && act ? { to, stage, act } : null);
+    const first = near ?? far;
+    const act = [first, near, far][stage];
+    push.set((way || shown) && first && act ? { to, stage, act, tones: [first.tone, near && far?.tone] } : null);
   };
   let frame = 0;
   /** Looks after it in every frame while they have it. */
@@ -242,10 +245,10 @@ export function Swipe(props: { id: string; sides: Sides; children?: JSX.Element 
       clearTimeout(next);
       cancelAnimationFrame(frame);
       held = false;
+      ask = undefined;
     };
   });
   return (
-      ask = undefined;
     <Scroll
       ref={scroll}
       horizontal
@@ -293,12 +296,28 @@ function Uncovered(props: { push: Push; place: AnimatedValue }) {
     inputRange: [-OUT, -230, 230, OUT],
     outputRange: [230 - OUT, 0, 0, OUT - 230],
   });
+  // On the way to the far one its color comes gradually, but never all of it before letting go would do that. A row that
+  // goes for the near one has none of it.
+  const far = createAnimatedValue(0);
+  const ahead = createAnimatedValue(0);
+  effect(() => {
+    const there = stage() === 2;
+    void far.timing(there ? 1 : 0, { duration: 140 });
+    void ahead.timing(there || props.push.goes ? 0 : 1, { duration: 140 });
+  });
+  const turning = props.place
+    .interpolate({ inputRange: [-FAR, -NEAR, NEAR, FAR], outputRange: [0.7, 0, 0, 0.7], extrapolate: "clamp" })
+    .mul(ahead)
+    .add(far);
   // The ground is a little wider than OUT, for a row that bounces. At the right it is only moved there, or there would be
   // so much more to scroll to.
   return (
     <View
-      class={`absolute inset-y-0 w-[500px] flex-row items-center rounded-[12px] ${props.push.goes ? "opacity-0 transition-opacity duration-200" : "transition-colors duration-80"} ${props.push.to === "right" ? "right-full mr-1.5 justify-end" : "right-0 translate-x-[506px]"} ${on() ? `bg-${tone()}` : `bg-${tone()}-soft`}`}
+      class={`absolute inset-y-0 w-[500px] flex-row items-center rounded-[12px] ${props.push.goes ? "opacity-0 transition-opacity duration-200" : "transition-colors duration-80"} ${props.push.to === "right" ? "right-full mr-1.5 justify-end" : "right-0 translate-x-[506px]"} ${on() ? `bg-${props.push.tones[0]}` : `bg-${props.push.tones[0]}-soft`}`}
     >
+      <If when={props.push.tones[1]}>
+        {(tone) => <View class={`absolute inset-0 rounded-[12px] bg-${tone()}`} style={{ opacity: turning }} />}
+      </If>
       <View class="min-w-[58px] items-center gap-px" style={{ scale: size, opacity, translate }}>
         <Icon
           name={act().icon}
