@@ -330,8 +330,20 @@ fn a_folder_is_the_users_to_change() {
     assert_eq!(is(&desk), (Place::Done, vec!["Pens".to_owned()]));
     assert_eq!(desk.account().folders, ["Pens", "Pens/Old"]);
 
+    // Offline, what is in it was changed before it was.
+    desk.make("Pens/Empty");
+    desk.until_told();
+    desk.stop();
+    desk.rename("Pens/Old", "Pens/New");
+    desk.delete("Pens/Empty");
+    desk.rename("Pens", "Ink");
+    desk.start_and_sync();
+    desk.until_told();
+    desk.look_again();
+    assert_eq!(desk.account().folders, ["Ink", "Ink/New"]);
+
     // It goes, and what is in it stays: the letter, and the other folder.
-    desk.delete("Pens");
+    desk.delete("Ink");
     desk.until("its letter leaves", |desk| {
         let archive = desk.other.mailbox("Archive");
         archive.is_some_and(|archive| desk.other.count(&archive, "Friday") == 1)
@@ -339,7 +351,7 @@ fn a_folder_is_the_users_to_change() {
     desk.look_again();
     desk.until_told();
     assert_eq!(is(&desk), (Place::Done, vec![]));
-    assert_eq!(desk.account().folders, ["Pens/Old"]);
+    assert_eq!(desk.account().folders, ["Ink/New"]);
 }
 
 #[test]

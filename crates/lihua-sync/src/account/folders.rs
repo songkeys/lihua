@@ -19,21 +19,21 @@ impl Session<'_> {
     /// call something else now. What it refuses is taken back here. False when
     /// there is nothing to tell.
     pub(super) async fn tell_folders(&mut self, deleted: bool, retry: bool) -> Result<bool> {
+        let is_due = |change: &&FolderChange| change.folder.is_none() == deleted && (change.tries == 0 || retry);
         let changes = self.shared.store().folder_changes(&self.account.id)?;
+        let due: Vec<i64> = changes.iter().filter(is_due).map(|change| change.mailbox_id).collect();
         let mut news = false;
-        for change in &changes {
-            let is_due = change.folder.is_none() == deleted && (change.tries == 0 || retry);
-            // It may have gone along with the folder it is in.
-            if !is_due || !self.is_wanted(change)? {
-                continue;
-            }
+        for id in due {
+            // It may have gone along with the folder it is in, all the way or a part of it.
+            let changes = self.shared.store().folder_changes(&self.account.id)?;
+            let Some(change) = changes.iter().filter(is_due).find(|change| change.mailbox_id == id) else { continue };
             if change.tries < PATIENCE && self.is_taken(change, &changes) {
                 self.shared.store().folder_tried(change)?;
                 self.try_again(change.tries == 0);
                 continue;
             }
             news = true;
-            let refused = match self.tell(change).await {
+            let refused = match self.tell(change, &changes).await {
                 Err(error @ (Error::Refused(..) | Error::Hidden(..) | Error::HidesOld(..))) => Some(error),
                 told => told.map(|()| None)?,
             };
@@ -74,7 +74,7 @@ impl Session<'_> {
         self.listed.iter().any(|m| place.as_ref() == Some(&m.name) && moves(m))
     }
 
-    async fn tell(&mut self, change: &FolderChange) -> Result<()> {
+    async fn tell(&mut self, change: &FolderChange, changes: &[FolderChange]) -> Result<()> {
         let Some(folder) = &change.folder else { return self.delete(change.mailbox_id).await };
         let unfit = || {
             let delimiter = self.listed.iter().find_map(|m| m.delimiter.as_deref()).unwrap_or_default();
@@ -99,7 +99,21 @@ impl Session<'_> {
             // It said that it had made it.
             Some(_) => return Err(self.does_not_show(folder, None)),
         };
-        Ok(self.shared.store().folder_told(&self.account.id, change, &name)?)
+        self.shared.store().folder_told(&self.account.id, change, &name)?;
+        if let Some(before) = &change.name {
+            // Those that are in it went along, also one that the user has deleted
+            // or calls something else.
+            self.listed = self.imap.list().await?;
+            let is_listed = |name: &str| self.listed.iter().any(|m| m.name == name);
+            for inner in changes {
+                let Some(inside) = inner.name.as_ref().and_then(|name| name.strip_prefix(before)) else { continue };
+                let now = format!("{name}{inside}");
+                if is_listed(&now) && !is_listed(&format!("{before}{inside}")) {
+                    self.shared.store().folder_told(&self.account.id, inner, &now)?;
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Deletes a folder that has no letters in it. As long as it has, they go to
