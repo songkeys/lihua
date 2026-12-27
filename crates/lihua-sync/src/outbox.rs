@@ -161,14 +161,19 @@ fn keep(folder: &Path, message_id: &str, raw: &[u8]) -> io::Result<()> {
     fs::rename(part, folder.join(format!("{message_id}.eml")))
 }
 
-/// The sent messages whose time has come to be filed: their ids, and where
-/// they are.
+/// The messages that wait there: their ids, and where they are.
+pub fn waiting(dir: &Path, account_id: &str) -> Vec<(String, PathBuf)> {
+    let files = fs::read_dir(folder(dir, account_id)).into_iter().flatten().flatten().map(|file| file.path());
+    let letters = files.filter(|path| path.extension().is_some_and(|e| e == "eml"));
+    letters.filter_map(|path| Some((path.file_stem()?.to_str()?.to_owned(), path))).collect()
+}
+
+/// Those whose time has come.
 pub fn to_file(dir: &Path, account_id: &str) -> Vec<(String, PathBuf)> {
-    let Ok(files) = fs::read_dir(folder(dir, account_id)) else { return vec![] };
-    let ripe = files.flatten().filter(|file| {
-        let written = file.metadata().and_then(|about| about.modified());
+    let mut files = waiting(dir, account_id);
+    files.retain(|(_, path)| {
+        let written = path.metadata().and_then(|about| about.modified());
         written.is_ok_and(|at| at.elapsed().is_ok_and(|age| age >= FILING))
     });
-    let files = ripe.map(|file| file.path()).filter(|path| path.extension().is_some_and(|e| e == "eml"));
-    files.filter_map(|path| Some((path.file_stem()?.to_str()?.to_owned(), path))).collect()
+    files
 }

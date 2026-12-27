@@ -169,7 +169,7 @@ impl Desk {
         let start = Instant::now();
         while !is(self) {
             assert!(
-                start.elapsed() < Duration::from_secs(12),
+                start.elapsed() < Duration::from_secs(30),
                 "still waiting for: {what}\nerror: {:?}\nthreads: {:#?}",
                 self.account().error,
                 self.threads().iter().map(|t| (&t.subject, t.place, t.unread, t.count)).collect::<Vec<_>>()

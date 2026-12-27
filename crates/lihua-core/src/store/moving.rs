@@ -147,6 +147,16 @@ impl Moving {
         Ok(None)
     }
 
+    /// Leaves it to the server to file a letter that went out, because the
+    /// mail service does not have it in Sent yet. For that the server needs the
+    /// letter, as the draft that it was. `None` if there is no such draft any
+    /// more.
+    pub fn unfile(&self, message_id: &str) -> Result<Option<String>> {
+        let sql = "UPDATE drafts SET rfc_id = NULL FROM messages m
+            WHERE m.id = ? AND m.account_id = drafts.account_id AND m.rfc_id = drafts.rfc_id RETURNING drafts.id";
+        one(&self.store.db, sql, [message_id], |r| r.get(0))
+    }
+
     /// The files that go out with drafts, as far as they are here.
     pub fn files(&self) -> Result<Vec<(String, PathBuf)>> {
         let sql = "SELECT value ->> 'id' FROM drafts, json_each(files) WHERE state <> 'sent'";

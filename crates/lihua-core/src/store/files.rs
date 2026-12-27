@@ -62,17 +62,19 @@ impl Store {
         Ok(NamedTempFile::new_in(self.dir.join("drafts"))?)
     }
 
-    /// Takes a part of a file that goes out with a draft, from another machine:
-    /// what comes after its first `from` bytes. Says how many of them all are
-    /// here then, and the next part begins there. The last one completes it.
+    /// Takes a part of a file from another machine: one that goes out with a
+    /// draft, or the letter that a draft (`drf_…`) went out as. The part is what
+    /// comes after its first `from` bytes. Says how many of them all are here
+    /// then, and the next part begins there. The last one completes it.
     pub fn take_part(&self, id: &str, name: &str, from: u64, size: u64, part: &[u8]) -> Result<u64> {
-        if !id.starts_with("fil_") || !ids::is_id(id) {
+        let (is_file, is_letter) = (id.starts_with("fil_"), id.starts_with("drf_"));
+        if !ids::is_id(id) || !is_file && !is_letter {
             return Err(Error::Refused(format!("{id:?} is not the id of a file")));
         }
-        if size > LARGEST_FILE {
+        if is_file && size > LARGEST_FILE {
             return Err(Error::Refused(format!("{name} is larger than the server takes, which is 50 MB")));
         }
-        if self.file(id).is_ok() {
+        if is_file && self.file(id).is_ok() || is_letter && self.letter_of(id).exists() {
             return Ok(size);
         }
         let path = self.dir.join("drafts").join(format!("{id}.part"));
@@ -86,7 +88,11 @@ impl Store {
         if here >= size {
             file.sync_all()?;
             drop(file);
-            self.keep_file(id, name, TempPath::try_from_path(path)?)?;
+            if is_letter {
+                fs::rename(path, self.letter_of(id))?;
+            } else {
+                self.keep_file(id, name, TempPath::try_from_path(path)?)?;
+            }
         }
         Ok(here)
     }

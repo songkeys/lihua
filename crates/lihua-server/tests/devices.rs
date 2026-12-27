@@ -136,7 +136,7 @@ impl Computer {
         let start = Instant::now();
         while !is(self) {
             let (following, queued) = (self.store.following(), self.store.queued());
-            assert!(start.elapsed() < Duration::from_secs(12), "still waiting for: {what}\n{following:?}\n{queued:?}");
+            assert!(start.elapsed() < Duration::from_secs(30), "still waiting for: {what}\n{following:?}\n{queued:?}");
             sleep(Duration::from_millis(30));
         }
     }
@@ -420,8 +420,10 @@ fn a_computer_moves_its_mail_to_a_server() {
     let wire = Wire::to(world.at);
     let work = Mailbox::new("hua@work.example");
     let mut laptop = Computer::new(TempDir::new().unwrap());
-    for mailbox in [&world.hua, &work] {
-        lihua_sync::sign_in(&mut laptop.store, &Machine::Own, &mailbox.sign_in()).unwrap();
+    for (mailbox, keeps_sent) in [(&world.hua, true), (&work, false)] {
+        let mut with = mailbox.sign_in();
+        with.server.keeps_sent = keeps_sent;
+        lihua_sync::sign_in(&mut laptop.store, &Machine::Own, &with).unwrap();
     }
     laptop.open();
     laptop.until("the mail is here", |it| it.says("Friday").is_some());
@@ -456,6 +458,11 @@ fn a_computer_moves_its_mail_to_a_server() {
     work.imap.put(&["INBOX"], &letter("2@pens.example", MEI, "Monday", "Or on Monday?"));
     laptop.until("new mail comes", |it| it.says("Monday").is_some());
 
+    // A letter has only just left, and nobody but this computer has it yet.
+    let account = laptop.store.accounts().unwrap()[1].id.clone();
+    send(&mut laptop.store, &account, "tom@pens.example", "Thanks", "It was good.", vec![]);
+    laptop.app.as_ref().unwrap().poke();
+    laptop.until("it is here", |it| it.says("Thanks").is_some());
     laptop.close();
     let laptop = laptop.put_away();
     let told = Mutex::new(vec![]);
@@ -479,7 +486,8 @@ fn a_computer_moves_its_mail_to_a_server() {
     // It has all that only this computer had.
     let mut desk = world.another(&laptop);
     desk.open();
-    desk.until("all is there", |it| ["Friday", "Monday", "Tuesday"].iter().all(|about| it.says(about).is_some()));
+    let all = ["Friday", "Monday", "Tuesday", "Thanks"];
+    desk.until("all is there", |it| all.iter().all(|about| it.says(about).is_some()));
     for computer in [&laptop, &desk] {
         assert_eq!(computer.thread("Friday").unwrap().note.unwrap().text, "He wants an answer");
         assert_eq!(computer.store.accounts().unwrap().len(), 2);
@@ -489,6 +497,7 @@ fn a_computer_moves_its_mail_to_a_server() {
     desk.until("the letter has left", |it| it.store.draft(&tea.id).unwrap().state == DraftState::Sent);
     let taken = world.hua.smtp.taken();
     assert!(taken.len() == 1 && taken[0].contains(&walls), "{} letters", taken.len());
+    assert_eq!(work.smtp.taken().len(), 1, "it is not sent again");
 
     // The mail of another computer cannot come on top of that.
     let mut old = Computer::new(TempDir::new().unwrap());

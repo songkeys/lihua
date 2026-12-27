@@ -103,7 +103,7 @@ It speaks plain HTTP, so put something in front of it that speaks HTTPS, such as
 
 The server keeps what letters say, and their files, for 30 days; `--keep` changes that. Of older ones it knows who wrote, when, about what and how they begin. Your devices have all the words, and get the files when you open them.
 
-This part is new. Its tests pass on Linux too, but it has only been tried with test mailboxes and on one computer, not yet over the internet.
+This part is new. Its tests pass on Linux too, and it has been tried over the internet at lihua.app, but so far only with test mailboxes.
 
 ## Your mail stays yours
 

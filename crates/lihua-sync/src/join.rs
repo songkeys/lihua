@@ -3,14 +3,14 @@
 
 use std::{fs::File, path::Path, rc::Rc, time::Duration};
 
-use lihua_core::{Error as Refusal, Event, ProblemKind, Store, store::Link};
+use lihua_core::{Account, Error as Refusal, Event, ProblemKind, Store, store::Link};
 use reqwest::Method;
 use tracing::warn;
 
 use crate::{
     Error, Machine, Result, Shared, SignIn, block_on, flush,
     follow::Follower,
-    keychain, own,
+    keychain, outbox, own,
     protocol::{About, Added, Code, Enter, Entered, Join, NewAgent, Token, Tokens},
     remote::Remote,
 };
@@ -39,7 +39,6 @@ pub fn join(dir: &Path, server: &str, code: &str) -> Result<()> {
 pub fn move_in(dir: &Path, server: &str, code: Option<String>, tell: impl Fn(Event)) -> Result<()> {
     let store = Store::open(dir)?;
     store.may_move()?;
-    // Letters on their way into the Sent mailbox lie only here.
     flush(dir, &Machine::Own, Duration::ZERO)?;
     let _lock = alone(dir)?;
     let accounts = store.accounts()?.into_iter().map(|account| {
@@ -87,8 +86,15 @@ async fn hand_over(
     for account in accounts {
         server.errand::<Added>("v1/accounts", &account).await?;
     }
+    let of = |account: Account| outbox::waiting(store.dir(), &account.id);
+    let unfiled: Vec<_> = store.accounts()?.into_iter().flat_map(of).collect();
     let mut moving = store.moving()?;
     tell(Event::Moving { account: None, share: 0.0 });
+    for (id, path) in unfiled {
+        if let Some(draft) = moving.unfile(&id)? {
+            server.give(&draft, &path).await?;
+        }
+    }
     for (id, path) in moving.files()? {
         server.give(&id, &path).await?;
     }
