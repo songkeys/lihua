@@ -33,7 +33,7 @@ import {
   signingIn,
 } from "../src/signin";
 import { chinese, hostOf, spaced } from "../src/text";
-import { Button, IconButton } from "../ui/Button";
+import { Button } from "../ui/Button";
 import { focus } from "../ui/focus";
 import { Field, Labeled } from "../ui/Form";
 import { Icon } from "../ui/Icon";
@@ -41,7 +41,7 @@ import type { IconName } from "../ui/icons";
 import { Lead } from "../ui/Lead";
 import { Select } from "../ui/Select";
 import { Said, untilElse } from "./Answer";
-import { Kind } from "./Composer";
+import { CORNER, Crown, Kind } from "./Composer";
 import { bring, slide } from "./motion";
 import { lying, paper } from "./Paper";
 import { Postage } from "./Stamp";
@@ -79,7 +79,7 @@ export function SigningIn(props: { form: SignInForm }) {
   const width = () => Math.min(desk().room.width, 580);
   return (
     <View
-      class={`absolute rounded-[8px] px-8 ${paper.blue}`}
+      class={`absolute rounded-[8px] ${paper.blue}`}
       style={{
         top: TOP,
         height: desk().room.height,
@@ -99,10 +99,13 @@ export function SigningIn(props: { form: SignInForm }) {
 /** Makes a primary button as wide as the one with an edge that takes its place. */
 const even = "border border-transparent";
 
+/** How far from the edges of the sheet its words begin and end. */
+const LEFT = 42;
+const sides = "pr-9 pl-[42px]";
+
 /**
  * One page of it. What is asked for stays in view over what helps to answer that. The ways on and back come right after
- * it, and at the end of the sheet is what else there is to know. It is 12 wider at each side than its words, so that
- * nothing around them is cut.
+ * it, and at the end of the sheet is what else there is to know.
  */
 function Asks(props: {
   form: SignInForm;
@@ -125,27 +128,25 @@ function Asks(props: {
   effect(() => void (form.doing() && announce(t(`signin.${form.doing()!}`))));
   return (
     <View class="flex-1 pb-6 text-pretty">
-      <View class="min-h-[118px] px-3 pt-8">
+      {/* Once it is stamped it leaves by itself. */}
+      <Crown margin={LEFT} onClose={() => done() || putAway()}>
         <Kind icon="mail">{t(form.again ? "signin.again" : "signin.title")}</Kind>
+      </Crown>
+      <View class={`min-h-[70px] pt-1.5 ${sides}`}>
         <Text
           role="header"
           maxFontSizeMultiplier={1.15}
-          class="mt-2 pr-20 font-letter text-2xl font-semibold tracking-[-0.01em] text-blue-ink"
+          class="pr-14 font-letter text-2xl font-semibold tracking-[-0.01em] text-blue-ink"
         >
           {props.title}
         </Text>
         {props.asked}
-        <Postage paid={done()} waits={form.working() && !done()} class="absolute top-12 right-3" />
-        <If when={!done()}>
-          <View class="absolute top-2 -right-5">
-            <IconButton blue icon="x" label={t("close")} shortcut="escape" onPress={putAway} />
-          </View>
-        </If>
       </View>
-      <Scroll class="min-h-0 shrink" contentClass="px-3 pt-1 pb-2" fadingEdgeLength={{ start: 12, end: 24 }}>
+      <Postage paid={done()} waits={form.working() && !done()} class={CORNER} />
+      <Scroll class="min-h-0 shrink" contentClass={`${sides} pt-1 pb-2`} fadingEdgeLength={{ start: 12, end: 24 }}>
         {props.children}
       </Scroll>
-      <View class="shrink-0 flex-row items-center gap-1.5 px-3 pt-2.5">
+      <View class={`shrink-0 flex-row items-center gap-1.5 pt-2.5 ${sides}`}>
         <Button
           kind={later() ? "blue" : "primary"}
           class={later() ? "" : even}
@@ -165,7 +166,7 @@ function Asks(props: {
       {/* Under the button, where the user looks and where it moves nothing. */}
       <If when={form.error()}>
         {(error) => (
-          <View class="shrink-0 flex-row gap-2 px-3 pt-4" role="alert">
+          <View class={`shrink-0 flex-row gap-2 pt-4 ${sides}`} role="alert">
             <Lead class="text-sm">
               <Icon name="circle-alert" class="tint-destructive" />
             </Lead>
@@ -176,7 +177,7 @@ function Asks(props: {
           </View>
         )}
       </If>
-      <View class="mt-auto shrink-0 px-3 pt-4">{props.end}</View>
+      <View class={`mt-auto shrink-0 pt-4 ${sides}`}>{props.end}</View>
     </View>
   );
 }

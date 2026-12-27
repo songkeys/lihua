@@ -53,6 +53,11 @@ import { Recipients } from "./Recipients";
 import { Postage } from "./Stamp";
 import { Formats, Writing } from "./Writing";
 
+/** A stamp lies in the corner, as on an envelope: as far from the edge above it as from the one beside it. */
+export const CORNER = "absolute top-3.5 right-3.5";
+/** What the first line under it has to leave free then, where the margin has no room for all of the stamp. */
+const besideStamp = (margin: number) => (margin < 88 ? 104 - margin : 0);
+
 /**
  * The page of a letter that goes out: what it is and a way to put it away, its words, and under them what can be done
  * with it.
@@ -137,8 +142,7 @@ export function Page(props: {
         <View class={tools()}>{props.foot}</View>
       </View>
       <View
-        class={`pointer-events-none absolute transition-opacity duration-80 ${props.stamped || props.paid ? "" : "opacity-0"}`}
-        style={{ top: props.stamped ? 52 : 8, right: Math.max(18, margin() - 34) }}
+        class={`pointer-events-none ${CORNER} transition-opacity duration-80 ${props.stamped || props.paid ? "" : "opacity-0"}`}
       >
         <Postage paid={props.paid ?? false} />
       </View>
@@ -146,18 +150,34 @@ export function Page(props: {
   );
 }
 
-/** The first line of a blue sheet: what it is, and at its end the way to put it away, always in the same place. */
-export const Crown = (props: { margin?: number; onClose?: () => void; children: JSX.Element }) => (
-  <View
-    class="min-h-12 shrink-0 flex-row items-center gap-2 pt-1.5 pr-2.5"
-    style={{ paddingLeft: props.margin ?? desk().letter.margin }}
-  >
-    <View class="min-w-0 flex-1 flex-row flex-wrap items-center gap-x-3">{props.children}</View>
-    <If when={props.onClose}>
-      {(close) => <IconButton blue icon="x" label={t("close")} shortcut="escape" onPress={() => close()()} />}
-    </If>
-  </View>
-);
+/**
+ * The first line of a blue sheet: what it is, and in the corner before it the way to put it away. The pointer comes from
+ * the list and goes back there, so that is the near corner.
+ */
+export const Crown = (props: { margin?: number; onClose?: () => void; children: JSX.Element }) => {
+  const margin = () => props.margin ?? desk().letter.margin;
+  return (
+    <View
+      class="min-h-12 shrink-0 flex-row items-center pt-1.5"
+      // Where the margin is too narrow for it, only this line makes room.
+      style={{ paddingLeft: props.onClose ? Math.max(margin(), 54) : margin(), paddingRight: margin() }}
+    >
+      <If when={props.onClose}>
+        {(close) => (
+          <IconButton
+            blue
+            icon="x"
+            label={t("close")}
+            shortcut="escape"
+            onPress={() => close()()}
+            class="absolute top-[9px] left-2.5"
+          />
+        )}
+      </If>
+      <View class="min-w-0 flex-1 flex-row flex-wrap items-center gap-x-3">{props.children}</View>
+    </View>
+  );
+};
 
 /** What a letter is, over its words. `from` names what these words were before. */
 export const Kind = (props: { icon: IconName; bad?: boolean; from?: string; children: string }) => (
@@ -193,6 +213,7 @@ export function Composer(props: {
 }) {
   const { letter } = props;
   const [icon, kind] = kinds[letter.kind];
+  const margin = () => props.margin ?? desk().letter.margin;
   /** An answer has its people already. They can be changed once somebody wants to, or has to. */
   const wanted = signal(letter.kind !== "reply" || letter.bcc().length > 0);
   const people = computed<boolean>(
@@ -212,14 +233,14 @@ export function Composer(props: {
   return (
     <View class="flex-1" onFileDrop={(e) => void attachDropped(letter, e)}>
       <Page
-        margin={props.margin}
+        margin={margin()}
         onHeight={props.onHeight}
         stamped={letter.kind === "new"}
         paid={props.leaves?.paid}
         gone={props.leaves !== undefined}
         onRest={() => letter.editor.focus()}
         crown={
-          <Crown margin={props.margin} onClose={props.onClose}>
+          <Crown margin={margin()} onClose={props.onClose}>
             {props.crown}
             <If when={!props.crown}>
               <If when={!plain()} else={<Whom letter={letter} onPress={change} />}>
@@ -234,7 +255,11 @@ export function Composer(props: {
         foot={<Actions letter={letter} asking={props.asking} gone={props.leaves !== undefined} />}
       >
         <If when={people()} else={props.crown && <Whom letter={letter} onPress={change} />}>
-          <Fields letter={letter} autoFocus={blank || asked} />
+          <Fields
+            letter={letter}
+            autoFocus={blank || asked}
+            short={letter.kind === "new" ? besideStamp(margin()) : 0}
+          />
         </If>
         <Writing letter={letter} autoFocus={!blank} class={people() ? "mt-4" : props.crown ? "mt-2.5" : "mt-1"} />
         <Signature of={letter.accountId()} />
@@ -275,9 +300,10 @@ function Whom(props: { letter: Letter; onPress: () => void }) {
 }
 
 /** One line at the head of a letter, as on a form: what it is for, and what is filled in, below that of the others. */
-const Line = (props: { label: string; class?: string; children: JSX.Element }) => (
+const Line = (props: { label: string; short?: number; children: JSX.Element }) => (
   <View
-    class={`min-h-11 flex-row items-start border-b border-blue-ink/30 transition-colors duration-120 focus-within:border-primary ${props.class ?? ""}`}
+    class="min-h-11 flex-row items-start border-b border-blue-ink/30 transition-colors duration-120 focus-within:border-primary"
+    style={{ marginRight: props.short }}
   >
     <View class="h-11 shrink-0 justify-center pr-2.5" style={{ minWidth: (chinese() ? 44 : 62) * fontScale() }}>
       <Text class="text-sm text-blue-ink/85">{props.label}</Text>
@@ -286,8 +312,8 @@ const Line = (props: { label: string; class?: string; children: JSX.Element }) =
   </View>
 );
 
-/** Whom it goes to, from which address, and what it is about. */
-function Fields(props: { letter: Letter; autoFocus: boolean }) {
+/** Whom it goes to, from which address, and what it is about. The first line is so much `short` of the others. */
+function Fields(props: { letter: Letter; autoFocus: boolean; short: number }) {
   const { letter } = props;
   const copies = signal(letter.cc().length + letter.bcc().length > 0);
   const asked = !copies();
@@ -300,7 +326,7 @@ function Fields(props: { letter: Letter; autoFocus: boolean }) {
   const on = () => (subject ?? letter.editor).focus();
   return (
     <View>
-      <Line label={t("compose.to")} class={letter.kind === "new" ? "mr-[78px]" : ""}>
+      <Line label={t("compose.to")} short={props.short}>
         <Recipients
           letter={letter}
           field="to"
@@ -320,7 +346,7 @@ function Fields(props: { letter: Letter; autoFocus: boolean }) {
         </If>
       </Line>
       <If when={copies()}>
-        <Line label={t("compose.cc")} class={letter.kind === "new" ? "mr-[78px]" : ""}>
+        <Line label={t("compose.cc")}>
           <Recipients letter={letter} field="cc" label={t("compose.cc")} autoFocus={asked} />
         </Line>
         <Line label={t("compose.bcc")}>

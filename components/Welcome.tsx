@@ -90,7 +90,7 @@ export function Welcome() {
               >
                 <Each of={reply() ? [reply()!] : []}>
                   {(form) => (
-                    <View class="absolute inset-x-0 top-0 pr-6 pl-11" style={{ height: tall() }}>
+                    <View class="absolute top-0 right-0" style={{ left: UNDER, height: tall() }}>
                       <SignIn form={form()} />
                     </View>
                   )}
