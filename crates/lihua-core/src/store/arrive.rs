@@ -517,7 +517,7 @@ fn is_open(place: Place) -> bool {
 /// Whether somebody has decided here where a conversation is.
 fn was_placed(db: &Connection, thread_id: &str) -> Result<bool> {
     let sql = "SELECT 1 FROM activity WHERE thread_id = ? AND NOT undone
-        AND verb IN ('done', 'inbox', 'later', 'spam', 'trash', 'mute')";
+        AND verb IN ('done', 'inbox', 'later', 'file', 'spam', 'trash', 'mute')";
     Ok(db.prepare_cached(sql)?.exists([thread_id])?)
 }
 

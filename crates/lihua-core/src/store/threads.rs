@@ -514,7 +514,7 @@ pub(super) const COLUMNS: &str = concat!(
     passed_over!(),
     " ORDER BY updated_at DESC LIMIT 1) AS draft,
     CASE t.place WHEN 'done' THEN (SELECT max(at) FROM activity a WHERE a.thread_id = t.id AND a.at > t.date
-      AND a.verb IN ('done', 'mute') AND NOT a.undone) END AS done_at,
+      AND a.verb IN ('done', 'file', 'mute') AND NOT a.undone) END AS done_at,
     CASE t.address WHEN '' THEN (SELECT coalesce(m.recipients ->> '$.to[0].address', m.recipients ->> '$.cc[0].address',
       m.recipients ->> '$.bcc[0].address', '') FROM messages m WHERE m.thread_id = t.id ORDER BY m.date DESC LIMIT 1)
       ELSE t.address END AS other"

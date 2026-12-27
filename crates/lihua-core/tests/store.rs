@@ -1286,6 +1286,26 @@ fn a_letter_is_in_one_folder_at_a_time() {
 }
 
 #[test]
+fn what_goes_into_a_folder_is_dealt_with() {
+    let mut mail = mail();
+    mail.know("mei@pens.example");
+    let ([inbox], _) = mail.folders([Role::Inbox], ["Bills"], false);
+    let thread = mail.receive_in(Role::Inbox, Some((inbox, 1)), "2", "mei@pens.example", "1", "two");
+    let letter = mail.store.messages(&thread).unwrap().remove(0);
+    let write = Write { body: "Paid".into(), ..mail.store.reply(&letter, false).unwrap() };
+    let draft = mail.write(&agent(), None, write).id;
+    mail.send(&agent(), &draft, None);
+    std::thread::sleep(std::time::Duration::from_millis(2));
+
+    mail.act(&Actor::User, Change::File { folder: "Bills".into() }, &thread).unwrap();
+    let filed = mail.store.thread(&thread).unwrap();
+    assert_eq!((filed.done_at.is_some(), filed.draft), (true, None));
+    // An old letter of it that is still in the inbox does not bring it back.
+    assert_eq!(mail.list_old("1", "", (inbox, 2)).as_ref(), Some(&thread));
+    assert_eq!(mail.place(&thread), Place::Done);
+}
+
+#[test]
 fn a_letter_can_have_several_labels() {
     let mut mail = mail();
     mail.know("mei@pens.example");

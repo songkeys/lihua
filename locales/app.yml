@@ -93,7 +93,7 @@ aside.later: { en: "Press Later on an email, and it comes back at the time you c
 aside.done: { en: Everything you have dealt with. A reply brings it back to the inbox, zh: 处理完的信都在这里，对方一回信，它就回到收件箱 }
 aside.pinned: { en: "What you pin stays in reach here. Stars from your other mail apps are pins too", zh: 置顶的信都在这里，在别的邮箱应用里加的星标也算置顶 }
 aside.drafts: { en: What you have not finished is kept here, zh: 没写完的信会自动存在这里 }
-aside.folder: { en: Nothing in it from this account, zh: 往这个文件夹里放的信会出现在这里 }
+aside.folder: { en: Emails you move to this folder show up here, zh: 往这个文件夹里放的信会出现在这里 }
 aside.sent: { en: "Every email you sent, newest first", zh: 你发出去的信都在这里 }
 aside.spam: { en: "What your mail service or you took for spam. If something is not spam, move it to the inbox", zh: 你和邮箱拦下的垃圾邮件都在这里，拦错了就放回收件箱 }
 aside.trash: { en: "What you delete stays here until your mail service clears it, often after 30 days", zh: 删除的信会留在这里，直到邮箱把它清掉，一般是 30 天后 }

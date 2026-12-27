@@ -35,7 +35,7 @@ macro_rules! passed_over {
           OR d.state = 'waiting' AND d.kind = 'reply' AND EXISTS (SELECT 1 FROM threads o WHERE o.id = d.thread_id AND (o.sent_at > d.updated_at
             OR o.place <> 'inbox' AND EXISTS (SELECT 1 FROM activity a WHERE a.thread_id = o.id AND a.agent IS NULL
               AND NOT a.undone AND a.at > d.updated_at
-              AND a.verb IN ('done', 'later', 'spam', 'trash', 'mute', 'block')))))"
+              AND a.verb IN ('done', 'later', 'file', 'spam', 'trash', 'mute', 'block')))))"
     };
 }
 pub(super) use passed_over;

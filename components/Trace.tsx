@@ -7,7 +7,20 @@ import { Button } from "../ui/Button";
 import { oneLine } from "../ui/line";
 
 /** What files or changes a conversation. Notes and drafts already show where they are. */
-const told = ["done", "inbox", "later", "spam", "trash", "mute", "unmute", "pin", "unpin", "unsubscribe"] as const;
+const told = [
+  "done",
+  "inbox",
+  "later",
+  "file",
+  "unfile",
+  "spam",
+  "trash",
+  "mute",
+  "unmute",
+  "pin",
+  "unpin",
+  "unsubscribe",
+] as const;
 type Step = Activity & { verb: (typeof told)[number] };
 
 const isStep = (item: Activity): item is Step => item.agent !== null && told.some((verb) => verb === item.verb);
