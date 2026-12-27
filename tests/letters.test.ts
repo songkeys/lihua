@@ -1,7 +1,7 @@
 // Going through the letters, and dealing with them.
 import { expect, test } from "nsh/test";
 import { engine } from "../src/native";
-import { isOpen, placeOf, row, start } from "./start";
+import { isOpen, patience, placeOf, row, start } from "./start";
 
 test("every page is a press away, and has a letter open", async () => {
   const app = await start();
@@ -140,7 +140,7 @@ test("a letter waits for its answer once it was written back to", async () => {
   await app.type("label:Write…", "Sit where they tell you to.");
   // The other way than usual: the letter is not done with that.
   await app.keyboard.press("mod+shift+enter");
-  await app.waitUntil(() => letter().senders.at(-1) === "");
+  await app.waitUntil(() => !app.shows("text:Sending…"), patience);
   await app.keyboard.press("mod+l");
   await app.press("text:When they answer");
   expect([letter().place, letter().laterUntil]).toEqual(["later", null]);

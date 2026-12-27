@@ -7,8 +7,11 @@ export type Request = { do: string } & Record<string, unknown>;
 
 type Answer = (request: Request) => object | Promise<object>;
 
-/** A busy computer takes its time to start the app, and to write the sample to its disk. */
-const patience = { timeout: 20_000 };
+/**
+ * A busy computer takes its time to start the app, and to write the sample to its disk. And what is sent leaves by the
+ * engine's clock, which the app's runs ahead of.
+ */
+export const patience = { timeout: 20_000 };
 
 /** The app as on its first day. What it asks a server for gets these answers. */
 export async function greet(answer?: Answer, clipboard?: string, platform: "macos" | "linux" = "macos") {
@@ -16,7 +19,8 @@ export async function greet(answer?: Answer, clipboard?: string, platform: "maco
   const request = answer && (async (text: string) => JSON.stringify(await answer(JSON.parse(text))));
   const modules = request && { "lihua-native": { "Mail.request": request } };
   const storage = { letterKeys: "yes" };
-  const app = await open("../App.tsx", { platform, width: 1240, height: 800, modules, storage, clipboard });
+  // Its clock is moved by the steps themselves, so none of them has to wait until everything lies still.
+  const app = await open("../App.tsx", { platform, width: 1240, height: 800, modules, storage, clipboard, clock: {} });
   await app.waitFor("label:Try with Sample Emails", patience);
   return app;
 }
@@ -27,6 +31,7 @@ export async function start(answer?: Answer, platform?: "linux") {
   await app.waitFor(row("Come to Beijing"), patience);
   // The letter that greets lies over the list until it has left.
   await app.waitUntil(() => !app.shows("label:Try with Sample Emails"), patience);
+  app.clock!.setSystemTime(Date.now());
   return app;
 }
 

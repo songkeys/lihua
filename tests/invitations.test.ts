@@ -4,7 +4,7 @@ import { advised } from "../src/letters";
 import { drafts } from "../src/mail";
 import { before, deed } from "../src/meetings";
 import { engine, type Meeting } from "../src/native";
-import { placeOf, row, start } from "./start";
+import { patience, placeOf, row, start } from "./start";
 
 const answers = () => engine.drafts().filter((draft) => draft.answer);
 
@@ -30,7 +30,7 @@ test("an invitation stays where it is once it is answered, and may be answered d
 
   engine.setSettings({ undoSendSeconds: 0 });
   await app.press("label:Accept");
-  await app.waitFor("text:You answered");
+  await app.waitFor("text:You answered", patience);
   expect([placeOf(walk), app.shows("text:/accepts this invitation/")]).toEqual(["inbox", false]);
 });
 

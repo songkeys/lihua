@@ -53,6 +53,8 @@ test("whoever a letter names is a press away, with their address and what can be
   await app.press("label:Undo");
   expect(engine.blocked()).toEqual([]);
   await app.press("label:Leslie Grant, leslie@grant.example >> nth=0");
+  // The other card is gone by then.
+  await app.wait(500);
   await app.press("Find Their Emails");
   await app.waitFor(row("Table manners (urgent)"));
   expect(app.shows(row("Come to Beijing"))).toBe(false);

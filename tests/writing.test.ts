@@ -116,6 +116,8 @@ test("who a letter goes to is typed, and nothing typed is passed over", async ()
   await app.keyboard.press("tab");
   await type("now");
   await app.type("label:To", "nobody");
+  // Nothing is sent that has only just come up.
+  await app.wait(1000);
   await app.keyboard.press("mod+enter");
   await app.waitFor("text:“nobody” is not a whole email address");
   expect(letter()?.state).not.toBe("queued");
