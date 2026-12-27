@@ -19,19 +19,7 @@ import { t } from "nsh/i18n";
 import { desk, doorstep, TOP } from "../src/desk";
 import { OWN } from "../src/faces";
 import { beside, onDesk, openDraft } from "../src/letters";
-import {
-  catchUp,
-  caught,
-  leaving,
-  mailbox,
-  next,
-  type Open,
-  outgoing,
-  page,
-  query,
-  type Row,
-  select,
-} from "../src/mail";
+import { catchUp, caught, mailbox, next, type Open, outgoing, page, query, type Row, select } from "../src/mail";
 import { deed } from "../src/meetings";
 import type { Message, Thread } from "../src/native";
 import { laidOut } from "../src/reader";
@@ -84,7 +72,6 @@ export function Reader() {
             behind={untracked(one).behind}
             ahead={one().ahead}
             under={under()}
-            over={leaving().some(({ sheet, letter, draft }) => sheet && (letter ?? draft)!.threadId === one().key)}
           >
             <If when={one().open} else={<Lone draft={one().draft!} leaves={one().leaves} />}>
               <If when={one().blue} else={<Letter one={one()} />}>
@@ -194,8 +181,7 @@ function Seal(props: { of: Row }) {
 /**
  * Around what lies on the desk, for it to leave with all that lies beside it once it is dealt with, and to come back so.
  * It is `at` a place in the window, and comes from as many places `behind` as it lay, each time that it is around another
- * one. It may lie `under` what is written meanwhile, or `over` what leaves from under it. While it is only got ready
- * `ahead`, nobody knows that it is there.
+ * one. It may lie `under` what is written meanwhile. While it is only got ready `ahead`, nobody knows that it is there.
  */
 export function Flying(props: {
   id: string;
@@ -204,7 +190,6 @@ export function Flying(props: {
   behind?: number;
   ahead?: boolean;
   under?: boolean;
-  over?: boolean;
   children?: JSX.Element;
 }) {
   const ahead = () => props.ahead ?? false;
@@ -226,7 +211,7 @@ export function Flying(props: {
       disabled={still()}
       accessibilityElementsHidden={still()}
       class={`absolute inset-0 transition-opacity duration-180 ${still() ? "pointer-events-none" : "pointer-events-box-none"} ${under() ? "opacity-0" : ""}`}
-      style={{ zIndex: flying() || props.over ? 10 : 0 }}
+      style={{ zIndex: flying() ? 10 : 0 }}
     >
       <View
         class={`absolute inset-0 ${still() ? "pointer-events-none" : "pointer-events-box-none"}`}

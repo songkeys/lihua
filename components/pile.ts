@@ -117,7 +117,11 @@ function opened(open: Open, before: Lying[]): Lying[] {
     letter.turned = last !== undefined && !leaving().some((one) => one.id === last.id);
     letter.behind = lay.indexOf(id) + 1 || (letter.turned ? Math.sign(at(id) - at(last!.id)) : 0);
   }
-  return letter.sheet ? [letter, { ...letter, key: letter.sheet, blue: true }] : [letter];
+  // Under a letter that has none it lies there without any height, to slide out as soon as one is asked for. One that
+  // takes the place of another comes to a letter that lies there already.
+  const key = sheetOf(id);
+  const behind = last?.id === id ? before.find((one) => one.key === key)?.behind : letter.behind;
+  return [letter, { ...letter, key, blue: true, behind }];
 }
 
 /** How many sheets are kept for pages: for the open one, the next, the one that is pointed at, and the one before. */

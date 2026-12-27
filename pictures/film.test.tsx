@@ -30,6 +30,8 @@ const written = async (app: App) => {
   await app.type("label:写点什么…", "我订了老地方，七点。");
 };
 
+const said = (app: App) => app.type("label:写点什么…", "好，周五见。");
+
 const films: Record<string, Film> = {
   // The letter that greets, and the sheet to sign in on.
   start: { first: true, go: on("先用示例邮件试试") },
@@ -67,6 +69,13 @@ const films: Record<string, Film> = {
   // Writing back.
   reply: { before: key("down"), go: key("mod+r") },
   unreply: { before: then(key("down"), key("mod+r")), go: key("escape") },
+  answered: { before: then(key("down"), key("mod+r"), said), go: key("mod+enter") },
+  stays: { before: then(key("down"), key("mod+r"), said, on("role:checkbox")), go: key("mod+enter") },
+  dropped: { before: then(key("down"), key("mod+r"), said), go: on("删除草稿") },
+  undropped: { before: then(key("down"), key("mod+r"), said, on("删除草稿")), go: key("mod+z") },
+  // One that asks for no answer, and has no blue sheet until it gets one.
+  bare: { before: on("label:/你的登录验证码/ >> nth=0"), go: key("mod+r") },
+  unbare: { before: then(on("label:/你的登录验证码/ >> nth=0"), key("mod+r")), go: key("escape") },
   look: { before: key("down", "down"), go: on("看草稿") },
   own: { before: then(key("down", "down"), on("看草稿")), go: on("自己写") },
   settle: { before: then(key("down", "down"), on("看草稿")), go: key("mod+enter") },

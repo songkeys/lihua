@@ -83,7 +83,14 @@ export function Slip(props: { one: Lying }) {
       }}
     >
       <View ref={sliding(() => now().blue)} class="absolute inset-0 overflow-hidden rounded-b-[8px]">
-        <If when={one().out} else={<Folded open={one().open!} />}>
+        <If
+          when={one().out}
+          else={
+            <If when={one().sheet}>
+              <Folded open={one().open!} />
+            </If>
+          }
+        >
           <Unfolded height={now().blue}>
             <Each of={letter() ? [letter()!] : []}>
               {(letter) => (
@@ -110,13 +117,13 @@ export function Slip(props: { one: Lying }) {
           </Unfolded>
         </If>
       </View>
-      <Holes width={desk().letter.width} />
+      <Holes width={desk().letter.width} seen={one().sheet !== undefined} />
     </View>
   );
 }
 
 /** Where it can be torn off: the desk is seen through them. */
-function Holes(props: { width: number }) {
+function Holes(props: { width: number; seen: boolean }) {
   const line = () => {
     const all = Math.floor((props.width - 12) / 9) * 9;
     const from = (props.width - all) / 2;
@@ -125,7 +132,7 @@ function Holes(props: { width: number }) {
   return (
     <Image
       src={`data:image/svg+xml,${encodeURIComponent(line())}`}
-      class="pointer-events-none absolute -top-0.5 left-0 h-1 w-full tint-desk"
+      class={`pointer-events-none absolute -top-0.5 left-0 h-1 w-full tint-desk transition-opacity duration-180 ${props.seen ? "" : "opacity-0"}`}
       accessibilityElementsHidden
     />
   );
