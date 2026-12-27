@@ -77,6 +77,14 @@ pub struct Fetched {
     pub text: Option<Vec<u8>>,
 }
 
+impl Fetched {
+    /// It is no mail: it only waits to be removed, or was never sent. In All
+    /// Mail nothing but a label says the latter.
+    pub fn hidden(&self) -> bool {
+        self.flags.hidden() || self.labels.iter().any(|label| label == "\\Draft")
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Flags {
     /// Those that mean something in the store too.
@@ -92,8 +100,7 @@ impl Flags {
         Flags { kept, deleted: has("\\Deleted"), draft: has("\\Draft") }
     }
 
-    /// It is no mail: it only waits to be removed, or was never sent.
-    pub fn hidden(self) -> bool {
+    fn hidden(self) -> bool {
         self.deleted || self.draft
     }
 }
@@ -287,8 +294,9 @@ impl Imap {
     pub async fn list(&mut self) -> Result<Vec<Listed>> {
         let mut found: Vec<Listed> = vec![];
         let mut asked = vec![];
-        // Gmail and most others say what a mailbox is for without being asked.
-        if self.has("SPECIAL-USE") && self.has("LIST-EXTENDED") && !self.is_gmail() {
+        // Many say what a mailbox is for without being asked. But Gmail stops
+        // doing so once it is asked for anything else.
+        if self.has("SPECIAL-USE") && self.has("LIST-EXTENDED") {
             asked.push("SPECIAL-USE");
         }
         if self.has("LIST-STATUS") && self.has("CONDSTORE") {

@@ -6,7 +6,7 @@ use lihua_core::{Endpoint, Place, ProblemKind, Server, store::Change};
 use lihua_sync::{Machine, check};
 use support::{
     Desk, MEI, PASSWORD, aged, id_of, letter, plain, reply,
-    services::{ALL_MAIL, Imap, SPAM, Service, TRASH},
+    services::{ALL_MAIL, DRAFTS, Imap, SPAM, Service, TRASH},
 };
 
 fn desk(test: &str, service: Service) -> (Desk, Imap) {
@@ -74,6 +74,15 @@ fn gmail_may_show_new_mail_in_all_mail_first() {
     });
     assert_eq!(desk.about("Sunday"), Some((Place::Done, false, 1)));
     assert_eq!(gmail.commands("APPEND"), Vec::<String>::new());
+}
+
+#[test]
+fn a_draft_in_all_mail_is_no_letter() {
+    let (mut desk, gmail) = desk("draft", Service::Gmail);
+    gmail.put(&[DRAFTS], &letter("1@lihua.example", "hua@lihua.example", "Begun", "Dear Mei"));
+    gmail.put(&[], &letter("2@pens.example", MEI, "Put away", "Hi"));
+    desk.start_and_sync();
+    assert_eq!((desk.threads().len(), desk.about("Begun")), (1, None));
 }
 
 #[test]

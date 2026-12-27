@@ -524,7 +524,7 @@ impl<'a> Session<'a> {
         let page = if last > 0 { self.imap.page(first, last).await? } else { vec![] };
         let known = self.shared.store().uids(self.folders[i].mailbox.id)?;
         let folder = &mut self.folders[i];
-        let mut page: Vec<u32> = page.iter().filter(|mail| !mail.flags.hidden()).map(|mail| mail.uid).collect();
+        let mut page: Vec<u32> = page.iter().filter(|mail| !mail.hidden()).map(|mail| mail.uid).collect();
         page.retain(|uid| known.binary_search_by_key(uid, |(uid, _)| *uid).is_err() && !folder.queue.contains(uid));
         folder.queue.splice(0..0, page);
         folder.mailbox.older = first - 1;
@@ -623,7 +623,7 @@ impl<'a> Session<'a> {
         folder.left_out = left_out;
         let is_new = |mail: &&Fetched| {
             let is_known = known.binary_search_by_key(&mail.uid, |(uid, _)| *uid).is_ok();
-            !is_known && !mail.flags.hidden() && !folder.queue.contains(&mail.uid)
+            !is_known && !mail.hidden() && !folder.queue.contains(&mail.uid)
         };
         let new: Vec<u32> = mails.iter().filter(is_new).map(|mail| mail.uid).collect();
         self.total += new.len() as u32;
@@ -780,7 +780,7 @@ impl<'a> Session<'a> {
             let header = mime::read(mail.text.as_deref()?, received(&mail), Held::Nothing)?;
             Some((mail, header))
         };
-        let mut listed: Vec<_> = listed.into_iter().filter(|mail| !mail.flags.hidden()).filter_map(read).collect();
+        let mut listed: Vec<_> = listed.into_iter().filter(|mail| !mail.hidden()).filter_map(read).collect();
         let mut new = vec![];
         while !listed.is_empty() {
             let some: Vec<_> = listed.drain(..listed.len().min(BATCH / 4)).collect();

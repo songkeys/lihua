@@ -14,6 +14,7 @@ use std::{
 pub const ALL_MAIL: &str = "[Gmail]/All Mail";
 pub const TRASH: &str = "[Gmail]/Trash";
 pub const SPAM: &str = "[Gmail]/Spam";
+pub const DRAFTS: &str = "[Gmail]/Drafts";
 /// What QQ Mail keeps the user's own mailboxes in.
 const OWN: &str = "&UXZO1mWHTvZZOQ-";
 /// For how many messages Yahoo answers at once. Really it is a thousand.
@@ -84,8 +85,11 @@ impl Imap {
                 ("INBOX", ""),
                 ("[Gmail]", "\\Noselect"),
                 (ALL_MAIL, "\\All"),
+                (DRAFTS, "\\Drafts"),
+                ("[Gmail]/Important", "\\Important"),
                 ("[Gmail]/Sent Mail", "\\Sent"),
                 (SPAM, "\\Junk"),
+                ("[Gmail]/Starred", "\\Flagged"),
                 (TRASH, "\\Trash"),
             ],
             Service::Yahoo => {
@@ -265,7 +269,7 @@ impl State {
     fn labels(&self, mail: usize) -> String {
         let holds =
             |name: &str| self.mailboxes.iter().any(|m| m.name == name && m.holds.iter().any(|(_, held)| *held == mail));
-        let known = [("INBOX", r#""\\Inbox""#), ("[Gmail]/Sent Mail", r#""\\Sent""#)];
+        let known = [("INBOX", r#""\\Inbox""#), ("[Gmail]/Sent Mail", r#""\\Sent""#), (DRAFTS, r#""\\Draft""#)];
         known.iter().filter(|(name, _)| holds(name)).map(|(_, label)| *label).collect::<Vec<_>>().join(" ")
     }
 }
@@ -342,7 +346,12 @@ impl Connection {
                 Service::QqMail => "* CAPABILITY IMAP4rev1 XLIST MOVE IDLE NAMESPACE CHILDREN ID UIDPLUS ",
             })?,
             "LIST" => {
-                let listed = |m: &Mailbox| format!("* LIST ({}) \"/\" \"{}\"", m.attributes, m.name);
+                // Whoever asks Gmail for anything more hears what each is for only by asking for that too.
+                let what_for = !command.contains("RETURN") || command.contains("SPECIAL-USE");
+                let listed = |m: &Mailbox| {
+                    let attributes = if what_for || m.attributes == "\\Noselect" { m.attributes } else { "" };
+                    format!("* LIST ({attributes}) \"/\" \"{}\"", m.name)
+                };
                 let shows = |m: &&Mailbox| !(self.hides && m.name.starts_with(OWN));
                 let mut state = state.lock().unwrap();
                 if let Some(late) = state.late.take() {
