@@ -249,7 +249,7 @@ export const menuBar = () =>
     const none = away || !them.length || writing() !== null || inSettings() || taken();
     const nobody = none || them.every(strange);
     /** An answer that is being written can still be made one to all. */
-    const answering = !inSettings() && writing()?.kind === "reply" && writing()!.place() === "beside";
+    const answering = !inSettings() && writing()?.kind() === "reply" && writing()!.place() === "beside";
     Menu.setApplicationMenu([
       {
         label: "Lihua",

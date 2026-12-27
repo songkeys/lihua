@@ -213,12 +213,14 @@ export function Composer(props: {
   leaves?: Leaving;
 }) {
   const { letter } = props;
-  const [icon, kind] = kinds[letter.kind];
+  const icon = () => kinds[letter.kind()][0];
+  const kind = () => kinds[letter.kind()][1];
   const margin = () => props.margin ?? desk().letter.margin;
   /** An answer has its people already. They can be changed once somebody wants to, or has to. */
-  const wanted = signal(!isAnswer(letter) || letter.bcc().length > 0);
+  const wanted = signal(letter.bcc().length > 0);
   const people = computed<boolean>(
-    (before = false) => before || wanted() || letter.lacks() === "people" || letter.lacks() === "address",
+    (before = false) =>
+      before || !isAnswer(letter) || wanted() || letter.lacks() === "people" || letter.lacks() === "address",
   );
   const change = () => {
     glide();
@@ -228,7 +230,7 @@ export function Composer(props: {
   /** Whoever asks for them wants to change them. */
   const asked = !untracked(people);
   /** Whom an answer goes to is all there is to say of it. */
-  const plain = () => letter.kind === "reply" && !props.crown && !people();
+  const plain = () => letter.kind() === "reply" && !props.crown && !people();
   keepSaved(letter);
   effect(() => void (letter.lacks() === "words" && letter.editor.focus()));
   return (
@@ -236,7 +238,7 @@ export function Composer(props: {
       <Page
         margin={margin()}
         onHeight={props.onHeight}
-        stamped={letter.kind === "new"}
+        stamped={letter.kind() === "new"}
         paid={props.leaves?.paid}
         gone={props.leaves !== undefined}
         onRest={() => letter.editor.focus()}
@@ -245,8 +247,8 @@ export function Composer(props: {
             {props.crown}
             <If when={!props.crown}>
               <If when={!plain()} else={<Whom letter={letter} onPress={change} />}>
-                <Kind icon={icon} from={letter.kind === "new" && !letter.kept() ? `${BLANK} word` : undefined}>
-                  {letter.agent ? t("draft.with", { agent: assistant(letter.agent) }) : t(kind)}
+                <Kind icon={icon()} from={letter.kind() === "new" && !letter.kept() ? `${BLANK} word` : undefined}>
+                  {letter.agent ? t("draft.with", { agent: assistant(letter.agent) }) : t(kind())}
                 </Kind>
               </If>
             </If>
@@ -259,12 +261,12 @@ export function Composer(props: {
           <Fields
             letter={letter}
             autoFocus={blank || asked}
-            short={letter.kind === "new" ? besideStamp(margin()) : 0}
+            short={letter.kind() === "new" ? besideStamp(margin()) : 0}
           />
         </If>
         <Writing letter={letter} autoFocus={!blank} class={people() ? "mt-4" : props.crown ? "mt-2.5" : "mt-1"} />
         <Signature of={letter.accountId()} under={letter.body()} />
-        <If when={letter.kind === "forward"}>
+        <If when={letter.kind() === "forward"}>
           <Text class="pt-5 text-sm text-blue-ink/80">{t("compose.forwarded")}</Text>
         </If>
       </Page>
@@ -405,7 +407,7 @@ function keepSaved(letter: Letter) {
 /** The addresses a letter can go out from. An answer stays in the account it came to. */
 const addresses = (letter: Letter) =>
   accounts()
-    .filter(({ id }) => letter.kind !== "reply" || id === letter.accountId())
+    .filter(({ id }) => letter.kind() !== "reply" || id === letter.accountId())
     .flatMap(({ id, email, label, aliases, color }) =>
       [email, ...aliases].map((address) => ({
         value: `${id} ${address}`,
@@ -579,7 +581,7 @@ function Actions(props: { letter: Letter; asking?: Signal<Asking | null>; gone: 
           label={t("compose.sendLater")}
           onPress={() => complete(letter) && askSendTime((at) => send(letter, { at }), later, props.asking ?? here)}
         />
-        <If when={!props.asking && letter.kind === "new"}>
+        <If when={!props.asking && letter.kind() === "new"}>
           <IconButton blue icon="external-link" label={t("compose.window")} onPress={() => popOut(letter)} />
         </If>
         <IconButton blue icon="trash-2" label={t("compose.discard")} onPress={() => discard(letter)} />

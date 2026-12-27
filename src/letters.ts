@@ -85,7 +85,8 @@ export type Letter = Record<Field, Signal<Person[]>> & {
   /** The name of the window it may lie in. */
   id: string;
   place: Signal<Place>;
-  kind: Write["kind"];
+  kind: Signal<Write["kind"]>;
+  /** The letter that it has under it when it goes out: what it answers or passes on. */
   messageId: string | null;
   /** The conversation it lies beside. */
   threadId: string | null;
@@ -137,7 +138,7 @@ export const alone = () => [
   ...(onDesk() ? [onDesk()!] : []),
 ];
 /** Whether it lies beside what it answers. One that was begun in another mail program may answer what is not here. */
-export const isAnswer = ({ kind, threadId }: Letter) => kind === "reply" && threadId !== null;
+export const isAnswer = ({ kind, threadId }: Letter) => kind() === "reply" && threadId !== null;
 /** Whether a row is the one that lies on top. Among the drafts that may be one that is written on the desk. */
 export function isUp(row: Stop) {
   const written = amongDrafts() && onDesk()?.kept()?.id;
@@ -190,7 +191,7 @@ function letter(from: Write | Draft, threadId: string | null = null, planned: nu
   const letter: Letter = {
     id: `letter ${++made}`,
     place: signal<Place>(threadId ? "beside" : "desk"),
-    kind: from.kind,
+    kind: signal(from.kind),
     messageId: from.messageId,
     threadId,
     kept: signal("id" in from ? from : null),
@@ -254,7 +255,7 @@ function settle(letter: Letter) {
 
 const words = (letter: Letter): Write => ({
   accountId: letter.accountId(),
-  kind: letter.kind,
+  kind: letter.kind(),
   messageId: letter.messageId,
   from: letter.from(),
   to: letter.to(),
@@ -298,7 +299,9 @@ const untouched = (letter: Letter) =>
 /** Has it say what its draft says by now. */
 function renew(letter: Letter, draft: Draft) {
   const { editor } = letter;
+  letter.messageId = draft.messageId;
   batch(() => {
+    letter.kind.set(draft.kind);
     letter.accountId.set(draft.accountId);
     letter.from.set(draft.from);
     for (const field of fields) letter[field].set(draft[field]);
@@ -377,7 +380,7 @@ function drop(gone: Letter) {
 
 /** Whether nothing was said yet in an answer. What it is about, and to whom, was there before. */
 const unsaid = (letter: Letter) =>
-  letter.kind === "reply" && !letter.body().trim() && !letter.files().length && !letter.coming();
+  letter.kind() === "reply" && !letter.body().trim() && !letter.files().length && !letter.coming();
 
 /** Puts it away; what was written stays in Drafts. Gives whether it is: one that cannot be kept stays where it lies. */
 export function close(letter: Letter) {
@@ -390,7 +393,7 @@ export function close(letter: Letter) {
   const kept = letter.kept()?.id;
   const draft = () => drafts().find(({ id }) => id === kept);
   // An answer is still seen under the letter it is for, and one from Drafts goes back there.
-  const away = kept && (letter.place() !== "beside" || letter.kind !== "reply") && page() !== "drafts";
+  const away = kept && (letter.place() !== "beside" || letter.kind() !== "reply") && page() !== "drafts";
   batch(() => {
     drop(letter);
     load();
@@ -515,9 +518,9 @@ function lacking(letter: Letter): Lack[] {
   const all: Record<Lack, boolean> = {
     people: !fields.some((field) => letter[field]().length || letter.typed[field]().trim()),
     address: stray(letter) !== undefined,
-    words: letter.kind !== "forward" && !letter.files().length && !letter.coming() && !letter.body().trim(),
+    words: letter.kind() !== "forward" && !letter.files().length && !letter.coming() && !letter.body().trim(),
     coming: letter.coming() > 0,
-    subject: letter.kind === "new" && !letter.subject().trim(),
+    subject: letter.kind() === "new" && !letter.subject().trim(),
     file: !letter.files().length && !letter.coming() && /附件|\battach(ed|ment)/i.test(letter.body()),
   };
   return (Object.keys(all) as Lack[]).filter((one) => all[one]);
@@ -901,7 +904,7 @@ export function answer(all: boolean, message?: Message) {
   const { thread, messages, main } = open;
   const its = ({ kind, messageId }: Pick<Write, "kind" | "messageId">) =>
     kind === "reply" && (!message || messageId === message.id);
-  const there = begun().find((letter) => letter.threadId === thread.id && its(letter));
+  const there = begun().find((letter) => letter.threadId === thread.id && its(words(letter)));
   const kept = drafts().find((draft) => draft.threadId === thread.id && draft.state === "editing" && its(draft));
   if (!there && !kept && !all && !message && !pulled() && written(thread.id)[0]?.state === "waiting") return takeOut();
   if (there && !makeRoom()) return;

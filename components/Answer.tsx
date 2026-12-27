@@ -97,7 +97,7 @@ export function Slip(props: { one: Lying }) {
               {(letter) => (
                 <Composer
                   letter={letter()}
-                  crown={letter().kind === "reply" && waits() ? <Choice own /> : undefined}
+                  crown={letter().kind() === "reply" && waits() ? <Choice own /> : undefined}
                   onClose={foldUp}
                   onHeight={(height) => want(key, height)}
                   leaves={off()}
