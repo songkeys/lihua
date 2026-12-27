@@ -5,9 +5,14 @@ use tokio::time::Instant;
 
 use super::{BATCH, DAY, Folder, Session};
 use crate::{
+    imap::Listed,
     mailboxes,
     net::{Error, Result},
 };
+
+/// How often a change waits for another to make room for it. Two folders that are
+/// to swap their names wait for each other.
+const PATIENCE: u32 = 5;
 
 impl Session<'_> {
     /// Tells the server which folders the user has deleted, or which they made or
@@ -16,31 +21,36 @@ impl Session<'_> {
     pub(super) async fn tell_folders(&mut self, deleted: bool, retry: bool) -> Result<bool> {
         let changes = self.shared.store().folder_changes(&self.account.id)?;
         let mut news = false;
-        for change in changes {
+        for change in &changes {
             let is_due = change.folder.is_none() == deleted && (change.tries == 0 || retry);
             // It may have gone along with the folder it is in.
-            if !is_due || !self.is_wanted(&change)? {
+            if !is_due || !self.is_wanted(change)? {
+                continue;
+            }
+            if change.tries < PATIENCE && self.is_taken(change, &changes) {
+                self.shared.store().folder_tried(change)?;
+                self.try_again(change.tries == 0);
                 continue;
             }
             news = true;
-            let refused = match self.tell(&change).await {
+            let refused = match self.tell(change).await {
                 Err(error @ (Error::Refused(..) | Error::Hidden(..) | Error::HidesOld(..))) => Some(error),
                 told => told.map(|()| None)?,
             };
             // Whatever it said, the list shows what has become of it.
             self.list().await?;
-            if !self.is_wanted(&change)? {
+            if !self.is_wanted(change)? {
                 continue;
             }
             let Some(error) = refused else {
-                self.shared.store().folder_tried(&change)?;
+                self.shared.store().folder_tried(change)?;
                 self.try_again(change.tries == 0);
                 continue;
             };
-            self.shared.store().folder_refused(&change)?;
+            self.shared.store().folder_refused(change)?;
             self.list().await?;
             let now = self.folders.iter().find(|f| f.mailbox.id == change.mailbox_id);
-            let folder = change.folder.or(now.and_then(|f| f.mailbox.folder.clone())).unwrap_or_default();
+            let folder = change.folder.clone().or(now.and_then(|f| f.mailbox.folder.clone())).unwrap_or_default();
             self.shared.tell(Event::FolderRefused { folder, error: Problem::from(&error) });
         }
         Ok(news)
@@ -50,6 +60,18 @@ impl Session<'_> {
     fn is_wanted(&self, change: &FolderChange) -> Result<bool> {
         let changes = self.shared.store().folder_changes(&self.account.id)?;
         Ok(changes.iter().any(|now| (now.mailbox_id, &now.folder) == (change.mailbox_id, &change.folder)))
+    }
+
+    /// Whether the server still has another folder where this one is to be, which
+    /// the user has moved out of the way.
+    fn is_taken(&self, change: &FolderChange, changes: &[FolderChange]) -> bool {
+        let place = change.folder.as_ref().and_then(|folder| match &change.name {
+            Some(name) => mailboxes::renamed(name, folder, &self.listed),
+            None => mailboxes::places(folder, &self.listed).map(|(place, _)| place),
+        });
+        let moves =
+            |m: &Listed| changes.iter().any(|c| c.mailbox_id != change.mailbox_id && c.name.as_ref() == Some(&m.name));
+        self.listed.iter().any(|m| place.as_ref() == Some(&m.name) && moves(m))
     }
 
     async fn tell(&mut self, change: &FolderChange) -> Result<()> {

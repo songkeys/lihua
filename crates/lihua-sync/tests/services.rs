@@ -396,6 +396,26 @@ fn nothing_is_lost_with_a_folder_of_qq_mails() {
 }
 
 #[test]
+fn a_folder_may_take_the_name_that_another_had() {
+    let (mut desk, yahoo) = desk("names", Service::Yahoo);
+    ["Bills", "Notes", "Pens"].iter().for_each(|name| yahoo.make(name));
+    yahoo.put(&["Bills"], &letter("1@pens.example", MEI, "Friday", "Hi"));
+    yahoo.put(&["Notes"], &letter("2@pens.example", MEI, "Saturday", "Hi"));
+    desk.start_and_sync();
+    desk.stop();
+    // By their names, each of these comes before what makes room for it.
+    desk.rename("Notes", "Old");
+    desk.rename("Bills", "Notes");
+    desk.delete("Pens");
+    desk.make("Pens");
+    desk.start_and_sync();
+    desk.look_again();
+    desk.until_told();
+    assert_eq!((yahoo.subjects("Notes"), yahoo.subjects("Old")), (vec!["Friday".into()], vec!["Saturday".into()]));
+    assert_eq!((desk.account().folders, refused(&desk)), (["Notes", "Old", "Pens"].map(str::to_owned).into(), None));
+}
+
+#[test]
 fn a_folder_that_does_not_open_holds_up_nothing() {
     let (mut desk, yahoo) = desk("closed", Service::Yahoo);
     yahoo.make("Shared/Office");
