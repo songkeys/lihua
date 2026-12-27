@@ -1416,7 +1416,7 @@ fn a_folder_keeps_its_letters_under_another_name() {
     assert_eq!(mail.store.uids(blue).unwrap().len(), 1);
     // What was put there by another name can still be taken out.
     mail.undo(&filed);
-    assert_eq!(mail.place(&other), Place::Inbox);
+    assert_eq!((mail.place(&other), mail.filed("Pens/Ink")), (Place::Inbox, vec![]));
 
     // Where the server says no, all is as it was.
     mail.order::<String>(&Actor::User, rename("Pens/Ink", "INBOX"));
@@ -1428,7 +1428,13 @@ fn a_folder_keeps_its_letters_under_another_name() {
         (mail.untold(), mail.names()),
         (vec![], ["Bills", "Pens/Ink", "Pens/Ink/Blue"].map(str::to_owned).into())
     );
-    assert_eq!(mail.filed("Pens/Ink/Blue"), [thread]);
+    assert_eq!(mail.filed("Pens/Ink/Blue"), [thread.as_str()]);
+
+    // Or put back, if it was taken out.
+    let out = mail.act(&Actor::User, Change::Inbox, &thread).unwrap();
+    mail.order::<String>(&Actor::User, rename("Pens/Ink", "Ink"));
+    mail.undo(&out);
+    assert_eq!(mail.filed("Ink/Blue"), [thread]);
 }
 
 #[test]

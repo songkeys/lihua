@@ -121,6 +121,17 @@ fn call(db: &Connection, account_id: &str, changes: &BTreeMap<String, Option<Str
         );
         db.execute(&sql, [account_id, &changes])?;
     }
+    // Undo looks for them by name as well.
+    for state in ["before", "after"] {
+        let sql = format!(
+            "UPDATE activity SET {state} = json_set({state}, '$.folders', json((
+               SELECT json_group_array(json_array(ifnull(c.value, f.value ->> 0), f.value ->> 1))
+               FROM json_each({state}, '$.folders') f LEFT JOIN json_each(?2) c ON c.key = f.value ->> 0)))
+             WHERE thread_id IN (SELECT id FROM threads WHERE account_id = ?1)
+               AND EXISTS (SELECT 1 FROM json_each({state}, '$.folders') f JOIN json_each(?2) c ON c.key = f.value ->> 0)"
+        );
+        db.execute(&sql, [account_id, &changes])?;
+    }
     Ok(())
 }
 
