@@ -27,7 +27,10 @@ fn entry(role: Role) -> ListEntry {
 fn mail() -> Mail {
     let dir = tempfile::tempdir().unwrap();
     let mut store = Store::open(dir.path()).unwrap();
-    let account = store.add_account("hua@lihua.example", "Li Hua", "Letters", None).unwrap().id;
+    let post = json!({ "host": "mail.lihua.example", "port": 1, "security": "tls" });
+    let server = json!({ "username": "hua", "imap": &post, "smtp": post, "keepsSent": false });
+    let server = serde_json::from_value(server).unwrap();
+    let account = store.add_account("hua@lihua.example", "Li Hua", "Letters", server).unwrap().id;
     Mail { store, account, clock: lihua_core::now() - DAY, _dir: dir }
 }
 
@@ -389,14 +392,11 @@ fn the_user_deals_with_whom_they_let_in_and_whose_mail_is_on_the_desk() {
     mail.receive_in(Role::Spam, None, "3", "prize@luck.example", "", "You won");
     let all = ["mei@pens.example", "rex@pitch.example", "noreply@bank.example", "prize@luck.example"];
     let dealt_with = |mail: &Mail| all.map(|address| mail.store.deals_with(address).unwrap());
-    assert_eq!(dealt_with(&mail), [false; 4], "a mailbox without a server is a sample");
-
-    let at = json!({ "host": "mail.lihua.example", "port": 993, "security": "tls" });
-    let server = json!({ "username": "hua", "imap": at, "smtp": at, "keepsSent": false });
-    mail.order::<Value>(&Actor::User, mail.account_with("server", server));
     assert_eq!(dealt_with(&mail), [true, false, true, false]);
     mail.order::<Outcome>(&Actor::User, Command::Block { address: "mei@pens.example".into() });
     assert_eq!(dealt_with(&mail), [false, false, true, false]);
+    mail.order::<Value>(&Actor::User, mail.account_with("server", Value::Null));
+    assert_eq!(dealt_with(&mail), [false; 4], "a mailbox without a server is a sample");
 }
 
 #[test]
@@ -1351,11 +1351,11 @@ fn a_folder_is_here_before_the_server_has_it() {
     mail.know("mei@pens.example");
     let account = mail.account.clone();
     let make = |name: &str| Command::MakeFolder { account: account.clone(), name: name.into() };
-    // In the sample there is no server to tell.
+    // It may not have told of any yet.
     assert_eq!(mail.order::<String>(&Actor::User, make(" Ink / Black ")), "Ink/Black");
-    assert_eq!((mail.names(), mail.untold()), (vec!["Ink/Black".to_owned()], vec![]));
-
     let ([inbox], _) = mail.folders([Role::Inbox], ["Bills"], true);
+    assert_eq!((mail.names().len(), mail.untold()), (2, vec![(None, Some("Ink/Black".to_owned()))]));
+    mail.order::<()>(&Actor::User, Command::DropFolder { account: account.clone(), folder: "Ink/Black".into() });
     let thread = mail.receive_in(Role::Inbox, Some((inbox, 1)), "1", "mei@pens.example", "", "one");
     assert!(mail.refused(&agent(), make("Taxes")).contains("only the user"));
     // Whoever puts a letter into a new folder makes it, and once.

@@ -53,13 +53,14 @@ pub(super) fn make(db: &Connection, account_id: &str, name: &str) -> Result<Stri
     }
     folders.push(name.clone());
     set(db, account_id, folders)?;
-    // Where no mailbox is known there is no server to tell: in the sample, and
-    // on a device, whose server hears of it from there.
-    db.execute(
-        "INSERT INTO mailboxes (account_id, role, folder, tries)
-         SELECT ?1, ?2, ?3, 0 WHERE EXISTS (SELECT 1 FROM mailboxes WHERE account_id = ?1)",
-        params![account_id, Role::Other, name],
-    )?;
+    // The sample has no server to tell, and that of a device hears of it from there.
+    if !db.table_exists(None, "link")? {
+        db.execute(
+            "INSERT INTO mailboxes (account_id, role, folder, tries)
+             SELECT id, ?2, ?3, 0 FROM accounts WHERE id = ?1 AND server IS NOT NULL",
+            params![account_id, Role::Other, name],
+        )?;
+    }
     Ok(name)
 }
 

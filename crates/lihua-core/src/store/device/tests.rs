@@ -33,7 +33,10 @@ fn server() -> Server {
     let dir = tempfile::tempdir().unwrap();
     let mut store = Store::open(dir.path()).unwrap();
     store.keep_feed().unwrap();
-    let account = store.add_account(ME, "Li Hua", "Letters", None).unwrap().id;
+    let post = json!({ "host": "mail.lihua.example", "port": 1, "security": "tls" });
+    let service = json!({ "username": "hua", "imap": &post, "smtp": post, "keepsSent": false });
+    let service = serde_json::from_value(service).unwrap();
+    let account = store.add_account(ME, "Li Hua", "Letters", service).unwrap().id;
     Server { store, account, letters: 0, dir }
 }
 
