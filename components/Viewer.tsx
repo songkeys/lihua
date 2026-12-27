@@ -207,6 +207,14 @@ function Sheet(props: SheetProps) {
     known.set({ src, place, size: await Image.getSize(src) });
   }
   fetch().catch(() => failed.set(true));
+  // A picture sees to its way back itself. Without one there is only the dark to wait for.
+  effect(() => {
+    if (!taken() && props.here && !untracked(known)) void untracked(leave);
+  });
+  async function leave() {
+    await home(props.dark);
+    if (!taken()) looking.set(null);
+  }
   return (
     <If
       when={known()}

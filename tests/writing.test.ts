@@ -150,3 +150,21 @@ test("a letter that leaves later still does after somebody looked at it again", 
   expect(planned().sendAt).toBe(sendAt);
   expect(engine.opening(planned())).toBe("The candle is 10 * 20 * 30 mm.");
 });
+
+// The headless runner has no picture to show, which is also what comes of one that is lost.
+test("a picture that goes along is looked at, and put away again whether it is there or not", async () => {
+  const app = await start();
+  await app.keyboard.press("mod+n");
+  await app.type("label:To", "mei@paperboat.example,");
+  await app.type("label:Subject", "The cat");
+  await app.dropFiles("label:Write…", [new URL("../crates/lihua-core/sample/cat.png", import.meta.url).href]);
+  await app.waitFor("text:cat.png");
+  await app.press("label:Send Later");
+  await app.press("text:Tomorrow");
+  await app.press("role:tab[/^Drafts/]");
+  await app.press("label:/The cat/ >> nth=0");
+  await app.press("label:/^cat.png/");
+  await app.waitFor("text:This picture cannot be had right now.");
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("role:dialog[Picture]"));
+});
