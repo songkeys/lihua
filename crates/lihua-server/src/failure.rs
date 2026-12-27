@@ -27,7 +27,6 @@ pub enum Failure {
     OtherVersion,
     /// The feed has never said where the device goes on from.
     StartOver,
-    TooLarge,
     /// A mail server, or the way to it.
     Mail(Problem),
     NotFound(String),
@@ -79,7 +78,6 @@ impl IntoResponse for Failure {
                 (StatusCode::CONFLICT, "this server runs another version of Lihua; both have to be the same")
             }
             Failure::StartOver => (StatusCode::GONE, "start over: this server cannot say what is new since then"),
-            Failure::TooLarge => (StatusCode::PAYLOAD_TOO_LARGE, "the file is too large"),
             Failure::Mail(problem) => (StatusCode::UNPROCESSABLE_ENTITY, &*problem.text),
             Failure::NotFound(what) => (StatusCode::NOT_FOUND, &**what),
             Failure::Refused(why) => (StatusCode::BAD_REQUEST, &**why),

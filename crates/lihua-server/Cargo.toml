@@ -10,7 +10,6 @@ publish = false
 
 [dependencies]
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "query", "tokio"] }
-futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 getrandom = "0.4.4"
 governor = { version = "0.10.4", default-features = false, features = ["std"] }
 lihua-core = { path = "../lihua-core" }
@@ -18,7 +17,7 @@ lihua-sync = { path = "../lihua-sync" }
 rusqlite = "0.44"
 serde = { version = "1", features = ["derive"] }
 sha2 = "0.10"
-tokio = { version = "1.55.0", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio = { version = "1.55.0", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
 tower-http = { version = "0.7.1", features = ["compression-gzip", "decompression-deflate", "fs", "trace"] }
 tracing = { version = "0.1.45", default-features = false, features = ["std"] }
 

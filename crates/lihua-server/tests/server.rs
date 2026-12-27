@@ -164,9 +164,15 @@ async fn a_device_hears_of_mail_and_answers_it() {
     let write = || Command::Write { over: None, write: write.clone() };
     let (answers, _) = phone.order("cmd_write", write()).await;
     assert_eq!(answers, [Answer::Needs(vec!["fil_drawing".into()])]);
-    let up = phone.send(Method::PUT, "/v1/files/fil_drawing?name=../../drawing.txt", "A house").await;
-    assert_eq!(up.status(), StatusCode::NO_CONTENT);
-    assert_eq!(phone.send(Method::PUT, "/v1/files/..%2Fkey?name=key", "").await.status(), StatusCode::BAD_REQUEST);
+    let put = async |id: &str, name: &str, from: u64, part: &'static str| {
+        let answer = phone.send(Method::PUT, &format!("/v1/files/{id}?name={name}&from={from}&size=7"), part).await;
+        (answer.status(), answer.text().await.unwrap())
+    };
+    let got = |bytes: u64| (StatusCode::OK, format!(r#"{{"bytes":{bytes}}}"#));
+    assert_eq!(put("fil_drawing", "../../drawing.txt", 0, "A ho").await, got(4));
+    assert_eq!(put("fil_drawing", "../../drawing.txt", 0, "A ho").await, got(4), "the answer was lost");
+    assert_eq!(put("fil_drawing", "../../drawing.txt", 4, "use").await, got(7));
+    assert_eq!(put("..%2Fkey", "key", 0, "A house").await.0, StatusCode::BAD_REQUEST);
     let (answers, _) = phone.order("cmd_write", write()).await;
     let Answer::Done(draft) = &answers[0] else { panic!("{answers:?}") };
     let change = [("undoSendSeconds".to_owned(), json!(0))].into_iter().collect();
@@ -179,7 +185,7 @@ async fn a_device_hears_of_mail_and_answers_it() {
     let sent = |it: &Changed| it.kind == "draft" && field(it, "state") == "sent";
     let (_, after) = phone.wait_for(after, sent).await;
     let taken = hua.smtp.taken();
-    assert!(taken.len() == 1 && taken[0].contains("drawing.txt"), "{taken:?}");
+    assert!(taken.len() == 1 && taken[0].contains("drawing.txt") && taken[0].contains("A house"), "{taken:?}");
 
     // What one device does, the others hear.
     let laptop = server.sign_in(&hua, None).await.unwrap();

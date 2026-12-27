@@ -26,7 +26,7 @@ use crate::{
     Beat, Machine, Shared, Work, block_on, is_kept,
     net::{Error, Result},
     protocol::{Answers, Letters, Orders, Wanted},
-    remote::Remote,
+    remote::{Remote, insist},
 };
 
 /// How long a command waits for the server where it could do without.
@@ -108,13 +108,8 @@ impl Follower {
     pub async fn carry(&self, orders: &Orders) -> Result<Answers> {
         let mut given = BTreeSet::new();
         loop {
-            let answers = match self.remote.post("v1/commands", orders).await {
-                // Nobody knows whether they were carried out. Those that were
-                // are only answered again.
-                Err(Error::Lost(..)) => self.remote.post("v1/commands", orders).await,
-                answers => answers,
-            };
-            let Answers { mut answers, at } = answers?;
+            // Those that were carried out before are only answered again.
+            let Answers { mut answers, at } = insist(async || self.remote.post("v1/commands", orders).await).await?;
             match answers.pop() {
                 Some(Answer::Needs(files)) => match self.give(files, &mut given).await? {
                     None => continue,

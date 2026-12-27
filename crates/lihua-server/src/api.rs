@@ -4,28 +4,26 @@ use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 use axum::{
     Json, Router,
-    body::Body,
+    body::Bytes,
     extract::{DefaultBodyLimit, FromRequestParts, Path, Query, Request, State},
     http::{StatusCode, request::Parts},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{delete, get, post},
 };
-use futures_util::StreamExt;
 use lihua_core::{
-    Held, Store, ids,
-    store::{Actor, Answer as Carried, LARGEST_FILE, Page, Rows},
+    Held, Store,
+    store::{Actor, Answer as Carried, Page, Rows},
 };
 use lihua_sync::{
     SignIn, Unsubscribed as Asked,
     protocol::{
-        About, Added, Answers, Code, Enter, Entered, Join, Letters, NewAgent, Orders, Tokens, Unsubscribe,
+        About, Added, Answers, Code, Enter, Entered, Got, Join, Letters, NewAgent, Orders, Tokens, Unsubscribe,
         Unsubscribed, Wanted,
     },
 };
 use serde::Deserialize;
 use tokio::{
-    io::AsyncWriteExt,
     select,
     sync::watch,
     time::{Instant, sleep_until},
@@ -74,7 +72,7 @@ pub fn router(house: Arc<House>, agents: Router) -> Router {
     // What stands in the query is nobody's business: names of files, say.
     let span = |request: &Request| info_span!("request", method = %request.method(), path = request.uri().path());
     words
-        .route("/v1/files/{id}", get(file).put(keep_file))
+        .route("/v1/files/{id}", get(file).put(take_part))
         .nest("/mcp", agents.with_state(()))
         .layer(DefaultBodyLimit::max(MESSAGE))
         // What went wrong is told where it did.
@@ -283,34 +281,25 @@ async fn file(
 }
 
 #[derive(Deserialize)]
-struct Named {
+struct Part {
+    /// What the file is called.
     name: String,
+    /// How much of it the device takes to be here, and how much there is, in
+    /// bytes.
+    from: u64,
+    size: u64,
 }
 
-/// Takes a file that goes out with a draft, before the draft itself comes.
-async fn keep_file(
+/// Takes a part of a file that goes out with a draft, before the draft itself
+/// comes.
+async fn take_part(
     Device { home, .. }: Device,
     Path(id): Path<String>,
-    Query(Named { name }): Query<Named>,
-    content: Body,
-) -> Done {
-    if !id.starts_with("fil_") || !ids::is_id(&id) {
-        return Err(Failure::Refused(format!("{id:?} is not the id of a file")));
-    }
-    let (file, path) = home.store.with(|store| store.blank_file()).await?.into_parts();
-    let (mut file, mut content, mut size) = (tokio::fs::File::from_std(file), content.into_data_stream(), 0);
-    while let Some(part) = content.next().await {
-        let part = part.map_err(|error| Failure::Refused(format!("the file did not get here: {error}")))?;
-        size += part.len() as u64;
-        if size > LARGEST_FILE {
-            return Err(Failure::TooLarge);
-        }
-        file.write_all(&part).await?;
-    }
-    file.sync_all().await?;
-    drop(file);
-    home.store.with(move |store| store.keep_file(&id, &name, path)).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Query(Part { name, from, size }): Query<Part>,
+    content: Bytes,
+) -> Answer<Got> {
+    let bytes = home.store.with(move |store| store.take_part(&id, &name, from, size, &content)).await?;
+    Ok(Json(Got { bytes }))
 }
 
 /// Adds a mailbox, or signs in to one again.

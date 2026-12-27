@@ -82,7 +82,7 @@ This is the model [Replicache describes](https://doc.replicache.dev/concepts/how
 
 **A device has a token** of 200 random bits, of which the server keeps only a hash, and which can be taken away again. The token of a device opens `/v1` and that of an agent `/mcp`, and it says which it is in its first letters, [as GitHub's do](https://github.blog/engineering/behind-githubs-new-authentication-token-formats/), so that one that has leaked can be recognised.
 
-**They speak JSON over HTTP** (`protocol.rs`). The server answers `GET /v1/changes` once there is something to tell, or after 25 seconds. That is [long polling](https://www.rfc-editor.org/info/rfc6202/): it gets through every proxy, and there is no open stream whose end nobody notices. The text of letters and their files are sent when a device asks for them.
+**They speak JSON over HTTP** (`protocol.rs`). The server answers `GET /v1/changes` once there is something to tell, or after 25 seconds. That is [long polling](https://www.rfc-editor.org/info/rfc6202/): it gets through every proxy, and there is no open stream whose end nobody notices. The text of letters and their files are sent when a device asks for them. A file that goes out with a letter goes up in parts of a megabyte. [Traefik](https://doc.traefik.io/traefik/reference/install-configuration/entrypoints/) cuts off what takes longer than a minute and [nginx](https://nginx.org/en/docs/http/ngx_http_core_module.html#client_max_body_size) takes no more at once, and after a break the next part begins where the last one ended.
 
 **What letters say stays on a server for 30 days,** or for as long as `--keep` says. Of older ones it has what lists need: who wrote, when and about what, how the letter begins, and the names of its files. The devices have all the words, and the mail service has everything. So when a device comes that has no copy yet, or somebody opens an old file, the server fetches that and forgets it again within the hour. An agent there finds old letters by sender and subject, and reads them the same way. Others draw the line elsewhere: [Nylas](https://developer.nylas.com/docs/provider-guides/imap/) keeps 90 days, and [EmailEngine](https://learn.emailengine.app/docs/support/security-faq) keeps no copy of the mailbox.
 
@@ -92,7 +92,7 @@ What is forgotten is gone from the disk too. SQLite [leaves deleted words in the
 
 **People say what the server connects to,** so it could be used against others. It connects only to public addresses unless it was started with `--any-address`, and tries passwords for the same mailbox only so often.
 
-It speaks plain HTTP, and something in front of it has to do the encryption: devices send nothing over an open line, except to a server on the same machine. A proxy there has to let 50 MB through at once for files, where nginx stops at 1 MB unless told otherwise. What every server needs comes from axum, tower-http, governor and rmcp. Whoever runs one can read the mail on it, sealed passwords or not, because it has to get into the mailboxes by itself.
+It speaks plain HTTP, and something in front of it has to do the encryption: devices send nothing over an open line, except to a server on the same machine. What every server needs comes from axum, tower-http, governor and rmcp. Whoever runs one can read the mail on it, sealed passwords or not, because it has to get into the mailboxes by itself.
 
 ## Mail as text
 

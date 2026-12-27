@@ -427,8 +427,8 @@ fn a_computer_moves_its_mail_to_a_server() {
     laptop.until("the mail is here", |it| it.says("Friday").is_some());
     let noted = act(&laptop, note("He wants an answer"), "Friday");
     laptop.order::<Outcome>(noted);
-    let plan = laptop.dir().join("plan.txt");
-    fs::write(&plan, "First the walls").unwrap();
+    let (plan, walls) = (laptop.dir().join("plan.txt"), "First the walls\r\n".repeat(150_000));
+    fs::write(&plan, &walls).unwrap();
     let write = Write { files: vec![laptop.store.attach(&plan).unwrap()], ..draft(&laptop, "At four?") };
     let tea: Draft = laptop.order(Command::Write { over: None, write });
 
@@ -445,7 +445,7 @@ fn a_computer_moves_its_mail_to_a_server() {
     work.smtp.is(support::Manner::Takes);
     // The line breaks when half of it is there.
     let cut = |event| {
-        if matches!(event, Event::Moving { account: None, .. }) {
+        if matches!(event, Event::Moving { share, .. } if share > 0.0) {
             wire.cut();
         }
     };
@@ -488,7 +488,7 @@ fn a_computer_moves_its_mail_to_a_server() {
     desk.order::<Sending>(Command::Send { draft: tea.version, at: None, reason: None });
     desk.until("the letter has left", |it| it.store.draft(&tea.id).unwrap().state == DraftState::Sent);
     let taken = world.hua.smtp.taken();
-    assert!(taken.len() == 1 && taken[0].contains("plan.txt"), "{taken:?}");
+    assert!(taken.len() == 1 && taken[0].contains(&walls), "{} letters", taken.len());
 
     // The mail of another computer cannot come on top of that.
     let mut old = Computer::new(TempDir::new().unwrap());

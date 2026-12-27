@@ -88,6 +88,7 @@ async fn hand_over(
         server.errand::<Added>("v1/accounts", &account).await?;
     }
     let mut moving = store.moving()?;
+    tell(Event::Moving { account: None, share: 0.0 });
     for (id, path) in moving.files()? {
         server.give(&id, &path).await?;
     }

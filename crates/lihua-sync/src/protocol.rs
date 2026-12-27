@@ -116,6 +116,13 @@ pub struct Letters {
     pub coming: Vec<String>,
 }
 
+/// How much of a file that goes out with a draft the server has got, in bytes.
+/// Files go up in parts, and the next one begins there.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Got {
+    pub bytes: u64,
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Unsubscribe {
     pub message: String,

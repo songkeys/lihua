@@ -3,7 +3,7 @@
 //! looked at. Everything outside the store names a file by its id.
 
 use std::{
-    fs,
+    fs::{self, File},
     io::{ErrorKind, Write as _},
     path::{Path, PathBuf},
     time::Duration,
@@ -60,6 +60,35 @@ impl Store {
     /// [`Store::keep_file`]. It is gone when nobody keeps it.
     pub fn blank_file(&self) -> Result<NamedTempFile> {
         Ok(NamedTempFile::new_in(self.dir.join("drafts"))?)
+    }
+
+    /// Takes a part of a file that goes out with a draft, from another machine:
+    /// what comes after its first `from` bytes. Says how many of them all are
+    /// here then, and the next part begins there. The last one completes it.
+    pub fn take_part(&self, id: &str, name: &str, from: u64, size: u64, part: &[u8]) -> Result<u64> {
+        if !id.starts_with("fil_") || !ids::is_id(id) {
+            return Err(Error::Refused(format!("{id:?} is not the id of a file")));
+        }
+        if size > LARGEST_FILE {
+            return Err(Error::Refused(format!("{name} is larger than the server takes, which is 50 MB")));
+        }
+        if self.file(id).is_ok() {
+            return Ok(size);
+        }
+        let path = self.dir.join("drafts").join(format!("{id}.part"));
+        let mut file = File::options().create(true).append(true).open(&path)?;
+        let here = file.metadata()?.len();
+        if from != here {
+            return Ok(here);
+        }
+        file.write_all(part)?;
+        let here = here + part.len() as u64;
+        if here >= size {
+            file.sync_all()?;
+            drop(file);
+            self.keep_file(id, name, TempPath::try_from_path(path)?)?;
+        }
+        Ok(here)
     }
 
     /// Keeps what came from another machine as the file with this id: one of a

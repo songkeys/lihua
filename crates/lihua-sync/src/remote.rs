@@ -22,7 +22,7 @@ use serde::{Serialize, de::DeserializeOwned};
 use crate::{
     Machine,
     net::{self, Error, Result},
-    protocol::Refusal,
+    protocol::{Got, Refusal},
 };
 
 /// How long the server may take over an answer. When nothing is new it says so
@@ -30,8 +30,11 @@ use crate::{
 const ANSWER: Duration = Duration::from_secs(45);
 /// The same for a long answer, or when it has to ask a mail server first.
 const ERRAND: Duration = Duration::from_secs(3 * 60);
-/// The same for a file, there or back.
+/// The same for a file.
 const FILE: Duration = Duration::from_secs(30 * 60);
+/// How much of a file goes up at once, in bytes. Traefik gives a request a
+/// minute to get there, and nginx takes no larger one.
+const PART: usize = 1 << 20;
 
 pub struct Remote {
     http: Client,
@@ -105,28 +108,38 @@ impl Remote {
         Ok(())
     }
 
-    /// Hands over a file that goes out with a letter.
+    /// Hands over a file that goes out with a letter. When only some of it got
+    /// there the last time, it goes on from there.
     pub async fn give(&self, id: &str, path: &Path) -> Result<()> {
         let content = fs::read(path).map_err(lihua_core::Error::from)?;
-        let mut url = self.file(id);
-        url.query_pairs_mut().append_pair("name", &path.file_name().unwrap_or_default().to_string_lossy());
-        self.good(self.ask(self.request(Method::PUT, url).timeout(FILE).body(content)).await?).await.map(drop)
+        let (name, size) = (path.file_name().unwrap_or_default().to_string_lossy(), content.len().to_string());
+        let mut from = 0;
+        loop {
+            let rest = content.get(from..).ok_or_else(|| Error::NotLihua(self.at.host.clone()))?;
+            let part = &rest[..rest.len().min(PART)];
+            let mut url = self.file(id);
+            url.query_pairs_mut().extend_pairs([("name", &*name), ("from", &from.to_string()), ("size", &size)]);
+            let give = async || {
+                let request = self.request(Method::PUT, url.clone()).timeout(ERRAND).body(part.to_vec());
+                self.read::<Got>(self.ask(request).await?).await
+            };
+            from = insist(give).await?.bytes as usize;
+            if from == content.len() {
+                return Ok(());
+            }
+        }
     }
 
     /// Hands over a part of a store that moves there. Packed it is a fraction of
     /// that, and most connections are slower on the way up.
     pub async fn give_rows(&self, rows: &Rows) -> Result<()> {
         let packed = compress_to_vec_zlib(&serde_json::to_vec(rows).map_err(lihua_core::Error::from)?, 6);
-        let give = || {
+        let give = async || {
             let request = self.request(Method::POST, self.to("v1/rows")).timeout(ERRAND).body(packed.clone());
             let request = request.header(CONTENT_TYPE, "application/json").header(CONTENT_ENCODING, "deflate");
-            async { self.good(self.ask(request).await?).await.map(drop) }
+            self.good(self.ask(request).await?).await.map(drop)
         };
-        match give().await {
-            // Nobody knows whether it got there. Twice does no harm.
-            Err(Error::Lost(..)) => give().await,
-            given => given,
-        }
+        insist(give).await
     }
 
     fn to(&self, path: &str) -> Url {
@@ -180,6 +193,15 @@ impl Remote {
     async fn read<T: DeserializeOwned>(&self, answer: Response) -> Result<T> {
         let answer = self.good(answer).await?.bytes().await.map_err(|error| net::failed(&self.at, &error))?;
         serde_json::from_slice(&answer).map_err(|_| Error::NotLihua(self.at.host.clone()))
+    }
+}
+
+/// Asks again when the connection broke and nobody knows whether the server
+/// heard. Only for what does no harm twice.
+pub async fn insist<T>(ask: impl AsyncFn() -> Result<T>) -> Result<T> {
+    match ask().await {
+        Err(Error::Lost(..)) => ask().await,
+        answer => answer,
     }
 }
 
