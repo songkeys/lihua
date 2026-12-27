@@ -25,6 +25,8 @@ export async function start(answer?: Answer, platform?: "linux") {
   const app = await greet(answer, undefined, platform);
   await app.press("Try with Sample Emails");
   await app.waitFor(row("Come to Beijing"), patience);
+  // The letter that greets lies over the list until it has left.
+  await app.waitUntil(() => !app.shows("label:Try with Sample Emails"), patience);
   return app;
 }
 
