@@ -257,16 +257,22 @@ fn an_answer_counts_as_long_as_it_is_on_its_way() {
     mail.store.order::<()>(&Actor::User, Command::Discard { draft: draft.version }).unwrap();
     assert_eq!(said(&mail), (vec![None], None));
 
+    // Of two on their way it is the one that they chose last.
+    let first = mail.answer(&Actor::User, &thread, Answer::Accepted);
+    mail.store.take_draft(&mail.account, lihua_core::now() + HOUR).unwrap().unwrap();
+    mail.answer(&Actor::User, &thread, Answer::Declined);
+    std::thread::sleep(std::time::Duration::from_millis(2));
+    mail.store.draft_sent(&first.id).unwrap();
+
     // What they say to the series is not what they say to one of its dates.
-    mail.answer(&Actor::User, &thread, Answer::Accepted);
     let one = "DTSTART:20270309T150000Z\nRECURRENCE-ID:20270309T140000Z";
     mail.arrive(Role::Inbox, &letter("2", "mei@pens.example", ME, NOW + HOUR, &event("REQUEST", one)));
-    assert_eq!(said(&mail), (vec![yes, None], None));
-    let draft = mail.answer(&Actor::User, &thread, Answer::Declined);
-    assert_eq!(said(&mail), (vec![yes, no], no));
+    assert_eq!(said(&mail), (vec![no, None], None));
+    let draft = mail.answer(&Actor::User, &thread, Answer::Accepted);
+    assert_eq!(said(&mail), (vec![no, yes], yes));
     let error = Problem { kind: ProblemKind::Refused, host: None, said: None, text: "no".into() };
     mail.store.draft_failed(&draft.id, &error).unwrap();
-    assert_eq!(said(&mail), (vec![yes, None], None));
+    assert_eq!(said(&mail), (vec![no, None], None));
 }
 
 #[test]
