@@ -376,6 +376,7 @@ impl Connection {
                 }
                 state.make(&name);
             }
+            "SELECT" if quoted[0].starts_with("Shared/") => end = "NO Permission denied".into(),
             "SELECT" => {
                 let mut state = state.lock().unwrap();
                 self.open = Some(quoted[0].to_owned());

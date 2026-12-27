@@ -329,6 +329,17 @@ fn a_folder_of_qq_mails_is_a_place() {
 }
 
 #[test]
+fn a_folder_that_does_not_open_holds_up_nothing() {
+    let (mut desk, yahoo) = desk("closed", Service::Yahoo);
+    yahoo.make("Shared/Office");
+    put(&yahoo, &["Friday"]);
+    desk.start_and_sync();
+    desk.act(Change::Done, "Friday");
+    desk.until_told();
+    assert_eq!((yahoo.subjects("Archive"), desk.account().error), (vec!["Friday".into()], None));
+}
+
+#[test]
 fn qq_mail_may_hide_the_archive() {
     let (mut desk, qq) = desk("hidden", Service::QqMail);
     qq.hides_some(true);

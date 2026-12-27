@@ -568,9 +568,18 @@ impl<'a> Session<'a> {
     /// Asks what has changed in a mailbox since the last look, and queues what
     /// is new.
     async fn look(&mut self, i: usize) -> Result<()> {
-        let opened = self.open(i).await?;
+        let opened = self.open(i).await;
         let folder = &mut self.folders[i];
         folder.due = Instant::now() + ROUND;
+        let opened = match opened {
+            // The user may see that others have a folder, and not what is in it.
+            Err(error @ Error::Refused(..)) if folder.mailbox.role == Role::Other => {
+                warn!(account = self.account.id, "a folder does not open: {error}");
+                folder.last = Some(Opened::default());
+                return Ok(());
+            }
+            opened => opened?,
+        };
         folder.queue.append(&mut folder.missed);
         if folder.is_as(&opened) {
             folder.last = Some(opened);
