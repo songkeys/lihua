@@ -147,6 +147,7 @@ There they can also be changed: a press on a key waits for the new one. A comman
 - Buttons are pills, paper has corners of 8, rows and cards 10 to 14.
 - Nothing moves because something is chosen or read. What is chosen gets a colour or a ring but no heavier letters, and what shows one of several words has room for the widest.
 - Whatever fades out cannot be pressed, reached with Tab or read out any more.
+- What is switched on is seen at a glance: the pin of a letter that is pinned is filled and has its colour, that of any other is an outline. In words, what takes something back has an icon of its own.
 
 ## Words
 

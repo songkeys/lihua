@@ -1,6 +1,7 @@
 // The app's icons: Lucide, drawn a little lighter.
 import alarmClock from "../assets/icons/alarm-clock.svg";
 import ban from "../assets/icons/ban.svg";
+import bell from "../assets/icons/bell.svg";
 import bellOff from "../assets/icons/bell-off.svg";
 import bold from "../assets/icons/bold.svg";
 import bot from "../assets/icons/bot.svg";
@@ -45,6 +46,8 @@ import newspaper from "../assets/icons/newspaper.svg";
 import octagonAlert from "../assets/icons/octagon-alert.svg";
 import paperclip from "../assets/icons/paperclip.svg";
 import pin from "../assets/icons/pin.svg";
+import pinOff from "../assets/icons/pin-off.svg";
+import pinned from "../assets/icons/pinned.svg";
 import plus from "../assets/icons/plus.svg";
 import refreshCw from "../assets/icons/refresh-cw.svg";
 import repeat from "../assets/icons/repeat.svg";
@@ -69,6 +72,7 @@ import x from "../assets/icons/x.svg";
 export const icons = {
   "alarm-clock": alarmClock,
   ban,
+  bell,
   "bell-off": bellOff,
   bold,
   bot,
@@ -113,6 +117,8 @@ export const icons = {
   "octagon-alert": octagonAlert,
   paperclip,
   pin,
+  "pin-off": pinOff,
+  pinned,
   plus,
   "refresh-cw": refreshCw,
   repeat,

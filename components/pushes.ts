@@ -63,7 +63,10 @@ function chosen(push: Push, thread: Thread): Act | undefined {
       if (!keeps(thread)) return;
       const pinned = them.every((one) => one.pinned);
       const leaves = home() || (page() === "pinned" && pinned);
-      return act(t(pinned ? "act.unpin" : "act.pin"), () => togglePin(them), { leaves });
+      return act(t(pinned ? "act.unpin" : "act.pin"), () => togglePin(them), {
+        icon: pinned ? "pin-off" : "pin",
+        leaves,
+      });
     }
     case "folder":
       if (!foldersFor(them).length) return;

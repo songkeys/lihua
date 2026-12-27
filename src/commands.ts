@@ -120,13 +120,15 @@ export function commands(them = mail.inHand()): Command[] {
       rarely("replyAll", t("act.replyAll"), "reply-all", () => answer(true), keyOf("replyAll"));
       often("forward", t("act.forward"), "forward", () => void forward(), keyOf("forward"));
     }
-    const read = them.some((thread) => thread.unread) ? "act.read" : "act.unread";
-    (others.length ? often : rarely)("unread", t(read), "mail", () => mail.toggleRead(them), keyOf("read"));
+    const unread = them.some((thread) => thread.unread);
+    const [read, how] = [t(unread ? "act.read" : "act.unread"), unread ? "mail-open" : "mail"] as const;
+    (others.length ? often : rarely)("unread", read, how, () => mail.toggleRead(them), keyOf("read"));
     if (!stranger) {
       const [pinned, muted] = [them.every((thread) => thread.pinned), them.every((thread) => thread.muted)];
+      const pin = pinned ? "pin-off" : "pin";
       if (them.some(mail.keeps))
-        rarely("pin", t(pinned ? "act.unpin" : "act.pin"), "pin", () => mail.togglePin(them), keyOf("pin"));
-      rarely("mute", t(muted ? "act.unmute" : "act.mute"), "bell-off", () => mail.toggleMute(them));
+        rarely("pin", t(pinned ? "act.unpin" : "act.pin"), pin, () => mail.togglePin(them), keyOf("pin"));
+      rarely("mute", t(muted ? "act.unmute" : "act.mute"), muted ? "bell" : "bell-off", () => mail.toggleMute(them));
       for (const folder of mail.foldersFor(them)) {
         const there = them.every(({ folders }) => folders.includes(folder));
         const label = t(there ? "command.unfile" : "command.file", { folder });

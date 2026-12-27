@@ -135,7 +135,7 @@ function Quick(props: { thread: Thread }) {
         <If when={keeps(thread())}>
           <IconButton
             small
-            icon="pin"
+            icon={thread().pinned ? "pinned" : "pin"}
             iconClass={thread().pinned ? "tint-pin" : undefined}
             label={t(thread().pinned ? "act.unpin" : "act.pin")}
             shortcut={keyOf("pin")}
@@ -276,7 +276,7 @@ export function ThreadRow(props: { thread: Thread; at: string }) {
               <Icon name="paperclip" class="size-3" />
             </If>
             <If when={thread().pinned && !(page() === "pinned" && query() === null)}>
-              <Icon name="pin" class="size-3 tint-pin" />
+              <Icon name="pinned" class="size-3 tint-pin" />
             </If>
             <If when={thread().muted}>
               <Icon name="bell-off" class="size-3" />
