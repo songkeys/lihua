@@ -92,6 +92,13 @@ cargo install --path crates/lihua-cli
 lihua server run    # at 127.0.0.1:8420; the first time it prints an invitation
 ```
 
+Or it runs in a container, and `docker logs lihua` shows the invitation:
+
+```sh
+docker build -t lihua .
+docker run -d --name lihua --restart unless-stopped -p 127.0.0.1:8420:8420 -v lihua:/data lihua
+```
+
 It speaks plain HTTP, so put something in front of it that speaks HTTPS, such as Caddy or `tailscale serve`. Then add your first mailbox in the app: "Keep It on a Server…" on the sheet for it leads to "Your own server", where you type its address. Settings › Devices links the next device.
 
 The server keeps what letters say, and their files, for 30 days; `--keep` changes that. Of older ones it knows who wrote, when, about what and how they begin. Your devices have all the words, and get the files when you open them.

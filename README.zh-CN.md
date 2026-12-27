@@ -92,6 +92,13 @@ cargo install --path crates/lihua-cli
 lihua server run    # 监听 127.0.0.1:8420，第一次运行会打印一个邀请码
 ```
 
+也可以放在容器里跑，邀请码用 `docker logs lihua` 看：
+
+```sh
+docker build -t lihua .
+docker run -d --name lihua --restart unless-stopped -p 127.0.0.1:8420:8420 -v lihua:/data lihua
+```
+
 它只提供 HTTP，前面要放一个处理 HTTPS 的反向代理，比如 Caddy 或 `tailscale serve`。然后在 App 里添加第一个邮箱：在那张信纸上点“存到服务器上…”，选“自己的服务器”，填它的地址。之后在“设置 › 设备”里连接别的设备。
 
 信的正文和附件在服务器上只留 30 天，可以用 `--keep` 改。更早的信，它只记得是谁、什么时候、关于什么，还有开头几句。正文在你自己的设备上都有，附件要打开时才下载。
