@@ -21,8 +21,8 @@ done
 for picture in .nsh/readme/*.png; do
   # The window is not in front of anybody while it is pictured, so its buttons are grey.
   magick "$picture" -strokewidth 1 -stroke '#0000001f' \
-    -fill '#ff5f57' -draw 'circle 34,52 34,38.5' \
-    -fill '#febc2e' -draw 'circle 80,52 80,38.5' \
-    -fill '#28c840' -draw 'circle 126,52 126,38.5' "$picture"
+    -fill '#ff5f57' -draw 'circle 26,52 26,38.5' \
+    -fill '#febc2e' -draw 'circle 72,52 72,38.5' \
+    -fill '#28c840' -draw 'circle 118,52 118,38.5' "$picture"
   cwebp -quiet -q 86 "$picture" -o "docs/images/$(basename "$picture" .png).webp"
 done

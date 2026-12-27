@@ -1,6 +1,6 @@
 # Design
 
-Lihua is a desk at a window, with a letter on it and a cat asleep under it. One reads the letter, answers it on the sheet under it, and is done with it, and there lies the next one. Everybody knows how that goes, so there is nothing to explain first: no folders, no setup, no words of its own.
+Lihua is a desk at a window, with a letter on it and a cat asleep under it. One reads the letter, answers it on the sheet under it, and is done with it, and there lies the next one. Everybody knows how that goes, so there is nothing to explain first: no setup, no words of its own.
 
 ## What decides the rest
 
@@ -8,13 +8,13 @@ Lihua is a desk at a window, with a letter on it and a cat asleep under it. One 
 
 **One thing at a time.** One letter is open, and the light falls on it. Everything else is a line on the desk, there but quiet. What is not needed for that letter, or to find another one, is not on the screen.
 
-**One press.** Every place letters can be in has its name on the rail at the left, so nothing hides under a button called More. The first letter of a page is open already, the answer begins right under it, and dealing with it opens the next. The pointer is seldom sent across the window for what comes next.
+**One press.** Every place letters can be in is on the rail at the left, so nothing hides under a button called More. The first letter of a page is open already, the answer begins right under it, and dealing with it opens the next. The pointer is seldom sent across the window for what comes next.
 
-**A letter is somewhere, not something.** Inbox, Later or Done. There are no folders to file into and no labels to keep tidy, so there is one question per letter: am I finished with it? The list gets shorter until it is gone.
+**A letter is somewhere, not something.** Inbox, Later or Done, so there is one question per letter: am I finished with it? The list gets shorter until it is gone. No letter asks to be filed. Whoever has folders at their mail service finds them behind one button on the rail, and putting a letter into one is another way to be done with it.
 
-**People first.** A letter from a person carries a stamp and stands at the top; only a sign-in code that just came lies above, ready to copy. What machines sent stands below, updates and newsletters each for themselves: a few of them, the rest folded away, and one press is done with a whole part. Only letters from people show on the Dock. People and newsletters that write for the first time wait until the user lets them in.
+**People first.** A letter from a person carries a stamp and stands at the top; only a sign-in code that just came lies above, ready to copy. Below stand invitations to meetings, updates and newsletters, each for themselves: a few of them, the rest folded away, and one press is done with a whole part. Only letters from people and invitations show on the Dock. People and newsletters that write for the first time wait until the user lets them in.
 
-**What to do is written there.** The two or three things done with every letter are words, and always in the same place. What is seldom needed is an icon with its name in a tip, or stands in a menu. Keys, two fingers and the palette are faster and never the only way.
+**What to do is written there.** The two or three things done with every letter are words, and always in the same place. What is seldom needed is an icon with its name in a tip, or stands in a menu. The rail has icons alone too: its places are few and never move, so nobody reads their names for long. Keys, two fingers and the palette are faster and never the only way.
 
 **Undo, don't ask.** Everything that can be taken back happens at once and offers the way back for a few seconds. A sheet that is closed keeps what was written on it, and leaves nothing behind if that was nothing. A dialog is only for what cannot be undone, such as removing an account.
 
@@ -32,14 +32,20 @@ Where things lie is worked out in one place, [`src/desk.ts`](../src/desk.ts), fr
 
 | | |
 | --- | --- |
-| At the left, 80 wide | the rail: blue paper to write on, every place a letter can be in, the assistants, the settings, and the cat, behind which are the mailboxes. It is always the same |
-| Beside it, 284 to 392 | the list, on the desk itself: a stamp and two lines for each letter, with the field to search at its head. What is found takes the place of the list, and the open letter stays |
+| At the left, 72 wide | the rail: every place a letter can be in, the assistants, the settings, and the cat, behind which are the mailboxes. It is always the same, and counts what is new in the inbox and what lies in Drafts |
+| Beside it, 284 to 392 | the list, on the desk itself: a stamp and two lines for each letter. At its head stand the name of the page, a glass to search with and blue paper to write on. The glass opens into a field over the name. What is found takes the place of the list, and the open letter stays |
 | Then | the open letter. It is as high as what it says, and at most 860 wide |
 | Under it | the edge of the blue sheet it is answered on, along a line of holes. It opens there, and a long letter keeps two fifths of the room to be read by |
 | At its side | the next one or two letters look out from under it, and can be taken out |
 | Over it | what can be done with it, and nothing else |
 
 Newsletters, codes and what comes from an address that takes no answers have no blue sheet under them; Reply is in the menu over them. Somebody new has a question there in its place, whether they may write at all.
+
+An invitation has the slip there that comes with one, to be torn off and sent back: Accept, Maybe or Decline. The letter over it says what one has to know first, on the leaf of a calendar and in a few lines: when, how often, where, how to join, who else comes. What was changed stands struck through beside what it is now. All letters about one meeting are one conversation, so there is one slip for all of them. If an assistant looked at it first, the slip says what it would answer, and why.
+
+Whoever a letter names can be pressed. Their card has the address, says how much mail came from them and went to them, and has what can be done about them: write to them, find their mail, let them in or block them, choose the picture on their stamp. The arrow beside the sender unfolds everybody the letter went to.
+
+A picture in a letter is looked at in the same window, in the dark, with the others of the letter to its left and right. A press on it shows it closer, and one beside it puts it back. Small ones, such as the marks in a signature, belong to the words and stay there. Copy, Save and Open stand under it, and in the menu that a right click on it has, in the letter too.
 
 A new letter is written on a sheet as high as the room beside the list, and at most 860 wide too. What is no letter lies on the same desk. The sheet for a mailbox is blue, since it is the user who writes on it. The settings, in a window of their own, are one white sheet with the sections as words beside it. What the assistants did is a note they left, day by day, in the first person and with the reason.
 
@@ -51,16 +57,17 @@ The buttons of the window lie on the desk as well: at the left on a Mac, over th
 
 The desk is a shader, [`components/light.ts`](../components/light.ts). It is drawn when something changes and costs nothing otherwise. A soft pool of light goes on to whatever is taken up next. When a page is empty the light of the whole window falls on the desk, with the shadows of its bars; that is all the reward there is. The colour and the slant of the light are those of the hour, and at night the moon shines. Whoever puts a letter off sees the window in the light of the time they point at: from tonight to tomorrow the moon goes down, and the sun comes up on the other side. Words are read in that light too, so its colours are only as strong as a contrast of 4.5 to 1 allows.
 
-The tokens are in [`theme.json`](../theme.json), each with a light and a dark value. They are cool and quiet. Colour means something:
+The tokens are in [`theme.json`](../theme.json), each with a light and a dark value. They are cool and quiet. What is blue there is the colour of the desk, and the user can have another one: lilac, rose, amber, moss or slate. [`src/colors.ts`](../src/colors.ts) turns every blue to that hue, the light on the desk and the shadow of the cat too, and leaves it as light as it was. So whatever can be read in one of them can be read in all, and nobody has to draw six. What has a meaning keeps its colour:
 
 | Colour | Token | Means |
 | --- | --- | --- |
 | Ink, blue-black | `foreground` | what is written |
 | Blue | `primary` | the one main action of a surface, what is new, what is switched on, links |
 | Blue paper, and the ink on it | `blue`, `blue-ink` | what the user writes, or what is written for them |
-| Green | `done` | dealt with |
-| Amber | `pin` | pinned |
-| Red | `destructive` | something failed, or will be gone |
+| Green | `done` | dealt with, or somebody comes |
+| Amber | `pin` | pinned, or somebody may come |
+| Red | `destructive` | something failed or will be gone, or somebody does not come |
+| Black | `night`, `night-ink` | around a picture that is looked at, by day too |
 
 Accounts have six colours of their own, shown only as a small dot. The colours of the stamps are theirs alone and are used for nothing else.
 
@@ -70,7 +77,7 @@ Paper lies on the desk with the shade that paper has: a dark line where it touch
 
 The interface is set in the system font. The serif, `font-letter`, is for letters and for the lines of blue paper that one writes on: on a Mac New York for Latin, Songti for Chinese. What machines sent is set in the system font too, since nobody wrote it by hand.
 
-Sizes: 12 for what stands in the margin, 13 for small buttons, 14 for notes and controls, 15 for names, lines on the desk and what machines wrote, 17 for reading and writing letters, 20 for a subject that is being written or was picked, 25 for subjects and headings, 34 for what the desk says. On the rail, words are 11 and take part in larger text only a little, or there would be no room for all of it.
+Sizes: 12 for what stands in the margin, 13 for small buttons, 14 for notes and controls, 15 for names, lines on the desk and what machines wrote, 17 for reading and writing letters, 20 for a subject that is being written or was picked, 25 for subjects and headings, 34 for what the desk says. The numbers on the rail are 11 and take part in larger text only a little, or there would be no room for them.
 
 What people write is set anew, in the same type and at the same width, whoever sent it. What the sender printed small and grey stays small and quiet, and so is a signature. A table of figures stays a table, and one that only held a layout together turns into paragraphs. The letters under an answer are folded away.
 
@@ -80,13 +87,15 @@ Mail that was designed, such as a newsletter, a ticket or a receipt, is shown as
 
 People get stamps, machines a plain round mark, as printed post does. A stamp says whose it is by the initial below its picture. There are thirty-five pictures and twelve sets of inks, both picked by the sender's address, so a person always has the same stamp. A photo of them takes the place of the picture and the initial. It is printed in inks of the same set, so that good photos and bad ones go together.
 
-A company has its logo in its round mark, in the colours it is known by. Whoever writes to the user from a company has the logo on their stamp, over the initial that is their own: the shape says who writes, a person or a machine, and the logo from where. It is printed on the paper of the stamp, and one with a ground of its own fills the place of the picture to its edges. The user's own colleagues keep their pictures, since all of them would have the same logo. Photos and logos fade in over what was there before them, and nothing moves. Where there is none the picture or the initial stays.
+A company has its logo in its round mark, in the colours it is known by. Whoever writes to the user from a company has the logo on their stamp, over the initial that is their own: the shape says who writes, a person or a machine, and the logo from where. It is printed on the paper of the stamp, and one with a ground of its own fills the place of the picture to its edges. Photos and logos fade in over what was there before them, and nothing moves. Where there is none the picture or the initial stays.
 
 The stamp with the cat is the user's own. It shows pale on a new letter, and comes down on every one as it is sent.
 
 A letter that is dealt with gets a postmark. It is the scenic date stamp of a Chinese post office, with the cat and the day, and 已处理, or DONE in English, in place of the town.
 
 The tabby is the other meaning of the name: Lihua is 李华, who signs the first letter, and 狸花, the tabby cat. It sleeps under the letters, so mostly one sees a tail. It breathes once the desk is clear, and now and then the tail twitches. It is one still picture, bent by a shader where something in it moves, and it rests while the window is not in front.
+
+The icon is that cat from above, curled up on the desk in the light of the window, and curled up into an @: its head is the a, and the back and the tail go round it. The cat on the rail is the same one without the desk. [`art/icon.py`](../art/icon.py) draws them.
 
 ## Motion
 
@@ -111,7 +120,9 @@ Two rules hold for all of it. Paper is opaque: it is covered, pulled out or thro
 | Putting it anywhere else | 320 ms | what gets no mark goes at once: to its place on the rail or, for a draft that is thrown away, over the lower edge of the window | it is gone after a moment |
 | What it leaves behind | as it lands | its place on the rail swells for a moment. Only then a message at the foot of the list says what became of it, with the way back | the message is there |
 | Taking back | 420 ms | it comes the way it went and is laid down where it was, and so do several that went together. An answer comes out from under its letter again | it is there |
-| Pushing a row aside | the fingers' own | what will be done comes out beside it, pale until letting go would do it, then in its full colour with a tick in the touchpad. Further on it is another thing, but a flick only does the first, and what throws a letter away always takes the long way. Whoever takes it back has changed their mind, so the other side does nothing until they have let go. What goes somewhere else goes on that way, and anything else comes back | the same |
+| Pushing a row aside | the fingers' own | what will be done comes out beside it, pale until letting go would do it, then in its full colour with a tick in the touchpad. Further on it is another thing, but a flick only does the first, and what throws a letter away always takes the long way. Taken back, it does nothing. Fingers that go on to the other side without letting go find what is there, but it counts only after a moment, since whoever takes a row back often goes too far. What goes somewhere else goes on that way, and anything else comes back | the same |
+| A picture | spring, back in 260 ms | it comes out of its letter from where it lies there, and goes back to it. The window goes dark and light again with it, and what lies beside the picture is a push away | it is there |
+| Searching | spring | the glass opens into a field over the name of the page | the field is there |
 | The list, and what opens within a sheet | 220 ms | everything glides to its new place, and what comes or goes fades. Another letter of the conversation unfolds on a spring | it is there |
 | The light | spring | goes on to what is taken up. That of a time which is pointed at falls in at the window in 600 ms, by way of all that lies between | it is there |
 | A page is empty | 1.4 s | the light comes in slowly, as when a cloud has passed | it is there |

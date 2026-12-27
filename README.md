@@ -18,18 +18,20 @@ The name: for decades every Chinese student has written letters for a boy called
 
 - **People first.** Letters from people are on top. Updates and newsletters stand below them, a few of each, and one press clears all of a kind. Sign-in codes are there to copy.
 - **One after the other.** One letter is always open, with the sheet for your answer right under it. When you are done with it, the next one lies there.
-- **You see who it is from.** Companies come with their logo, and people with a stamp of their own. It shows their picture where there is one, or the one you give them.
+- **You see who it is from.** Companies come with their logo, and people with a stamp of their own. It shows their picture where there is one, or the one you give them. Press on anybody a letter names for their address, all mail with them, or to block them.
 - **New senders wait.** People and newsletters that write to you for the first time stand by themselves until you let them in, or don't. Receipts, tickets and codes come straight through.
+- **Invitations** say when, where and who else comes. Accept, Maybe or Decline is one press, and the organizer's calendar hears of it. All letters about one meeting are one conversation.
 - **Later** brings a letter back on the day you choose, or sooner if someone writes.
-- **Letters that read well.** What people write is set in the same type at a comfortable width, and newsletters, tickets and receipts look the way their sender made them. Any letter can be seen the other way too. No scripts run. Pictures from the internet show by themselves unless you switch that off. In spam, in deleted mail and in what still waits to be let in, they show only when you ask.
+- **Pins and folders** are those of your mail service. What has a star in Gmail is pinned here, and the other way round.
+- **Letters that read well.** What people write is set in the same type at a comfortable width, and newsletters, tickets and receipts look the way their sender made them. Any letter can be seen the other way too. No scripts run. Pictures from the internet show by themselves unless you switch that off. In spam, in deleted mail and in what still waits to be let in, they show only when you ask. A press on a picture opens it in the same window.
 - **Writing** with formatting and attachments, now or on Friday at three, and a few seconds to take a sent letter back. An answer leaves from the address its letter came to.
 - **Search** through everything: `from:lin has:file newer_than:30d`. The mail you already have comes in the background, the newest first.
 - **Keys** for what you do often, single letters too once you switch them on, and ⌘K for the rest. On a touchpad, two fingers push a letter in the list aside: to the right and it's done, to the left and it's pinned. Push it further to mark it read or unread, or to delete it. Take it back before you let go, and nothing happens.
-- English and Chinese, light and dark.
+- English and Chinese, light and dark, and a desk in six colours.
 
 ## Status
 
-It is young, and runs on macOS. It signs in with IMAP and SMTP, which covers Gmail, iCloud, Fastmail, Yahoo, QQ Mail, 163 and most others, with a password you make for it on the service's website. Sync and sending are tested against real server software and against stand-ins for Gmail and QQ Mail. Of the services themselves only Gmail has been tried so far, and only for reading, so keep your other client around.
+It is young, and runs on macOS. It signs in with IMAP and SMTP, which covers Gmail, iCloud, Fastmail, Yahoo, QQ Mail, 163 and most others, with a password you make for it on the service's website. Sync and sending are tested against real server software and against stand-ins for Gmail and QQ Mail. Of the services themselves only Gmail has been tried so far, and only for reading, and no real calendar has had an answer from it yet. So keep your other client around.
 
 What is missing:
 
@@ -37,7 +39,7 @@ What is missing:
 - Windows and Linux. All tests pass on both, the app's own included, and on Linux its windows look the way they should. Nobody has used it on either yet, or seen it on Windows
 - a download; for now you build it yourself
 - phones
-- folders of your own. Lihua shows the inbox, the archive, what you have sent, spam and deleted mail
+- making, renaming and deleting folders. Lihua has those that you make at your mail service
 - older spam and deleted mail. The newest 500 of each come along, and whatever is caught or deleted from then on. For those before, go to your mail service's website
 - drafts from your other mail apps. They don't show in Lihua, and Lihua's don't show there
 - the official server, for those who don't want to run their own. The app lists it as coming soon
@@ -110,7 +112,7 @@ nsh run                                                  # the app, reloading as
 cargo fmt && npx prettier@3.10.3 --write "**/*.{ts,tsx}" # lays the code out the way CI wants it
 cargo test --workspace                                   # the store, mail formats, sync and the command
 scripts/test.sh                                          # the app together with its engine
-nsh test tests/macos/*.test.ts --target macos --headless # what only a Mac can try
+scripts/test.sh macos                                    # what only a Mac can try
 ```
 
 The tests against a real mail server do nothing until you name one; `crates/lihua-sync/tests/servers.rs` says how.
