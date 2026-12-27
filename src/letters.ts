@@ -399,7 +399,7 @@ export function close(letter: Letter) {
     load();
     if (away && letter.place() === "desk" && draft()) fly({ id: kept, draft: draft(), letter, to: "drafts" });
   });
-  const goOn = { label: t("draft.goOn"), run: () => draft() && openDraft(draft()!) };
+  const goOn = { label: t("draft.goOn"), run: () => draft() && edit(draft()!) };
   if (away) onceThere(() => (leaves && draft() ? toast(scheduled(draft()!)) : toast(t("said.kept"), goOn)));
   return true;
 }
@@ -716,13 +716,16 @@ export async function leave() {
 /** Sends what was to leave later. */
 export const sendNow = (draft: Draft) => attempt(() => post(engine.unsend(draft), { was: draft.sendAt }));
 
+/** The letter that is written on, if a draft is. */
+const writtenOn = (draft: Draft) => begun().find(({ kept }) => kept()?.id === draft.id);
+
 /** Goes back to a letter that is being written, wherever that is. */
 const goBack = (letter: Letter) =>
   letter.place() === "window" ? Window.get(letter.id)?.focus() : letter.editor.focus();
 
 /** Goes on with a draft where it lies already, and else beside its conversation or on the desk. */
 function write(draft: Draft, planned?: number | null) {
-  const open = begun().find((letter) => letter.kept()?.id === draft.id);
+  const open = writtenOn(draft);
   const at = open?.place() ?? lies(draft);
   if (at === "window") return goBack(open!);
   if (at === "beside") {
@@ -732,11 +735,11 @@ function write(draft: Draft, planned?: number | null) {
   } else if (!open) lay(again(draft, null, planned));
 }
 
-/** Opens a draft where it is written. What waits for the user's word or was sent off lies there to be read. */
-export const openDraft = (draft: Draft) => (draft.state === "editing" ? write(draft) : show(draft));
+/** Opens a draft to be looked at, and one that the user writes on where they do. */
+export const openDraft = (draft: Draft) => (writtenOn(draft) ? write(draft) : show(draft));
 
 /** Lays a letter that is written there to be read: beside the one it answers, or by itself. */
-export function show(draft: Draft) {
+function show(draft: Draft) {
   if (lies(draft) === "beside") select(draft.threadId, { out: true });
   else select(draft.id);
 }
@@ -894,13 +897,20 @@ export const answerable = ({ thread, main }: Open) => {
 export const unsent = (threadId: string) =>
   drafts().find((draft) => draft.threadId === threadId && draft.kind === "reply" && draft.state === "editing");
 
+/** Goes on with what the user began, where that lies there by itself. */
+function goOn() {
+  const draft = drafts().find(({ id }) => id === selected());
+  if (draft?.state === "editing") edit(draft);
+}
+
 /**
  * Writes back to the open letter, or to another `message` of the conversation. An answer that was begun goes on, and one
  * that an agent wrote is looked at first.
  */
 export function answer(all: boolean, message?: Message) {
   const open = conversation();
-  if (!open || strange(open.thread)) return;
+  if (!open) return goOn();
+  if (strange(open.thread)) return;
   const { thread, messages, main } = open;
   const its = ({ kind, messageId }: Pick<Write, "kind" | "messageId">) =>
     kind === "reply" && (!message || messageId === message.id);
@@ -940,7 +950,7 @@ export const writeOwn = () =>
 /** Throws away a letter that did not leave yet, also while it is being written. One that an agent wrote goes back to it. */
 export function throwOut(draft: Draft) {
   if (draft.state === "waiting") return decline(draft);
-  const letter = begun().find((one) => one.kept()?.id === draft.id);
+  const letter = writtenOn(draft);
   letter ? discard(letter) : discardDraft(draft);
 }
 

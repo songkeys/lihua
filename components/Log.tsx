@@ -1,7 +1,7 @@
 import { batch, computed, fontScale, localeSettings, Scroll, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { desk, RAIL, TOP } from "../src/desk";
-import { openDraft, show } from "../src/letters";
+import { openDraft } from "../src/letters";
 import { activity, agents, drafts, go, reveal, revert, tellMore, tidying, toldAll } from "../src/mail";
 import { type Activity, engine, type Verb } from "../src/native";
 import { aloud, assistant, clock, day, senders, spaced } from "../src/text";
@@ -258,8 +258,7 @@ function ItemView(props: { ref: (row: ViewRef) => void; item: Activity }) {
       const written = draft();
       if (thread()) reveal(thread()!.id);
       else if (written) go("drafts");
-      // What waits for a word lies there to be read, and what is only begun is gone on with.
-      if (written) (written.state === "waiting" ? show : openDraft)(written);
+      if (written) openDraft(written);
     });
   const undo = () => {
     revert([item().id]);

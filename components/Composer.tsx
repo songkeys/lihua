@@ -226,7 +226,8 @@ export function Composer(props: {
     glide();
     wanted.set(true);
   };
-  const blank = letter.to().length === 0;
+  /** Where nothing is said yet either, whom it goes to comes first. */
+  const blank = !letter.to().length && !letter.body();
   /** Whoever asks for them wants to change them. */
   const asked = !untracked(people);
   /** Whom an answer goes to is all there is to say of it. */

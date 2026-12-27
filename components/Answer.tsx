@@ -531,10 +531,13 @@ function Version(props: Reads) {
     if (!waits()) return null;
     return reason ? t("draft.says", { agent: by, reason }) : props.beside && t("draft.by", { agent: by });
   };
+  /** What the user only began goes on where they press on it. */
+  const goOn = () => (draft().state === "editing" ? () => edit(draft()) : undefined);
   return (
     <Page
       reads
       onHeight={props.onHeight}
+      onRest={goOn()}
       stamped={!props.beside}
       paid={props.leaves?.paid || (sentOff(draft()) && !stuck(draft()))}
       gone={props.leaves !== undefined}
@@ -588,9 +591,19 @@ function Version(props: Reads) {
       <If when={stuck(draft())}>
         <Why draft={draft()} />
       </If>
-      <View class={`mt-3.5 ${draft().state === "declined" ? "opacity-75" : ""}`}>
+      <View
+        class={`mt-3.5 ${goOn() ? "cursor-text" : ""} ${draft().state === "declined" ? "opacity-75" : ""}`}
+        focusable={false}
+        accessible={false}
+        onPress={goOn()}
+      >
         {/* As it goes out, to the letter. */}
-        <TextView html={engine.written(draft().body)} extensions={asides} classes={lettering.mine} selectable />
+        <TextView
+          html={engine.written(draft().body)}
+          extensions={asides}
+          classes={lettering.mine}
+          selectable={!goOn()}
+        />
       </View>
       <Signature of={draft().accountId} under={draft().body} />
     </Page>
@@ -723,7 +736,13 @@ function Own(props: { draft: Draft }) {
   return (
     <View class="min-h-9 flex-row-reverse flex-wrap items-center gap-1.5">
       <If when={is("editing")}>
-        <Button kind="primary" icon="square-pen" label={t("draft.goOn")} onPress={() => edit(draft())} />
+        <Button
+          kind="primary"
+          icon="square-pen"
+          label={t("draft.goOn")}
+          shortcut={keyOf("reply")}
+          onPress={() => edit(draft())}
+        />
       </If>
       <If when={stuck(draft())}>
         <Button kind="primary" icon="send" label={t("draft.again")} onPress={() => post(draft())} />

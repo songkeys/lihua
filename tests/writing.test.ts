@@ -208,6 +208,7 @@ test("a letter that lies open follows its draft, which may be changed or sent in
   writeElsewhere("Boats", "Shall we row?");
   await app.press("role:tab[/^Drafts/]");
   await app.press("label:/Boats/ >> nth=0");
+  await app.press("label:Continue");
   await says("Shall we row?");
   expect(app.accessibility("label:/Boats/ >> nth=0")?.selected).toBe(true);
   change("Shall we sail?");
@@ -230,6 +231,7 @@ test("a draft that is only looked at stays as it is, also an answer that says no
   const { version } = engine.write(null, engine.reply(engine.thread(id).messages[0].id, false));
   await app.press("role:tab[/^Drafts/]");
   await app.press("label:/Table manners/ >> nth=0");
+  await app.press("label:Continue");
   await app.waitFor("label:Write…");
   await app.press("label:Close");
   expect(draftTo(subject).version).toBe(version);
@@ -241,11 +243,35 @@ test("a letter that is signed already is not signed again", async () => {
   writeElsewhere("Boats", "Shall we row?");
   writeElsewhere("Kites", "Shall we fly?\n\n--\n\nYour friend");
   await app.press("role:tab[/^Drafts/]");
-  /** What an assistant wrote lies under the sheet on the desk, and is signed. */
   const signed = (times: number) =>
     app.waitUntil(() => app.texts().filter((text) => text === "Yours by pigeon").length === times);
   await app.press("label:/Boats/ >> nth=0");
-  await signed(2);
-  await app.press("label:/Kites/ >> nth=0");
   await signed(1);
+  await app.press("label:/Kites/ >> nth=0");
+  await signed(0);
+});
+
+test("a draft lies there to be read, and takes the keys only once somebody writes on it", async () => {
+  const app = await start();
+  writeElsewhere("Boats", "Shall we ro");
+  writeElsewhere("Kites", "");
+  const isLit = (subject: string) => app.accessibility(`label:/${subject}/ >> nth=0`)?.selected === true;
+  await app.press("role:tab[/^Drafts/]");
+  for (const subject of ["Kites", "Boats"]) {
+    await app.press(`label:/${subject}/ >> nth=0`);
+    expect([isLit(subject), app.shows("label:Write…")]).toEqual([true, false]);
+  }
+  // The keys go on through the list.
+  await app.keyboard.press("up");
+  expect(isLit("Boats")).toBe(false);
+  await app.press("label:/Boats/ >> nth=0");
+  await app.press("text:Shall we ro");
+  await app.waitFor("label:Write…");
+  await app.keyboard.press("w");
+  expect(app.value("label:Write…")).toBe("Shall we row");
+  await app.keyboard.press("escape");
+  // And Return goes on with it too.
+  await app.keyboard.press("enter");
+  await app.waitFor("label:Write…");
+  expect(app.value("label:Write…")).toBe("Shall we row");
 });
