@@ -54,7 +54,7 @@ pub fn run(session: &mut Session, command: Command) -> Result {
 
         Command::Done(threads) => change(session, Change::Done, threads),
         Command::Inbox(threads) => change(session, Change::Inbox, threads),
-        Command::Move { threads, folder } => file(session, folder, threads),
+        Command::Move { threads, folder, new } => file(session, folder, new, threads),
         Command::Later { threads, until } => {
             let until = time(session, until.as_deref())?;
             change(session, Change::Later { until }, threads)
@@ -327,11 +327,13 @@ fn free(folder: &Path, name: &str) -> Result<PathBuf> {
     Ok(paths.into_iter().find(|path| !path.exists()).expect("numbers do not run out"))
 }
 
-pub fn file(session: &mut Session, Folder { to, from }: Folder, threads: Threads) -> Result {
-    let folder = |name: String| folder(session, &name);
+pub fn file(session: &mut Session, Folder { to, from }: Folder, new: bool, threads: Threads) -> Result {
     let change = match to {
-        Some(name) => Change::File { folder: folder(name)?, new: false },
-        None => Change::Unfile { folder: folder(from.unwrap_or_default())? },
+        Some(name) => match folder(session, &name) {
+            Err(_) if new => Change::File { folder: name, new },
+            there => Change::File { folder: there?, new },
+        },
+        None => Change::Unfile { folder: folder(session, &from.unwrap_or_default())? },
     };
     self::change(session, change, threads)
 }

@@ -32,6 +32,7 @@ An id like `thr_x.4` says you have seen 4 messages. Pass ids on as you got them:
 lihua done thr_x.4 thr_y.1 --reason "shipping notices, both delivered"
 lihua later thr_x.4 --until "mon 9:00"     # or as soon as someone answers; without --until only then
 lihua move thr_x.4 --to Receipts           # into a folder of the user's and out of the inbox; --from takes it out again
+lihua move thr_x.4 --to Taxes --new        # makes the folder, if the user wants one
 lihua note thr_x.4 "Wants the signed contract by Friday, 14 March"
 lihua unsubscribe thr_x.4                  # leaves the mailing list; cannot be undone
 lihua trash thr_x.4                        # the mail service clears the trash, often after 30 days

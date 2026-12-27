@@ -131,6 +131,9 @@ struct FileThreads {
     to: String,
     /// For "folder" and "unfile", which one, as `status` names it
     folder: Option<String>,
+    /// For "folder", make it if there is none of that name
+    #[serde(default)]
+    new: bool,
     /// For "later", when they come back: "tomorrow", "fri 15:00", "3d", "2026-03-04 09:00".
     /// They come back sooner if someone answers, and only then if this is left out
     until: Option<String>,
@@ -302,9 +305,10 @@ impl Lihua {
             let threads = Threads { ids: p.ids, reason: p.reason };
             let change = match &*p.to {
                 "folder" => {
-                    return run::file(session, Folder { to: Some(p.folder.unwrap_or_default()), from: None }, threads);
+                    let folder = Folder { to: Some(p.folder.unwrap_or_default()), from: None };
+                    return run::file(session, folder, p.new, threads);
                 }
-                "unfile" => return run::file(session, Folder { to: None, from: p.folder }, threads),
+                "unfile" => return run::file(session, Folder { to: None, from: p.folder }, false, threads),
                 "done" => Change::Done,
                 "inbox" => Change::Inbox,
                 "later" => Change::Later { until: run::time(session, p.until.as_deref())? },

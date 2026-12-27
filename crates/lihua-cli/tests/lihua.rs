@@ -69,6 +69,8 @@ fn a_folder_is_known_by_its_name() {
     assert!(String::from_utf8(output.stderr).unwrap().contains("Pen pals, Receipts, Travel"));
     home.text(&["move", id, "--from", "Receipts"]);
     assert_eq!(home.json(&["show", id])[0]["thread"]["folders"], json!([]));
+    home.text(&["move", id, "--to", "Taxes", "--new"]);
+    assert_eq!(home.json(&["show", id])[0]["thread"]["folders"], json!(["Taxes"]));
 }
 
 #[test]

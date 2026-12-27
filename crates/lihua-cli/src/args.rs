@@ -75,6 +75,9 @@ pub enum Command {
         threads: Threads,
         #[command(flatten)]
         folder: Folder,
+        /// Make the folder if there is none of that name
+        #[arg(long, requires = "to")]
+        new: bool,
     },
     /// Put conversations off until a time, or until someone answers if that is sooner
     Later {
