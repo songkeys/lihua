@@ -19,6 +19,13 @@ test("whoever writes back to a letter is shown what an agent wrote to it, and ca
   expect(app.value("label:Write…")).toBe("I snore too.");
   const both = engine.drafts().filter((draft) => draft.subject === "Re: Come to Beijing");
   expect(both.map((draft) => draft.state).sort()).toEqual(["editing", "waiting"]);
+  // Among the drafts it is the one that was pressed that lies there and is thrown away.
+  await app.keyboard.press("escape");
+  await app.press("role:tab[/^Drafts/]");
+  await app.press("text:/I snore too/");
+  expect([app.shows("label:Write…"), app.shows("text:/^Dear Tom/")]).toEqual([false, false]);
+  await app.keyboard.press("backspace");
+  expect([app.shows("text:/I snore too/"), app.count("text:/^Re: Come to Beijing/")]).toEqual([false, 1]);
 });
 
 /** Opens a letter and takes out the answer an agent wrote to it. It has to lie there for a moment before it can go. */

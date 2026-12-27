@@ -543,8 +543,12 @@ export function attend() {
   see(SEEN);
 }
 
+/** Whether a draft unfolds where one turns to it. What the user only began goes on once they ask for that. */
+export const takenOut = (draft: Draft) => draft.state !== "editing";
+
 /** Opens what a row stands for. */
-const open = (row: Stop, how: How = {}) => select(opens(row), { out: row.type === "draft", ...how });
+const open = (row: Stop, how: How = {}) =>
+  select(opens(row), { out: row.type === "draft" && takenOut(row.draft), ...how });
 
 /** There is always a letter open, as long as there is one. The first comes up by itself, and stays unread at that. */
 function openFirst() {

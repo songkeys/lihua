@@ -68,6 +68,7 @@ import {
   type Stop,
   strange,
   stuck,
+  takenOut,
   thrown,
   waiting,
 } from "./mail";
@@ -740,7 +741,7 @@ export const openDraft = (draft: Draft) => (writtenOn(draft) ? write(draft) : sh
 
 /** Lays a letter that is written there to be read: beside the one it answers, or by itself. */
 function show(draft: Draft) {
-  if (lies(draft) === "beside") select(draft.threadId, { out: true });
+  if (lies(draft) === "beside") select(draft.threadId, { out: takenOut(draft) });
   else select(draft.id);
 }
 
