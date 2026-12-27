@@ -1,6 +1,6 @@
 // What asks the user to a meeting.
 import { expect, test } from "nsh/test";
-import { advised, said } from "../src/letters";
+import { advised } from "../src/letters";
 import { drafts } from "../src/mail";
 import { before, deed } from "../src/meetings";
 import { engine, type Meeting } from "../src/native";
@@ -43,7 +43,7 @@ test("what an agent would answer is on the slip, and goes only if the user says 
   expect(answers().map(({ agent, answer, state }) => [agent, answer, state])).toEqual([[null, "declined", "queued"]]);
 });
 
-test("what is said to one date of a series is not said to another", async () => {
+test("what an agent advises for one date of a series is not said of another", async () => {
   await start();
   const [advice] = answers();
   const { thread, messages } = engine.thread(advice.threadId!);
@@ -51,8 +51,6 @@ test("what is said to one date of a series is not said to another", async () => 
   const again = { ...asked, main: { ...messages[0], id: "msg_another" } };
   drafts.set([advice]);
   expect([asked, again].map((open) => advised(open)?.answer)).toEqual(["accepted", undefined]);
-  drafts.set([{ ...advice, state: "queued" }]);
-  expect([asked, again].map(said)).toEqual(["accepted", null]);
 });
 
 test("a letter that moves one date of a series is compared with that date", async () => {

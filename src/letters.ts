@@ -759,19 +759,13 @@ export function foremost(threadId: string) {
 /** Whether a letter that goes out tells somebody if the user comes to their meeting. That is seen where they were asked. */
 const says = (draft: Draft) => draft.answer !== null && sentOff(draft) && !stuck(draft);
 
-/** What is on its way to say whether the user comes to the meeting of a conversation, or of one letter in it. */
-export const telling = (threadId: string, messageId?: string) =>
-  written(threadId).find((draft) => says(draft) && (!messageId || draft.messageId === messageId));
-
-/**
- * What the user says to the meeting that a letter asks them to: with what is on its way to that, or as it stands. A
- * conversation may ask them to more than one date of a series.
- */
-export const said = ({ thread, main }: Open) => telling(thread.id, main.id)?.answer ?? main.meeting?.answer ?? null;
+/** What is on its way to say whether the user comes to the meeting that a letter asks them to. */
+const telling = ({ thread, main }: Open) =>
+  written(thread.id).find((draft) => says(draft) && draft.messageId === main.id);
 
 /** Whether whoever asks has heard what the user says to that. */
-export function heard({ thread, main }: Open) {
-  const draft = telling(thread.id, main.id);
+export function heard(open: Open) {
+  const draft = telling(open);
   return !draft ? "answered" : held(draft) ? "held" : "answering";
 }
 
@@ -788,16 +782,18 @@ export const asked = (open = conversation()) =>
 
 /** Has whoever asks the user to a meeting told whether they come, in the place of what has not left yet. */
 function tell(open: Open, answer: Answer | null) {
-  const { id, meeting } = open.main;
-  const before = telling(open.thread.id, id);
+  const { id } = open.main;
+  const before = telling(open);
   if (before?.state === "queued") engine.discard(before);
-  if (!answer || answer === meeting!.answer) return;
+  // By now it is what they have heard, or are about to.
+  const meeting = engine.thread(open.thread.id).messages.find((message) => message.id === id)?.meeting;
+  if (!answer || !meeting || answer === meeting.answer) return;
   const advice = advised(open);
   if (advice?.answer === answer) return void engine.send(advice, Date.now());
   if (advice) engine.decline(advice, "");
   const write = engine.answer(id, answer);
   const name = accountOf(write.accountId)?.name || write.from;
-  const subject = t(`meeting.subject.${answer}`, { title: meeting!.title });
+  const subject = t(`meeting.subject.${answer}`, { title: meeting.title });
   const body = spaced(t(`meeting.letter.${answer}`, { name }));
   engine.send(engine.write(null, { ...write, subject, body }), Date.now());
 }
@@ -808,7 +804,7 @@ function tell(open: Open, answer: Answer | null) {
  */
 export function respond(answer: Answer) {
   const open = asked();
-  const before = open && said(open);
+  const before = open?.main.meeting!.answer ?? null;
   if (!open || before === answer) return;
   attend();
   if (!attempt(() => tell(open, answer))) return;

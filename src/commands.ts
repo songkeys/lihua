@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import type { IconName } from "../ui/icons";
 import { askFolder, askName, askNew, drop } from "./folders";
 import { askLater } from "./later";
-import { answer, asked, compose, forward, respond, said, takeOut, written } from "./letters";
+import { answer, asked, compose, forward, respond, takeOut, written } from "./letters";
 import * as mail from "./mail";
 import type { Answer } from "./native";
 import { laidOut, turn, unsubscribe } from "./reader";
@@ -107,7 +107,8 @@ export function commands(them = mail.inHand()): Command[] {
     const invited = single && asked();
     if (invited) {
       const say = (answer: Answer, icon: IconName, key?: string) =>
-        said(invited) !== answer && often(answer, t(`meeting.${answer}`), icon, () => respond(answer), key);
+        invited.main.meeting!.answer !== answer &&
+        often(answer, t(`meeting.${answer}`), icon, () => respond(answer), key);
       say("accepted", "check", keyOf("welcome"));
       say("tentative", "calendar-clock");
       say("declined", "x", keyOf("block"));

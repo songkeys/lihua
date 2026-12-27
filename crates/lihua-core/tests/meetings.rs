@@ -2,7 +2,8 @@
 //! off or answer. The calendar files are as Google and Outlook write them.
 
 use lihua_core::{
-    Answer, Draft, DraftState, Every, Held, Kind, Level, Method, Person, Place, Repeats, Role, Store, Thread,
+    Answer, Draft, DraftState, Every, Held, Kind, Level, Method, Person, Place, Problem, ProblemKind, Repeats, Role,
+    Store, Thread,
     mime::{self, Incoming},
     store::{Actor, Command, Filter, Letter, ListEntry, Outcome, Part, Sending, View, Write},
 };
@@ -239,6 +240,33 @@ fn an_answer_goes_to_the_organizers_calendar() {
         let moved = letter(id, "mei@pens.example", ME, at, &event("REQUEST", "DTSTART:20270302T150000Z"));
         assert_eq!(mail.arrive(Role::Inbox, &moved).meeting.unwrap().answer, None);
     }
+}
+
+#[test]
+fn an_answer_counts_as_long_as_it_is_on_its_way() {
+    let mut mail = mail();
+    mail.know("mei@pens.example");
+    let thread = mail.arrive(Role::Inbox, &letter("1", "mei@pens.example", ME, NOW, &event("REQUEST", WEEKLY))).id;
+    let said = |mail: &Mail| {
+        let letters = mail.store.messages(&thread).unwrap().into_iter().map(|it| it.meeting.unwrap().answer);
+        (letters.collect::<Vec<_>>(), mail.store.thread(&thread).unwrap().meeting.unwrap().answer)
+    };
+    let (yes, no) = (Some(Answer::Accepted), Some(Answer::Declined));
+    let draft = mail.answer(&Actor::User, &thread, Answer::Accepted);
+    assert_eq!(said(&mail), (vec![yes], yes));
+    mail.store.order::<()>(&Actor::User, Command::Discard { draft: draft.version }).unwrap();
+    assert_eq!(said(&mail), (vec![None], None));
+
+    // What they say to the series is not what they say to one of its dates.
+    mail.answer(&Actor::User, &thread, Answer::Accepted);
+    let one = "DTSTART:20270309T150000Z\nRECURRENCE-ID:20270309T140000Z";
+    mail.arrive(Role::Inbox, &letter("2", "mei@pens.example", ME, NOW + HOUR, &event("REQUEST", one)));
+    assert_eq!(said(&mail), (vec![yes, None], None));
+    let draft = mail.answer(&Actor::User, &thread, Answer::Declined);
+    assert_eq!(said(&mail), (vec![yes, no], no));
+    let error = Problem { kind: ProblemKind::Refused, host: None, said: None, text: "no".into() };
+    mail.store.draft_failed(&draft.id, &error).unwrap();
+    assert_eq!(said(&mail), (vec![yes, None], None));
 }
 
 #[test]

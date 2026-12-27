@@ -2,7 +2,7 @@
 // Each is as high as what it says, as long as there is as much room.
 import { type AnimatedValue, computed, effect, fontScale, type MouseEvent, signal, untracked, type ViewRef } from "nsh";
 import { desk, TOP } from "../src/desk";
-import { advised, answerable, asked, beside, foremost, onDesk, said, sheetOf, written } from "../src/letters";
+import { advised, answerable, asked, beside, foremost, onDesk, sheetOf, written } from "../src/letters";
 import {
   after,
   conversation,
@@ -207,7 +207,7 @@ const KEEPS = 0.42;
 
 /** Whether what an assistant advises about an invitation stands over the buttons, as there is no room for it beside them. */
 export const overButtons = (open: Open) =>
-  desk().letter.width < 600 * fontScale() && asked(open) !== null && !said(open) && advised(open) !== undefined;
+  desk().letter.width < 600 * fontScale() && asked(open)?.main.meeting!.answer === null && advised(open) !== undefined;
 
 /**
  * How high the edge of the blue sheet is that looks out from under a letter: a line, two about what an agent wrote there

@@ -22,7 +22,6 @@ import {
   post,
   respond,
   rewrite,
-  said,
   sending,
   sendNow,
   sentOff,
@@ -297,7 +296,7 @@ const Before = (props: { icon: IconName; bad?: boolean }) => (
  * they may tick something else at any time.
  */
 function Coming(props: { open: Open }) {
-  const now = () => said(props.open);
+  const now = () => props.open.main.meeting!.answer;
   const advice = () => (now() ? undefined : advised(props.open));
   const says = () => {
     const by = advice();

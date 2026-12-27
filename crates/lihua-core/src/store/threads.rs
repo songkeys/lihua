@@ -382,18 +382,28 @@ impl Line {
 }
 
 /// Works out what the user has said to the meetings in a conversation: by the
-/// last answer they sent, or else by the list that the organizer keeps.
-fn note_answers(db: &Connection, lines: &mut [Line]) -> Result<()> {
+/// answer that is on its way, the last one they sent, or else the list that the
+/// organizer keeps.
+fn note_answers(db: &Connection, id: &str, lines: &mut [Line]) -> Result<()> {
     if lines.iter().all(|line| line.meeting.is_none()) {
         return Ok(());
     }
     let own: Vec<String> = all(db, "SELECT address FROM own", [], |r| r.get(0))?;
-    let mut said: HashMap<(String, Option<i64>, i64), Option<Answer>> = HashMap::new();
+    let which = |meeting: &Meeting| (meeting.uid.clone(), meeting.one, meeting.start);
+    let mut said: HashMap<_, Option<Answer>> = HashMap::new();
+    let leaving = "SELECT message_id, answer FROM drafts WHERE thread_id = ? AND answer IS NOT NULL
+        AND (state IN ('queued', 'sending') OR state = 'sent' AND rfc_id IS NULL) ORDER BY updated_at";
+    for (asked, answer) in all(db, leaving, [id], |r| Ok((r.get::<_, Option<String>>(0)?, r.get(1)?)))? {
+        let line = lines.iter().find(|line| Some(&line.id) == asked.as_ref());
+        if let Some(meeting) = line.and_then(|line| line.meeting.as_ref()) {
+            said.insert(which(meeting), answer);
+        }
+    }
     // From the newest on: an answer is one to what came before it, and to the
     // time that it names.
     for line in lines.iter_mut().rev() {
         let Some(meeting) = &mut line.meeting else { continue };
-        let which = (meeting.uid.clone(), meeting.one, meeting.start);
+        let which = which(meeting);
         if meeting.method == Method::Reply {
             if line.outgoing {
                 said.entry(which).or_insert(meeting.answer);
@@ -436,7 +446,7 @@ pub(super) fn refresh(db: &Connection, id: &str) -> Result<()> {
             })
         },
     )?;
-    note_answers(db, &mut lines)?;
+    note_answers(db, id, &mut lines)?;
     let sent_at = lines.iter().rfind(|l| l.outgoing).map(|l| l.date);
     // What the user says to a meeting shows where they were asked. It is no
     // letter more, and leaves the conversation where it was.

@@ -18,7 +18,7 @@ import {
 import { t } from "nsh/i18n";
 import { desk, doorstep, TOP } from "../src/desk";
 import { OWN } from "../src/faces";
-import { beside, onDesk, openDraft, said } from "../src/letters";
+import { beside, onDesk, openDraft } from "../src/letters";
 import { catchUp, caught, mailbox, next, type Open, outgoing, page, query, type Row, select } from "../src/mail";
 import { deed, isAnswer } from "../src/meetings";
 import type { Message, Thread } from "../src/native";
@@ -315,7 +315,7 @@ function Words(props: { open: Open; turned?: boolean; ahead?: boolean }) {
           </Each>
           <View class="mt-4">
             <If when={main().meeting && !main().outgoing} else={<MessageBody message={main()} />}>
-              <Invitation message={main()} among={props.open.messages} said={said(props.open)} />
+              <Invitation message={main()} among={props.open.messages} />
             </If>
           </View>
           <If when={others().length}>

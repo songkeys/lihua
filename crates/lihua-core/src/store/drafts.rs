@@ -227,7 +227,14 @@ fn step(db: &Connection, by: &By, draft: &Draft, from: &[DraftState], to: DraftS
         "UPDATE drafts SET version = ?2, updated_at = ?3, state = ?4 WHERE id = ?1",
         params![draft.id, by.id, by.at, to],
     )?;
-    Ok(())
+    note_answer(db, draft)
+}
+
+/// What a draft says to a meeting shows where the user was asked as long as it
+/// is on its way.
+fn note_answer(db: &Connection, draft: &Draft) -> Result<()> {
+    let thread = draft.thread_id.as_ref().filter(|_| draft.answer.is_some());
+    thread.map_or(Ok(()), |thread| threads::refresh(db, thread))
 }
 
 /// An agent works on its own drafts and leaves the user's alone.
@@ -366,11 +373,13 @@ impl Store {
     }
 
     fn set_draft_error(&mut self, id: &str, state: DraftState, error: &Problem) -> Result<()> {
-        self.db.execute(
-            "UPDATE drafts SET state = ?2, error = ?3, updated_at = ?4 WHERE id = ?1",
-            params![id, state, to_json(error)?, crate::now()],
-        )?;
-        Ok(())
+        self.write(|tx| {
+            tx.execute(
+                "UPDATE drafts SET state = ?2, error = ?3, updated_at = ?4 WHERE id = ?1",
+                params![id, state, to_json(error)?, crate::now()],
+            )?;
+            note_answer(tx, &find(tx, id)?)
+        })
     }
 
     /// Drafts a crash left half sent. Call it when no other process sends.
@@ -381,8 +390,10 @@ impl Store {
             said: None,
             text: "Lihua stopped while this was being sent".into(),
         };
-        self.db.execute("UPDATE drafts SET state = 'unsure', error = ? WHERE state = 'sending'", [to_json(&error)?])?;
-        Ok(())
+        self.write(|tx| {
+            let sql = "UPDATE drafts SET state = 'unsure', error = ? WHERE state = 'sending' RETURNING *";
+            all(tx, sql, [to_json(&error)?], read)?.iter().try_for_each(|draft| note_answer(tx, draft))
+        })
     }
 
     /// The draft as the bytes that go to the server.
@@ -563,7 +574,7 @@ pub(super) fn discard(db: &Connection, by: &By, version: &str) -> Result<()> {
         never_left(db, &draft)?;
     }
     db.execute("DELETE FROM drafts WHERE id = ?", [&draft.id])?;
-    Ok(())
+    note_answer(db, &draft)
 }
 
 /// Whether that can be an address. Its domain may be a single word, as on a
