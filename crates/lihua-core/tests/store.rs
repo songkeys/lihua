@@ -1164,6 +1164,21 @@ fn a_draft_comes_back_from_another_program_as_it_was() {
         assert!(mail.store.stale_copies(&mail.account).unwrap().is_empty());
     }
     assert_eq!(mail.store.drafts().unwrap().len(), 4);
+
+    // What is put into a quote stays, be it one sign. It is quoted once all the same.
+    let picture = "<img src=3D\"cid:map\" alt=3D\"map.png\">";
+    for (put, stays) in [("!", "Tea at **five**?!"), (picture, "Tea at **five**?\\[image: map.png\\]")] {
+        let answer = mail.store.reply(&message, false).unwrap();
+        let was = mail.write(&Actor::User, None, Write { body: "Yes".into(), ..answer });
+        let (copy, raw) = elsewhere.put(&mut mail, &was);
+        elsewhere.write(&mut mail, &copy, &raw.replace("</strong>?", &format!("</strong>?{put}")));
+        let is = mail.store.draft(&was.id).unwrap();
+        assert!(is.body.starts_with("Yes\n\n") && is.body.ends_with(stays), "{}", is.body);
+        assert_eq!((is.message_id, is.thread_id), (None, was.thread_id));
+        let sent = mime::read(&mail.store.compose(&was.id).unwrap().raw, mail.clock, Held::Whole).unwrap();
+        assert_eq!(sent.references, ["1"]);
+        assert_eq!([&*sent.text, &*sent.history].concat().matches("Tea at").count(), 1);
+    }
 }
 
 #[test]

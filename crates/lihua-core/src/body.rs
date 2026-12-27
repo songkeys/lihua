@@ -387,7 +387,8 @@ impl Document {
 
     /// Takes off this letter, which it ends with, and the line that says whose
     /// that is. False if it ends with anything else.
-    pub fn unquote(&mut self, letter: Document) -> bool {
+    pub fn unquote(&mut self, mut letter: Document) -> bool {
+        let shown = pictures(&mut letter.blocks).count() + pictures(&mut letter.history).count();
         let whole =
             |letter: &Document| spelled(&[&*letter.blocks, &*letter.history].map(|it| words_of(it, true)).concat());
         // An answer may quote what its pictures are called.
@@ -397,7 +398,8 @@ impl Document {
                 at -= 1;
                 end.insert_str(0, &spelled(&words_of(&self.blocks[at..=at], true)));
             }
-            if !quoted.is_empty() && end == quoted {
+            // One more picture is an answer between its lines.
+            if !quoted.is_empty() && end == quoted && pictures(&mut self.blocks[at..]).count() <= shown {
                 let at = self.introduced(at);
                 self.blocks.truncate(at);
                 return true;
@@ -408,8 +410,7 @@ impl Document {
 
     /// The pictures that it shows, by where they are.
     pub fn pictures(&mut self) -> Vec<&str> {
-        let inlines = self.blocks.iter_mut().flat_map(Block::lines).flatten();
-        inlines.filter_map(|it| if let Inline::Image { source, .. } = it { Some(&**source) } else { None }).collect()
+        pictures(&mut self.blocks).collect()
     }
 
     /// As Markdown, for somebody to go on writing. Its pictures are named.
@@ -1614,9 +1615,17 @@ pub(crate) fn on_one_line(text: &str) -> String {
     line
 }
 
-/// Its letters and digits. These are the same whatever program passes it on.
+/// The pictures in these, by where they are.
+fn pictures(blocks: &mut [Block]) -> impl Iterator<Item = &str> {
+    let inlines = blocks.iter_mut().flat_map(Block::lines).flatten();
+    inlines.filter_map(|it| if let Inline::Image { source, .. } = it { Some(&**source) } else { None })
+}
+
+/// What it says, whatever program passes it on: without spaces, and without the
+/// signs that programs draw lines, lists and quotes with.
 fn spelled(text: &str) -> String {
-    text.chars().filter(|c| c.is_alphanumeric()).collect()
+    let is_drawn = |c: char| c.is_whitespace() || is_filler(c) || "-_*>".contains(c);
+    text.chars().filter(|c| !is_drawn(*c)).collect()
 }
 
 /// Leaves in a line the marks that Markdown has, and where it can have them: the
