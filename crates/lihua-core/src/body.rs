@@ -377,10 +377,11 @@ impl Document {
         trimmed(&[self.text(), self.history_text()].join("\n\n")).to_owned()
     }
 
-    /// Takes the user's signature off its end, if that is what stands there.
+    /// Takes the user's signature off its end, if only that stands there.
     pub fn unsign(&mut self, signature: &str) {
-        let mark = self.blocks.iter().rposition(|block| *block == Block::Signature);
-        if let Some(at) = mark.filter(|at| spelled(&words_of(&self.blocks[*at..], true)) == spelled(signature)) {
+        let Some(at) = self.blocks.iter().rposition(|block| *block == Block::Signature) else { return };
+        let end = &mut self.blocks[at..];
+        if spelled(&words_of(end, true)) == spelled(signature) && pictures(end).next().is_none() {
             self.blocks.truncate(at);
         }
     }
@@ -408,9 +409,9 @@ impl Document {
         false
     }
 
-    /// The pictures that it shows, by where they are.
-    pub fn pictures(&mut self) -> Vec<&str> {
-        pictures(&mut self.blocks).collect()
+    /// The pictures that it shows, by their Content-IDs.
+    pub fn pictures(&mut self) -> Vec<String> {
+        pictures(&mut self.blocks).map(str::to_owned).collect()
     }
 
     /// As Markdown, for somebody to go on writing. Its pictures are named.
@@ -1615,10 +1616,10 @@ pub(crate) fn on_one_line(text: &str) -> String {
     line
 }
 
-/// The pictures in these, by where they are.
+/// The pictures in these, by their Content-IDs.
 fn pictures(blocks: &mut [Block]) -> impl Iterator<Item = &str> {
     let inlines = blocks.iter_mut().flat_map(Block::lines).flatten();
-    inlines.filter_map(|it| if let Inline::Image { source, .. } = it { Some(&**source) } else { None })
+    inlines.filter_map(|it| if let Inline::Image { source, .. } = it { source.strip_prefix("cid:") } else { None })
 }
 
 /// What it says, whatever program passes it on: without spaces, and without the

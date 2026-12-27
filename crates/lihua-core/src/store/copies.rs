@@ -158,6 +158,7 @@ impl Store {
 
         let page = mail.html.as_deref().map(Document::from_html).filter(|page| !page.is_empty());
         let mut page = page.unwrap_or_else(|| Document::from_text(&[&*mail.text, &*mail.history].join("\n\n")));
+        let shown = page.pictures();
         // The app shows both of them under what is written, and a letter gets them
         // as it goes out. Some programs sign under the quote.
         page.unsign(&account.signature);
@@ -172,13 +173,11 @@ impl Store {
             _ if !passes_on && (quotes || !mail.references.is_empty()) => DraftKind::Reply,
             _ => DraftKind::New,
         };
-        let shown = page.pictures();
-        // A picture that is no longer shown was in the quote or in the signature.
-        let stays = |file: &&File| {
-            let is_shown = |id: &String| shown.iter().any(|source| source.strip_prefix("cid:") == Some(id));
-            !file.inline || file.content_id.as_ref().is_none_or(is_shown)
-        };
-        let files = mail.files.iter().filter(stays).map(|file| self.take_file(file)).collect::<Result<_>>()?;
+        // The pictures in the quote are none of its files.
+        let left = page.pictures();
+        let is_quoted = |id: &String| shown.contains(id) && !left.contains(id);
+        let files = mail.files.iter().filter(|file| !file.content_id.as_ref().is_some_and(is_quoted));
+        let files = files.map(|file| self.take_file(file)).collect::<Result<_>>()?;
         let from = account.addresses().find(|address| **address == mail.from.address).unwrap_or(&account.email);
         let write = Write {
             account_id: account_id.to_owned(),

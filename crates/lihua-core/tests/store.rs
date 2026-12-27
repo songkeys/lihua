@@ -1179,6 +1179,21 @@ fn a_draft_comes_back_from_another_program_as_it_was() {
         assert_eq!(sent.references, ["1"]);
         assert_eq!([&*sent.text, &*sent.history].concat().matches("Tea at").count(), 1);
     }
+
+    // So do a picture under the signature and a file that Gmail names like one.
+    let answer = mail.store.reply(&message, false).unwrap();
+    let was = mail.write(&Actor::User, None, Write { body: "Yes".into(), ..answer });
+    let (copy, raw) = elsewhere.put(&mut mail, &was);
+    let mixed = "MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=y\r\n\r\n--y\r\n";
+    let raw = raw.replace("Co</p>", &format!("Co{picture}</p>")).replace("MIME-Version: 1.0\r\n", mixed)
+        + "\r\n--y\r\nContent-Type: image/png; name=map.png\r\nContent-ID: <map>\r\n\r\npng\r\n\
+           --y\r\nContent-Type: text/calendar; name=tea.ics\r\nContent-ID: <f_1>\r\n\r\nBEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\n\
+           BEGIN:VEVENT\r\nUID:1\r\nDTSTART:20270302T090000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n--y--\r\n";
+    elsewhere.write(&mut mail, &copy, &raw);
+    let is = mail.store.draft(&was.id).unwrap();
+    assert!(is.body.starts_with("Yes\n\n") && is.body.ends_with("map.png\\]"), "{}", is.body);
+    assert_eq!(is.message_id, was.message_id);
+    assert_eq!(is.files.iter().map(|file| &*file.name).collect::<Vec<_>>(), ["map.png", "tea.ics"]);
 }
 
 #[test]
