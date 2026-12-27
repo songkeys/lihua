@@ -118,6 +118,30 @@ fn gmail_keeps_no_old_version_of_a_draft() {
 }
 
 #[test]
+fn a_draft_stays_until_what_has_become_of_it_is_here() {
+    let (mut desk, gmail) = desk("next", Service::Gmail);
+    gmail.put(&["INBOX"], &letter("1@pens.example", MEI, "Friday", "Hello"));
+    desk.start_and_sync();
+    let id = desk.write(None, "Walls", "Which colour?").id;
+    desk.until("it is there", |_| gmail.subjects(DRAFTS) == ["Walls"]);
+    let copy = desk.store.copies(&desk.account.id).unwrap().remove(0);
+    let is = |desk: &Desk, subject: &str| {
+        let drafts = desk.store.drafts().unwrap();
+        drafts.iter().map(|draft| (&*draft.id, &*draft.subject)).collect::<Vec<_>>() == [(&*id, subject)]
+    };
+
+    // Another program has changed it, and Gmail cannot hand that over for now.
+    desk.other.run(&format!("SELECT \"{DRAFTS}\""));
+    desk.other.run(&format!("UID MOVE 1:* \"{TRASH}\""));
+    gmail.put_broken(DRAFTS, &letter(&copy.rfc_id, "hua@lihua.example", "The walls", "Which colour?"));
+    desk.look_again();
+    assert!(is(&desk, "Walls"));
+    gmail.mend();
+    desk.look_again();
+    assert!(is(&desk, "The walls"));
+}
+
+#[test]
 fn a_star_is_a_pin() {
     let (mut desk, gmail) = desk("star", Service::Gmail);
     let starred = "\\Flagged";
@@ -249,9 +273,9 @@ fn what_gmail_keeps_in_spam_and_trash_is_here_too() {
 #[test]
 fn a_message_gmail_cannot_hand_over_is_asked_for_again() {
     let (mut desk, gmail) = desk("damaged", Service::Gmail);
-    gmail.put_broken(&letter("1@pens.example", MEI, "Thursday", "Hello"));
+    gmail.put_broken("INBOX", &letter("1@pens.example", MEI, "Thursday", "Hello"));
     gmail.put(&["INBOX"], &letter("2@pens.example", MEI, "Friday", "Hello"));
-    gmail.put_broken(&letter("3@pens.example", MEI, "Saturday", "Hello"));
+    gmail.put_broken("INBOX", &letter("3@pens.example", MEI, "Saturday", "Hello"));
     gmail.put(&["INBOX"], &letter("4@pens.example", MEI, "Sunday", "Hello"));
     desk.start_and_sync();
     assert_eq!((desk.threads().len(), desk.account().error), (2, None));
@@ -647,7 +671,7 @@ fn what_a_list_leaves_out_comes_later() {
         put(&imap, &["One"]);
         imap.put_hidden("INBOX", &letter("Two@pens.example", MEI, "Two", "Hi"));
         put(&imap, &["Three"]);
-        imap.put_broken(&letter("Four@pens.example", MEI, "Four", "Hi"));
+        imap.put_broken("INBOX", &letter("Four@pens.example", MEI, "Four", "Hi"));
         // Neither the next connection nor news of what comes after it makes
         // it forgotten.
         for _ in 0..2 {

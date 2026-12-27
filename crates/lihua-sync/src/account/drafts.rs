@@ -144,9 +144,10 @@ impl Session<'_> {
         Ok(())
     }
 
-    /// Once all that is new is here, what is gone there is gone here too.
+    /// Once all that is new is here, what is gone there is gone here too. What the
+    /// server did not hand over may be the next version of it.
     fn note_drafts(&mut self, i: usize) -> Result<()> {
-        if self.folders[i].queue.is_empty() {
+        if self.folders[i].queue.is_empty() && self.folders[i].missed.is_empty() {
             self.shared.store().copies_gone(&mem::take(&mut self.gone))?;
         }
         self.note_progress(i)

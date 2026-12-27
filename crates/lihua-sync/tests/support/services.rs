@@ -162,9 +162,9 @@ impl Imap {
         });
     }
 
-    /// Lists a message in the inbox that nobody can read.
-    pub fn put_broken(&self, raw: &str) {
-        self.with(|state| state.put(&["INBOX"], raw, Shown::Broken));
+    /// Lists a message in a mailbox that nobody can read.
+    pub fn put_broken(&self, mailbox: &str, raw: &str) {
+        self.with(|state| state.put(&[mailbox], raw, Shown::Broken));
     }
 
     /// Has no more than the header of a message in the inbox.
