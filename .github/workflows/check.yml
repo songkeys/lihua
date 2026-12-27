@@ -24,7 +24,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+      # Only main keeps caches. GitHub has room for ten gigabytes, and those of pull requests would push its own out.
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace --no-fail-fast
 
@@ -40,6 +43,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # GreenMail takes any password, and Dovecot does not.
       - run: docker run -d -p 127.0.0.1:4143:3143 -v ./crates/lihua-sync/tests/dovecot.conf:/etc/dovecot/dovecot.conf:ro dovecot/dovecot:2.4.5
       - run: cargo test -p lihua-sync --no-fail-fast
@@ -66,6 +71,7 @@ jobs:
           workspaces: |
             ext/lihua-native
             .nsh/rust -> ../../target
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: nsh check
       - run: scripts/test.sh
         shell: bash
