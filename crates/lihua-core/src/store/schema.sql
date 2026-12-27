@@ -24,7 +24,10 @@ CREATE TABLE accounts (
   -- the names of the user's folders at the mail service, and whether a letter
   -- can be in several of them
   folders TEXT NOT NULL DEFAULT '[]',
-  labels INTEGER NOT NULL DEFAULT 0
+  labels INTEGER NOT NULL DEFAULT 0,
+  -- what the service refused last of what the user did to a folder: when, which
+  -- folder, and why
+  refused TEXT
 ) STRICT;
 
 -- Every address that is the user's own.
@@ -200,7 +203,7 @@ CREATE VIEW accounts_now AS
       AS older_spam,
     coalesce((SELECT sum(older) FROM mailboxes WHERE account_id = accounts.id AND role = 'trash'), older_trash)
       AS older_trash,
-    folders, labels
+    folders, labels, refused
   FROM accounts;
 
 CREATE TABLE attachments (

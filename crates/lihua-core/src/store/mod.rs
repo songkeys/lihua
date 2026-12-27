@@ -42,7 +42,7 @@ pub use words::Words;
 
 use crate::{Account, Counts, Error, Level, Look, Result, Server, Settings, ids, now};
 
-const SCHEMA: i64 = 12;
+const SCHEMA: i64 = 13;
 
 /// Whose mail a store holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

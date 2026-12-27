@@ -14,6 +14,7 @@ use super::{
     command::carry_out,
     feed::{Answer, Changed, Order, Page},
     files::stays_inside,
+    folders::Refused,
     json_or_none,
     mirror::{self, KINDS, Kind, Row},
     one, search, to_json, words,
@@ -364,6 +365,10 @@ fn what_is_new(was: Option<&Row>, Changed { kind, id, now }: &Changed) -> Option
     match &**kind {
         "message" if was.is_none() && get(now, "news") == 2 && get(now, "unread") == 1 => {
             Some(Event::Arrived { thread_id: thread_id()?, message_id: id.clone() })
+        }
+        "account" if was.is_some_and(|was| get(was, "refused") != get(now, "refused")) => {
+            let Refused { folder, error, .. } = serde_json::from_value(get(now, "refused").clone()).ok()?;
+            Some(Event::FolderRefused { folder, error })
         }
         // Only the server's clock sets this.
         "thread" if was.is_some_and(|was| get(was, "woken_at") != get(now, "woken_at")) => {

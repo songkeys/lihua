@@ -51,7 +51,9 @@ impl Session<'_> {
             self.list().await?;
             let now = self.folders.iter().find(|f| f.mailbox.id == change.mailbox_id);
             let folder = change.folder.clone().or(now.and_then(|f| f.mailbox.folder.clone())).unwrap_or_default();
-            self.shared.tell(Event::FolderRefused { folder, error: Problem::from(&error) });
+            let error = Problem::from(&error);
+            self.shared.store().note_refused(&self.account.id, &folder, &error)?;
+            self.shared.tell(Event::FolderRefused { folder, error });
         }
         Ok(news)
     }

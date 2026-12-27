@@ -4,9 +4,10 @@
 use std::collections::BTreeMap;
 
 use rusqlite::{Connection, params};
+use serde::{Deserialize, Serialize};
 
 use super::{Store, all, json, one, server, to_json};
-use crate::{Error, Result, Role};
+use crate::{Error, Problem, Result, Role, now};
 
 /// What the user did to a folder, as long as the server does not know it.
 #[derive(Clone, Debug, PartialEq)]
@@ -18,6 +19,14 @@ pub struct FolderChange {
     pub folder: Option<String>,
     /// How often the server was told in vain.
     pub tries: u32,
+}
+
+/// What the user hears of a change that was refused, on each of their devices.
+#[derive(Deserialize, Serialize)]
+pub(super) struct Refused {
+    at: i64,
+    pub folder: String,
+    pub error: Problem,
 }
 
 /// The names of an account's folders.
@@ -179,5 +188,12 @@ impl Store {
             )?;
             Ok(())
         })
+    }
+
+    /// Lets the devices of a server know why a folder is again as it was.
+    pub fn note_refused(&mut self, account_id: &str, folder: &str, error: &Problem) -> Result<()> {
+        let refused = Refused { at: now(), folder: folder.to_owned(), error: error.clone() };
+        self.db.execute("UPDATE accounts SET refused = ?2 WHERE id = ?1", [account_id, &to_json(&refused)?])?;
+        Ok(())
     }
 }

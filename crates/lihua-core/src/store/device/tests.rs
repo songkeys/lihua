@@ -510,6 +510,12 @@ fn a_device_tells_the_user_what_is_new() {
     assert!(news.iter().any(|news| matches!(news, Event::Sent { draft_id, .. } if *draft_id == sent)), "{news:?}");
     assert!(news.contains(&Event::NotSent { draft_id: stuck, error: problem() }), "{news:?}");
     assert_eq!(news.len(), 2);
+
+    server.store.note_refused(&server.account, "Bills", &problem()).unwrap();
+    let refused = Event::FolderRefused { folder: "Bills".into(), error: problem() };
+    assert_eq!(device.listen_to_all(&server), [refused]);
+    server.store.order::<Value>(&Actor::User, act(Change::Done, &stranger)).unwrap();
+    assert_eq!(device.listen_to_all(&server), [], "once");
 }
 
 #[test]
