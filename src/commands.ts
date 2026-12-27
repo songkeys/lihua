@@ -2,8 +2,9 @@
 import { t } from "nsh/i18n";
 import type { IconName } from "../ui/icons";
 import { askLater } from "./later";
-import { answer, compose, forward, takeOut, written } from "./letters";
+import { answer, asked, compose, forward, respond, said, takeOut, written } from "./letters";
 import * as mail from "./mail";
+import type { Answer } from "./native";
 import { laidOut, turn, unsubscribe } from "./reader";
 import { keyOf, type Shortcut } from "./shortcuts";
 import { signIn } from "./signin";
@@ -21,13 +22,15 @@ type Command = {
   run: () => void;
 };
 
-/** The pages in their order, each with its key. */
-export const pages: [mail.Page, IconName, Shortcut][] = [
+/** The pages in their order, each with its key. The user's folders are all in one place. */
+export const pages: [mail.Page, IconName, Shortcut?][] = [
   ["inbox", "inbox", "inbox"],
   ["later", "alarm-clock", "laterPage"],
   ["done", "circle-check", "donePage"],
+  ["pinned", "pin", "pinsPage"],
   ["sent", "send", "sentPage"],
   ["drafts", "file-pen", "draftsPage"],
+  ["folder", "folder"],
   ["trash", "trash-2", "trashPage"],
   ["spam", "octagon-alert", "spamPage"],
 ];
@@ -39,6 +42,9 @@ const also: Record<string, string> = {
   moveToInbox: "unarchive 移回 取回",
   letIn: "accept 接收 允许",
   replyAll: "回复所有人",
+  accepted: "accept yes rsvp 参加 接受 去",
+  tentative: "maybe tentative rsvp 待定 也许",
+  declined: "decline no rsvp 不参加 拒绝 不去",
   answer: "ai draft 草稿 回信",
   pin: "star flag 星标 置顶",
   mute: "静音 免打扰",
@@ -56,6 +62,7 @@ const also: Record<string, string> = {
   settings: "preferences 偏好 账号 语言 字号 快捷键",
   "go later": "snoozed 延后",
   "go done": "archive 归档 存档",
+  "go pinned": "starred flagged 星标 收藏",
   "go sent": "outbox 发件箱",
   "go drafts": "草稿箱",
   "go spam": "junk 垃圾箱",
@@ -92,6 +99,14 @@ export function commands(them = mail.inHand()): Command[] {
     } else if (them.every(({ place }) => place !== "inbox")) {
       often("moveToInbox", t("act.inbox"), "inbox", () => mail.toInbox(them));
     }
+    const invited = single && asked();
+    if (invited) {
+      const say = (answer: Answer, icon: IconName, key?: string) =>
+        said(invited) !== answer && often(answer, t(`meeting.${answer}`), icon, () => respond(answer), key);
+      say("accepted", "check", keyOf("welcome"));
+      say("tentative", "calendar-clock");
+      say("declined", "x", keyOf("block"));
+    }
     if (single) {
       if (written(one.id)[0]?.state === "waiting") often("answer", t("command.answer"), "bot", takeOut);
       const reply = one.kind === "person" ? often : rarely;
@@ -109,8 +124,14 @@ export function commands(them = mail.inHand()): Command[] {
     (others.length ? often : rarely)("unread", t(read), "mail", () => mail.toggleRead(them), keyOf("read"));
     if (!stranger) {
       const [pinned, muted] = [them.every((thread) => thread.pinned), them.every((thread) => thread.muted)];
-      rarely("pin", t(pinned ? "act.unpin" : "act.pin"), "pin", () => mail.togglePin(them), keyOf("pin"));
+      if (them.some(mail.keeps))
+        rarely("pin", t(pinned ? "act.unpin" : "act.pin"), "pin", () => mail.togglePin(them), keyOf("pin"));
       rarely("mute", t(muted ? "act.unmute" : "act.mute"), "bell-off", () => mail.toggleMute(them));
+      for (const folder of mail.foldersFor(them)) {
+        const there = them.every(({ folders }) => folders.includes(folder));
+        const label = t(there ? "command.unfile" : "command.file", { folder });
+        rarely(`${folder} folder`, label, "folder", () => mail.toFolder(folder, them));
+      }
     }
     const message = mail.conversation()?.main;
     if (message?.page && !message.outgoing) {
@@ -135,9 +156,11 @@ export function commands(them = mail.inHand()): Command[] {
   const leads = one ? rarely : often;
   const to = (page: string) => t("command.go", { page });
   for (const [page, icon, key] of pages) {
+    if (page === "folder") continue;
     const offer = page === "spam" || page === "trash" ? rarely : leads;
-    offer(`go ${page}`, to(t(`page.${page}`)), icon, () => mail.go(page), keyOf(key));
+    offer(`go ${page}`, to(t(`page.${page}`)), icon, () => mail.go(page), key && keyOf(key));
   }
+  for (const folder of mail.folders()) rarely(`go ${folder}`, to(folder), "folder", () => mail.go("folder", folder));
   if (mail.agents().length)
     rarely("go activity", t("command.activity"), "bot", () => mail.go("activity"), keyOf("activity"));
   if (mail.counts().old) rarely("sweep", t("command.old"), "check-check", () => mail.sweep("old"));

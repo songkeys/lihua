@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { desk, TOP } from "../src/desk";
 import { caught, conversation, leaving, outgoing, select, spread } from "../src/mail";
 import type { Thread } from "../src/native";
-import { face, moment, others, to } from "../src/text";
+import { face, human, moment, others, to } from "../src/text";
 import { focus } from "../ui/focus";
 import { oneLine } from "../ui/line";
 import { flight } from "./flight";
@@ -78,7 +78,7 @@ function Small(props: { thread: Thread; at: number; many: number; from?: Place }
   const shows = (after: number, there: number) =>
     comes.interpolate({ inputRange: [after, there], outputRange: [0, 1], extrapolate: "clamp" });
   const folded = signal(!from);
-  const person = () => thread().kind === "person";
+  const person = () => human(thread().kind);
   return (
     <View
       ref={sliding(() => [folded(), props.at, props.many])}

@@ -1,7 +1,7 @@
 import { expect, test } from "nsh/test";
 import { onStamp, pictureOf, spoiled } from "../src/faces";
-import { accounts, mailbox } from "../src/mail";
-import { type Account, engine } from "../src/native";
+import { mailbox } from "../src/mail";
+import { engine } from "../src/native";
 
 test("pictures are looked for a few at a time, and are there for whoever is shown", async () => {
   const asked: string[] = [];
@@ -20,17 +20,15 @@ test("pictures are looked for a few at a time, and are there for whoever is show
   expect(asked.slice(4)).toEqual(["99@pens.example"]);
 });
 
-test("a stamp has a photo on it, or the logo of a company that is not the user's own", () => {
+test("a stamp has a photo on it, or the logo of a company", () => {
   engine.face = (address, company) => ({
     picture: company ? "logo" : address.startsWith("mei") ? "photo" : null,
     due: false,
   });
-  accounts.set([{ email: "hua@letters.example", aliases: ["hua@desk.example"] } as Account]);
   mailbox.set("own");
 
   expect(onStamp("mei@pens.example")).toEqual({ photo: "photo" });
   expect(onStamp("ann@pens.example")).toEqual({ logo: "logo" });
-  expect(onStamp("ann@desk.example")).toBe(null);
   spoiled("ann@pens.example");
   expect(onStamp("ann@pens.example")).toBe(null);
 });

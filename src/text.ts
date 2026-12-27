@@ -1,7 +1,7 @@
 // How the app writes times, names and sizes.
 import { locale, localeSettings, network } from "nsh";
 import { t } from "nsh/i18n";
-import type { Message, Person, Problem, Thread } from "./native";
+import type { Kind, Message, Person, Problem, Thread } from "./native";
 
 const DAY = 86_400_000;
 
@@ -28,22 +28,23 @@ export function day(at: number, inside = false) {
   if (ago === 0) return t("time.today");
   if (ago === 1) return t("time.yesterday");
   if (ago === -1) return t("time.tomorrow");
-  if (Math.abs(ago) < 7) return write(at, { weekday: "long" });
-  // A day of the year is told apart without its year for most of one.
-  const year = Math.abs(ago) < 300 ? undefined : "numeric";
-  return write(at, { year, month: "short", day: "numeric" });
+  return Math.abs(ago) < 7 ? write(at, { weekday: "long" }) : date(at);
 }
+
+/** That by its date, which can be told apart without its year for most of one. */
+export const date = (at: number) =>
+  write(at, { year: Math.abs(daysAgo(at)) < 300 ? undefined : "numeric", month: "short", day: "numeric" });
 
 export const month = (at: number) => write(at, { month: "long", year: "numeric" });
 
 /** When something happened, for a list: the time today, the day before that. */
 export const when = (at: number) => (daysAgo(at) === 0 ? clock(at) : day(at));
 
-/** When something happened, for the page of it: always with the time. A date that ends in a number does not run into it. */
-export function moment(at: number, inside?: boolean) {
-  const date = day(at, inside);
-  return `${date}${/\d$/.test(date) ? "," : ""} ${clock(at)}`;
-}
+/** A day with the time. A date that ends in a number does not run into it. */
+export const timed = (day: string, at: number) => `${day}${/\d$/.test(day) ? "," : ""} ${clock(at)}`;
+
+/** When something happened, for the page of it: always with the time. */
+export const moment = (at: number, inside?: boolean) => timed(day(at, inside), at);
 
 export const fullDay = (at: number) => write(at, { year: "numeric", month: "long", day: "numeric" });
 
@@ -89,9 +90,11 @@ export const nameOf = (person: Person) => person.name || person.address;
 
 export const domainOf = (address: string) => address.slice(address.lastIndexOf("@") + 1);
 
+/** Whether somebody is behind a letter, for them to have a stamp on it: they wrote it, or ask the user to a meeting. */
+export const human = (kind: Kind) => kind === "person" || kind === "invitation";
+
 /** Whoever sent a letter. A machine without a name is known by its domain, for `no-reply` says nothing. */
-export const senderOf = ({ from, kind }: Message) =>
-  from.name || (kind === "person" ? from.address : domainOf(from.address));
+export const senderOf = ({ from, kind }: Message) => from.name || (human(kind) ? from.address : domainOf(from.address));
 
 /** A Lihua server as the user knows it: by its name, not by its whole address. */
 export const hostOf = (server: string) => new URL(server).host;

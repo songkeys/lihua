@@ -16,7 +16,7 @@ export function copyCode(code: string) {
   toast(t("said.copied", { code }), undefined, 2500);
 }
 
-type File = Pick<DraftFile, "id" | "name">;
+export type File = Pick<DraftFile, "id" | "name">;
 
 /** Waits for work on a file, which may have to come from the server first. */
 const fetching = <T>({ name }: File, work: Promise<T>) => meanwhile(t("file.fetching", { name }), work);
@@ -29,19 +29,13 @@ export const openFile = (file: File) =>
     await openPath(copy);
   });
 
-/** Opens a picture that stands in a letter, by the address it is shown from. */
-export function openPicture(message: Message, url: string) {
-  const file = url.startsWith("file:") && message.attachments.find(({ path }) => path === fileURLToPath(url));
-  if (file) void openFile(file);
-}
-
 export const saveFile = (file: File) =>
   trying(async () => {
     const to = await FileDialog.saveFile({ fileName: file.name });
     if (to) await fetching(file, engine.saveFile(file.id, to));
   });
 
-const revealFile = (file: File) => trying(async () => revealPath(await fetching(file, engine.file(file.id))));
+export const revealFile = (file: File) => trying(async () => revealPath(await fetching(file, engine.file(file.id))));
 
 /** The pictures of a letter that are not on this computer yet. */
 export const missingPictures = ({ held, attachments }: Message) =>

@@ -9,8 +9,9 @@ import { senderOf, spaced } from "./text";
 
 /** Letters the user wants to see the other way than they are shown at first. */
 const turned = signal<ReadonlySet<string>>(new Set());
-/** Whether a letter is shown as its sender laid it out, and not by its words alone. */
-export const laidOut = ({ id, page, designed }: Message) => page && designed !== turned().has(id);
+/** Whether a letter is shown as its sender laid it out, and not by its words alone, or by the meeting it is a form for. */
+export const laidOut = ({ id, page, designed, meeting }: Message) =>
+  page && (designed && !meeting?.form) !== turned().has(id);
 export function turn({ id }: Message) {
   const all = new Set(turned());
   if (!all.delete(id)) all.add(id);

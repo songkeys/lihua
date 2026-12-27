@@ -3,8 +3,10 @@ import { TextView } from "nsh/base";
 import { t } from "nsh/i18n";
 import { desk, TOP } from "../src/desk";
 import {
+  advised,
   answer,
   answered,
+  asked,
   beside,
   close,
   decline,
@@ -17,7 +19,9 @@ import {
   onDesk,
   plain,
   post,
+  respond,
   rewrite,
+  said,
   sending,
   sendNow,
   sentOff,
@@ -25,13 +29,15 @@ import {
   standing,
   takeOut,
   throwOut,
+  unsent,
   why,
   writeOwn,
   writing,
   written,
 } from "../src/letters";
 import { block, type Leaving, leaving, type Open, page, strange, stuck, turned, welcome } from "../src/mail";
-import { type Draft, engine, type Thread } from "../src/native";
+import { type Answer as Answers, type Draft, engine, type Thread } from "../src/native";
+import { letterKeys } from "../src/prefs";
 import { keyOf } from "../src/shortcuts";
 import { assistant, face, listed, moment, nameOf, senderOf, spaced, to } from "../src/text";
 import { Button, IconButton } from "../ui/Button";
@@ -48,7 +54,7 @@ import { DraftFiles } from "./LetterFiles";
 import { asides, lettering } from "./MessageView";
 import { unfold } from "./motion";
 import { lying as shadow, paper, serif } from "./Paper";
-import { alone, type Lying, share, sliding, want } from "./pile";
+import { alone, type Lying, overButtons, share, sliding, want } from "./pile";
 import { begins } from "./rows";
 
 /**
@@ -140,10 +146,19 @@ function Folded(props: { open: Open }) {
   const thread = () => props.open.thread;
   const draft = () => foremost(thread().id);
   const is = (begun: boolean) => (draft() && (draft()!.state === "editing") === begun ? draft() : undefined);
+  /** That of a meeting is asked first, unless something else waits there for the user's word. */
+  const meets = () => (!is(false) || advised(props.open) ? asked(props.open) : null);
   const name = () => senderOf(props.open.main);
   const many = () => props.open.main.to.length + props.open.main.cc.length > 1;
   return (
-    <If when={!strange(thread())} else={<Question thread={thread()} />}>
+    <If
+      when={!strange(thread()) && !meets()}
+      else={
+        <If when={meets()} else={<Question thread={thread()} />}>
+          {(open) => <Coming open={open()} />}
+        </If>
+      }
+    >
       <If
         when={is(false)}
         else={
@@ -239,6 +254,7 @@ function Line(props: {
         class={`min-w-0 flex-1 rounded-[6px] py-1 ${focus}`}
         style={{ marginLeft: margin() }}
       >
+        <Before icon={props.icon} bad={props.bad} />
         <View class="flex-row items-baseline gap-2">
           <If when={props.label}>
             <Text
@@ -255,13 +271,73 @@ function Line(props: {
           <Text class={`mt-0.5 ${serif} text-base text-blue-ink/85 ${oneLine}`}>{props.below}</Text>
         </If>
       </View>
-      <View
-        class="pointer-events-none absolute"
-        style={{ left: margin() - 27, top: 0, bottom: 0, justifyContent: "center" }}
-      >
-        <Icon name={props.icon} class={`size-4 ${props.bad ? "tint-destructive" : "tint-blue-ink/80"}`} />
-      </View>
       {props.children}
+    </View>
+  );
+}
+
+/** In the margin of the strip, before its words. */
+const Before = (props: { icon: IconName; bad?: boolean }) => (
+  <View class="pointer-events-none absolute inset-y-0 -left-[27px] justify-center">
+    <Icon name={props.icon} class={`size-4 ${props.bad ? "tint-destructive" : "tint-blue-ink/80"}`} />
+  </View>
+);
+
+/** The slip that comes with an invitation, to be torn off and sent back: whether the user will be there. */
+function Coming(props: { open: Open }) {
+  const now = () => said(props.open);
+  const advice = () => (now() ? undefined : advised(props.open));
+  const says = () => {
+    const by = advice();
+    return by ? spaced(t(`meeting.advice.${by.answer!}`, { agent: assistant(by.agent) })) : t("meeting.question");
+  };
+  const begun = () => unsent(props.open.thread.id);
+  const over = () => overButtons(props.open);
+  const first = () => advice()?.answer ?? (now() ? null : "accepted");
+  const keys: Partial<Record<Answers, "welcome" | "block">> = { accepted: "welcome", declined: "block" };
+  return (
+    <View
+      class={`absolute inset-0 ${over() ? "justify-center gap-2" : "flex-row items-center gap-1"}`}
+      style={{ paddingLeft: desk().letter.margin, paddingRight: Math.max(10, desk().letter.margin - 14) }}
+    >
+      <View class={over() ? "" : "min-w-0 flex-1"}>
+        <Before icon={advice() ? "bot" : now() ? "check" : "calendar"} />
+        <Text class={`${serif} text-base text-blue-ink ${oneLine}`}>
+          {now() ? t(`meeting.said.${now()!}`) : says()}
+        </Text>
+        <If when={advice()?.reason}>
+          {(reason) => <Text class={`mt-0.5 text-sm text-blue-ink/85 ${oneLine}`}>{reason()}</Text>}
+        </If>
+      </View>
+      <View class="flex-row items-center gap-1">
+        <Each of={(["accepted", "tentative", "declined"] as const).filter((one) => one !== now())} key={(one) => one}>
+          {(one) => (
+            <Button
+              kind={first() === one() ? "primary" : "clear"}
+              icon={first() === one() ? "check" : undefined}
+              label={t(`meeting.${one()}`)}
+              shortcut={keys[one()] && letterKeys() ? keyOf(keys[one()]!) : undefined}
+              onPress={() => respond(one())}
+              class={first() === one() ? "h-8 px-4" : "h-8 px-3"}
+            />
+          )}
+        </Each>
+        <View class="mx-1 h-4 w-px bg-blue-ink/20" />
+        <If
+          when={begun()}
+          else={
+            <IconButton
+              blue
+              icon="reply"
+              label={t("act.reply")}
+              shortcut={keyOf("reply")}
+              onPress={() => answer(false)}
+            />
+          }
+        >
+          <Button kind="clear" icon="file-pen" label={t("draft")} onPress={() => answer(false)} class="h-8 px-3" />
+        </If>
+      </View>
     </View>
   );
 }

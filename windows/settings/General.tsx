@@ -1,6 +1,7 @@
-import { computed, type JSX, signal, Text, View } from "nsh";
+import { colorScheme, computed, type JSX, signal, Text, View } from "nsh";
 import { Radio, RadioGroup } from "nsh/base";
 import { t } from "nsh/i18n";
+import { allTints, palette, type Tint } from "../../src/colors";
 import { attempt, following, loads, mailbox, set, settings } from "../../src/mail";
 import { engine } from "../../src/native";
 import {
@@ -14,12 +15,13 @@ import {
   setAtLogin,
   setLanguage,
   setTextSize,
+  setTint,
   type TextSize,
   textSize,
   textSizes,
+  tint,
 } from "../../src/prefs";
 import { nameOf, spaced } from "../../src/text";
-import theme from "../../theme.json";
 import { Button } from "../../ui/Button";
 import { focus } from "../../ui/focus";
 import { Group, Setting } from "../../ui/Form";
@@ -38,9 +40,21 @@ export function General() {
             onChange={setAppearance}
             of={[
               { value: "system", name: t("settings.system"), picture: () => <DayAndNight /> },
-              { value: "light", name: t("settings.light"), picture: () => <Desk by={light} /> },
-              { value: "dark", name: t("settings.dark"), picture: () => <Desk by={dark} /> },
+              { value: "light", name: t("settings.light"), picture: () => <Desk by={palette(tint()).light} /> },
+              { value: "dark", name: t("settings.dark"), picture: () => <Desk by={palette(tint()).dark} /> },
             ]}
+          />
+        </Setting>
+        <Setting label={t("settings.tint")}>
+          <Looks<Tint>
+            label={t("settings.tint")}
+            value={tint()}
+            onChange={setTint}
+            of={allTints.map((tint) => ({
+              value: tint,
+              name: t(`settings.tint.${tint}`),
+              picture: () => <Swatch by={palette(tint)[colorScheme() === "dark" ? "dark" : "light"]} />,
+            }))}
           />
         </Setting>
         <Setting label={t("settings.text")}>
@@ -112,11 +126,11 @@ function Looks<T extends string>(props: {
   );
 }
 
-const { light, dark } = theme.cssVars;
+type Colors = ReturnType<typeof palette>["light"];
+const painted = (color: string) => ({ backgroundColor: color });
 
 /** The desk in small: some letters at the left, and one that is open. */
-function Desk(props: { by: typeof light }) {
-  const painted = (color: string) => ({ backgroundColor: color });
+function Desk(props: { by: Colors }) {
   const Line = (line: { class: string }) => (
     <View class={`h-[3px] rounded-full opacity-35 ${line.class}`} style={painted(props.by.foreground)} />
   );
@@ -143,13 +157,22 @@ function Desk(props: { by: typeof light }) {
 const DayAndNight = () => (
   <View class="flex-row">
     <View class="w-[50px] overflow-hidden">
-      <Desk by={light} />
+      <Desk by={palette(tint()).light} />
     </View>
     <View class="w-[50px] overflow-hidden">
       <View class="-ml-[50px]">
-        <Desk by={dark} />
+        <Desk by={palette(tint()).dark} />
       </View>
     </View>
+  </View>
+);
+
+/** The papers of one tint on its desk, with what is pressed on them. */
+const Swatch = (props: { by: Colors }) => (
+  <View class="h-10 w-11" style={painted(props.by.desk)}>
+    <View class="absolute top-2 left-4 h-10 w-[22px] rounded-[3px]" style={painted(props.by["blue-low"])} />
+    <View class="absolute top-2.5 left-1.5 h-10 w-6 rounded-[3px]" style={painted(props.by.paper)} />
+    <View class="absolute bottom-2 left-2.5 h-[5px] w-4 rounded-full" style={painted(props.by.primary)} />
   </View>
 );
 

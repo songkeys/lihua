@@ -182,7 +182,7 @@ function sentence(items: Activity[]) {
   // Only a few are looked at closely. What is not all of one kind, or too many to tell, is just mail.
   const kinds = new Set(items.length > FEW ? [] : items.map((item) => threadOf(item)?.kind));
   const kind = kinds.size === 1 ? [...kinds][0] : undefined;
-  const noun = kind === "notice" || kind === "newsletter" ? kind : "letter";
+  const noun = kind === "notice" || kind === "newsletter" || kind === "invitation" ? kind : "letter";
   const what = items.length > 1 ? t(`activity.${noun}`, { count: items.length }) : t(`activity.${noun}.one`);
   return t(`activity.did.${verb}`, { what });
 }

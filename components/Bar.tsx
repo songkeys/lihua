@@ -9,7 +9,9 @@ import {
   conversation,
   filed,
   finish,
+  foldersFor,
   inHand,
+  keeps,
   letGo,
   outgoing,
   page,
@@ -22,7 +24,7 @@ import {
   trash,
   welcome,
 } from "../src/mail";
-import { threadItems } from "../src/menus";
+import { askFolder, FOLDER, threadItems } from "../src/menus";
 import type { Thread } from "../src/native";
 import { unsubscribe } from "../src/reader";
 import { keyOf } from "../src/shortcuts";
@@ -171,6 +173,21 @@ function Later() {
   );
 }
 
+/** The user's folders, for the letter to go into one. */
+function Folders(props: { of: Thread }) {
+  let button!: ViewRef;
+  effect(() => stand(FOLDER, button));
+  return (
+    <IconButton
+      ref={(view) => (button = view)}
+      icon="folder"
+      label={t("act.folder")}
+      shortcut={keyOf("folder")}
+      onPress={() => askFolder([props.of])}
+    />
+  );
+}
+
 /** What else there is for the one letter that is open: seldom needed, so mostly without a word. */
 function One(): JSX.Element {
   let more!: ViewRef;
@@ -204,7 +221,10 @@ function One(): JSX.Element {
                 onPress={() => toggleMute()}
               />
             </If>
-            <If when={!filed(thread())}>
+            <If when={!strange(thread()) && foldersFor([thread()]).length}>
+              <Folders of={thread()} />
+            </If>
+            <If when={keeps(thread())}>
               <IconButton
                 icon="pin"
                 label={t(thread().pinned ? "act.unpin" : "act.pin")}

@@ -1,5 +1,7 @@
 import { colorScheme, createAnimatedValue, effect, type JSX, reduceMotion, Shader, signal, windowSize } from "nsh";
+import { tinted } from "../src/colors";
 import { desk } from "../src/desk";
+import { tint } from "../src/prefs";
 import { daysAgo } from "../src/text";
 import { DESK } from "./light";
 import { bring, drift } from "./motion";
@@ -46,7 +48,7 @@ const sky: [hour: number, lean: number, sun: number][] = [
   [LAST, 0.26, 0.8],
 ];
 
-/** The colours of the hour: the desk, what is out of the light's reach, the light on it, and that of the window. */
+/** The colours of the hour on a blue desk: that, what is out of the light's reach, the light on it, and that of the window. */
 type Hour = [hour: number, desk: string, edge: string, light: string, beam: string];
 const days: Record<"light" | "dark", Hour[]> = {
   light: [
@@ -102,7 +104,10 @@ export function Daylight(props: { at: { x: number; y: number }; clear: boolean; 
   const scheme = () => (colorScheme() === "dark" ? "dark" : "light");
   const by = (part: 1 | 2 | 3 | 4) => {
     const day = days[scheme()];
-    return light.interpolate({ inputRange: day.map(([at]) => at - FIRST), outputRange: day.map((now) => now[part]) });
+    return light.interpolate({
+      inputRange: day.map(([at]) => at - FIRST),
+      outputRange: day.map((now) => tinted(now[part], tint())),
+    });
   };
   const over = (part: 1 | 2) =>
     light.interpolate({ inputRange: sky.map(([at]) => at - FIRST), outputRange: sky.map((now) => now[part]) });

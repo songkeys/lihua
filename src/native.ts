@@ -4,11 +4,12 @@ import { Mail } from "lihua-native";
 import { explain } from "./text";
 
 export type Place = "inbox" | "later" | "done" | "screener" | "spam" | "trash";
-export type View = Place | "sent";
-/** `returned` is a letter of the user's that could not be delivered. */
-export type Kind = "person" | "code" | "notice" | "newsletter" | "returned";
-/** What of the inbox is cleared at once: one part of what machines sent, or what nothing was added to for two weeks. */
-export type Sweep = "notices" | "newsletters" | "old";
+/** A folder is one of the user's own, by its name. */
+export type View = Place | "pinned" | "sent" | { folder: string };
+/** `returned` is a letter of the user's that could not be delivered, `invitation` one that asks them to a meeting. */
+export type Kind = "person" | "invitation" | "code" | "notice" | "newsletter" | "returned";
+/** What of the inbox is cleared at once: one part of it, or what nothing was added to for two weeks. */
+export type Sweep = "invitations" | "notices" | "newsletters" | "old";
 export type Level = "off" | "read" | "triage" | "draft" | "send";
 export type DraftState = "editing" | "waiting" | "queued" | "sending" | "sent" | "failed" | "unsure" | "declined";
 export type Verb =
@@ -21,6 +22,8 @@ export type Verb =
   | "unread"
   | "pin"
   | "unpin"
+  | "file"
+  | "unfile"
   | "mute"
   | "unmute"
   | "note"
@@ -119,6 +122,9 @@ export type Account = {
   signature: string;
   /** Other addresses its mail comes to, which the user may write from too. */
   aliases: string[];
+  /** The folders the user has made at the mail service, and whether they are labels, of which a letter can have several. */
+  folders: string[];
+  labels: boolean;
   agentLevel: Level;
   server: Server | null;
   syncedAt: number | null;
@@ -155,10 +161,50 @@ export type Thread = {
   code: string | null;
   note: Note | null;
   draft: DraftState | null;
+  /** The user's folders that some of it is in. */
+  folders: string[];
+  /** What the last letter about a meeting says, without its notes and guests. The user's own answers are no such letters. */
+  meeting: Meeting | null;
   /** When it was put away, for one in Done. */
   doneAt: number | null;
   /** Where a search found what was looked for. Every second piece of the texts is that; they are empty without any. */
   found?: { messageId: string; subject: string[]; text: string[] };
+};
+
+/** Whether somebody comes to a meeting. */
+export type Answer = "accepted" | "tentative" | "declined";
+export type Guest = Person & { answer: Answer | null; /** They may stay away. */ optional: boolean };
+export type Meeting = {
+  /** What the letter is for: it asks the user to come or tells what has changed, calls it off, or says who comes. */
+  method: "request" | "cancel" | "reply";
+  /** What it goes by in every letter about it. */
+  uid: string;
+  /** The one of a series that it is about, by when that was to begin at first. */
+  one: number | null;
+  title: string;
+  /** One that takes whole days begins and ends at midnight in UTC. */
+  start: number;
+  end: number;
+  allDay: boolean;
+  /** How it goes on, if it is a series: `dates` are when the next ones begin, or the last one once it is over. */
+  repeats: {
+    every: "day" | "week" | "month" | "year";
+    interval: number;
+    /** When the last one begins. */
+    until: number | null;
+    dates: number[];
+  } | null;
+  place: string;
+  /** Where to join it from afar. */
+  link: string | null;
+  /** As HTML. */
+  notes: string;
+  /** The calendar wrote the letter as well, which says no more than this. */
+  form: boolean;
+  organizer: Person;
+  guests: Guest[];
+  /** What the user has said to it, or in a reply whoever sent that. */
+  answer: Answer | null;
 };
 
 export type Attachment = {
@@ -196,6 +242,8 @@ export type Message = {
   held: "nothing" | "beginning" | "whole";
   attachments: Attachment[];
   unsubscribe: Unsubscribe | null;
+  /** The meeting it is about. */
+  meeting: Meeting | null;
   /** Clean HTML for the text view, and the mail it quotes. */
   html: string;
   history: string;
@@ -224,6 +272,8 @@ export type Write = {
   subject: string;
   body: string;
   files: DraftFile[];
+  /** What it says to the meeting that the message asks the user to. */
+  answer: Answer | null;
 };
 
 export type Draft = Write & {
@@ -267,6 +317,7 @@ export type Counts = {
   inbox: number;
   /** What of it people wrote, or is pinned. */
   people: number;
+  invitations: number;
   /** These two are without the codes somebody may be waiting for. */
   notices: number;
   newsletters: number;
@@ -279,6 +330,8 @@ export type Counts = {
   drafts: number;
   waiting: number;
   outbox: number;
+  /** How many conversations in each of the user's folders are not read yet, for those where there are any. */
+  folders: Record<string, number>;
 };
 
 export type Settings = {
@@ -309,7 +362,9 @@ export type Mailbox = { mailbox: "own" | "sample" | null };
 /** What puts letters somewhere else. Those that are muted go to Done. */
 export type Move =
   { to: "done" | "inbox" | "spam" | "trash" | "mute" | "unmute" } | { to: "later"; until: number | null };
-export type Change = Move | { to: "read" | "unread" | "pin" | "unpin" };
+/** Into one of the user's folders, by its name, and out of the inbox; or out of it, to Done. */
+export type Filing = { to: "file" | "unfile"; folder: string };
+export type Change = Move | Filing | { to: "read" | "unread" | "pin" | "unpin" };
 
 export type Happened =
   | { type: "changed" }
@@ -322,7 +377,7 @@ export type Happened =
   /** The server did not do something, and it was taken back here. */
   | { type: "refused"; id: string; why: string };
 
-type Part = "people" | "codes" | "notices" | "newsletters";
+type Part = "people" | "invitations" | "codes" | "notices" | "newsletters";
 type Page = { view: View; account?: string | null; part?: Part; limit: number };
 
 const call = <T>(name: string, args: object = {}) => JSON.parse(Mail.call(JSON.stringify({ do: name, ...args }))) as T;
@@ -371,6 +426,7 @@ export const engine = {
   block: (address: string) => order<Outcome>("block", { address }),
   sort: (address: string, kind: Kind) => order<Outcome>("sort", { address, kind }),
   contacts: (text: string) => call<Contact[]>("contacts", { text }),
+  contact: (address: string) => call<Contact | null>("contact", { address }),
   /** The senders the user has turned away. */
   blocked: () => call<Contact[]>("blocked"),
   /** The picture of whoever writes from an address, or the logo of a `company`, and whether `findFace` may know more. */
@@ -389,6 +445,8 @@ export const engine = {
   opening: ({ body, to }: Draft) => call<string>("opening", { body, to }),
   reply: (message: string, all: boolean) => call<Write>("reply", { message, all }),
   forward: (message: string) => call<Write>("forward", { message }),
+  /** The letter that says to the organizer of a meeting whether the user comes. */
+  answer: (message: string, answer: Answer) => call<Write>("answer", { message, answer }),
   /** Copies a file for a draft to take along. */
   attach: (path: string) => request<DraftFile>("attach", { path }),
   /** Writes a new draft, or one over the version `over`. If that one is gone, what was written is a draft of its own. */
@@ -447,6 +505,8 @@ export const engine = {
   fetchFiles: (ids: string[]) => request<null>("fetchFiles", { ids }),
   /** Where the file of a letter or a draft is, after fetching it if it was not here. */
   file: (id: string) => request<string>("file", { id }),
+  /** Has a picture as such a file that a letter shows from an address. */
+  fetchPicture: (address: string) => request<DraftFile>("fetchPicture", { address }),
   /** Copies such a file to somewhere else. */
   saveFile: (id: string, to: string) => request<null>("saveFile", { id, to }),
   /** Leaves a mailing list; the page or the `mailto:` address when it takes the user to do it. */

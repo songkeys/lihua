@@ -1,18 +1,18 @@
-import { Image, Text, View } from "nsh";
+import { Image, Text, untracked, View, type ViewRef } from "nsh";
 import { Menu } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { pathToFileURL } from "url";
 import type { Attachment } from "../src/native";
 import { attachmentItems, openFile, saveFile } from "../src/files";
+import { isPicture, look, type Picture, pictureItems, placeOf } from "../src/pictures";
 import { fileLabel, size } from "../src/text";
 import { IconButton } from "../ui/Button";
 import { focus } from "../ui/focus";
 import { Icon } from "../ui/Icon";
 import type { IconName } from "../ui/icons";
 
-/** Whether a file is shown as a picture. What it is opened with goes by its name, so that has to say the same. */
-const isPicture = ({ name, mime, path }: Attachment) =>
-  path !== null && mime.startsWith("image/") && /\.(png|jpe?g|gif|webp|hei[cf]|avif|bmp|tiff?)$/i.test(name);
+/** Whether a file is shown as a picture: it is here, and its sender and its name both say that it is one. */
+const shows = (file: Attachment) => file.path !== null && file.mime.startsWith("image/") && isPicture(file);
 
 function icon(file: Attachment): IconName {
   if (file.mime.startsWith("image/")) return "image";
@@ -34,16 +34,25 @@ const Save = (props: { file: Attachment; class?: string }) => (
 /** What came with a letter: pictures as pictures, the rest by name. */
 export function Attachments(props: { files: Attachment[] }) {
   const files = () => props.files.filter((file) => !file.inline);
+  const pictures = () => files().filter(shows);
+  const views = new Map<string, ViewRef>();
+  const picture = (from: Attachment): Picture => ({
+    from,
+    about: from.name,
+    place: () => placeOf(views.get(from.id)),
+  });
+  const closer = (file: Attachment) => look(pictures().map(picture), pictures().indexOf(file));
   return (
     <If when={files().length}>
       <View class="mt-5 flex-row flex-wrap gap-2.5">
-        <Each of={files().filter(isPicture)} key={(file) => file.id}>
+        <Each of={pictures()} key={(file) => file.id}>
           {(file) => (
             <View
+              ref={(view) => views.set(untracked(file).id, view)}
               role="button"
               accessibilityLabel={file().name}
-              onPress={() => void openFile(file())}
-              onContextMenu={() => void Menu.popup(attachmentItems(file()))}
+              onPress={() => closer(file())}
+              onContextMenu={() => void Menu.popup(pictureItems(picture(file()), () => closer(file())))}
               class={`group overflow-hidden rounded-[10px] ring-1 ring-border active:opacity-85 ${focus}`}
             >
               <Image src={pathToFileURL(file().path!).href} class="h-44 w-64 object-cover" />
@@ -53,7 +62,7 @@ export function Attachments(props: { files: Attachment[] }) {
             </View>
           )}
         </Each>
-        <Each of={files().filter((file) => !isPicture(file))} key={(file) => file.id}>
+        <Each of={files().filter((file) => !shows(file))} key={(file) => file.id}>
           {(file) => (
             <View
               role="button"

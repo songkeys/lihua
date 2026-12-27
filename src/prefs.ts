@@ -4,6 +4,7 @@ import { batch, setColorScheme, setFontScale, signal, Storage } from "nsh";
 import { Application } from "nsh/desktop";
 import { setLocale } from "nsh/i18n";
 import { complain } from "../ui/Toast";
+import { paint, type Tint } from "./colors";
 
 const chosen = new Map<string, (value: string) => void>();
 
@@ -33,6 +34,8 @@ function option(name: string, first: boolean) {
 
 export type Appearance = "system" | "light" | "dark";
 export const [appearance, setAppearance] = choice<Appearance>("appearance", "system", setColorScheme);
+
+export const [tint, setTint] = choice<Tint>("tint", "sky", paint);
 
 export type Language = "system" | "en" | "zh";
 export const [language, setLanguage] = choice<Language>("language", "system", (to) =>

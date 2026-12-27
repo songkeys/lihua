@@ -1,4 +1,6 @@
 import { colorScheme, createAnimatedValue, effect, type JSX, View, type ViewStyle } from "nsh";
+import { tinted } from "../src/colors";
+import { tint } from "../src/prefs";
 import { bring, slide } from "./motion";
 
 /**
@@ -14,8 +16,14 @@ export const paper = {
   blue: "bg-blue bg-linear-124 from-blue from-20% to-blue-low",
 };
 
-const shade = (steps: [string, number][], ink: string, edge: string) =>
-  [edge, ...steps.map(([place, share]) => `${place} rgb(${ink} / ${share})`)].join(", ");
+const shade = (steps: [string, number][], ink: string, edge: string) => {
+  const part = (share: number) =>
+    tinted(ink, tint()) +
+    Math.round(share * 255)
+      .toString(16)
+      .padStart(2, "0");
+  return [edge, ...steps.map(([place, share]) => `${place} ${part(share)}`)].join(", ");
+};
 
 /** Paper on the desk: a dark line where it touches, wider and softer shade below. Its cut edge takes the light. */
 export const lying = () =>
@@ -27,8 +35,8 @@ export const lying = () =>
           ["0px 15px 24px -12px", 0.34],
           ["0px 34px 64px -18px", 0.56],
         ],
-        "0 6 14",
-        "inset 0px 1px 0px rgb(213 234 255 / 0.22)",
+        "#00060e",
+        `inset 0px 1px 0px ${tinted("#d5eaff38", tint())}`,
       )
     : shade(
         [
@@ -37,7 +45,7 @@ export const lying = () =>
           ["0px 15px 24px -12px", 0.14],
           ["0px 34px 64px -18px", 0.22],
         ],
-        "27 48 68",
+        "#1b3044",
         "inset 0px 1px 1px rgb(255 255 255 / 0.95)",
       );
 

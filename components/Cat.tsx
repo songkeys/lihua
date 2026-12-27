@@ -10,6 +10,8 @@ import {
 } from "nsh";
 import day from "../assets/cat.webp";
 import night from "../assets/cat-night.webp";
+import { tinted } from "../src/colors";
+import { tint } from "../src/prefs";
 import { ALIVE } from "./alive";
 
 /** The middle of its body in the picture. */
@@ -56,7 +58,7 @@ export function Cat(props: { at: { x: number; y: number }; size: number; seen: b
   return (
     <ShaderEffect
       source={ALIVE}
-      uniforms={{ breath, sway, flick, whole }}
+      uniforms={{ ink: tinted("#54749a", tint()), breath, sway, flick, whole }}
       // It is gone before the letters over it are.
       class={`pointer-events-none absolute transition-opacity ${props.seen ? "duration-240" : "opacity-0 duration-90"}`}
       style={{

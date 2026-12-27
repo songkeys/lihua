@@ -188,7 +188,7 @@ function Letter() {
       {/* A Chinese letter is signed at its right, with the day under the name. */}
       <View class={chinese() ? "mt-3 items-end gap-1" : "mt-1 flex-row items-end justify-between"}>
         <View class="flex-row items-center gap-2">
-          <Image src={lihua} class="h-[23px] w-6" accessibilityElementsHidden />
+          <Image src={lihua} class="size-7" accessibilityElementsHidden />
           <Words class="text-2xl text-primary">{t("letter.signature")}</Words>
         </View>
         <Words class="text-base text-muted-foreground">{fullDay(Date.now())}</Words>

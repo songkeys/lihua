@@ -25,7 +25,7 @@ const thrown = (t: number) => (t <= LYING ? 0 : ((t - LYING) / (FLIGHT - LYING))
 
 /** A curve as the points it goes through, close enough together for no corner to be seen. */
 const STEPS = 28;
-const through = (last: number, at: (t: number) => number) => {
+export const through = (last: number, at: (t: number) => number) => {
   const inputRange = Array.from({ length: STEPS + 1 }, (_, i) => (i / STEPS) * last);
   return { inputRange, outputRange: inputRange.map(at) };
 };
@@ -41,6 +41,7 @@ export function flight(id: () => string, middle: () => Point | Promise<Point>) {
   const coming = computed(() => (returning()?.ids.includes(id()) ? returning()! : undefined));
   /** The time since it was dealt with. Back, it runs from the end of that to its beginning. */
   const clock = createAnimatedValue(untracked(coming) ? FLIGHT : 0);
+  let away = false;
   const from = signal<Point>({ x: 0, y: 0 });
   const goal = signal<Point & { small: number }>({ x: 0, y: 0, small: 1 });
   const aim = async (to: Where) => {
@@ -63,10 +64,13 @@ export function flight(id: () => string, middle: () => Point | Promise<Point>) {
         .then(() => clock.timing(FLIGHT, { duration: FLIGHT - goesAt(gone), easing: "linear" }))
         .then(() => going() === gone && landed(gone));
     } else if (back) {
+      // What is still on its way there turns round where it is.
+      if (!away) clock.set(FLIGHT);
       void untracked(() => aim(back.from))
         .then(() => clock.timing(LYING, { duration: HOME, easing: [0.3, 0.5, 0.2, 1] }))
         .then(() => coming() === back && returned());
     } else clock.set(0);
+    away = Boolean(gone || back);
   });
   // Put away before it was there.
   cleanup(() => {

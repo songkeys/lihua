@@ -1,10 +1,10 @@
 // Where things lie in the window: the rail with the pages at the left, the list beside it, and then the open letter.
 import { computed, platform, windowSize } from "nsh";
 
-/** What the bar over the letter takes, and the field over the list. The window's buttons lie at the same height. */
+/** What the bar over the letter takes, and what stands over the list. The window's buttons lie at the same height. */
 export const TOP = 54;
 /** How wide the rail is: the window's buttons on a Mac lie in the middle of it. */
-export const RAIL = 80;
+export const RAIL = 72;
 /** What stays free around the letter. */
 const MARGIN = 12;
 /** What is clear of the window's buttons, which are at the right everywhere but on a Mac. */

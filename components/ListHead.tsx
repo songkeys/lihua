@@ -1,0 +1,131 @@
+import { effect, type InputRef, keymap, signal, Text, View, type ViewRef } from "nsh";
+import { Input } from "nsh/base";
+import { t } from "nsh/i18n";
+import { desk, TOP } from "../src/desk";
+import { compose, onDesk } from "../src/letters";
+import { account, accountOf, leaving, move, openTop, page, pageName, query, search } from "../src/mail";
+import { keyOf } from "../src/shortcuts";
+import { IconButton } from "../ui/Button";
+import { focus } from "../ui/focus";
+import { Icon } from "../ui/Icon";
+import { Tip } from "../ui/Tip";
+import { BLANK } from "./Composer";
+import { follow, unfold } from "./motion";
+import { paper } from "./Paper";
+
+/** How high what stands over the list is, and the room between. */
+const TALL = 34;
+const GAP = 6;
+
+/** Over the list: which page this is, a way to look for letters, whose field takes the place of that, and paper to write on. */
+export function ListHead() {
+  const on = () => query() !== null;
+  /** The one account that is shown, if that is not all there is. */
+  const only = () => accountOf(account() ?? "");
+  return (
+    <View
+      class="absolute z-20"
+      style={{ left: desk().list.left, width: desk().list.width - 8, top: 0, height: TOP }}
+      desktop={{ windowDrag: true }}
+    >
+      <View
+        class={`absolute inset-y-0 left-2.5 flex-row items-center gap-2 transition-opacity duration-120 ${on() ? "opacity-0" : ""}`}
+        style={{ right: 2 * (TALL + GAP) }}
+        accessibilityElementsHidden={on()}
+      >
+        <Text role="header" class="min-w-0 shrink truncate text-lg font-semibold text-foreground">
+          {page() === "activity" ? t("agents") : pageName()}
+        </Text>
+        <If when={only()}>
+          {(one) => (
+            <View class="min-w-0 shrink flex-row items-center gap-1.5">
+              <View class={`size-1.5 rounded-full bg-account-${one().color + 1}`} />
+              <Text class="min-w-0 shrink truncate text-sm text-muted-foreground">{one().label}</Text>
+            </View>
+          )}
+        </If>
+      </View>
+      <Field on={on()} />
+      <Blank />
+    </View>
+  );
+}
+
+/** A glass to look through, which grows into a field where what is looked for is written. What is found lies under it. */
+function Field(props: { on: boolean }) {
+  const typing = signal(false);
+  let field!: ViewRef;
+  let input: InputRef | undefined;
+  effect(() => {
+    if (props.on) input?.focus();
+    follow(field, unfold);
+  });
+  // The arrows go through what was found while the user types.
+  effect(() => {
+    if (typing())
+      return keymap.bind(
+        { down: () => move(1), up: () => move(-1) },
+        { when: "always", repeat: true, passThrough: true },
+      );
+  });
+  return (
+    <View
+      ref={field}
+      role={props.on ? undefined : "button"}
+      accessible={!props.on}
+      focusable={!props.on}
+      accessibilityLabel={props.on ? undefined : t("search")}
+      tooltip={props.on ? undefined : <Tip label={t("search")} shortcut={keyOf("search")} />}
+      onPress={() => (props.on ? input?.focus() : search(""))}
+      class={`absolute flex-row items-center gap-2.5 overflow-hidden rounded-full pr-1 pl-[9px] transition-colors duration-120 ${focus} ${props.on ? "bg-glass-press ring-1 ring-ring/70" : "hover:bg-glass-press active:bg-glass"}`}
+      style={{
+        top: (TOP - TALL) / 2,
+        height: TALL,
+        right: TALL + GAP,
+        width: props.on ? desk().list.width - 8 - TALL - GAP : TALL,
+      }}
+    >
+      <Icon name="search" class="size-4" />
+      <If when={props.on}>
+        <Input
+          ref={input}
+          autoFocus
+          value={query() ?? ""}
+          onChange={(e) => search(e.value)}
+          onSubmit={openTop}
+          onFocus={() => typing.set(true)}
+          onBlur={() => typing.set(false)}
+          accessibilityLabel={t("search")}
+          placeholder={t("search.placeholder")}
+          class="h-full min-w-0 flex-1 text-sm text-foreground placeholder:text-muted-foreground"
+        />
+        <IconButton small icon="x" label={t("close")} shortcut="escape" onPress={() => search(null)} />
+      </If>
+    </View>
+  );
+}
+
+/** What it shares with the page it opens into. One that was sent off does not come back here. */
+const shared = (what: string) => (leaving().length ? undefined : what);
+
+/** Blue paper to write on. It opens into a page and is gone from here for as long as that lies on the desk. */
+const Blank = () => (
+  <View class="absolute right-0" style={{ top: (TOP - TALL) / 2, width: TALL, height: TALL }}>
+    <If when={!onDesk()}>
+      <View
+        sharedElement={shared(BLANK)}
+        sharedTransition={unfold}
+        sharedResize="clip"
+        role="button"
+        accessibilityLabel={t("compose")}
+        tooltip={<Tip label={t("compose")} shortcut={keyOf("compose")} />}
+        onPress={() => compose()}
+        class={`absolute inset-0 items-center justify-center rounded-[9px] shadow-sm ring-1 ring-blue-line ${focus} ${paper.blue}`}
+      >
+        <View sharedElement={shared(`${BLANK} word`)} sharedTransition={unfold}>
+          <Icon name="square-pen" class="size-[17px] tint-blue-ink" />
+        </View>
+      </View>
+    </If>
+  </View>
+);

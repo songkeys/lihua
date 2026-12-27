@@ -3,14 +3,15 @@ import { Clipboard, effect, openUrl } from "nsh";
 import { Menu, type MenuItem } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { pages } from "./commands";
-import { choosePicture, onStamp, removePicture } from "./faces";
-import { askLater } from "./later";
+import { askLater, placeAt } from "./later";
 import { answer, compose, forward, writing } from "./letters";
 import * as mail from "./mail";
-import { caught, filed, fromOthers, strange } from "./mail";
+import { filed, fromOthers, strange } from "./mail";
 import type { Message, Thread } from "./native";
+import { hang } from "../ui/menu";
+import { type Picture, pictureItems, taken } from "./pictures";
 import { resizeText } from "./prefs";
-import { laidOut, turn, unsubscribe } from "./reader";
+import { laidOut, openLink, turn, unsubscribe } from "./reader";
 import { keyOf, type Shortcut, shortcuts } from "./shortcuts";
 import { inSettings, openSettings, paletteOpen, showMain } from "./windows";
 
@@ -19,10 +20,39 @@ const line = { type: "separator" } as const;
 /** Names the keys of a command: in the menu bar, where they also work from, only those that always do. */
 const key = (what: Shortcut, bar: boolean) => (bar ? (shortcuts[what][0] ?? undefined) : keyOf(what));
 
+/** The user's folders, to turn to one of them, each with how many there are not read yet. */
+export const folderPages = (): MenuItem[] =>
+  mail.folders().map((name) => {
+    const count = mail.counts().folders[name];
+    return {
+      label: count ? `${name}　${count}` : name,
+      checked: mail.folder() === name,
+      onSelect: () => mail.go("folder", name),
+    };
+  });
+
+/** The folders that threads can be put into. One that they are in already is ticked, and takes them out. */
+const folderItems = (them: Thread[]): MenuItem[] =>
+  mail.foldersFor(them).map((name) => ({
+    label: name,
+    checked: them.every(({ folders }) => folders.includes(name)),
+    onSelect: () => mail.toFolder(name, them),
+  }));
+
+/** Where the button for that stands, by its name. */
+export const FOLDER = "folder";
+/** Asks into which folder threads go, from that button or from the first of them in the list. */
+export function askFolder(them = mail.inHand()) {
+  const by = placeAt(FOLDER) ?? placeAt(them[0]?.id);
+  const items = them.some(strange) ? [] : folderItems(them);
+  if (by && items.length) void hang(by, items);
+}
+
 /** Everything that can be done to threads, from the menu `bar` or under the pointer. */
 export function threadItems(them: Thread[], { reading = false, bar = false } = {}): MenuItem[] {
   const all = (are: (one: Thread) => unknown) => them.length > 0 && them.every(are);
   const [one] = them;
+  const folders = all((one) => !strange(one)) ? folderItems(them) : [];
   return [
     ...(all(filed)
       ? []
@@ -47,8 +77,9 @@ export function threadItems(them: Thread[], { reading = false, bar = false } = {
       : all(({ place }) => place !== "inbox")
         ? [{ label: t("act.inbox"), symbol: "tray", onSelect: () => mail.toInbox(them) }]
         : []),
+    ...(folders.length ? [{ label: t("act.folder"), symbol: "folder", submenu: folders }] : []),
     line,
-    ...(all(filed)
+    ...(!them.some(mail.keeps)
       ? []
       : [
           {
@@ -75,14 +106,14 @@ export function threadItems(them: Thread[], { reading = false, bar = false } = {
     },
     line,
     ...(reading ? readingItems(bar) : []),
-    ...(them.length === 1 && !strange(one) && fromOthers(one)
+    // An invitation is one, whoever it is from.
+    ...(them.length === 1 && one.kind !== "invitation" && !strange(one) && fromOthers(one)
       ? [
           {
             label: t(mail.byHand(one) ? "act.machine" : "act.person"),
             symbol: "person",
             onSelect: () => mail.sort(one),
           },
-          ...(one.kind === "person" && !caught(one) ? pictureItems(one.address) : []),
         ]
       : []),
     ...(all(fromOthers) ? [{ label: t("act.block"), symbol: "hand.raised", onSelect: () => mail.block(them) }] : []),
@@ -103,14 +134,6 @@ export function threadItems(them: Thread[], { reading = false, bar = false } = {
         ]),
   ];
 }
-
-/** What a person's stamp shows. */
-const pictureItems = (address: string): MenuItem[] => [
-  { label: t("act.picture…"), symbol: "photo", onSelect: () => void choosePicture(address) },
-  ...(onStamp(address)
-    ? [{ label: t("act.picture.none"), symbol: "photo.slash", onSelect: () => void removePicture(address) }]
-    : []),
-];
 
 /** What only makes sense for the conversation that is open. */
 function readingItems(bar: boolean): MenuItem[] {
@@ -157,6 +180,19 @@ export function messageItems(message: Message): MenuItem[] {
   ];
 }
 
+/** What can be done with a link in a letter, a picture that can be looked `closer` at, one that is a link, or the letter. */
+export function itemsAt(message: Message, link?: string, picture?: Picture, closer?: () => void): MenuItem[] {
+  if (!link && !picture) return messageItems(message);
+  const links = link
+    ? [
+        { label: t("link.open"), symbol: "arrow.up.right", onSelect: () => openLink(link, message) },
+        { label: t("link.copy"), symbol: "link", onSelect: () => Clipboard.writeText(link.replace(/^mailto:/, "")) },
+      ]
+    : [];
+  if (!picture) return links;
+  return [...links, ...(link ? [line] : []), ...pictureItems(picture, link ? undefined : closer)];
+}
+
 /** For what the main window shows, which may lie behind another one or be closed. */
 const inMain = (show: () => void) => () => {
   show();
@@ -168,8 +204,8 @@ export const menuBar = () =>
   effect(() => {
     const them = mail.inHand();
     const away = !mail.mailbox();
-    /** Keys such as ⌘E are for the letter in hand: not while one is written, nor while the settings lie over it. */
-    const none = !them.length || writing() !== null || inSettings();
+    /** Keys such as ⌘E are for the letter in hand: not while one is written, or something else lies over it. */
+    const none = !them.length || writing() !== null || inSettings() || taken();
     const nobody = none || them.every(strange);
     /** An answer that is being written can still be made one to all. */
     const answering = !inSettings() && writing()?.kind === "reply" && writing()!.place() === "beside";
@@ -218,13 +254,21 @@ export const menuBar = () =>
       {
         label: t("menu.view"),
         submenu: [
-          ...pages.map(([page, , opens]) => ({
-            label: t(`page.${page}`),
-            checked: mail.page() === page,
-            shortcut: key(opens, true),
-            disabled: away,
-            onSelect: inMain(() => mail.go(page)),
-          })),
+          ...pages.flatMap(([page, , opens]): MenuItem[] =>
+            page === "folder"
+              ? mail.folders().length
+                ? [{ label: t("page.folder"), submenu: folderPages() }]
+                : []
+              : [
+                  {
+                    label: t(`page.${page}`),
+                    checked: mail.page() === page,
+                    shortcut: opens && key(opens, true),
+                    disabled: away,
+                    onSelect: inMain(() => mail.go(page)),
+                  },
+                ],
+          ),
           line,
           {
             label: t("search"),

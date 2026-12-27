@@ -20,6 +20,7 @@ import { t } from "nsh/i18n";
 import { complain, meanwhile, toast } from "../ui/Toast";
 import type { IconName } from "../ui/icons";
 import {
+  type Answer,
   type Draft,
   type DraftFile,
   engine,
@@ -68,7 +69,9 @@ import {
   thrown,
   waiting,
 } from "./mail";
-import { assistant, coming, explain, moment, nameOf, offline, people, spaced } from "./text";
+import { asks } from "./meetings";
+import { settles } from "./prefs";
+import { assistant, coming, explain, human, moment, nameOf, offline, people, spaced } from "./text";
 import { showMain } from "./windows";
 
 const fields = ["to", "cc", "bcc"] as const;
@@ -101,6 +104,8 @@ export type Letter = Record<Field, Signal<Person[]>> & {
   editor: RichEditorSession;
   body: Signal<string>;
   files: Signal<DraftFile[]>;
+  /** What it says to the meeting that the letter it answers is about. */
+  answer: Answer | null;
   /** How many files are still on their way into it. */
   coming: Signal<number>;
   /** What it lacked when it was to be sent, and the same until that is there. */
@@ -191,6 +196,7 @@ function letter(from: Write | Draft, threadId: string | null = null, planned: nu
     editor: editing(from.body),
     body: signal(from.body),
     files: signal(from.files),
+    answer: from.answer,
     coming: signal(0),
     lacked: signal<Lack | null>(null),
     lacks: () => lacking(letter).find((one) => one === letter.lacked()) ?? null,
@@ -246,6 +252,7 @@ const words = (letter: Letter): Write => ({
   subject: letter.subject(),
   body: letter.body(),
   files: letter.files(),
+  answer: letter.answer,
 });
 
 /** Writes the draft. */
@@ -471,8 +478,11 @@ export function complete(letter: Letter) {
   return !next;
 }
 
-/** When a letter leaves, and when it was to; whether that settles the conversation it is in; how it lies there to be written. */
-type Sending = { at?: number; was?: number | null; done?: boolean; letter?: Letter };
+/**
+ * When a letter leaves, and when it was to; whether that settles the conversation it is in; how it lies there to be
+ * written, or that it only says whether the user comes to a meeting, so that nothing of it is kept if it is taken back.
+ */
+type Sending = { at?: number; was?: number | null; done?: boolean; letter?: Letter; form?: boolean };
 
 export function send(letter: Letter, { at = Date.now(), done }: Sending = {}) {
   settle(letter);
@@ -548,7 +558,7 @@ const scheduled = (draft: Draft) =>
   spaced(t("said.scheduled", { name: goesTo(draft), time: moment(draft.sendAt!, true) }));
 
 /** Sends a stored draft as it was shown, at the time it was written for if there is one, with a moment to take it back. */
-export function post(draft: Draft, { at, was, done, letter }: Sending = {}) {
+export function post(draft: Draft, { at, was, done, letter, form }: Sending = {}) {
   let sent: Draft;
   try {
     sent = engine.send(draft, at ?? null).draft;
@@ -584,8 +594,10 @@ export function post(draft: Draft, { at, was, done, letter }: Sending = {}) {
         home();
         leaving.set([]);
         if (was) engine.send(taken, was);
+        if (form) engine.discard(taken);
         load();
-        if (was) show(draft);
+        if (form) select(draft.threadId);
+        else if (was) show(draft);
         else write(taken);
       });
     });
@@ -743,8 +755,43 @@ const begin = (threadId: string, from: Write) => add(letter(from, threadId));
  * an agent wrote, but not before what did not get through.
  */
 export function foremost(threadId: string) {
-  const [first] = written(threadId);
+  const [first] = written(threadId).filter((draft) => !says(draft));
   return first && sentOff(first) ? first : (unsent(threadId) ?? first);
+}
+
+/** Whether a letter that goes out tells somebody if the user comes to their meeting. That is seen where they were asked. */
+const says = (draft: Draft) => draft.answer !== null && sentOff(draft) && !stuck(draft);
+
+/** What the user says to the meeting that a letter asks them to: with what is on its way, or as it stands. */
+export const said = ({ thread, main }: Open) => written(thread.id).find(says)?.answer ?? main.meeting?.answer ?? null;
+
+/** What an assistant would say to it, if it only wrote whether the user comes. */
+export function advised({ thread }: Open) {
+  const draft = foremost(thread.id);
+  if (!draft?.answer || draft.state !== "waiting") return;
+  return engine.answer(draft.messageId!, draft.answer).body === draft.body ? draft : undefined;
+}
+
+/** Whether the open letter asks the user to a meeting, for them to say if they come. */
+export const asked = (open = conversation()) =>
+  open !== null && !open.main.outgoing && !strange(open.thread) && asks(open.main.meeting) ? open : null;
+
+/** Tells whoever asks the user to a meeting whether they come. */
+export function respond(answer: Answer) {
+  const open = asked();
+  if (!open || said(open) === answer) return;
+  attend();
+  const how = { at: Date.now(), done: settles(), form: true };
+  const advice = advised(open);
+  if (advice?.answer === answer) return post(advice, how);
+  attempt(() => {
+    if (advice) engine.decline(advice, "");
+    const { id, meeting } = open.main;
+    const write = engine.answer(id, answer);
+    const name = accountOf(write.accountId)?.name || write.from;
+    const subject = t(`meeting.subject.${answer}`, { title: meeting!.title });
+    post(engine.write(null, { ...write, subject, body: spaced(t(`meeting.letter.${answer}`, { name })) }), how);
+  });
 }
 
 /**
@@ -754,7 +801,7 @@ export function foremost(threadId: string) {
 export const answerable = ({ thread, main }: Open) => {
   if (main.outgoing || thread.place === "spam") return false;
   const { address } = main.replyTo[0] ?? main.from;
-  return thread.kind === "person" || (thread.kind === "notice" && !/not?[-_.]?reply/i.test(address));
+  return human(thread.kind) || (thread.kind === "notice" && !/not?[-_.]?reply/i.test(address));
 };
 
 /** The answer to a conversation that the user began and left at that. */
@@ -850,10 +897,16 @@ export async function forward(which?: Message) {
 export function compose(start: Partial<Write> = {}, threadId: string | null = null) {
   const by = accounts().find(({ id }) => id === account()) ?? accounts()[0];
   if (!by) return;
-  const blank = { messageId: null, to: [], cc: [], bcc: [], subject: "", body: "", files: [] };
+  const blank = { messageId: null, to: [], cc: [], bcc: [], subject: "", body: "", files: [], answer: null };
   const from: Write = { accountId: by.id, from: by.email, kind: "new", ...blank, ...start };
   if (threadId) begin(threadId, from);
   else lay(letter(from));
+}
+
+/** A new letter to somebody, from the address they know the user by. */
+export function writeTo(who: Person) {
+  const [accountId, from] = engine.knownTo(who.address) ?? [];
+  compose({ to: [who], ...(accountId && from ? { accountId, from } : {}) });
 }
 
 /** Starts the letter a `mailto:` link asks for. */

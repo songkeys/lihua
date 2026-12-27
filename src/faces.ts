@@ -1,9 +1,8 @@
 // What those look like who write: the pictures on their stamps, and the logos of companies.
 import { computed, Picker, type Signal, signal } from "nsh";
 import { trying } from "../ui/Toast";
-import { accounts, mailbox, settings } from "./mail";
+import { mailbox, settings } from "./mail";
 import { engine } from "./native";
-import { domainOf } from "./text";
 
 /** How many are looked for at once. */
 const AT_ONCE = 4;
@@ -40,18 +39,11 @@ export function pictureOf(address: string, company = false) {
   return known.get(name)!();
 }
 
-/** Whether an address is at a domain that the user writes from themselves. */
-const isColleague = (address: string) =>
-  accounts().some(({ email, aliases }) => [email, ...aliases].some((own) => domainOf(own) === domainOf(address)));
-
-/**
- * What goes on a person's stamp instead of a drawing: a photo of them, or the logo of the company they write for. The
- * user's colleagues would all have the same one, so they keep their drawings.
- */
+/** What goes on a person's stamp instead of a drawing: a photo of them, or the logo of the company they write for. */
 export function onStamp(address: string): { photo?: string; logo?: string } | null {
   const photo = pictureOf(address);
   if (photo) return { photo };
-  const logo = isColleague(address) ? null : pictureOf(address, true);
+  const logo = pictureOf(address, true);
   return logo ? { logo } : null;
 }
 

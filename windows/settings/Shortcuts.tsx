@@ -1,7 +1,7 @@
 import { Text, View } from "nsh";
 import { type TranslationKey, t } from "nsh/i18n";
 import { letterKeys, setLetterKeys, settles } from "../../src/prefs";
-import { agents } from "../../src/mail";
+import { agents, folders } from "../../src/mail";
 import { type Shortcut, shortcuts } from "../../src/shortcuts";
 import { Group, Setting } from "../../ui/Form";
 import { Key } from "../../ui/Key";
@@ -29,6 +29,7 @@ const groups = (): [TranslationKey, Entry[]][] => [
       { does: "undo", keys: "undo" },
       { does: "shortcuts.unread", keys: "read", gesture: "shortcuts.right.far" },
       { does: "act.pin", keys: "pin", gesture: "shortcuts.left" },
+      ...(folders().length ? [{ does: "act.folder", keys: "folder" } as const] : []),
       { does: "shortcuts.welcome", keys: "welcome" },
       { does: "shortcuts.block", keys: "block" },
       { does: "shortcuts.several", keys: ["shift+down", "shift+j"] },
@@ -56,6 +57,7 @@ const groups = (): [TranslationKey, Entry[]][] => [
       { does: "page.inbox", keys: "inbox" },
       { does: "page.later", keys: "laterPage" },
       { does: "page.done", keys: "donePage" },
+      { does: "page.pinned", keys: "pinsPage" },
       { does: "page.sent", keys: "sentPage" },
       { does: "page.drafts", keys: "draftsPage" },
       { does: "page.trash", keys: "trashPage" },

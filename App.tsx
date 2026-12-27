@@ -6,6 +6,7 @@ import { Cat } from "./components/Cat";
 import { Daylight } from "./components/Daylight";
 import { Headline, nothing } from "./components/Headline";
 import { LaterPanel } from "./components/LaterPanel";
+import { ListHead } from "./components/ListHead";
 import { Log } from "./components/Log";
 import { laid } from "./components/motion";
 import { Palette } from "./components/Palette";
@@ -13,9 +14,9 @@ import { Picked } from "./components/Picked";
 import { tall } from "./components/pile";
 import { Rail } from "./components/Rail";
 import { Flying, lit, Reader } from "./components/Reader";
-import { Search } from "./components/Search";
 import { SigningIn } from "./components/SignIn";
 import { ThreadList } from "./components/ThreadList";
+import { Viewer } from "./components/Viewer";
 import { greeted, Welcome } from "./components/Welcome";
 import { alerts } from "./src/alerts";
 import { desk, TOP } from "./src/desk";
@@ -67,7 +68,7 @@ function Desk() {
       <Asleep />
       <View class="pointer-events-box-none absolute inset-0" style={{ opacity }}>
         <Rail />
-        <Search />
+        <ListHead />
         <Bar />
         <If when={onStage()}>
           <ThreadList />
@@ -112,6 +113,7 @@ function Main() {
         <Welcome />
       </If>
       <LaterPanel asking={asking} />
+      <Viewer />
       <Palette />
       {/* At the foot of the list, where the eye and the pointer are. */}
       <If when={!inSettings()}>
@@ -140,7 +142,7 @@ mount(() => {
         titleBar={{
           style: "hidden",
           // Windows makes its buttons as high as the bar, and has none that are higher than this.
-          ...(platform.os === "windows" ? { height: 48 } : { height: TOP, controlsOffset: { x: 10, y: 19 } }),
+          ...(platform.os === "windows" ? { height: 48 } : { height: TOP, controlsOffset: { x: 6, y: 19 } }),
         }}
         restoreBounds
       >

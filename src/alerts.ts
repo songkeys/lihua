@@ -6,8 +6,9 @@ import { t } from "nsh/i18n";
 import { copyCode } from "./files";
 import { failure, openDraft } from "./letters";
 import { conversation, drafts, mailbox, onHappened, reveal, strange, unread } from "./mail";
+import { deed, time } from "./meetings";
 import { engine } from "./native";
-import { face } from "./text";
+import { face, spaced } from "./text";
 import { toast } from "../ui/Toast";
 import { mainOpen, showMain } from "./windows";
 
@@ -38,7 +39,7 @@ export function alerts() {
       });
     }
     if (event.type !== "arrived" && event.type !== "due") return;
-    const { thread } = engine.thread(event.threadId);
+    const { thread, messages } = engine.thread(event.threadId);
     const subject = thread.subject || t("draft.untitled");
     const due = event.type === "due" && t("alert.due", { subject });
     if (watched()) {
@@ -47,10 +48,17 @@ export function alerts() {
       return;
     }
     const name = face(thread);
+    const last = messages.at(-1)!;
+    const meeting = last.outgoing ? null : last.meeting;
+    const what = `${subject}\n${meeting ? time(meeting) : thread.snippet}`;
     void Notifications.show({
       id: thread.code ? `code:${thread.code}` : thread.id,
-      title: strange(thread) ? t("alert.stranger", { name }) : name,
-      body: due || (thread.code ? t("alert.code", { code: thread.code }) : `${subject}\n${thread.snippet}`),
+      title: strange(thread)
+        ? t("alert.stranger", { name })
+        : meeting
+          ? spaced(`${name} ${deed(last, messages)}`)
+          : name,
+      body: due || (thread.code ? t("alert.code", { code: thread.code }) : what),
     });
   });
 

@@ -1,23 +1,43 @@
-import { computed, effect, fontScale, signal, Text, untracked, View, type ViewRef, WebView } from "nsh";
+import { computed, effect, fontScale, linkedSignal, signal, Text, untracked, View, type ViewRef, WebView } from "nsh";
 import { Menu } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { desk } from "../src/desk";
-import { messageItems } from "../src/menus";
+import { itemsAt } from "../src/menus";
 import { engine, type Message } from "../src/native";
+import { fileOf, look, type Picture, type Place, placeOf } from "../src/pictures";
 import { laidOut, openLink, pictured, showPictures, turn } from "../src/reader";
 import { Button } from "../ui/Button";
 import { unfold } from "./motion";
-import { ahead } from "./pile";
+import { lying } from "./pile";
+
+/** A picture as its page knows it: by the id of its file or by its address, and where on the page it is. */
+type Printed = { from: string; about: string; at: Place };
+
+/** What a page tells about itself, with the letter that it is, since the one before it may still have had a word to say. */
+type Told = { of: string } & (
+  | {
+      height: number;
+      /** Whether pictures are still to come that nobody knows the height of. */
+      open: boolean;
+    }
+  | { does: "keys" }
+  /** What lies under the pointer. */
+  | { does: "menu"; link?: string; pictures: Printed[]; at: number }
+  /** A picture is about to be looked at, and is. */
+  | { does: "press" | "look"; pictures: Printed[]; at: number }
+);
 
 /**
- * Tells how high the page is, which is when it can be seen: at once, or a moment later if its pictures are there by then.
- * Those that come after that open up where they belong, for nothing to jump. It says how high it is again with every
- * picture and when it gets another width. Not when it only gets higher, or one that is as high as its window would never
- * stop. It is as much larger as all text is, but one that is too wide is made to fit. Its words keep the `margin` of
- * those above them, unless it is painted from edge to edge. In the dark one without a ground gets the white that it was
- * written on. Every link says where it leads, and on what is no word, link or picture it has the menu of the letter.
+ * Tells how high the page is, which is when it can be seen. Pictures that come after that open up where they belong, for
+ * nothing to jump, or are just there if they come at once. One that is `bare` never gets them. It says how high it is
+ * again with every picture and when it gets another width. Not when it only gets higher, or one that is as high as its
+ * window would never stop. It is as much larger as all text is, but one that is too wide is made to fit. Its words keep
+ * the `margin` of those above them, unless it is painted from edge to edge. In the dark one without a ground gets the
+ * white that it was written on. Every link says where it leads. It tells which picture is pressed, and what is under the
+ * pointer that somebody wants a menu for, unless that is words, which have the menu of the system.
  */
-const measure = (size: number, margin: number) => `(() => {
+const measure = (of: string, size: number, margin: number, bare: boolean) => `(() => {
+  const tell = (what) => nsh.postMessage(JSON.stringify({ of: ${JSON.stringify(of)}, ...what }));
   const { documentElement: page, body } = document;
   for (const { style } of [page, body]) style.cssText += ";height:auto!important;min-height:0!important";
   page.style.setProperty("box-sizing", "border-box", "important");
@@ -90,7 +110,6 @@ const measure = (size: number, margin: number) => `(() => {
     const height = Math.ceil(Math.max(rest * page.getBoundingClientRect().height, top + rest * zoom * body.scrollHeight));
     // While pictures open up, there is room for all that is on its way.
     said = document.getAnimations().length ? Math.max(said, height) : height;
-    nsh.postMessage(String(said));
   };
   const high = (it) => (parseFloat(getComputedStyle(it).height) || 0) + "px";
   /** Pictures that are still to come: the room there is for each until then, and its own style. */
@@ -100,41 +119,73 @@ const measure = (size: number, margin: number) => `(() => {
     it.style.setProperty("height", high(it), "important");
     it.style.setProperty("opacity", "0", "important");
   };
+  const say = () => tell({ height: said, open: [...late.values()].some(([height]) => height === "0px") });
+  const refit = () => {
+    fit();
+    say();
+  };
   const came = ({ target, type }) => {
     const [height, style] = late.get(target) ?? [];
     if (height) target.style.cssText = style;
-    fit();
-    if (!height || type === "error" || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    late.delete(target);
+    refit();
+    if (!height || type === "error" || performance.now() < 150) return;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const open = [{ height, opacity: 0 }, { height: high(target), opacity: 1 }];
-    target.animate(open, { duration: 260, easing: "ease-out" }).finished.then(fit);
+    target.animate(open, { duration: 260, easing: "ease-out" }).finished.then(refit);
   };
-  new Promise((ready) => {
-    const look = () => pictures.every(({ complete }) => complete) && ready();
-    for (const it of pictures) for (const on of ["load", "error"]) it.addEventListener(on, look);
-    setTimeout(ready, 150);
-    look();
-  }).then(() => {
-    fit();
-    for (const it of pictures) if (!it.complete) wait(it);
-    addEventListener("resize", () => width !== innerWidth && fit());
-    for (const on of ["load", "error"]) document.addEventListener(on, came, true);
-    document.addEventListener("toggle", fit, true);
-    document.fonts.addEventListener("loadingdone", fit);
-    // The words do not wait for fonts from elsewhere.
-    for (const sheet of document.querySelectorAll("link")) sheet.media = "all";
-  });
+  fit();
+  for (const it of pictures) if (${bare} ? !it.naturalWidth : !it.complete) wait(it);
+  say();
+  addEventListener("resize", () => width !== innerWidth && refit());
+  if (${!bare}) for (const on of ["load", "error"]) document.addEventListener(on, came, true);
+  document.addEventListener("toggle", refit, true);
+  document.fonts.addEventListener("loadingdone", refit);
+  // The words do not wait for fonts from elsewhere.
+  for (const sheet of document.querySelectorAll("link")) sheet.media = "all";
   for (const link of document.links) {
     for (const inner of link.querySelectorAll("[title]")) inner.removeAttribute("title");
     link.title = link.href;
   }
+  /** The pictures that are more than a sign or a line, and which of them is under the pointer. */
+  const shown = (it) => {
+    const large = pictures.filter((one) => {
+      const { width, height } = one.getBoundingClientRect();
+      return Math.min(width, height) >= 48 && one.naturalWidth > 2;
+    });
+    const at = large.indexOf(it);
+    // By itself if it is a link. The others go through all that are none.
+    const linked = (one) => one.closest("a[href], [usemap]");
+    const all = linked(it) ? [it].filter(() => at >= 0) : large.filter((one) => !linked(one));
+    return {
+      at: all.indexOf(it),
+      pictures: all.map((one) => {
+        const { x, y, width, height } = one.getBoundingClientRect();
+        const from = /^data:[^,]*;file=([^;,]+)/.exec(one.src)?.[1] ?? one.src;
+        return { from, about: one.alt, at: { x, y, width, height } };
+      }),
+    };
+  };
+  const free = (it) => !it.closest("a[href], [usemap]") && shown(it).at >= 0;
+  addEventListener("mouseover", ({ target }) => free(target) && (target.style.cursor = "zoom-in"));
+  /** Whether words were picked before this press, which picks what is under it. */
+  let picked = false;
+  addEventListener("mousedown", ({ target, button }) => {
+    picked = !getSelection().isCollapsed;
+    if (!button && free(target)) tell({ does: "press", ...shown(target) });
+  });
+  addEventListener("click", ({ target }) => free(target) && tell({ does: "look", ...shown(target) }));
   addEventListener("contextmenu", (e) => {
-    if (e.target.closest("a, img") || !getSelection().isCollapsed) return;
+    const link = e.target.closest("a[href]")?.href;
+    const what = shown(e.target);
+    if (link || what.at >= 0 ? picked : !getSelection().isCollapsed) return;
     e.preventDefault();
-    nsh.postMessage("menu");
+    getSelection().empty();
+    tell({ does: "menu", link, ...what });
   });
   // A press gives the keys to the page, which has no use for them. The app has them back at once, or if words were
   // picked, when those are copied or another key is pressed.
-  const back = () => nsh.postMessage("keys");
+  const back = () => tell({ does: "keys" });
   addEventListener("mouseup", () => setTimeout(() => getSelection().isCollapsed && back()));
   addEventListener("copy", back);
   addEventListener("keydown", (e) => {
@@ -153,18 +204,23 @@ const PATIENCE = 5000;
 /**
  * A letter as its sender laid it out, in the place of its words. The page runs nothing of its own, and loads only what
  * the user lets it. It goes from edge to edge of the paper, or lies `inset` among the words around it, as a picture does.
- * In the light the paper is seen where it has no color of its own.
+ * In the light the paper is seen where it has no color of its own. Another letter may take its place in the same web view.
  */
 export function Original(props: { message: Message; inset?: boolean }) {
-  /** Whoever sent it would think that it was opened. So it has no pictures as long as it only lies ready, and is loaded anew with them. */
+  const id = computed(() => props.message.id);
+  /**
+   * Whoever sent it would think that it was opened. So it has no pictures as long as it only lies ready, and is loaded
+   * anew with them while one reads it already.
+   */
   const bare = computed(
-    () => pictured(props.message) && ahead().some(({ thread }) => thread.id === props.message.threadId),
+    () =>
+      pictured(props.message) &&
+      lying().some(({ open, since }) => open?.thread.id === props.message.threadId && since === undefined),
   );
-  const html = computed(() => engine.original(props.message.id, pictured(props.message) && !bare()));
-  const high = signal<number | null>(null);
-  const seen = signal(false);
+  const html = computed(() => engine.original(id(), pictured(props.message) && !bare()));
+  const high = linkedSignal<number | null>(() => (id(), null));
   const words = () => laidOut(props.message) && turn(props.message);
-  const begun = signal(false);
+  const begun = linkedSignal(() => (id(), false));
   effect(() => {
     if (!begun() || high() !== null) return;
     const late = setTimeout(words, PATIENCE);
@@ -177,23 +233,39 @@ export function Original(props: { message: Message; inset?: boolean }) {
     freed.set(true);
     requestAnimationFrame(() => freed.set(false));
   };
-  const measured = (height: number) => {
-    heights.set(props.message.id, height);
+  // Few pages are lower than the paper can be, so what comes after one is out of sight until it has found its place. An
+  // inset one takes half of that, for the letter around it not to move away and come back.
+  const most = () => heights.get(id()) ?? desk().room.height / (props.inset ? 2 : 1);
+  const picture = ({ from, about, at }: Printed): Picture => ({
+    from: props.message.attachments.find(({ id }) => id === from) ?? from,
+    about,
+    place: async () => {
+      const there = await placeOf(page);
+      return there && { ...at, x: there.x + at.x, y: there.y + at.y };
+    },
+  });
+  const told = (what: Told) => {
+    if ("height" in what) return measured(what.height, what.open);
+    if (what.does === "keys") return free();
+    const all = what.pictures.map(picture);
+    const closer = () => look(all, what.at);
+    if (what.does === "look") closer();
+    else if (what.does === "menu") void Menu.popup(itemsAt(props.message, what.link, all[what.at], closer));
+    // One from the web is on its way by the time that the button is let go.
+    else void fileOf(all[what.at]).catch(() => {});
+  };
+  const measured = (height: number, open: boolean) => {
     if (props.inset) page.animateLayout(unfold);
-    high.set(height);
-    if (!bare()) seen.set(true);
+    high.set(open ? Math.max(height, most()) : height);
+    if (!open) heights.set(id(), height);
   };
   return (
     <View
       ref={page}
       disabled={freed()}
-      class={`transition-opacity duration-180 ${props.inset ? "overflow-hidden rounded-[8px]" : ""} ${seen() ? "" : "opacity-0"}`}
-      style={{
-        marginHorizontal: props.inset ? 0 : -desk().letter.margin,
-        // Few pages are lower than the paper can be, so what comes after one is out of sight until it has found its
-        // place. An inset one takes half of that, for the letter around it not to move away and come back.
-        height: high() || heights.get(props.message.id) || desk().room.height / (props.inset ? 2 : 1),
-      }}
+      // The page before it goes at once.
+      class={`${props.inset ? "overflow-hidden rounded-[8px]" : ""} ${high() === null ? "opacity-0" : "transition-opacity duration-180"}`}
+      style={{ marginHorizontal: props.inset ? 0 : -desk().letter.margin, height: high() || most() }}
     >
       {/* A page is only measured as it is loaded, so for another text size there is another one. */}
       <Each of={[fontScale()]} key={(size) => size}>
@@ -202,11 +274,10 @@ export function Original(props: { message: Message; inset?: boolean }) {
             class="flex-1"
             html={html()}
             javaScriptEnabled={false}
-            injectedJavaScript={measure(size(), props.inset ? 0 : untracked(() => desk().letter.margin))}
+            injectedJavaScript={measure(id(), size(), props.inset ? 0 : untracked(() => desk().letter.margin), bare())}
             onMessage={({ data }) => {
-              if (data === "menu") void Menu.popup(messageItems(props.message));
-              else if (data === "keys") free();
-              else measured(Number(data));
+              const what = JSON.parse(data) as Told;
+              if (what.of === id()) told(what);
             }}
             scrollable={false}
             incognito

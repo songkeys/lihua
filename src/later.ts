@@ -25,6 +25,7 @@ export function stand(name: string, view: ViewRef) {
   places.set(name, view);
   cleanup(() => places.get(name) === view && places.delete(name));
 }
+export const placeAt = (name: string) => places.get(name);
 export const buttonFor = (them: Thread[]) => `button ${them.map(({ id }) => id).join()}`;
 
 /** For the letters in hand that is their button, if there is one, and for all others the row in the list. */

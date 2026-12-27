@@ -76,6 +76,30 @@ test("what is pinned stands before the others, and under its own name", async ()
   expect(inbox()).toMatch(/Pinned[^]*Mei Lin[^]*People\n7[^]*Table manners/);
 });
 
+test("what is pinned stays in reach once it is dealt with", async () => {
+  const app = await start();
+  await app.press(row("Table manners (urgent)"));
+  await app.keyboard.press("p");
+  await app.keyboard.press("e");
+  await app.press("role:tab[Pins]");
+  expect(app.shows(row("Table manners (urgent)"))).toBe(true);
+});
+
+test("a letter goes into one of the user's folders and out of the inbox, and is found there", async () => {
+  const app = await start();
+  await app.press(row("Table manners (urgent)"));
+  await app.press("label:Move to Folder");
+  await app.chooseMenuItem("Pen pals");
+  expect(placeOf("Table manners (urgent)")).toBe("done");
+  await app.press("role:tab[Folders]");
+  await app.chooseMenuItem("Pen pals");
+  expect(app.shows(row("Table manners (urgent)"))).toBe(true);
+  // Chosen again, it takes the letter out.
+  await app.press("label:Move to Folder");
+  await app.chooseMenuItem("Pen pals");
+  expect(app.shows(row("Table manners (urgent)"))).toBe(false);
+});
+
 test("somebody new who is pinned waits where they were, and hides nobody else", async () => {
   const app = await start();
   const strangers = engine.threads({ view: "screener", account: null, limit: 100 });

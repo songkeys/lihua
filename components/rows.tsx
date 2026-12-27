@@ -14,6 +14,8 @@ import {
   finish,
   home,
   isOn,
+  isUser,
+  keeps,
   known,
   moving,
   outgoing,
@@ -36,10 +38,11 @@ import {
   unfold,
   welcome,
 } from "../src/mail";
+import { dayOf, time } from "../src/meetings";
 import { threadItems } from "../src/menus";
-import { type Draft, engine, type Sweep, type Thread } from "../src/native";
+import { type Draft, engine, type Meeting, type Sweep, type Thread } from "../src/native";
 import { keyOf } from "../src/shortcuts";
-import { aloud, assistant, face, grouped, moment, others, senders, to, when } from "../src/text";
+import { aloud, assistant, face, grouped, human, moment, others, senders, to, when } from "../src/text";
 import { IconButton } from "../ui/Button";
 import { focus, focusWithin } from "../ui/focus";
 import { Icon } from "../ui/Icon";
@@ -47,6 +50,7 @@ import type { IconName } from "../ui/icons";
 import { oneLine } from "../ui/line";
 import { type Act, type Sides, Swipe } from "../ui/Swipe";
 import { Tip } from "../ui/Tip";
+import { Comes } from "./Invitation";
 import { point, pointed } from "./pile";
 import { Sign } from "./Sign";
 import { Stamp } from "./Stamp";
@@ -137,14 +141,22 @@ const sides = (thread: Thread): Sides => {
       },
     };
   }
+  const pinned = them.every((one) => one.pinned);
+  const pin: Act = {
+    icon: "pin",
+    name: t(pinned ? "act.unpin" : "act.pin"),
+    tone: "pin",
+    leaves: home() || (page() === "pinned" && pinned),
+    run: () => togglePin(them),
+  };
   if (filed(thread))
     return {
       right: {
         near: { icon: "inbox", name: t("page.inbox"), tone: "primary", leaves: true, run: () => toInbox(them) },
       },
-      left: thread.place === "trash" ? {} : { far: trashed },
+      left: { near: keeps(thread) ? pin : undefined, far: thread.place === "trash" ? undefined : trashed },
     };
-  const [unread, pinned] = [them.some((one) => one.unread), them.every((one) => one.pinned)];
+  const unread = them.some((one) => one.unread);
   return {
     right: {
       near: { icon: "check", name: t("act.done"), tone: "done", leaves: true, run: () => finish(them) },
@@ -155,16 +167,7 @@ const sides = (thread: Thread): Sides => {
         run: () => toggleRead(them),
       },
     },
-    left: {
-      near: {
-        icon: "pin",
-        name: t(pinned ? "act.unpin" : "act.pin"),
-        tone: "pin",
-        leaves: home(),
-        run: () => togglePin(them),
-      },
-      far: trashed,
-    },
+    left: { near: pin, far: trashed },
   };
 };
 
@@ -200,10 +203,7 @@ function Quick(props: { thread: Thread }) {
           </>
         }
       >
-        <If
-          when={!filed(thread())}
-          else={<IconButton small icon="inbox" label={t("act.inbox")} onPress={() => toInbox([thread()])} />}
-        >
+        <If when={keeps(thread())}>
           <IconButton
             small
             icon="pin"
@@ -212,6 +212,11 @@ function Quick(props: { thread: Thread }) {
             shortcut={keyOf("pin")}
             onPress={() => togglePin([thread()])}
           />
+        </If>
+        <If
+          when={!filed(thread())}
+          else={<IconButton small icon="inbox" label={t("act.inbox")} onPress={() => toInbox([thread()])} />}
+        >
           <IconButton
             small
             icon="alarm-clock"
@@ -239,9 +244,20 @@ const answer = ({ id }: Thread): "draft" | "answered.short" | null => {
 };
 
 const nameIn = (thread: Thread) => {
-  if (thread.kind !== "person") return face(thread);
+  if (!human(thread.kind)) return face(thread);
   return outgoing() ? others(thread) : senders(thread);
 };
+
+/** The meeting that a letter asks the user to, which a line about it tells of. Of their own they hear who comes. */
+const meets = ({ kind, meeting }: Thread) =>
+  kind === "invitation" && meeting && !isUser(meeting.organizer.address) ? meeting : null;
+
+/** What the user said to it. Once it is called off that makes no difference. */
+const goes = (thread: Thread) => (meets(thread)?.method === "request" ? meets(thread)!.answer : null);
+
+/** What a guest says to a meeting of the user's. */
+const guestSays = ({ kind, meeting }: Thread) =>
+  kind === "notice" && meeting?.method === "reply" && meeting.answer ? t(`meeting.comes.${meeting.answer}`) : null;
 
 /** A letter as it is read out: who and what about first, then what else one sees of it. */
 export const read = (thread: Thread, at = moment(thread.date)) =>
@@ -254,6 +270,10 @@ export const read = (thread: Thread, at = moment(thread.date)) =>
     answer(thread) && t(answer(thread)!),
     thread.code && t("code.of", { code: grouped(thread.code) }),
     thread.hasAttachments && t("search.files"),
+    meets(thread)?.method === "cancel" && t("meeting.off"),
+    meets(thread) && time(meets(thread)!),
+    goes(thread) && t(`meeting.said.${goes(thread)!}`),
+    guestSays(thread),
     thread.pinned && t("pinned"),
     thread.muted && t("muted"),
     accounts().length > 1 && !account() && accountOf(thread.accountId)?.label,
@@ -279,7 +299,7 @@ const Chip = (props: { icon: IconName; red?: boolean; children: string }) => (
 /** A letter in two lines: who wrote, and what it is about. What machines send is set smaller, and says no more. */
 export function ThreadRow(props: { thread: Thread; at: string }) {
   const thread = () => props.thread;
-  const person = () => thread().kind === "person";
+  const person = () => human(thread().kind);
   const fresh = () => thread().unread && !outgoing();
   /** The code somebody is probably waiting for now is ready to be copied here. */
   const code = () => (codes().some(({ id }) => id === thread().id) ? thread().code : null);
@@ -323,7 +343,7 @@ export function ThreadRow(props: { thread: Thread; at: string }) {
             <If when={thread().hasAttachments}>
               <Icon name="paperclip" class="size-3" />
             </If>
-            <If when={thread().pinned && !filed(thread())}>
+            <If when={thread().pinned && !(page() === "pinned" && query() === null)}>
               <Icon name="pin" class="size-3 tint-pin" />
             </If>
             <If when={thread().muted}>
@@ -356,35 +376,41 @@ const lies = ({ place }: Thread): IconName | undefined => icons[place as keyof t
 /** What a letter is called, and then what somebody noted down about it, in the blue ink of this side, or how it begins. */
 function About(props: { thread: Thread; fresh: boolean }) {
   const thread = () => props.thread;
-  const person = () => thread().kind === "person";
+  const person = () => human(thread().kind);
   const found = () => (thread().found?.text.length ? thread().found!.text : null);
   const note = () => (outgoing() || thread().found ? null : thread().note);
   const chip = () => (outgoing() ? null : answer(thread()));
+  const meeting = () => (note() ? null : meets(thread()));
   const small = () => (person() ? "text-sm" : "text-[13px]/[18px]");
   return (
     <>
       {/* The words make room for the buttons, and are not seen to go on under them. */}
       <View class="flex-row items-center gap-2.5 group-hover:pr-24">
-        {/* What does not find at least a few words' room beside the subject falls out of sight below it. */}
+        {/*
+          What does not find at least a few words' room beside the subject falls out of sight below it. When a meeting
+          is stays there, and what it is called makes room.
+        */}
         <View
-          class="-mr-2.5 min-w-0 flex-1 flex-row flex-wrap overflow-hidden"
+          class={`-mr-2.5 min-w-0 flex-1 flex-row overflow-hidden ${meeting() ? "" : "flex-wrap"}`}
           style={{ height: (person() ? 20 : 18) * fontScale() }}
         >
           <Text
-            class={`max-w-full truncate pr-2.5 ${small()} ${props.fresh && person() ? "text-foreground" : "text-muted-foreground"}`}
+            class={`max-w-full truncate pr-2.5 ${meeting() ? "min-w-12 shrink-[1000]" : ""} ${small()} ${props.fresh && person() ? "text-foreground" : "text-muted-foreground"}`}
           >
             <Marked
               of={thread().found?.subject.length ? thread().found!.subject : [thread().subject || t("draft.untitled")]}
             />
           </Text>
           {/* Once it finds room it is there, and does not come from down there across the subject. */}
-          <Each of={found() || !person() ? [] : [chip()]}>
+          <Each of={found() || !(person() || guestSays(thread())) ? [] : [chip()]}>
             {() => (
               <Text
-                class={`min-w-[82px] flex-1 basis-[82px] truncate pr-2.5 text-sm ${note() ? "text-blue-ink" : "text-faint"}`}
+                class={`truncate pr-2.5 ${small()} ${meeting() ? "min-w-0 shrink" : "min-w-[82px] flex-1 basis-[82px]"} ${note() ? "text-blue-ink" : "text-faint"}`}
                 tooltip={note() ? <Tip label={noted(thread())} /> : undefined}
               >
-                {note()?.text ?? thread().snippet}
+                <If when={meeting()} else={note()?.text ?? guestSays(thread()) ?? thread().snippet}>
+                  {(meeting) => <When meeting={meeting()} />}
+                </If>
               </Text>
             )}
           </Each>
@@ -395,6 +421,9 @@ function About(props: { thread: Thread; fresh: boolean }) {
               <Chip icon={chip() === "draft" ? "file-pen" : "bot"}>{t(chip())}</Chip>
             </View>
           )}
+        </If>
+        <If when={chip() ? null : goes(thread())}>
+          {(answer) => <Comes answer={answer()} class="mr-px group-hover:hidden" />}
         </If>
       </View>
       {/* Where in the letter it was found. */}
@@ -408,6 +437,14 @@ function About(props: { thread: Thread; fresh: boolean }) {
     </>
   );
 }
+
+/** When a meeting is, or that it is not any more. */
+const When = (props: { meeting: Meeting }): JSX.Element => (
+  <If when={props.meeting.method === "cancel"} else={time(props.meeting, true)}>
+    {`${t("meeting.off")}  `}
+    <Text class="line-through">{dayOf(props.meeting)}</Text>
+  </If>
+);
 
 /** Who noted something down about a letter, and when. */
 const noted = ({ note }: Thread) =>

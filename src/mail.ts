@@ -22,6 +22,7 @@ import {
   type Counts,
   type Draft,
   engine,
+  type Filing,
   type Following,
   type Happened,
   listen,
@@ -30,21 +31,24 @@ import {
   type Message,
   type Move,
   type Outcome,
+  type Place,
   type Seen,
   type Settings,
   type Sweep,
   type Thread,
   type Verb,
-  type View,
 } from "./native";
 import { heardOfDone, lookedAt, setHeardOfDone, setLookedAt } from "./prefs";
 import type { Letter } from "./letters";
 import { chinese, clock, day, daysAgo, face, moment, month, spaced, when, writer } from "./text";
 
-export type Page = Exclude<View, "screener"> | "drafts" | "activity";
+export type Page = Exclude<Place, "screener"> | "pinned" | "sent" | "drafts" | "folder" | "activity";
 
-/** What the inbox is made of, in this order: what people wrote, those who write for the first time, and machines. */
-const parts = ["people", "screener", "notices", "newsletters"] as const;
+/**
+ * What the inbox is made of, in this order: what people wrote, what asks the user to a meeting, those who write for the
+ * first time, and machines.
+ */
+const parts = ["people", "invitations", "screener", "notices", "newsletters"] as const;
 export type Part = (typeof parts)[number];
 
 /** A thread in the list, and its time as this page tells it. */
@@ -61,7 +65,7 @@ export type Row =
 
 const PAGE = 100;
 /** How many letters of each part the inbox shows at first, so that every part is in reach. */
-const FEW: Record<Part, number> = { people: 30, screener: 3, notices: 4, newsletters: 4 };
+const FEW: Record<Part, number> = { people: 30, invitations: 4, screener: 3, notices: 4, newsletters: 4 };
 /** That many more are shown right away: a line for them would take as much room. */
 const SPARE = 2;
 
@@ -83,6 +87,10 @@ export const following = stored<Following | null>(null);
 /** Whether that cannot be heard now, so that what is here may be old. */
 export const cutOff = computed(() => Boolean(following()?.trouble));
 export const page = signal<Page>("inbox");
+/** Which of the user's folders is shown, on the page for those. */
+export const folder = signal<string | null>(null);
+/** What the page is called. */
+export const pageName = () => folder() ?? t(`page.${page()}`);
 /** The one account shown, or all of them. */
 export const account = signal<string | null>(null);
 /** What the user searches for; `null` while they do not. */
@@ -116,6 +124,7 @@ export const settings = stored<Settings>({
 export const counts = stored<Counts>({
   inbox: 0,
   people: 0,
+  invitations: 0,
   notices: 0,
   newsletters: 0,
   old: 0,
@@ -126,14 +135,15 @@ export const counts = stored<Counts>({
   drafts: 0,
   waiting: 0,
   outbox: 0,
+  folders: {},
 });
-/** Letters from people that were not read yet, in all accounts, whichever one is shown. */
+/** Letters from people and invitations that were not read yet, in all accounts, whichever one is shown. */
 export const unread = signal(0);
 /** How far the first look at each new account is. */
 export const fetching = signal<Record<string, { done: number; total: number }>>({});
 /** What lies on the page, or what a search found. The inbox lies in its parts. */
 export const threads = signal<Thread[]>([]);
-const empty: Record<Part, Thread[]> = { people: [], screener: [], notices: [], newsletters: [] };
+const empty: Record<Part, Thread[]> = { people: [], invitations: [], screener: [], notices: [], newsletters: [] };
 const inbox = signal(empty);
 /** Those with a sign-in code that somebody is probably waiting for now: they lie on top. */
 export const codes = signal<Thread[]>([]);
@@ -171,6 +181,10 @@ export const isUser = (address: string) =>
 export const fromOthers = (thread: Thread) => writer(thread) !== undefined && !isUser(thread.address);
 /** The accounts whose letters are shown. */
 const inView = () => accounts().filter(({ id }) => !account() || id === account());
+/** The user's own folders there, by name: what goes by the same one in several accounts lies in one. */
+export const folders = computed(() =>
+  [...new Set(inView().flatMap((one) => one.folders))].sort((a, b) => a.localeCompare(b)),
+);
 /** How far back all mail is here in what is shown, as long as older letters are still to come. */
 export const reaches = computed(() =>
   inView().reduce<number | null>((last, { reaches: at }) => (at === null ? last : Math.max(at, last ?? at)), null),
@@ -191,7 +205,7 @@ export const failed = computed(() => own().filter(stuck));
 export const tidied = computed(() =>
   activity().filter(({ verb, at, undone }) => !undone && at > Number(lookedAt()) && tidying.includes(verb)),
 );
-export const tidying: Verb[] = ["done", "later", "spam", "trash"];
+export const tidying: Verb[] = ["done", "later", "file", "spam", "trash"];
 
 /** Whether the list has what the user sent, each with their own words and the day they wrote them. */
 export const outgoing = computed(() => page() === "sent" && query() === null);
@@ -224,7 +238,7 @@ function section(part: Part): Row[] {
   const shown = count > most()[part] + SPARE ? all.slice(0, most()[part]) : all;
   const rest = count - shown.length;
   const first = all.slice(shown.length).map(row);
-  const sweeps = part === "notices" || part === "newsletters" ? part : undefined;
+  const sweeps = part === "people" || part === "screener" ? undefined : part;
   // What is pinned lies among the letters from people, before all others. Whoever is new waits where they are.
   const pinned = part === "people" ? shown.filter((thread) => thread.pinned) : [];
   const others = shown.slice(pinned.length);
@@ -378,7 +392,10 @@ export function load() {
       codes.set(keep(codes(), engine.threads({ view: "inbox", account: account(), part: "codes", limit: PAGE })));
       inbox.set(Object.fromEntries(parts.map((part) => [part, keep(inbox()[part], of(part))])) as typeof empty);
     } else if (shown === "drafts" || shown === "activity") threads.set([]);
-    else threads.set(keep(threads(), engine.threads({ view: shown, account: account(), limit: limit() })));
+    else {
+      const view = shown === "folder" ? { folder: folder()! } : shown;
+      threads.set(keep(threads(), engine.threads({ view, account: account(), limit: limit() })));
+    }
     read(before);
     // The mail service may have cleared it. Nobody turned to the next one, so that stays unread.
     if (before && !selected()) goOn(new Set([before]), Infinity);
@@ -597,11 +614,13 @@ export function pickAll() {
   if (all.length) pick(all, all.find((id) => id === selected()) ?? all[0]);
 }
 
-export function go(to: Page) {
+/** Turns to a page: for the user's folders, to the one of that name. */
+export function go(to: Page, name: string | null = null) {
   // The list of what the assistants did has the whole desk, and what else lies there makes room for it.
   if (page() !== to && [page(), to].includes("activity")) glide(to === "activity" ? 0 : undefined);
   batch(() => {
     page.set(to);
+    folder.set(name);
     query.set(null);
     sieve.set([]);
     amongDeleted.set(false);
@@ -625,6 +644,7 @@ export function reveal(id: string, at?: string) {
 export function onlyAccount(id: string | null) {
   batch(() => {
     account.set(account() === id ? null : id);
+    if (folder() && !folders().includes(folder()!)) return go("inbox");
     limit.set(PAGE);
     most.set(FEW);
     select(null);
@@ -781,6 +801,9 @@ export const caught = ({ place }: Thread) => place === "spam";
 /** Whether a thread is out of the way, so that what is left to do is to bring it back. */
 export const filed = ({ place }: Thread) => place !== "inbox" && place !== "later";
 
+/** Whether a thread is one to keep, which can be pinned or put into a folder. */
+export const keeps = ({ place }: Thread) => ["inbox", "later", "done"].includes(place);
+
 /**
  * What an action works on unless it is told: the threads that were picked, or the open one. In Drafts it is none: there
  * one deals with what was not sent yet, and not with the letter that it answers.
@@ -853,7 +876,7 @@ export function landed(...them: Leaving[]) {
 }
 
 /** Moves threads somewhere else, and goes on to the next one if they were open. Gives the batch that takes it back. */
-export function put(change: Move, them = inHand(), to = change.to as Page) {
+export function put(change: Move | Filing, them = inHand(), to = change.to as Page) {
   if (!them.length) return null;
   const goOn = goingOn();
   const seen = inSight(to);
@@ -874,7 +897,7 @@ export function put(change: Move, them = inHand(), to = change.to as Page) {
 }
 
 /** The same, and says so. Gives whether it was done. */
-function file(change: Move, said: (name: string) => string, them = inHand(), to = change.to as Page) {
+function file(change: Move | Filing, said: (name: string) => string, them = inHand(), to = change.to as Page) {
   // Nobody puts away what they have not seen: what came meanwhile is shown first.
   if (them.length === 1 && them[0].id === conversation()?.thread.id && catchUp()) {
     toast(spaced(t("said.another", { name: face(them[0]) })));
@@ -883,7 +906,8 @@ function file(change: Move, said: (name: string) => string, them = inHand(), to 
   const was = remember(to);
   const made = put(change, them, to);
   if (!made) return false;
-  const text = them.length > 1 ? t(`did.${change.to}`, { count: them.length }) : spaced(said(face(them[0])));
+  const folder = "folder" in change ? change.folder : "";
+  const text = them.length > 1 ? t(`did.${change.to}`, { count: them.length, folder }) : spaced(said(face(them[0])));
   offer(text, () => revert([made], was));
   return true;
 }
@@ -906,6 +930,25 @@ export const later = (until: number | null, them?: Thread[]) =>
     them,
   );
 
+/** The folders that threads can be put into: those of their account, or that all of their accounts have. */
+export function foldersFor(them = inHand()) {
+  const [first, ...others] = [...new Set(them.map(({ accountId }) => accountId))].map((id) => accountOf(id)?.folders);
+  return (first ?? []).filter((name) => others.every((folders) => folders?.includes(name)));
+}
+
+/** Puts threads into one of the user's folders, and out of the inbox; or takes them out of it, if all of them are in it. */
+export function toFolder(name: string, them = inHand()) {
+  if (!them.length) return;
+  const to = them.every(({ folders }) => folders.includes(name)) ? "unfile" : "file";
+  const said = (who: string) => t(`said.${to}`, { name: who, folder: name });
+  // What was dealt with stays where one looks, unless that is the folder it is taken out of, for another one or none.
+  const labels = them.every(({ accountId }) => accountOf(accountId)?.labels);
+  const leaves = page() === "folder" ? !labels : !them.every(({ place }) => place === "done");
+  const goes = to === "unfile" ? folder() === name : leaves;
+  if (goes) file({ to, folder: name }, said, them, to === "file" ? "folder" : "done");
+  else attempt(() => engine.act({ to, folder: name }, them), spaced(said(face(them[0]))));
+}
+
 const marks = { read: "read", unread: "unread", pin: "pinned", unpin: "unpinned" } as const;
 /** Changes threads where they are. That is seen on them, so there is a way back, but no word about it except aloud. */
 function mark(to: keyof typeof marks, them: Thread[], before = () => {}) {
@@ -924,7 +967,8 @@ function mark(to: keyof typeof marks, them: Thread[], before = () => {}) {
 
 /** What was just pinned, or is not any more, until the others have made room for its words where it is now. */
 export const moving = signal<string[]>([]);
-export function togglePin(them = inHand()) {
+export function togglePin(all = inHand()) {
+  const them = all.filter(keeps);
   glide();
   mark(them.every((one) => one.pinned) ? "unpin" : "pin", them, () => {
     if (!home()) return;

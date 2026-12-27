@@ -1,7 +1,7 @@
 import { View } from "nsh";
 import { caught } from "../src/mail";
 import type { Thread } from "../src/native";
-import { face } from "../src/text";
+import { face, human } from "../src/text";
 import { Mark, Stamp } from "./Stamp";
 
 /** Who a letter is from, small enough for a line about it: a person's stamp, or a machine's mark. */
@@ -10,7 +10,7 @@ export function Sign(props: { thread: Thread }) {
   return (
     <View class="w-7 items-center">
       <If
-        when={thread().kind === "person"}
+        when={human(thread().kind)}
         else={
           <Mark
             of={thread().address}

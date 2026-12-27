@@ -39,17 +39,36 @@ test("who is blocked takes only their own letters along", async () => {
   expect(app.shows("label:Reading group: what next?")).toBe(true);
 });
 
+test("whoever a letter names is a press away, with their address and what can be done about them", async () => {
+  const app = await start();
+  await app.press(row("Reading group: what next?"));
+  await app.press("label:/Everybody on this email/ >> nth=0");
+  await app.press("label:Peter Novak, peter@novak.example");
+  await app.press("label:Copy Address");
+  expect(app.clipboard()).toBe("peter@novak.example");
+  await app.press("Block Sender");
+  expect(engine.blocked().map((one) => one.address)).toEqual(["peter@novak.example"]);
+  // Only who wrote it takes a letter along.
+  expect(placeOf("Reading group: what next?")).toBe("inbox");
+  await app.press("label:Undo");
+  expect(engine.blocked()).toEqual([]);
+  await app.press("label:Leslie Grant, leslie@grant.example >> nth=0");
+  await app.press("Find Their Emails");
+  await app.waitFor(row("Table manners (urgent)"));
+  expect(app.shows(row("Come to Beijing"))).toBe(false);
+});
+
 test("somebody has the picture that was chosen for them until it is taken away", async () => {
   const app = await start();
   const dot = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
   app.onPick(() => [{ name: "tom.png", type: "image/png", data: new Uint8Array(Buffer.from(dot, "base64")) }]);
-  const hasOne = async () => {
-    await app.rightClick(row("Come to Beijing"));
-    return app.menu()!.some(({ label }) => label === "Remove Sender’s Picture");
-  };
-  expect(await hasOne()).toBe(false);
-  await app.chooseMenuItem("Choose Sender’s Picture…");
-  expect(await hasOne()).toBe(true);
-  await app.chooseMenuItem("Remove Sender’s Picture");
-  expect(await hasOne()).toBe(false);
+  await app.press(row("Come to Beijing"));
+  const card = () => app.press("label:Tom Whitfield, tom@whitfield.example >> nth=0");
+  await card();
+  expect(app.shows("text:Remove Picture")).toBe(false);
+  await app.press("Choose Picture…");
+  await card();
+  await app.press("Remove Picture");
+  await card();
+  expect(app.shows("text:Remove Picture")).toBe(false);
 });

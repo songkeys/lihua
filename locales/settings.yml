@@ -8,6 +8,13 @@ settings.shortcuts: { en: Shortcuts, zh: 快捷键 }
 
 settings.system: { en: System, zh: 跟随系统 }
 settings.appearance: { en: Appearance, zh: 外观 }
+settings.tint: { en: Color, zh: 颜色 }
+settings.tint.sky: { en: Sky, zh: 天青 }
+settings.tint.lilac: { en: Lilac, zh: 丁香 }
+settings.tint.rose: { en: Rose, zh: 胭脂 }
+settings.tint.amber: { en: Amber, zh: 琥珀 }
+settings.tint.moss: { en: Moss, zh: 竹青 }
+settings.tint.slate: { en: Slate, zh: 石墨 }
 settings.light: { en: Light, zh: 浅色 }
 settings.dark: { en: Dark, zh: 深色 }
 settings.language: { en: Language, zh: 语言 }

@@ -2,7 +2,7 @@
 // Each is as high as what it says, as long as there is as much room.
 import { type AnimatedValue, computed, effect, fontScale, type MouseEvent, signal, untracked, type ViewRef } from "nsh";
 import { desk, TOP } from "../src/desk";
-import { answerable, beside, foremost, onDesk, sheetOf, written } from "../src/letters";
+import { advised, answerable, asked, beside, foremost, onDesk, said, sheetOf, written } from "../src/letters";
 import {
   after,
   conversation,
@@ -26,6 +26,8 @@ import { follow, QUICK } from "./motion";
 /** What lies there. What leaves is the very thing that lay there, so each has a `key` of its own. */
 export type Lying = {
   key: string;
+  /** The sheet of paper it is on, if that is one that other letters were on before. */
+  paper?: string;
   /** What is told to leave, or to come back: a conversation or a draft. */
   id: string;
   open?: Open;
@@ -38,7 +40,7 @@ export type Lying = {
   leaves?: Leaving;
   /** Whether it only lies ready out of sight, to be there at once when it is opened. */
   ahead?: boolean;
-  /** When a letter was opened. */
+  /** When a letter was opened, if it was since it lies there. */
   since?: number;
   /** How many letters it lay behind until then. One from before the last in the list is as far on the other side. */
   behind?: number;
@@ -54,7 +56,7 @@ const answering = (thread: Thread) =>
  * somebody new it is asked first whether they may write at all.
  */
 const answers = (open: Open, out: boolean) =>
-  out || strange(open.thread) || answerable(open) || foremost(open.thread.id) !== undefined;
+  out || strange(open.thread) || answerable(open) || asked(open) !== null || foremost(open.thread.id) !== undefined;
 
 /** The letters that lay under the open one until now. */
 let lay: string[] = [];
@@ -118,6 +120,31 @@ function opened(open: Open, before: Lying[]): Lying[] {
   return letter.sheet ? [letter, { ...letter, key: letter.sheet, blue: true }] : [letter];
 }
 
+/** How many sheets are kept for pages: for the open one, the next, the one that is pointed at, and the one before. */
+const PAPERS = 4;
+let made = 0;
+
+/**
+ * Lays what is shown as a page on a sheet that is there already, whose web view is awake and shows it at once: a new one
+ * takes half a second, for which only what is got ready has the time. A letter that is done with lies on its own, out of
+ * sight, until another one needs that. So whoever goes back to it finds it as it was.
+ */
+function onPapers(all: Lying[], before: Lying[]): Lying[] {
+  const isPage = ({ open, blue }: Lying) => open !== undefined && !blue && laidOut(open.main);
+  // The one that was read last is taken last.
+  const free = before.filter((one) => one.paper && isPage(one) && !all.some(({ key }) => key === one.key));
+  let many = before.filter(({ paper }) => paper).length;
+  const laid = all.map((one) => {
+    const there = before.find(({ key }) => key === one.key);
+    if (there || !isPage(one)) return { ...one, paper: there?.paper };
+    const old = one.ahead && many < PAPERS ? undefined : free.shift()?.paper;
+    if (!old) many++;
+    return { ...one, paper: old ?? `paper ${++made}` };
+  });
+  const kept = free.slice(Math.max(0, many - PAPERS));
+  return [...kept.map((one) => ({ ...one, leaves: undefined, ahead: true })), ...laid];
+}
+
 export const lying = computed<Lying[]>((before = []) => {
   /** What leaves goes as it lay. An answer has a way of its own, and a letter takes the sheet along that lies there. */
   const was = (key: string | undefined, leaves?: Leaving) =>
@@ -132,8 +159,9 @@ export const lying = computed<Lying[]>((before = []) => {
   const draft = conversation()
     ? undefined
     : drafts().find(({ id }) => id === selected() && id !== onDesk()?.kept()?.id);
+  const since = (id: string) => before.find(({ key }) => key === id)?.since;
   const all = [
-    ...ahead().map((open) => ({ ...letterOf(open), ahead: true })),
+    ...ahead().map((open) => ({ ...letterOf(open), since: since(open.thread.id), ahead: true })),
     // It gives way to the one that comes back.
     ...(over ? [...was(over), ...was(sheetOf(over))] : []),
     ...(conversation()
@@ -150,7 +178,8 @@ export const lying = computed<Lying[]>((before = []) => {
     ...leaving().flatMap((one) => (one.sheet ? was(one.sheet, one) : [])),
   ];
   // What is there twice is what leaves.
-  return all.filter(({ key }, at) => !all.slice(at + 1).some((one) => one.key === key));
+  const once = all.filter(({ key }, at) => !all.slice(at + 1).some((one) => one.key === key));
+  return onPapers(once, before);
 });
 
 /** The letter that is open now, or the one that goes out and is read by itself. */
@@ -172,13 +201,17 @@ const LEAST = 220;
 /** The share of the room that a long letter keeps while it is answered. */
 const KEEPS = 0.42;
 
+/** Whether what an assistant advises about an invitation stands over the buttons, as there is no room for it beside them. */
+export const overButtons = (open: Open) =>
+  desk().letter.width < 600 * fontScale() && asked(open) !== null && !said(open) && advised(open) !== undefined;
+
 /**
  * How high the edge of the blue sheet is that looks out from under a letter: a line, two about what an agent wrote there
  * or what was sent off, or a question.
  */
-export function edge({ thread }: Open) {
-  const draft = foremost(thread.id);
-  const lines = strange(thread) ? 122 : draft && draft.state !== "editing" ? 70 : 54;
+export function edge(open: Open) {
+  const draft = foremost(open.thread.id);
+  const lines = strange(open.thread) ? 122 : overButtons(open) ? 112 : draft && draft.state !== "editing" ? 70 : 54;
   return Math.round(lines * Math.max(1, fontScale()));
 }
 
@@ -210,14 +243,17 @@ export const centre = () => ({
   y: TOP + (tall() || desk().room.height) / 2,
 });
 
-/** Lets a sheet glide to its new place and height. With the window it changes at once, and so it does while it is `hidden`. */
-export function sliding(place: () => unknown, hidden = () => false) {
+/**
+ * Lets a sheet glide to its new place and height. With the window it changes at once, and so it does with the letter `on`
+ * it, or without one that is seen.
+ */
+export function sliding(place: () => unknown, on: () => string | undefined = () => "") {
   let sheet: ViewRef | undefined;
-  let [last, room] = untracked(() => [String(place()), desk()]);
+  let [last, room, letter] = untracked(() => [String(place()), desk(), on()]);
   effect(() => {
-    const [now, at] = [String(place()), desk()];
-    if (now !== last && at === room && !untracked(hidden)) follow(sheet);
-    [last, room] = [now, at];
+    const [now, at, one] = [String(place()), desk(), on()];
+    if (now !== last && at === room && one !== undefined && one === letter) follow(sheet);
+    [last, room, letter] = [now, at, one];
   });
   return (view: ViewRef) => (sheet = view);
 }

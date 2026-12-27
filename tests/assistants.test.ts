@@ -83,7 +83,7 @@ test("a draft goes back to its agent with a word on what to change", async () =>
 test("among the drafts it is they that are thrown away, one after the other, and not what they answer", async () => {
   const app = await start();
   await app.press("role:tab[/^Drafts/]");
-  expect(app.shows("text:/WD-2291, and you will/")).toBe(true);
+  await app.press("label:/Invoice 118/ >> nth=0");
   await app.keyboard.press("backspace");
   expect(draftTo("Invoice 118")).toBe(undefined);
   expect(placeOf("Invoice 118")).toBe("inbox");

@@ -1,9 +1,10 @@
-import { Text, View } from "nsh";
+import { Text, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { openFile } from "../src/files";
 import type { Letter } from "../src/letters";
 import { glide } from "../src/mail";
 import type { DraftFile } from "../src/native";
+import { isPicture, look, placeOf } from "../src/pictures";
 import { fileLabel, size } from "../src/text";
 import { IconButton } from "../ui/Button";
 import { focus } from "../ui/focus";
@@ -63,21 +64,32 @@ export function LetterFiles(props: { letter: Letter }) {
   );
 }
 
+function Scrap(props: { file: DraftFile }) {
+  let view!: ViewRef;
+  const open = () => {
+    const { file } = props;
+    if (isPicture(file)) look([{ from: file, about: file.name, place: () => placeOf(view) }], 0);
+    else void openFile(file);
+  };
+  return (
+    <View
+      ref={(it) => (view = it)}
+      role="button"
+      accessibilityLabel={fileLabel(props.file)}
+      onPress={open}
+      class={`${scrap} pr-2.5 active:opacity-70 ${focus}`}
+    >
+      <Name of={props.file} />
+    </View>
+  );
+}
+
 /** The same once it is written: to be opened, not taken out. */
 export const DraftFiles = (props: { files: DraftFile[] }) => (
   <If when={props.files.length}>
     <View class={scraps}>
       <Each of={props.files} key={(file) => file.id}>
-        {(file) => (
-          <View
-            role="button"
-            accessibilityLabel={fileLabel(file())}
-            onPress={() => void openFile(file())}
-            class={`${scrap} pr-2.5 active:opacity-70 ${focus}`}
-          >
-            <Name of={file()} />
-          </View>
-        )}
+        {(file) => <Scrap file={file()} />}
       </Each>
     </View>
   </If>

@@ -1,63 +1,10 @@
-import { effect, type InputRef, keymap, signal, Text, View } from "nsh";
-import { Input } from "nsh/base";
+import { Text, View } from "nsh";
 import { t } from "nsh/i18n";
-import { desk, TOP } from "../src/desk";
-import { move, openTop, query, search, sieve, type Sieve, sieves, sift, unclear, wanted } from "../src/mail";
+import { query, search, sieve, type Sieve, sieves, sift, unclear, wanted } from "../src/mail";
 import { engine } from "../src/native";
-import { keyOf } from "../src/shortcuts";
 import { nameOf } from "../src/text";
-import { IconButton } from "../ui/Button";
 import { focus } from "../ui/focus";
-import { Icon } from "../ui/Icon";
-import { Tip } from "../ui/Tip";
 import { Stamp } from "./Stamp";
-
-const TALL = 34;
-
-/** Over the list, where what is found will lie. */
-export function Search() {
-  const on = () => query() !== null;
-  const typing = signal(false);
-  let input: InputRef | undefined;
-  effect(() => void (on() && input?.focus()));
-  // The arrows go through what was found while the user types.
-  effect(() => {
-    if (typing())
-      return keymap.bind(
-        { down: () => move(1), up: () => move(-1) },
-        { when: "always", repeat: true, passThrough: true },
-      );
-  });
-  return (
-    <View
-      role={on() ? undefined : "button"}
-      accessible={!on()}
-      focusable={!on()}
-      accessibilityLabel={on() ? undefined : t("search")}
-      tooltip={on() ? undefined : <Tip label={t("search")} shortcut={keyOf("search")} />}
-      onPress={() => (on() ? input?.focus() : search(""))}
-      class={`absolute z-20 flex-row items-center gap-2.5 rounded-full pr-1 pl-3.5 ring-1 transition-colors duration-120 ${focus} ${on() ? "bg-glass-press ring-ring/70" : "bg-glass ring-border hover:bg-glass-press"}`}
-      style={{ left: desk().list.left, width: desk().list.width - 8, top: (TOP - TALL) / 2, height: TALL }}
-    >
-      <Icon name="search" class="size-[15px]" />
-      <If when={on()} else={<Text class="text-sm text-muted-foreground">{t("search")}</Text>}>
-        <Input
-          ref={input}
-          autoFocus
-          value={query() ?? ""}
-          onChange={(e) => search(e.value)}
-          onSubmit={openTop}
-          onFocus={() => typing.set(true)}
-          onBlur={() => typing.set(false)}
-          accessibilityLabel={t("search")}
-          placeholder={t("search.placeholder")}
-          class="h-full min-w-0 flex-1 text-sm text-foreground placeholder:text-muted-foreground"
-        />
-        <IconButton small icon="x" label={t("close")} shortcut="escape" onPress={() => search(null)} />
-      </If>
-    </View>
-  );
-}
 
 const words = { "has:file": "search.files", "is:unread": "unread", "newer_than:7d": "search.recent" } as const;
 

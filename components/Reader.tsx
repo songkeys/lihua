@@ -21,7 +21,6 @@ import { beside, onDesk, openDraft } from "../src/letters";
 import {
   catchUp,
   caught,
-  glide,
   leaving,
   mailbox,
   next,
@@ -31,19 +30,20 @@ import {
   query,
   type Row,
   select,
-  strange,
 } from "../src/mail";
+import { deed } from "../src/meetings";
 import type { Message } from "../src/native";
 import { laidOut } from "../src/reader";
 import { sheet, signingIn } from "../src/signin";
-import { face, listed, moment, nameOf, people, senderOf, spaced, to } from "../src/text";
+import { face, human, moment, nameOf, people, senderOf, spaced, to } from "../src/text";
 import { Button } from "../ui/Button";
 import { Tip } from "../ui/Tip";
 import { Lone, Slip } from "./Answer";
 import { Kind } from "./Composer";
 import { flight } from "./flight";
 import { Head, Note, ownSubject, STAMP } from "./Head";
-import { MessageBody, MessageRow, named } from "./MessageView";
+import { Invitation } from "./Invitation";
+import { MessageBody, MessageRow } from "./MessageView";
 import { bring, coming, settle, slide } from "./motion";
 import { Ways } from "./Original";
 import { lying as shadow, paper } from "./Paper";
@@ -51,6 +51,7 @@ import { centre, foresee, lean, lies, type Lying, lying, share, sliding, tall, w
 import { Code } from "./rows";
 import { OWN, Paid, Stamp } from "./Stamp";
 import { Trace } from "./Trace";
+import { People, Toward } from "./Who";
 
 /** Where the light falls: on what the user has before them. */
 export function lit() {
@@ -73,10 +74,11 @@ export function Reader() {
   return (
     <>
       <Behind seen={!under()} />
-      <Each of={lying()} key={(one) => one.key}>
+      <Each of={lying()} key={(one) => one.paper ?? one.key}>
         {(one) => (
           <Flying
             id={one().id}
+            of={one().key}
             at={middle(one())}
             behind={untracked(one).behind}
             ahead={one().ahead}
@@ -174,7 +176,7 @@ function Seal(props: { of: Row }) {
     <If when={thread()} else={<Stamp of={OWN} class={`${STAMP} rotate-3`} />}>
       {(thread) => (
         <If
-          when={thread().kind === "person"}
+          when={human(thread().kind)}
           else={
             <View class={`${STAMP} aspect-square`}>
               <Paid of={thread().address} name={face(thread())} doubtful={caught(thread())} class="inset-0" />
@@ -190,11 +192,13 @@ function Seal(props: { of: Row }) {
 
 /**
  * Around what lies on the desk, for it to leave with all that lies beside it once it is dealt with, and to come back so.
- * It is `at` a place in the window, and comes from as many places `behind` as it lay. It may lie `under` what is written
- * meanwhile, or `over` what leaves from under it. While it is only got ready `ahead`, nobody knows that it is there.
+ * It is `at` a place in the window, and comes from as many places `behind` as it lay, each time that it is around another
+ * one. It may lie `under` what is written meanwhile, or `over` what leaves from under it. While it is only got ready
+ * `ahead`, nobody knows that it is there.
  */
 export function Flying(props: {
   id: string;
+  of?: string;
   at: { x: number; y: number };
   behind?: number;
   ahead?: boolean;
@@ -202,14 +206,15 @@ export function Flying(props: {
   over?: boolean;
   children?: JSX.Element;
 }) {
-  const ahead = computed(() => props.ahead ?? false);
+  const ahead = () => props.ahead ?? false;
   const { flying, from, style } = flight(
     () => (ahead() ? "" : props.id),
     () => props.at,
   );
+  const seen = computed(() => (ahead() ? undefined : (props.of ?? "")));
   const place = createAnimatedValue(0);
   effect(() => {
-    if (ahead()) return;
+    if (seen() === undefined) return;
     place.set(reduceMotion() ? 0 : untracked(() => props.behind ?? 0));
     void place.spring(0, slide);
   });
@@ -241,17 +246,17 @@ function Letter(props: { one: Lying }) {
   const open = () => props.one.open!;
   const now = () => share(props.one);
   const all = () => now().white + now().blue;
-  const hidden = () => props.one.ahead ?? false;
+  const seen = () => (props.one.ahead ? undefined : props.one.key);
   const ground = () => (open().main.outgoing ? paper.blue : laidOut(open().main) ? paper.plain : paper.white);
   return (
     <View
-      ref={sliding(all, hidden)}
+      ref={sliding(all, seen)}
       class="absolute"
       style={{ top: TOP, left: desk().letter.left, width: desk().letter.width, height: all() }}
     >
       <View class={`absolute inset-0 rounded-[8px] ${ground()}`} style={{ boxShadow: shadow() }} />
       <View
-        ref={sliding(() => now().white, hidden)}
+        ref={sliding(() => now().white, seen)}
         class={`absolute inset-x-0 top-0 overflow-hidden ${now().blue ? "rounded-t-[8px]" : "rounded-[8px]"} ${ground()}`}
         style={{ height: now().white }}
         accessibilityLabel={open().thread.subject}
@@ -262,26 +267,39 @@ function Letter(props: { one: Lying }) {
   );
 }
 
-/** Who, what about, and what it says, with what else belongs to the conversation under it. */
+/**
+ * Who, what about, and what it says, with what else belongs to the conversation under it. Another letter may take its
+ * place on the same paper.
+ */
 function Words(props: { open: Open; turned?: boolean; ahead?: boolean }) {
   const thread = () => props.open.thread;
   const main = () => props.open.main;
   // What is older, or written since, is under it.
   const others = () => props.open.messages.filter(({ id }) => id !== main().id).reverse();
-  const ahead = computed(() => props.ahead ?? false);
+  const id = computed(() => thread().id);
+  /** The letter as long as it is seen. */
+  const seen = computed(() => (props.ahead ? undefined : id()));
   /** They come once as it is opened, whatever becomes of the letter afterwards. */
-  const arrival = computed(() => (ahead() ? undefined : untracked(() => coming(props.turned))));
-  /** Whoever has the screen read to them starts at what the letter is about. */
-  let head!: ViewRef;
-  effect(() => void (ahead() || setTimeout(() => setAccessibilityFocus(head), 60)));
+  const arrival = computed(() => (seen() ? untracked(() => coming(props.turned)) : undefined));
   let scroll!: ScrollRef;
   let top = 0;
   let height = 0;
   const turn = (by: number) => () =>
-    !beside(thread().id) && !onDesk() && scroll?.scrollTo({ y: top + by * height, animated: true });
-  effect(() =>
-    ahead() ? undefined : keymap.bind({ space: turn(0.85), "shift+space": turn(-0.85) }, { repeat: true }),
-  );
+    !beside(id()) && !onDesk() && scroll?.scrollTo({ y: top + by * height, animated: true });
+  /** Whoever has the screen read to them starts at what the letter is about. */
+  let head!: ViewRef;
+  effect(() => {
+    scroll.scrollTo({ y: 0, animated: false });
+    if (!seen()) return;
+    setTimeout(() => setAccessibilityFocus(head), 60);
+    return keymap.bind({ space: turn(0.85), "shift+space": turn(-0.85) }, { repeat: true });
+  });
+  /** One that is as high as the letter before is not laid out anew, so it is asked how high it is. */
+  let words!: ViewRef;
+  effect(() => {
+    const one = id();
+    void words.measure().then((at) => at && one === id() && want(one, at.bounds.size.height));
+  });
   return (
     <>
       <Scroll
@@ -295,23 +313,35 @@ function Words(props: { open: Open; turned?: boolean; ahead?: boolean }) {
         onLayout={(e) => (height = e.bounds.size.height)}
       >
         <View
+          ref={words}
           class="pt-7 pb-8 text-pretty"
           style={{ paddingHorizontal: desk().letter.margin }}
-          onLayout={(e) => want(thread().id, e.bounds.size.height)}
+          onLayout={(e) => want(id(), e.bounds.size.height)}
         >
-          <View ref={head}>
-            <If when={!main().outgoing} else={<Own message={main()} />}>
-              <Top open={props.open} />
-            </If>
-          </View>
+          <Each of={[props.open]} key={({ thread }) => thread.id}>
+            {(open) => (
+              <View ref={(view) => (head = view)}>
+                <If when={!open().main.outgoing} else={<Own message={open().main} />}>
+                  <Top open={open()} />
+                </If>
+              </View>
+            )}
+          </Each>
           <View class="mt-4">
-            <MessageBody message={main()} />
+            <If when={main().meeting && !main().outgoing} else={<MessageBody message={main()} />}>
+              <Invitation message={main()} among={props.open.messages} />
+            </If>
           </View>
           <If when={others().length}>
             <View class={`mt-8 border-t ${main().outgoing ? "border-blue-line" : "border-border"}`}>
               <Each of={others()} key={(message: Message) => message.id}>
                 {(message) => (
-                  <MessageRow message={message()} on={main().outgoing ? "blue" : "white"} doubtful={caught(thread())} />
+                  <MessageRow
+                    message={message()}
+                    among={props.open.messages}
+                    on={main().outgoing ? "blue" : "white"}
+                    doubtful={caught(thread())}
+                  />
                 )}
               </Each>
             </View>
@@ -319,7 +349,7 @@ function Words(props: { open: Open; turned?: boolean; ahead?: boolean }) {
           <Trace activity={props.open.activity} />
         </View>
       </Scroll>
-      <If when={ahead() ? undefined : props.open.news}>{(news) => <News of={news()} />}</If>
+      <If when={props.ahead ? undefined : props.open.news}>{(news) => <News of={news()} />}</If>
     </>
   );
 }
@@ -339,31 +369,15 @@ function News(props: { of: Message }) {
 function Top(props: { open: Open }) {
   const thread = () => props.open.thread;
   const message = () => props.open.main;
-  const details = signal(false);
   return (
     <>
       <Head
         thread={thread()}
+        message={message()}
         name={senderOf(message())}
-        address={message().from.address}
         at={message().date}
-        onPress={() => {
-          glide();
-          details.update((on) => !on);
-        }}
-        expanded={details()}
-      >
-        <If when={details()}>
-          <View class="mt-1.5 gap-0.5">
-            <If when={!strange(thread())}>
-              <Text class="select-text text-sm text-muted-foreground">{message().from.address}</Text>
-            </If>
-            <Text class="select-text text-sm text-muted-foreground">
-              {to(listed([...message().to, ...message().cc].map(named)))}
-            </Text>
-          </View>
-        </If>
-      </Head>
+        does={message().meeting ? deed(message(), props.open.messages) : undefined}
+      />
       <If when={thread().code}>
         <View class="mt-4">
           <Code main thread={thread()} />
@@ -378,9 +392,17 @@ function Top(props: { open: Open }) {
 /** The top of a letter the user wrote: whom it went to, and what about, under their own stamp. */
 function Own(props: { message: Message }) {
   const message = () => props.message;
+  const all = signal(false);
   return (
     <View class="min-h-[76px]">
-      <Kind icon="send">{`${to(people([...message().to, ...message().cc].map(nameOf)))}　${moment(message().date)}`}</Kind>
+      <View class="flex-row flex-wrap items-center gap-x-2 pr-20">
+        <Kind icon="send">{to(people([...message().to, ...message().cc].map(nameOf)))}</Kind>
+        <Toward bare of={message()} open={all()} onPress={() => all.update((on) => !on)} />
+        <Text class="text-sm text-blue-ink/85">{moment(message().date)}</Text>
+      </View>
+      <If when={all()}>
+        <People of={message()} class="mt-1.5 mb-2 pr-20" />
+      </If>
       <Text role="header" class={`select-text ${ownSubject}`}>
         {message().subject || t("draft.untitled")}
       </Text>

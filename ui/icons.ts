@@ -24,6 +24,7 @@ import file from "../assets/icons/file.svg";
 import fileArchive from "../assets/icons/file-archive.svg";
 import filePen from "../assets/icons/file-pen.svg";
 import fileText from "../assets/icons/file-text.svg";
+import folder from "../assets/icons/folder.svg";
 import forward from "../assets/icons/forward.svg";
 import image from "../assets/icons/image.svg";
 import inbox from "../assets/icons/inbox.svg";
@@ -36,6 +37,7 @@ import listOrdered from "../assets/icons/list-ordered.svg";
 import mail from "../assets/icons/mail.svg";
 import mailOpen from "../assets/icons/mail-open.svg";
 import mailX from "../assets/icons/mail-x.svg";
+import mapPin from "../assets/icons/map-pin.svg";
 import monitorSmartphone from "../assets/icons/monitor-smartphone.svg";
 import moon from "../assets/icons/moon.svg";
 import newspaper from "../assets/icons/newspaper.svg";
@@ -44,6 +46,7 @@ import paperclip from "../assets/icons/paperclip.svg";
 import pin from "../assets/icons/pin.svg";
 import plus from "../assets/icons/plus.svg";
 import refreshCw from "../assets/icons/refresh-cw.svg";
+import repeat from "../assets/icons/repeat.svg";
 import reply from "../assets/icons/reply.svg";
 import replyAll from "../assets/icons/reply-all.svg";
 import search from "../assets/icons/search.svg";
@@ -59,6 +62,7 @@ import trash2 from "../assets/icons/trash-2.svg";
 import type from "../assets/icons/type.svg";
 import undo2 from "../assets/icons/undo-2.svg";
 import userRoundCheck from "../assets/icons/user-round-check.svg";
+import video from "../assets/icons/video.svg";
 import x from "../assets/icons/x.svg";
 
 export const icons = {
@@ -87,6 +91,7 @@ export const icons = {
   "file-archive": fileArchive,
   "file-pen": filePen,
   "file-text": fileText,
+  folder,
   forward,
   image,
   inbox,
@@ -99,6 +104,7 @@ export const icons = {
   mail,
   "mail-open": mailOpen,
   "mail-x": mailX,
+  "map-pin": mapPin,
   "monitor-smartphone": monitorSmartphone,
   moon,
   newspaper,
@@ -107,6 +113,7 @@ export const icons = {
   pin,
   plus,
   "refresh-cw": refreshCw,
+  repeat,
   reply,
   "reply-all": replyAll,
   search,
@@ -122,6 +129,7 @@ export const icons = {
   type,
   "undo-2": undo2,
   "user-round-check": userRoundCheck,
+  video,
   x,
 };
 

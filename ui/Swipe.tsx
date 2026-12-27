@@ -36,7 +36,10 @@ export type Sides = { right: Side; left: Side };
 /** From here on it does the near one, and from there on the far one. */
 const NEAR = 64;
 const FAR = 180;
-/** So long it shows past NEAR before it can do the far one, in milliseconds. A flick is over sooner. */
+/**
+ * So long it shows past NEAR before it can do the far one, in milliseconds. A flick is over sooner. Where it came over
+ * from the other side, it has to show there as long for the near one too: whoever only takes it back often goes too far.
+ */
 const SEEN = 200;
 /** No list is as wide, so a row that is pushed this far is out of it. */
 const OUT = 420;
@@ -100,14 +103,12 @@ export function Swipe(props: { id: string; sides: Sides; children?: JSX.Element 
   /** How far to the right they have gone with it, and how far it shows there, which is a moment behind. */
   let way = 0;
   let shown = 0;
-  /**
-   * The side it was pushed to first, past NEAR. Whoever takes it back from there has changed their mind, so the other
-   * side does nothing until they have let go.
-   */
+  /** The side it was pushed to first, past NEAR, and whether it has come over to the other one since. */
   let side: keyof Sides | undefined;
+  let turned = false;
   /** Whether it has shown out there. A flick may be over before it has. */
   let out = false;
-  /** For how long it has shown past NEAR. */
+  /** For how long it has shown past NEAR. Below 0 that does not count yet. */
   let seen = 0;
   const aim = sideways();
   /** What is to happen to it in a moment. */
@@ -124,12 +125,16 @@ export function Swipe(props: { id: string; sides: Sides; children?: JSX.Element 
    * which does not count, and nothing is done once it is home again.
    */
   const show = () => {
-    const to = side ?? ((way || shown) < 0 ? "left" : "right");
-    const [went, at] = to === "left" ? [-way, -shown] : [way, shown];
-    if (side && at > 10) out = true;
-    const home = out && at <= 10;
+    const home = Math.abs(shown) <= 10;
+    const to = (home ? way || shown : shown) < 0 ? "left" : "right";
+    if (side && !home) {
+      out = true;
+      // On the other side it is a new push.
+      if (to !== side && !turned) [turned, way, seen] = [true, shown, -SEEN];
+    }
+    const went = to === "left" ? -way : way;
     const { near, far } = props.sides[to];
-    const stage = home ? 0 : far && went >= FAR && seen >= SEEN ? 2 : near && went >= NEAR ? 1 : 0;
+    const stage = out && home ? 0 : far && went >= FAR && seen >= SEEN ? 2 : near && went >= NEAR && seen >= 0 ? 1 : 0;
     if (stage > (push()?.stage ?? 0)) Haptics.selection();
     const act = [near ?? far, near, far][stage];
     push.set((way || shown) && act ? { to, stage, act } : null);
@@ -140,7 +145,7 @@ export function Swipe(props: { id: string; sides: Sides; children?: JSX.Element 
     show();
     frame = requestAnimationFrame((now) => {
       // While the computer is too busy to draw it nobody sees it.
-      seen = Math.abs(shown) < NEAR ? 0 : seen + Math.min(now - last, 34);
+      seen = Math.abs(shown) < NEAR ? (turned ? -SEEN : 0) : seen + Math.min(now - last, 34);
       watch(now);
     });
   };
@@ -175,7 +180,7 @@ export function Swipe(props: { id: string; sides: Sides; children?: JSX.Element 
     clearTimeout(next);
     cancelAnimationFrame(frame);
     held = true;
-    moving = out = false;
+    moving = turned = out = false;
     side = undefined;
     way = seen = 0;
     watch(performance.now());
@@ -193,7 +198,7 @@ export function Swipe(props: { id: string; sides: Sides; children?: JSX.Element 
     if (!held) return;
     moved(e);
     // A flick may be over before anything is shown. The far one is only done where it was.
-    if (push()?.stage !== 2) seen = 0;
+    if (push()?.stage !== 2) seen = Math.min(seen, 0);
     show();
     cancelAnimationFrame(frame);
     held = false;

@@ -24,15 +24,15 @@ settings: { en: Settings, zh: 设置 }
 settings…: { en: Settings…, zh: 设置… }
 accounts: { en: Accounts, zh: 邮箱 }
 accounts.all: { en: All Accounts, zh: 全部邮箱 }
-accounts.all.short: { en: Accounts, zh: 全部邮箱 }
 accounts.troubled: { en: "“%{name}” needs your help…", zh: "“%{name}”出了点问题…" }
 agents: { en: AI assistants, zh: AI 助手 }
-agents.short: { en: Assistants, zh: AI 助手 }
 
 page.inbox: { en: Inbox, zh: 收件箱 }
 page.later: { en: Later, zh: 稍后提醒 }
 page.done: { en: Done, zh: 已处理 }
+page.pinned: { en: Pins, zh: 置顶 }
 page.drafts: { en: Drafts, zh: 草稿 }
+page.folder: { en: Folders, zh: 文件夹 }
 page.sent: { en: Sent, zh: 已发送 }
 page.spam: { en: Spam, zh: 垃圾邮件 }
 page.activity: { en: What your AI assistants did, zh: AI 助手做了什么 }
@@ -54,6 +54,20 @@ status.again: { en: Try Now, zh: 现在重试 }
 status.fetching: { en: Fetching your mail…, zh: 正在收取邮件… }
 arriving: { en: Your mail is on its way, zh: 你的信在路上了 }
 
+who.from: { en: From, zh: 发件人 }
+who.to: { en: To, zh: 收件人 }
+who.toward: { en: "to %{names}", zh: "发给 %{names}" }
+who.all: { en: Everybody on this email, zh: 发件人和收件人 }
+who.write: { en: Write to Them, zh: 给 TA 写信 }
+who.mail: { en: Find Their Emails, zh: 找 TA 的信 }
+who.received: { en: "%{count} received", zh: "来信 %{count} 封" }
+who.sent: { en: "%{count} sent", zh: "去信 %{count} 封" }
+who.nothing: { en: No emails between you yet, zh: 还没有往来 }
+who.picture…: { en: Choose Picture…, zh: 换头像… }
+who.picture.none: { en: Remove Picture, zh: 去掉头像 }
+who.blocked: { en: You blocked them, zh: 你不收 TA 的信 }
+who.own: { en: That is you, zh: 这是你自己 }
+
 alert.code: { en: "Your code is %{code}. Press to copy it", zh: "验证码 %{code}，点按复制" }
 alert.due: { en: "Back as you asked: %{subject}", zh: "到时间了：%{subject}" }
 alert.stranger: { en: "%{name}, writing for the first time", zh: "%{name}，第一次来信" }
@@ -67,6 +81,7 @@ several.drop: { en: Clear Selection, zh: 取消选择 }
 next: { en: "Next: %{name}", zh: "下一封：%{name}" }
 part.pinned: { en: Pinned, zh: 置顶 }
 part.people: { en: People, zh: 真人来信 }
+part.invitations: { en: Invitations, zh: 会议邀请 }
 part.screener: { en: New senders, zh: 第一次来信 }
 part.notices: { en: Updates, zh: 通知 }
 part.newsletters: { en: Newsletters, zh: 订阅 }
@@ -76,7 +91,9 @@ count.drafts: { en: "%{count} not sent yet", zh: "%{count} 封还没发送" }
 count.search: { en: "%{count} found", zh: "找到 %{count} 封" }
 aside.later: { en: "Press Later on an email, and it comes back at the time you choose", zh: "按“稍后提醒”，信会先离开，到时间自己回来" }
 aside.done: { en: Everything you have dealt with. A reply brings it back to the inbox, zh: 处理完的信都在这里，对方一回信，它就回到收件箱 }
+aside.pinned: { en: "What you pin stays in reach here. Stars from your other mail apps are pins too", zh: 置顶的信都在这里，在别的邮箱应用里加的星标也算置顶 }
 aside.drafts: { en: What you have not finished is kept here, zh: 没写完的信会自动存在这里 }
+aside.folder: { en: Nothing in it from this account, zh: 往这个文件夹里放的信会出现在这里 }
 aside.sent: { en: "Every email you sent, newest first", zh: 你发出去的信都在这里 }
 aside.spam: { en: "What your mail service or you took for spam. If something is not spam, move it to the inbox", zh: 你和邮箱拦下的垃圾邮件都在这里，拦错了就放回收件箱 }
 aside.trash: { en: "What you delete stays here until your mail service clears it, often after 30 days", zh: 删除的信会留在这里，直到邮箱把它清掉，一般是 30 天后 }
@@ -92,6 +109,47 @@ screener.ask: { en: "Accept mail from %{name}?", zh: "要收 %{name} 的信吗�
 screener.note: { en: "Accept to write back. Blocked mail goes to Spam, and they are not told", zh: 收下后可以回信。不收的话，来信进垃圾邮件，对方不会知道 }
 screener.block: { en: Block, zh: 不收 }
 
+meeting.asks: { en: invites you, zh: 邀请你 }
+meeting.moves: { en: has changed this, zh: 更新了邀请 }
+meeting.cancels: { en: has called this off, zh: 取消了会议 }
+meeting.comes.accepted: { en: will be there, zh: 会参加 }
+meeting.comes.tentative: { en: may be there, zh: 可能参加 }
+meeting.comes.declined: { en: cannot be there, zh: 不参加 }
+meeting.off: { en: Called off, zh: 已取消 }
+meeting.day: { en: Every day, zh: 每天 }
+meeting.days: { en: "Every %{count} days", zh: "每 %{count} 天" }
+meeting.week: { en: "Every week on %{days}", zh: "每%{days}" }
+meeting.weeks: { en: "Every %{count} weeks on %{days}", zh: "每 %{count} 周的%{days}" }
+meeting.workdays: { en: "Every day, Monday to Friday", zh: 周一到周五每天 }
+meeting.month: { en: Every month, zh: 每月 }
+meeting.months: { en: "Every %{count} months", zh: "每 %{count} 个月" }
+meeting.year: { en: Every year, zh: 每年 }
+meeting.years: { en: "Every %{count} years", zh: "每 %{count} 年" }
+meeting.until: { en: "%{often}, until %{day}", zh: "%{often}，到%{day}为止" }
+meeting.one: { en: "Only this one, not the others of the series", zh: 只是这一次，不是整个系列 }
+meeting.join: { en: Join, zh: 加入会议 }
+meeting.open: { en: Open in Calendar, zh: 在日历中打开 }
+meeting.people: { en: "%{yes} of %{count} will be there", zh: "%{count} 人，%{yes} 人会参加" }
+meeting.organizer: { en: organizer, zh: 组织者 }
+meeting.more: { en: "%{count} more", zh: "还有 %{count} 人" }
+meeting.letter: { en: Show the email, zh: 看原来的邮件 }
+meeting.question: { en: Will you be there?, zh: 你参加吗？ }
+meeting.advice.accepted: { en: "%{agent} would accept", zh: "%{agent} 建议参加" }
+meeting.advice.tentative: { en: "%{agent} would say maybe", zh: "%{agent} 建议先待定" }
+meeting.advice.declined: { en: "%{agent} would decline", zh: "%{agent} 建议不参加" }
+meeting.accepted: { en: Accept, zh: 参加 }
+meeting.tentative: { en: Maybe, zh: 待定 }
+meeting.declined: { en: Decline, zh: 不参加 }
+meeting.said.accepted: { en: You accepted, zh: 你答复了：参加 }
+meeting.said.tentative: { en: You said maybe, zh: 你答复了：待定 }
+meeting.said.declined: { en: You declined, zh: 你答复了：不参加 }
+meeting.subject.accepted: { en: "Accepted: %{title}", zh: "参加：%{title}" }
+meeting.subject.tentative: { en: "Maybe: %{title}", zh: "待定：%{title}" }
+meeting.subject.declined: { en: "Declined: %{title}", zh: "不参加：%{title}" }
+meeting.letter.accepted: { en: "%{name} accepts this invitation.", zh: "%{name} 会参加。" }
+meeting.letter.tentative: { en: "%{name} may be there, and does not know yet.", zh: "%{name} 还不确定能不能参加。" }
+meeting.letter.declined: { en: "%{name} cannot be there.", zh: "%{name} 不能参加。" }
+
 act.done: { en: Done, zh: 处理完 }
 act.done.tip: { en: "Move to Done. Nothing is deleted", zh: 收进“已处理”，不会删除 }
 act.later: { en: Later, zh: 稍后提醒 }
@@ -100,6 +158,7 @@ act.inbox: { en: Move to Inbox, zh: 放回收件箱 }
 act.more: { en: More actions, zh: 更多操作 }
 act.pin: { en: Pin, zh: 置顶 }
 act.unpin: { en: Unpin, zh: 取消置顶 }
+act.folder: { en: Move to Folder, zh: 放进文件夹 }
 act.read: { en: Mark as Read, zh: 标为已读 }
 act.unread: { en: Mark as Unread, zh: 标为未读 }
 act.mute: { en: Mute Conversation, zh: 这个对话不再提醒 }
@@ -117,8 +176,6 @@ act.words: { en: Show Words Only, zh: 只看文字 }
 act.unsubscribe: { en: Unsubscribe, zh: 退订 }
 act.person: { en: A Person Wrote This, zh: 这是真人写的 }
 act.machine: { en: This Is Automated, zh: 这是自动发的 }
-act.picture…: { en: Choose Sender’s Picture…, zh: 换头像… }
-act.picture.none: { en: Remove Sender’s Picture, zh: 去掉头像 }
 unsubscribed: { en: Unsubscribed, zh: 已退订 }
 act.copyText: { en: Copy Text, zh: 复制正文 }
 act.copyAddress: { en: Copy Address, zh: 复制地址 }
@@ -130,6 +187,8 @@ said.done: { en: "%{name}’s email is in Done", zh: "%{name} 的信收进“已
 said.done.first: { en: "%{name}’s email is in Done. It left the inbox of your mailbox as well, but it is not deleted", zh: "%{name} 的信收进“已处理”了。在你原来的邮箱里，它也离开了收件箱，但没有删除" }
 said.done.unsent: { en: "%{name}’s email is in Done, and the reply was not sent", zh: "%{name} 的信收进“已处理”了，回信没有发" }
 said.inbox: { en: "%{name}’s email is back in the inbox", zh: "%{name} 的信放回收件箱了" }
+said.file: { en: "%{name}’s email is in “%{folder}”", zh: "%{name} 的信放进“%{folder}”了" }
+said.unfile: { en: "%{name}’s email is out of “%{folder}”", zh: "%{name} 的信从“%{folder}”里拿出来了" }
 said.trash: { en: "%{name}’s email is deleted", zh: "%{name} 的信删除了" }
 said.spam: { en: "%{name}’s email is reported as spam", zh: "%{name} 的信标为垃圾邮件了" }
 said.later: { en: "%{name}’s email comes back %{time}", zh: "%{name} 的信，%{time} 回来" }
@@ -218,6 +277,18 @@ blank.pictures: { en: This email is all pictures., zh: 这封信只有图片。 
 rest.letter: { en: Fetching this email…, zh: 正在取回这封信… }
 rest.coming: { en: The rest of this email is on its way…, zh: 正在取回这封信剩下的部分… }
 rest.again: { en: Try Again, zh: 重试 }
+picture: { en: Picture, zh: 图片 }
+picture.view: { en: View Picture, zh: 查看图片 }
+picture.copy: { en: Copy Picture, zh: 复制图片 }
+picture.save: { en: Save Picture…, zh: 存储图片… }
+picture.open: { en: Open in Default App, zh: 用默认应用打开 }
+picture.back: { en: Put Back, zh: 放回去 }
+picture.previous: { en: Previous Picture, zh: 上一张 }
+picture.next: { en: Next Picture, zh: 下一张 }
+picture.coming: { en: Fetching this picture…, zh: 正在取这张图片… }
+picture.lost: { en: This picture cannot be had right now., zh: 现在取不到这张图片。 }
+link.open: { en: Open Link, zh: 打开链接 }
+link.copy: { en: Copy Link, zh: 复制链接 }
 file.fetching: { en: "Fetching %{name}…", zh: "正在下载 %{name}…" }
 file.coming: { en: Adding…, zh: 正在添加… }
 file.open: { en: Open, zh: 打开 }
@@ -328,6 +399,8 @@ palette.letters: { en: Emails, zh: 邮件 }
 palette.search: { en: "Search all mail for “%{text}”", zh: "在全部邮件里搜索“%{text}”" }
 command.done: { en: Mark as Done, zh: 处理完 }
 command.go: { en: "Go to %{page}", zh: "前往“%{page}”" }
+command.file: { en: "Move to “%{folder}”", zh: "放进“%{folder}”" }
+command.unfile: { en: "Take out of “%{folder}”", zh: "从“%{folder}”里拿出来" }
 command.activity: { en: See what your AI assistants did, zh: 看看 AI 助手做了什么 }
 command.old: { en: Mark everything older than two weeks as Done, zh: 两周以前的全部处理完 }
 command.answer: { en: Read the reply the AI drafted, zh: 看看 AI 拟的回信 }
@@ -344,6 +417,8 @@ activity.back.all: { en: "Put All %{count} Back", zh: "全部放回（%{count}�
 activity.back.done: { en: Put back, zh: 已放回 }
 activity.letter: { en: "%{count} emails", zh: "%{count} 封信" }
 activity.letter.one: { en: this email, zh: 这封信 }
+activity.invitation: { en: "%{count} invitations", zh: "%{count} 封会议邀请" }
+activity.invitation.one: { en: this invitation, zh: 这封会议邀请 }
 activity.notice: { en: "%{count} updates", zh: "%{count} 封通知" }
 activity.notice.one: { en: this update, zh: 这封通知 }
 activity.newsletter: { en: "%{count} newsletters", zh: "%{count} 封订阅邮件" }
@@ -356,6 +431,8 @@ activity.new: { en: an email, zh: 一封信 }
 activity.did.done: { en: "I marked %{what} as done.", zh: "我把 %{what} 收进了“已处理”。" }
 activity.did.inbox: { en: "I put %{what} back in the inbox.", zh: "我把 %{what} 放回了收件箱。" }
 activity.did.later: { en: "I put %{what} off until later.", zh: "我把 %{what} 放进了稍后提醒。" }
+activity.did.file: { en: "I put %{what} into a folder.", zh: "我把 %{what} 放进了文件夹。" }
+activity.did.unfile: { en: "I took %{what} out of a folder.", zh: "我把 %{what} 从文件夹里拿了出来。" }
 activity.did.spam: { en: "I marked %{what} as spam.", zh: "我把 %{what} 标成了垃圾邮件。" }
 activity.did.trash: { en: "I deleted %{what}.", zh: "我删除了 %{what}。" }
 activity.did.read: { en: "I marked %{what} as read.", zh: "我把 %{what} 标成了已读。" }
@@ -376,6 +453,8 @@ activity.did.sort: { en: "I sorted the mail from %{name}.", zh: "我给 %{name} 
 did.done: { en: "%{count} done", zh: "处理了 %{count} 封" }
 did.inbox: { en: "%{count} back to the inbox", zh: "放回收件箱 %{count} 封" }
 did.later: { en: "%{count} for later", zh: "%{count} 封稍后提醒" }
+did.file: { en: "%{count} moved to “%{folder}”", zh: "%{count} 封放进了“%{folder}”" }
+did.unfile: { en: "%{count} taken out of “%{folder}”", zh: "%{count} 封从“%{folder}”里拿了出来" }
 did.spam: { en: "%{count} to spam", zh: "标了 %{count} 封垃圾邮件" }
 did.trash: { en: "%{count} deleted", zh: "删除了 %{count} 封" }
 did.mute: { en: "%{count} muted", zh: "%{count} 个对话不再提醒" }
@@ -397,6 +476,8 @@ empty.inbox: { en: All done, zh: 都处理完了 }
 empty.inbox.else: { en: The inbox is empty, zh: 收件箱空了 }
 empty.later: { en: Nothing coming back, zh: 没有要提醒的信 }
 empty.done: { en: Nothing done yet, zh: 还没有处理过的信 }
+empty.pinned: { en: Nothing pinned, zh: 没有置顶的信 }
+empty.folder: { en: This folder is empty, zh: 这个文件夹是空的 }
 empty.drafts: { en: No drafts, zh: 没有草稿 }
 empty.sent: { en: Nothing sent yet, zh: 还没有发过信 }
 empty.spam: { en: No spam, zh: 没有垃圾邮件 }

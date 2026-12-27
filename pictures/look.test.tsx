@@ -51,6 +51,9 @@ const english: Record<string, string> = {
   周日边栏: "The Sunday Margin",
   街角面包店: "Corner Bakery",
   纸墨铺子: "Paper & Ink",
+  带着纸样去码头: "The pier, with the paper signs",
+  参加: "Accept",
+  发件人和收件人: "Everybody on this email",
 };
 let zh = true;
 const say = (word: string) => (zh ? word : (english[word] ?? word));
@@ -131,6 +134,38 @@ const scenes: Record<string, Scene> = {
     await app.press(from("Yuki Tanaka"));
     await take("stranger");
   },
+  /** One to a single meeting and one to a series, and what is said to it. */
+  async invitation(app, take) {
+    await app.press(`label:/${say("带着纸样去码头")}/`);
+    await take("invitation");
+    await app.press("label:/Reading group: Lu Xun/");
+    await take("invitation-series");
+    await app.press(say("参加"));
+    await take("invitation-sent", 200);
+    await take("invitation-after", 1200);
+    await press(app, "mod+3");
+    await app.press("label:/Reading group: Lu Xun/");
+    await take("invitation-answered");
+  },
+  /** Whoever a letter names, on their cards. */
+  async people(app, take) {
+    await app.press(from("林梅"));
+    await app.wait(700);
+    await app.press("label:/^(林梅|Mei Lin)(，|, )mei/ >> nth=0");
+    await take("people-card");
+    await press(app, "escape");
+    await app.press(`label:/${say("发件人和收件人")}/ >> nth=0`);
+    await take("people-all");
+    await app.press(`label:/${say("带着纸样去码头")}/`);
+    await app.wait(700);
+    await app.press("label:/^(韩立新|Jonas Weber)/ >> nth=0");
+    await take("people-guest");
+    await press(app, "escape");
+    await app.press("label:/Peter(, |、)Leslie/ >> nth=0");
+    await app.wait(700);
+    await app.press(`label:/${say("发件人和收件人")}/ >> nth=0`);
+    await take("people-many");
+  },
   async write(app, take) {
     await app.press(say("写信"));
     await take("write");
@@ -189,10 +224,11 @@ const scenes: Record<string, Scene> = {
     for (const [key, page] of [
       ["2", "later"],
       ["3", "done"],
-      ["4", "sent"],
-      ["5", "drafts"],
-      ["6", "trash"],
-      ["7", "spam"],
+      ["4", "pinned"],
+      ["5", "sent"],
+      ["6", "drafts"],
+      ["7", "trash"],
+      ["8", "spam"],
     ]) {
       await press(app, `mod+${key}`);
       await take(`page-${page}`);

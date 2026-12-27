@@ -11,7 +11,7 @@ import {
   known,
   lookElsewhere,
   more,
-  page,
+  pageName,
   query,
   reaches,
   type Row,
@@ -87,7 +87,7 @@ export function ThreadList() {
           class="flex-1"
           footer={<Rest />}
           onLoadMore={more}
-          accessibilityLabel={query() === null ? t(`page.${page()}`) : t("search")}
+          accessibilityLabel={query() === null ? pageName() : t("search")}
         >
           {(row) => <Item row={row()} />}
         </List>

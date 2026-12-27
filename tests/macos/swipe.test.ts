@@ -1,6 +1,4 @@
-// Two fingers on a row, as a touchpad reports them. The headless runner knows no room beside what scrolls, so this one is
-// for a Mac:
-//   nsh test tests/macos/*.test.ts --target macos --headless
+// Two fingers on a row, as a touchpad reports them. The headless runner knows no room beside what scrolls.
 import { expect, open, test } from "nsh/test";
 
 const letter = "label:Letter";

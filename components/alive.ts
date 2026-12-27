@@ -1,7 +1,10 @@
 // The cat, as WGSL: one still picture, bent where something in it moves. Lengths are parts of the picture's side, angles
 // radians.
 export const ALIVE = /* wgsl */ `
-struct Uniforms { breath: f32, sway: f32, flick: f32, whole: f32 }
+struct Uniforms { ink: vec3f, breath: f32, sway: f32, flick: f32, whole: f32 }
+
+// The shadow in the picture, in the blue that the desk has at first.
+const INK = vec3f(84.0, 116.0, 154.0) / 255.0;
 
 // The middle of the curled up body, and where the tail bends: at its root, and where its tip begins.
 const BODY = vec2f(0.48, 0.364);
@@ -24,6 +27,10 @@ fn shade(uv: vec2f) -> vec4f {
   let out = p - BODY;
   let flank = smoothstep(-0.5, 0.6, dot(out / max(length(out), 0.001), vec2f(0.35, -0.94)));
   p = BODY + out / (1.0 + 0.022 * uniforms.breath * flank * (1.0 - tail));
+  var cat = sample_content(p);
+  // Nothing about it is blue but its shadow, which takes on the colour of the desk.
+  let shadow = clamp((cat.b - cat.r) / (INK.b - INK.r), 0.0, cat.a);
+  cat = vec4f(cat.rgb + shadow * (uniforms.ink - INK), cat.a);
   // Under letters there is only what looks out, or the rest would shine through them as they fade.
-  return sample_content(p) * mix(smoothstep(0.65, 0.71, uv.y), 1.0, uniforms.whole);
+  return cat * mix(smoothstep(0.65, 0.71, uv.y), 1.0, uniforms.whole);
 }`;
