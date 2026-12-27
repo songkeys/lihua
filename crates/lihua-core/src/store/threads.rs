@@ -5,8 +5,8 @@ use rusqlite::{Connection, Row, params};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    Actor, By, Item, Outcome, Store, activity::Batch, agents::check, all, drafts::passed_over, json, json_or_none, one,
-    people, server, to_json, words,
+    Actor, By, Item, Outcome, Store, activity::Batch, agents::check, all, drafts::passed_over, folders, json,
+    json_or_none, one, people, server, to_json, words,
 };
 use crate::{
     Answer, Attachment, DraftState, Error, Kind, Level, Look, Meeting, Message, Method, Note, Person, Place, Result,
@@ -165,9 +165,12 @@ pub enum Change {
     Unread,
     Pin,
     Unpin,
-    /// Into a folder of the user's, by its name, and out of the inbox.
+    /// Into a folder of the user's, by its name, and out of the inbox. A `new`
+    /// one is made where there is none of that name.
     File {
         folder: String,
+        #[serde(default)]
+        new: bool,
     },
     /// Out of that folder. It stays done.
     Unfile {
@@ -783,17 +786,23 @@ pub(super) fn act(
             Some((_, count, account)) => check(db, &by.actor, Level::Triage, Some(account))
                 .and_then(|()| if change.puts_away() { wanted.check(*count) } else { Ok(()) })
                 .and_then(|()| match change {
-                    Change::File { folder } | Change::Unfile { folder } => expect_folder(db, account, folder),
-                    _ => Ok(()),
+                    Change::File { folder, new: true } => folders::make(db, account, folder),
+                    Change::File { folder, .. } | Change::Unfile { folder } => folders::find(db, account, folder),
+                    _ => Ok(String::new()),
                 }),
         };
-        let error = allowed.err().map(|error| error.to_string());
+        let error = allowed.as_ref().err().map(ToString::to_string);
+        // What the account calls the folder, if it is about one.
+        let folder = allowed.unwrap_or_default();
         match change {
             _ if error.is_some() => {}
             Change::Read => mark_read(db, &batch, wanted)?,
             Change::Unread => mark_unread(db, &batch, &wanted.id)?,
             Change::Pin => pin(db, &batch, &wanted.id)?,
-            Change::File { folder } => file(db, &batch, &wanted.id, folder)?,
+            Change::File { .. } => file(db, &batch, &wanted.id, &folder)?,
+            Change::Unfile { .. } => self::change(db, &batch, Verb::Unfile, &wanted.id, |state| {
+                state.folders.retain(|(name, _)| *name != folder);
+            })?,
             _ => {
                 if matches!(change, Change::Inbox) {
                     people::pardon(db, &batch, &wanted.id)?;
@@ -815,7 +824,6 @@ fn apply(change: &Change, state: &mut State, by: &By) {
         Change::Spam => go(Place::Spam, None),
         Change::Trash => go(Place::Trash, None),
         Change::Unpin => state.pinned.clear(),
-        Change::Unfile { folder } => state.folders.retain(|(name, _)| name != folder),
         Change::Mute => {
             state.muted = true;
             go(Place::Done, None);
@@ -834,7 +842,7 @@ fn apply(change: &Change, state: &mut State, by: &By) {
                 at: by.at,
             });
         }
-        Change::Read | Change::Unread | Change::Pin | Change::File { .. } => {}
+        Change::Read | Change::Unread | Change::Pin | Change::File { .. } | Change::Unfile { .. } => {}
     }
     if matches!(change, Change::Done | Change::Mute | Change::Spam | Change::Trash) {
         state.unread.clear();
@@ -899,14 +907,6 @@ fn file(db: &Connection, batch: &Batch, id: &str, folder: &str) -> Result<()> {
 fn has_labels(db: &Connection, id: &str) -> Result<bool> {
     let sql = "SELECT labels FROM accounts WHERE id = (SELECT account_id FROM threads WHERE id = ?)";
     Ok(one(db, sql, [id], |r| r.get(0))?.unwrap_or_default())
-}
-
-fn expect_folder(db: &Connection, account_id: &str, folder: &str) -> Result<()> {
-    let sql = "SELECT 1 FROM accounts a, json_each(a.folders) f WHERE a.id = ? AND f.value = ?";
-    if db.prepare_cached(sql)?.exists([account_id, folder])? {
-        return Ok(());
-    }
-    Err(Error::Refused(format!("its account has no folder {folder:?}")))
 }
 
 /// The last message of a conversation of those that are so.

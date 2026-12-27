@@ -349,6 +349,9 @@ named! {
         /// The server does not show the mailbox a change needs. Tencent's (QQ
         /// Mail, Exmail) hide the user's own until told not to.
         Hidden = "hidden",
+        /// The server may have older mail in a folder than it shows apps. It would
+        /// be lost if the folder was deleted from here.
+        HidesOld = "hidesOld",
         /// Lihua stopped while the letter was being sent.
         Interrupted = "interrupted",
         /// What answers there is no Lihua server.
@@ -402,6 +405,12 @@ pub enum Event {
         id: String,
         why: String,
     },
+    /// The mail server did not make, rename or delete a folder, and it is again as
+    /// it was.
+    FolderRefused {
+        folder: String,
+        error: Problem,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -431,7 +440,8 @@ pub struct Account {
     /// How much older spam and deleted mail only the mail server has.
     pub older_spam: u32,
     pub older_trash: u32,
-    /// The folders the user has made at the mail service, by name.
+    /// The user's folders at the mail service, by name. A `/` is between one and
+    /// the one it is in.
     pub folders: Vec<String>,
     /// They are labels, as on Gmail: a letter can have several.
     pub labels: bool,

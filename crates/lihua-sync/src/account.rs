@@ -1,6 +1,8 @@
 //! One account over one connection: what the user changed goes to the server,
 //! and what changed on the server comes into the store.
 
+mod folders;
+
 use std::{cell::Cell, collections::HashMap, fs, mem, rc::Rc, time::Duration};
 
 use lihua_core::{
@@ -283,9 +285,14 @@ impl<'a> Session<'a> {
         let mut known = mem::take(&mut self.folders);
         let main = [Role::Inbox, Role::Sent, Role::Archive, Role::Trash, Role::Spam];
         let main = main.iter().filter_map(|role| mailboxes.iter().find(|m| m.role == *role));
-        for mailbox in main.chain(mailboxes.iter().filter(|m| m.folder.is_some())) {
+        for mailbox in main.chain(mailboxes.iter().filter(|m| m.folder.is_some() || m.deleted)) {
             let mut folder = match known.iter().position(|f| f.mailbox.id == mailbox.id) {
-                Some(i) => known.swap_remove(i),
+                Some(i) => {
+                    // How far it was read may be further than the store knows.
+                    let Mailbox { name, folder, deleted, .. } = mailbox.clone();
+                    let known = known.swap_remove(i);
+                    Folder { mailbox: Mailbox { name, folder, deleted, ..known.mailbox }, ..known }
+                }
                 None => Folder::new(mailbox.clone()),
             };
             let status = self.listed.iter().find(|m| m.name == mailbox.name).and_then(|m| m.status);
@@ -311,22 +318,29 @@ impl<'a> Session<'a> {
             return Ok(i);
         }
         let (name, attribute) = mailboxes::new(role);
-        let mut made = self.imap.create(name, attribute).await;
+        let mut made = self.imap.create(name, Some(attribute)).await;
         // Some want every mailbox under the inbox. Tencent may have made it
         // before, and only hide it.
         if matches!(made, Err(Error::Refused(..))) && !self.imap.tencent {
-            made = self.imap.create(&mailboxes::under_inbox(name, &self.listed), attribute).await;
+            made = self.imap.create(&mailboxes::under_inbox(name, &self.listed), Some(attribute)).await;
         }
-        let why = match made {
-            Ok(()) | Err(Error::Refused(..)) if self.imap.tencent => {
-                "turn on 收取“我的文件夹” in its settings on the web".to_owned()
-            }
-            Ok(()) => "it does not list what it has made".to_owned(),
-            Err(Error::Refused(_, said)) => said,
-            Err(error) => return Err(error),
+        let said = match made {
+            Err(Error::Refused(_, said)) if !self.imap.tencent => Some(said),
+            Err(Error::Refused(..)) => None,
+            made => made.map(|()| None)?,
         };
         self.list().await?;
-        self.folders.iter().position(is_it).ok_or_else(|| Error::Hidden(self.imap.host.clone(), name, why))
+        self.folders.iter().position(is_it).ok_or_else(|| self.does_not_show(name, said))
+    }
+
+    /// Why there is no mailbox that should be there: what the server said, or that
+    /// it does not list what it has made.
+    fn does_not_show(&self, name: &str, said: Option<String>) -> Error {
+        let hint = match self.imap.tencent {
+            true => "turn on 收取“我的文件夹” in its settings on the web",
+            false => "it does not list what it has made",
+        };
+        Error::Hidden(self.imap.host.clone(), name.to_owned(), said.unwrap_or_else(|| hint.to_owned()))
     }
 
     /// Opens a mailbox anew, to hear how it is now. What the store knows of it
@@ -860,7 +874,8 @@ impl<'a> Session<'a> {
             return Ok(false);
         }
         let retry = !mem::replace(&mut self.retried, true);
-        let mut news = false;
+        // A letter can go into a folder once there is one.
+        let mut news = self.tell_folders(false, retry).await?;
         let labels = self.imap.is_gmail();
         let turn = |change| match change {
             // First, for what has moved has another uid.
@@ -910,15 +925,20 @@ impl<'a> Session<'a> {
                     for (want, _) in wants {
                         self.shared.store().want_failed(want, &error)?;
                     }
-                    // The first time a new connection may be all it takes: QQ
-                    // Mail is said to list the same mailboxes throughout one.
-                    let is_news = wants.iter().all(|(want, _)| want.tries == 0);
-                    let again = self.started + if is_news { POLL } else { ROUND };
-                    self.again = Some(self.again.unwrap_or(again).min(again));
+                    self.try_again(wants.iter().all(|(want, _)| want.tries == 0));
                 }
             }
         }
-        Ok(news)
+        // And one goes when whatever was to leave it has left.
+        Ok(self.tell_folders(true, retry).await? | news)
+    }
+
+    /// Has another connection try what this one could not do. The first time that
+    /// may be all it takes, and it is soon: QQ Mail is said to list the same
+    /// mailboxes throughout one.
+    fn try_again(&mut self, soon: bool) {
+        let again = self.started + if soon { POLL } else { ROUND };
+        self.again = Some(self.again.unwrap_or(again).min(again));
     }
 
     /// The copies of a message that have to change for what the user wants.
@@ -976,13 +996,14 @@ impl<'a> Session<'a> {
 
     async fn relocate(&mut self, from: i64, change: ServerChange, wants: &[(Want, Location)]) -> Result<()> {
         let to = match change {
-            ServerChange::Move(role) => Some(self.folder_for(role).await?),
-            ServerChange::Folder(_, false) => Some(self.folder_for(Role::Archive).await?),
-            ServerChange::Folder(id, true) => self.folders.iter().position(|f| f.mailbox.id == id),
-            ServerChange::Flag(..) => None,
+            ServerChange::Move(role) => self.folder_for(role).await?,
+            ServerChange::Folder(id, true) => {
+                let to = self.folders.iter().position(|f| f.mailbox.id == id);
+                to.ok_or_else(|| self.does_not_show("for this folder", None))?
+            }
+            _ => self.folder_for(Role::Archive).await?,
         };
-        let from = self.folders.iter().position(|f| f.mailbox.id == from);
-        let (Some(from), Some(to)) = (from, to) else { return Ok(()) };
+        let Some(from) = self.folders.iter().position(|f| f.mailbox.id == from) else { return Ok(()) };
         if !self.enter(from).await? {
             return Ok(());
         }
@@ -1094,7 +1115,9 @@ async fn called(shared: &Shared, account: &Account, signal: &Signal, folders: &[
     let waited_for = || unread(shared, account, folders, i64::MIN, true).is_ok_and(|unread| unread.is_some());
     loop {
         let wants = shared.store().wants(&account.id).unwrap_or_default();
-        let news = wants.iter().any(|want| want.tries == 0 && want.locations.iter().any(|at| shows(folders, at)));
+        let changes = shared.store().folder_changes(&account.id).unwrap_or_default();
+        let news = wants.iter().any(|want| want.tries == 0 && want.locations.iter().any(|at| shows(folders, at)))
+            || changes.iter().any(|change| change.tries == 0);
         if news || signal.refresh.get() || may_read && waited_for() {
             return;
         }

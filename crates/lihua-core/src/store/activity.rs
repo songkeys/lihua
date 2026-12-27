@@ -3,7 +3,7 @@ use std::cell::Cell;
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 
-use super::{By, Store, agents, all, from_json, one, people, threads, to_json};
+use super::{By, Store, agents, all, folders, from_json, one, people, threads, to_json};
 use crate::{Activity, Draft, Error, Level, Message, Place, Result, Verb, ids};
 
 /// Who is doing something.
@@ -305,7 +305,9 @@ fn take_back(db: &Connection, actor: &Actor, row: &Logged) -> Result<()> {
         let Some(account) = account else { return refuse("the conversation is gone") };
         agents::check(db, actor, Level::Triage, Some(&account))?;
         let now = threads::state(db, thread)?;
-        let back = restore(&from_json(before)?, &from_json(after)?, &now);
+        let mut back = restore(&from_json(before)?, &from_json(after)?, &now);
+        let folders = folders::of(db, &account)?;
+        back.folders.retain(|(name, _)| folders.contains(name));
         if back == now {
             return refuse("it has changed since");
         }

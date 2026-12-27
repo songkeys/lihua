@@ -531,7 +531,8 @@ fn whim(dice: &mut Dice, store: &Store, account: &str) -> Option<Command> {
     let threads = store.threads(&Filter { view, limit: 20, ..Filter::default() }).unwrap();
     let drafts = store.drafts().unwrap();
     let draft = dice.pick(&drafts).cloned();
-    Some(match dice.roll(16) {
+    let folder = |dice: &mut Dice| (*dice.pick(&["Bills", "Notes", "Notes/Old", "Taxes"]).unwrap()).to_owned();
+    Some(match dice.roll(18) {
         0..=6 => {
             let changes = [
                 Change::Done,
@@ -543,8 +544,8 @@ fn whim(dice: &mut Dice, store: &Store, account: &str) -> Option<Command> {
                 Change::Unread,
                 Change::Pin,
                 Change::Unpin,
-                Change::File { folder: "Bills".into() },
-                Change::File { folder: "Notes".into() },
+                Change::File { folder: "Bills".into(), new: false },
+                Change::File { folder: "Notes".into(), new: true },
                 Change::Unfile { folder: "Notes".into() },
                 Change::Mute,
                 Change::Note { text: format!("note {}", dice.roll(9)) },
@@ -567,10 +568,13 @@ fn whim(dice: &mut Dice, store: &Store, account: &str) -> Option<Command> {
         13 => send(&draft?),
         14 if dice.one_in(2) => Command::Unsend { draft: draft?.version },
         14 => Command::Discard { draft: draft?.version },
-        _ if dice.one_in(2) => {
+        15 if dice.one_in(2) => {
             let change = json!({ "undoSendSeconds": dice.roll(30), "screener": !dice.one_in(4) });
             Command::SetSettings { change: change.as_object()?.clone() }
         }
+        16 => Command::MakeFolder { account: account.to_owned(), name: folder(dice) },
+        17 if dice.one_in(3) => Command::DropFolder { account: account.to_owned(), folder: folder(dice) },
+        17 => Command::RenameFolder { account: account.to_owned(), folder: folder(dice), name: folder(dice) },
         _ => {
             let change = json!({ "signature": format!("Hua {}", dice.roll(9)) });
             Command::UpdateAccount { id: account.to_owned(), change: change.as_object()?.clone() }
@@ -578,9 +582,46 @@ fn whim(dice: &mut Dice, store: &Store, account: &str) -> Option<Command> {
     })
 }
 
+/// The mail service hears what the user did to their folders, one thing after
+/// the other, and says each time which it has. Before that, it may have others.
+fn tell_folders(dice: &mut Dice, Server { store, account, .. }: &mut Server) {
+    let labels = store.account(account).unwrap().labels;
+    let names = |store: &Store| -> Vec<_> {
+        store.mailboxes(account).unwrap().into_iter().map(|mailbox| mailbox.name).collect()
+    };
+    let tell = |store: &mut Store, names: Vec<String>| {
+        let listed: Vec<_> = names.into_iter().map(listed).collect();
+        store.set_mailboxes(account, &listed, labels).unwrap();
+    };
+    if dice.one_in(3) {
+        let others = ["Bills", "Notes", "Taxes"].into_iter().filter(|_| !dice.one_in(4));
+        tell(store, others.map(String::from).collect());
+    }
+    while let Some(change) = store.folder_changes(account).unwrap().first() {
+        let mut names = names(store);
+        match (&change.name, &change.folder) {
+            (_, Some(folder)) if names.contains(folder) => store.folder_refused(change).unwrap(),
+            (Some(name), Some(_)) if !names.contains(name) => store.folder_refused(change).unwrap(),
+            (None, folder) => names.extend(folder.clone()),
+            (Some(name), None) => names.retain(|other| other != name),
+            (Some(name), Some(folder)) => names.iter_mut().for_each(|other| {
+                if other == name || other.starts_with(&format!("{name}/")) {
+                    other.replace_range(..name.len(), folder);
+                }
+            }),
+        }
+        tell(store, names);
+    }
+}
+
+fn listed(name: impl Into<String>) -> ListEntry {
+    let name = name.into();
+    ListEntry { folder: Some(name.clone()), role: Role::Other, name }
+}
+
 /// What goes on at the server without the user: mail, an agent, letters leaving.
 fn happen(dice: &mut Dice, server: &mut Server) {
-    match dice.roll(8) {
+    match dice.roll(9) {
         0..=3 => {
             let answers = (server.letters > 0 && dice.one_in(2)).then(|| 1 + dice.roll(server.letters as usize) as u32);
             let role = *dice.pick(&[Role::Inbox, Role::Inbox, Role::Inbox, Role::Archive, Role::Sent]).unwrap();
@@ -607,6 +648,7 @@ fn happen(dice: &mut Dice, server: &mut Server) {
             }
         }
         6 => server.store.synced(&server.account, None).unwrap(),
+        7 => tell_folders(dice, server),
         _ => _ = server.store.wake(now() + 2 * DAY).unwrap(),
     }
 }
@@ -630,11 +672,7 @@ fn live_through(seeds: impl IntoIterator<Item = u64>) {
         let mut dice = Dice(seed * 7919);
         let mut server = server();
         let account = server.account.clone();
-        let folders = ["Bills", "Notes"].map(|name| ListEntry {
-            name: name.into(),
-            role: Role::Other,
-            folder: Some(name.into()),
-        });
+        let folders = ["Bills", "Notes"].map(listed);
         server.store.set_mailboxes(&account, &folders, seed % 2 == 0).unwrap();
         (0..dice.roll(30)).for_each(|_| happen(&mut dice, &mut server));
         let mut backup = server.back_up();

@@ -37,6 +37,9 @@ pub struct Imap {
     capabilities: HashSet<String>,
     /// This is Tencent's server (QQ Mail, Exmail), which has ways of its own.
     pub tencent: bool,
+    /// It may show apps only the mail of the last 30 days. That is a setting on
+    /// the web pages of Tencent and of NetEase, whose server is a Coremail.
+    pub may_hide_old: bool,
     /// The mailbox that is open.
     pub opened: Option<String>,
     /// How many bytes about messages have come, more or less.
@@ -161,7 +164,8 @@ impl Imap {
         let stream: Stream = if at.security == Security::Tls { net::secure(tcp, at).await? } else { Box::new(tcp) };
         let (client, host) = (Client::new(stream), at.host.clone());
         let capabilities = HashSet::new();
-        let mut imap = Imap { client, host, sent: 0, capabilities, tencent: false, opened: None, read: 0 };
+        let mut imap =
+            Imap { client, host, sent: 0, capabilities, tencent: false, may_hide_old: false, opened: None, read: 0 };
         imap.welcome(at).await?;
         if at.security == Security::StartTls {
             imap.run("STARTTLS", |_| {})
@@ -178,6 +182,7 @@ impl Imap {
         let why = match greeting.as_ref().map(|greeting| greeting.as_ref().map(|greeting| greeting.parsed())) {
             Ok(Some(Response::Data { status: Status::Ok | Status::PreAuth, outcome })) => {
                 self.tencent = said(outcome).contains("QQMail");
+                self.may_hide_old = self.tencent || said(outcome).contains("Coremail");
                 return Ok(());
             }
             // Too many connections, or closed for the night.
@@ -326,21 +331,45 @@ impl Imap {
                 }
                 found.iter_mut().filter(|listed| listed.name == *mailbox).for_each(|listed| listed.status = Some(now));
             }
+            // Dovecot goes on listing a mailbox that was deleted while another is
+            // in it, and only says so in place of its status.
+            Response::Data { status: Status::No, outcome } if said(outcome).contains("Mailbox doesn't exist") => {
+                found.iter_mut().next_back().into_iter().for_each(|it| it.attributes.push(NameAttribute::NoSelect));
+            }
             _ => {}
         })
         .await?;
         Ok(found)
     }
 
-    /// Makes a mailbox, and says what it is for where the server listens.
-    pub async fn create(&mut self, name: &str, attribute: &str) -> Result<()> {
+    /// Makes a mailbox, and says what it is for, if anything, where the server
+    /// listens.
+    pub async fn create(&mut self, name: &str, attribute: Option<&str>) -> Result<()> {
         let mut command = format!("CREATE {}", quoted(name));
-        if self.has("CREATE-SPECIAL-USE") {
+        if let Some(attribute) = attribute.filter(|_| self.has("CREATE-SPECIAL-USE")) {
             command.push_str(&format!(" (USE ({attribute}))"));
         }
         self.run(&command, |_| {}).await?;
-        // Other clients list the mailboxes the user is subscribed to.
-        match self.run(&format!("SUBSCRIBE {}", quoted(name)), |_| {}).await {
+        self.subscribe(name, true).await
+    }
+
+    /// Gives a mailbox that is not open another name.
+    pub async fn rename(&mut self, name: &str, to: &str) -> Result<()> {
+        self.run(&format!("RENAME {} {}", quoted(name), quoted(to)), |_| {}).await?;
+        self.subscribe(name, false).await?;
+        self.subscribe(to, true).await
+    }
+
+    /// Deletes a mailbox that is not open, with all that is in it.
+    pub async fn delete(&mut self, name: &str) -> Result<()> {
+        self.run(&format!("DELETE {}", quoted(name)), |_| {}).await?;
+        self.subscribe(name, false).await
+    }
+
+    /// Other clients list the mailboxes the user is subscribed to.
+    async fn subscribe(&mut self, name: &str, on: bool) -> Result<()> {
+        let command = if on { "SUBSCRIBE" } else { "UNSUBSCRIBE" };
+        match self.run(&format!("{command} {}", quoted(name)), |_| {}).await {
             Err(Error::Refused(..)) => Ok(()),
             other => other,
         }

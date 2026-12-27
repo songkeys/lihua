@@ -1,7 +1,7 @@
 //! What the store knows about the mail server, for sync: which mailboxes it
 //! has, where in them each message is, and what still has to change there.
 
-use std::borrow::Cow;
+use std::{borrow::Cow, collections::HashSet};
 
 use rusqlite::{Connection, Row, params};
 
@@ -24,6 +24,8 @@ pub struct Mailbox {
     pub name: String,
     pub role: Role,
     pub folder: Option<String>,
+    /// It is a folder that the user has deleted here, and the server not yet.
+    pub deleted: bool,
     /// The uids known in it are good for as long as the server says the same.
     pub uid_validity: Option<u32>,
     /// New mail has this uid or a higher one. `None` before the first look.
@@ -129,6 +131,7 @@ fn mailbox(row: &Row) -> rusqlite::Result<Mailbox> {
         name: row.get("name")?,
         role: row.get("role")?,
         folder: row.get("folder")?,
+        deleted: row.get::<_, Option<String>>("folder")?.is_none() && row.get::<_, Option<u32>>("tries")?.is_some(),
         uid_validity: row.get("uid_validity")?,
         uid_next: row.get("uid_next")?,
         mod_seq: row.get("mod_seq")?,
@@ -384,6 +387,24 @@ fn clear(db: &Connection, mailbox_id: i64) -> Result<Vec<String>> {
     all(db, "DELETE FROM locations WHERE mailbox_id = ? RETURNING message_id", [mailbox_id], |r| r.get(0))
 }
 
+/// Lets go of what was to be put into a folder or taken out of it, and gives
+/// which messages that were.
+pub(super) fn want_nothing_in(db: &Connection, mailbox_id: i64) -> Result<Vec<String>> {
+    let (what, _) = ServerChange::Folder(mailbox_id, true).columns();
+    all(db, "DELETE FROM wants WHERE what = ? RETURNING message_id", [what], |r| r.get(0))
+}
+
+/// Forgets a mailbox. What was in it is where else it is.
+pub(super) fn forget_mailbox(db: &Connection, id: i64) -> Result<()> {
+    let were_there = [clear(db, id)?, want_nothing_in(db, id)?].concat();
+    db.execute("DELETE FROM mailboxes WHERE id = ?", [id])?;
+    were_there.iter().try_for_each(|message| refile(db, message))
+}
+
+fn mailboxes(db: &Connection, account_id: &str) -> Result<Vec<Mailbox>> {
+    all(db, "SELECT * FROM mailboxes WHERE account_id = ? AND name IS NOT NULL ORDER BY id", [account_id], mailbox)
+}
+
 /// Somebody moved a message to the inbox on another device, unless Lihua is
 /// about to move it away.
 fn back_in_inbox(db: &Connection, message_id: &str) -> Result<()> {
@@ -399,20 +420,48 @@ fn back_in_inbox(db: &Connection, message_id: &str) -> Result<()> {
 impl Store {
     /// Takes the server's list of mailboxes, keeping what is known of those
     /// that are still there. One that is for something else now is a new one.
+    /// What the user did to a folder holds until the list shows it.
     /// `labels` says that a message can be in several folders.
     pub fn set_mailboxes(&mut self, account_id: &str, found: &[ListEntry], labels: bool) -> Result<Vec<Mailbox>> {
+        struct Known {
+            id: i64,
+            name: Option<String>,
+            role: Role,
+            folder: Option<String>,
+            /// There is nothing about it that the server was yet to hear.
+            settled: bool,
+        }
         self.write(|tx| {
-            let mut were_there = vec![];
-            for Mailbox { id, name, role, folder, .. } in
-                all(tx, "SELECT * FROM mailboxes WHERE account_id = ?", [account_id], mailbox)?
-            {
-                if !found.contains(&ListEntry { name, role, folder }) {
-                    were_there.extend(clear(tx, id)?);
-                    tx.execute("DELETE FROM wants WHERE what = ?", [ServerChange::Folder(id, true).columns().0])?;
-                    tx.execute("DELETE FROM mailboxes WHERE id = ?", [id])?;
+            let sql = "SELECT id, name, role, folder, tries IS NULL FROM mailboxes WHERE account_id = ?";
+            let known = all(tx, sql, [account_id], |r| {
+                Ok(Known { id: r.get(0)?, name: r.get(1)?, role: r.get(2)?, folder: r.get(3)?, settled: r.get(4)? })
+            })?;
+            let mut names: HashSet<_> = known.iter().filter_map(|row| row.name.as_ref()).collect();
+            for Known { id, name, role, folder, settled } in &known {
+                let same = |entry: &&ListEntry| name.as_ref() == Some(&entry.name) && entry.role == *role;
+                // One that the server has made or renamed since looks like a new one.
+                let made = |entry: &&ListEntry| {
+                    !settled && folder.is_some() && entry.folder == *folder && !names.contains(&entry.name)
+                };
+                match found.iter().find(same).or_else(|| found.iter().find(made)) {
+                    Some(entry) if *settled || entry.folder == *folder => {
+                        names.insert(&entry.name);
+                        tx.execute(
+                            "UPDATE mailboxes SET name = ?2, folder = ?3, tries = NULL
+                             WHERE id = ?1 AND (name IS NOT ?2 OR folder IS NOT ?3 OR tries IS NOT NULL)",
+                            params![id, entry.name, entry.folder],
+                        )?;
+                        if entry.folder != *folder {
+                            let sql = "SELECT message_id FROM locations WHERE mailbox_id = ?1
+                                UNION SELECT message_id FROM wants WHERE what = 'folder ' || ?1";
+                            let there: Vec<String> = all(tx, sql, [id], |r| r.get(0))?;
+                            there.iter().try_for_each(|message| refile(tx, message))?;
+                        }
+                    }
+                    None if name.is_some() && (*settled || folder.is_none()) => forget_mailbox(tx, *id)?,
+                    _ => {}
                 }
             }
-            were_there.iter().try_for_each(|message| refile(tx, message))?;
             for ListEntry { name, role, folder } in found {
                 tx.execute(
                     "INSERT INTO mailboxes (account_id, name, role, folder) VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO NOTHING",
@@ -421,17 +470,18 @@ impl Store {
             }
             tx.execute(
                 "UPDATE accounts SET labels = ?2, folders = now.folders
-                 FROM (SELECT json_group_array(folder ORDER BY folder) AS folders
+                 FROM (SELECT json_group_array(DISTINCT folder ORDER BY folder) AS folders
                    FROM mailboxes WHERE account_id = ?1 AND folder IS NOT NULL) AS now
                  WHERE id = ?1 AND (labels <> ?2 OR accounts.folders <> now.folders)",
                 params![account_id, labels],
             )?;
-            all(tx, "SELECT * FROM mailboxes WHERE account_id = ? ORDER BY id", [account_id], mailbox)
+            mailboxes(tx, account_id)
         })
     }
 
+    /// The mailboxes that the server has, as far as it has told.
     pub fn mailboxes(&self, account_id: &str) -> Result<Vec<Mailbox>> {
-        all(&self.db, "SELECT * FROM mailboxes WHERE account_id = ? ORDER BY id", [account_id], mailbox)
+        mailboxes(&self.db, account_id)
     }
 
     /// Notes how far a mailbox has been read.

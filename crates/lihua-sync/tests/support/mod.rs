@@ -188,7 +188,10 @@ impl Desk {
 
     /// Waits until the server has heard of everything the user did.
     pub fn until_told(&mut self) {
-        self.until("the server has heard it all", |desk| desk.store.wants(&desk.account.id).unwrap().is_empty());
+        self.until("the server has heard it all", |desk| {
+            let (wants, changes) = (desk.store.wants(&desk.account.id), desk.store.folder_changes(&desk.account.id));
+            wants.unwrap().is_empty() && changes.unwrap().is_empty()
+        });
     }
 
     pub fn threads(&self) -> Vec<Thread> {
@@ -222,6 +225,27 @@ impl Desk {
         assert_eq!(outcome.failed(), 0);
         self.poke();
         outcome.batch.unwrap()
+    }
+
+    /// The user makes a folder.
+    pub fn make(&mut self, name: &str) {
+        let (account, name) = (self.account.id.clone(), name.into());
+        order::<String>(&mut self.store, Command::MakeFolder { account, name });
+        self.poke();
+    }
+
+    /// The user gives a folder another name.
+    pub fn rename(&mut self, folder: &str, name: &str) {
+        let (account, folder, name) = (self.account.id.clone(), folder.into(), name.into());
+        order::<String>(&mut self.store, Command::RenameFolder { account, folder, name });
+        self.poke();
+    }
+
+    /// The user deletes a folder.
+    pub fn delete(&mut self, folder: &str) {
+        let (account, folder) = (self.account.id.clone(), folder.into());
+        order::<()>(&mut self.store, Command::DropFolder { account, folder });
+        self.poke();
     }
 
     pub fn undo(&mut self, batch: &str) {

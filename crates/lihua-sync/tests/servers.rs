@@ -292,7 +292,7 @@ fn a_folder_is_the_same_everywhere() {
     desk.start_and_sync();
     let is = |desk: &Desk| desk.thread("Friday").map(|it| (it.place, it.folders)).unwrap();
     assert_eq!((desk.account().folders, is(&desk)), (vec!["Bills".to_owned()], (Place::Inbox, vec![])));
-    desk.act(Change::File { folder: "Bills".into() }, "Friday");
+    desk.act(Change::File { folder: "Bills".into(), new: false }, "Friday");
     desk.until_told();
     assert_eq!((desk.other.count("INBOX", "Friday"), desk.other.count(&bills, "Friday")), (0, 1));
 
@@ -305,6 +305,41 @@ fn a_folder_is_the_same_everywhere() {
     desk.until_told();
     assert_eq!((desk.other.count("INBOX", "Friday"), desk.other.count(&notes, "Friday")), (1, 0));
     assert_eq!(is(&desk), (Place::Inbox, vec![]));
+}
+
+#[test]
+fn a_folder_is_the_users_to_change() {
+    let Some(mut desk) = desk_with("own-folder", "Friday") else { return };
+    desk.start_and_sync();
+    let is = |desk: &Desk| desk.thread("Friday").map(|it| (it.place, it.folders)).unwrap();
+    desk.act(Change::File { folder: "发票 & Co".into(), new: true }, "Friday");
+    desk.until_told();
+    let there = desk.other.mailbox("&U9F5aA-").unwrap();
+    assert_eq!((desk.other.count("INBOX", "Friday"), desk.other.count(&there, "Friday")), (0, 1));
+
+    // It takes the last of its names, and those that are in it go along.
+    desk.rename("发票 & Co", "Ink");
+    desk.rename("Ink", "Notes");
+    desk.make("Notes/Old");
+    desk.until_told();
+    desk.rename("Notes", "Pens");
+    desk.until_told();
+    let (there, inner) = (desk.other.mailbox("Pens").unwrap(), desk.other.mailbox("Old").unwrap());
+    assert!(inner.starts_with(&there) && desk.other.count(&there, "Friday") == 1, "{inner} in {there}");
+    desk.look_again();
+    assert_eq!(is(&desk), (Place::Done, vec!["Pens".to_owned()]));
+    assert_eq!(desk.account().folders, ["Pens", "Pens/Old"]);
+
+    // It goes, and what is in it stays: the letter, and the other folder.
+    desk.delete("Pens");
+    desk.until("its letter leaves", |desk| {
+        let archive = desk.other.mailbox("Archive");
+        archive.is_some_and(|archive| desk.other.count(&archive, "Friday") == 1)
+    });
+    desk.look_again();
+    desk.until_told();
+    assert_eq!(is(&desk), (Place::Done, vec![]));
+    assert_eq!(desk.account().folders, ["Pens/Old"]);
 }
 
 #[test]

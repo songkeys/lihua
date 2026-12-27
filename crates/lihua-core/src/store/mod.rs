@@ -10,6 +10,7 @@ mod device;
 mod drafts;
 mod feed;
 mod files;
+mod folders;
 mod mirror;
 mod passage;
 mod people;
@@ -31,6 +32,7 @@ pub use device::{Following, Link};
 pub use drafts::{Sending, Write};
 pub use feed::{Answer, Changed, Order, Page};
 pub use files::LARGEST_FILE;
+pub use folders::FolderChange;
 pub use people::{Contact, Standing};
 pub use server::{Flag, Flags, ListEntry, Location, Mailbox, ServerChange, Want};
 pub use threads::{Change, Filter, Part, Sweep, ThreadRef, View};
@@ -38,7 +40,7 @@ pub use words::Words;
 
 use crate::{Account, Counts, Error, Level, Look, Result, Server, Settings, ids, now};
 
-const SCHEMA: i64 = 11;
+const SCHEMA: i64 = 12;
 
 /// Whose mail a store holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

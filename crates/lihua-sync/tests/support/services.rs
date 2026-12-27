@@ -208,11 +208,11 @@ impl Imap {
         })
     }
 
-    /// The subjects of the messages in a mailbox.
+    /// The subjects of the messages in a mailbox, if there is one.
     pub fn subjects(&self, mailbox: &str) -> Vec<String> {
         self.with(|state| {
-            let holds = state.mailbox(mailbox).holds.clone();
-            holds.iter().map(|(_, mail)| field(&state.mails[*mail].raw, "Subject").to_owned()).collect()
+            let holds = state.mailboxes.iter().filter(|m| m.name == mailbox).flat_map(|m| &m.holds);
+            holds.map(|(_, mail)| field(&state.mails[*mail].raw, "Subject").to_owned()).collect()
         })
     }
 
@@ -229,6 +229,10 @@ fn field<'a>(raw: &'a str, name: &str) -> &'a str {
 impl State {
     fn make(&mut self, name: &str) {
         self.mailboxes.push(Mailbox { name: name.to_owned(), attributes: "", holds: vec![], next: 1 });
+    }
+
+    fn has(&self, name: &str) -> bool {
+        self.mailboxes.iter().any(|m| m.name == name)
     }
 
     fn mailbox(&mut self, name: &str) -> &mut Mailbox {
@@ -369,13 +373,23 @@ impl Connection {
                 lines.iter().try_for_each(|line| self.say(line))?;
             }
             "CREATE" => {
-                let name = format!("{OWN}/{}", quoted[0]);
+                let is_own = service == Service::QqMail && !quoted[0].starts_with(OWN);
+                let name = if is_own { format!("{OWN}/{}", quoted[0]) } else { quoted[0].to_owned() };
                 let mut state = state.lock().unwrap();
-                if state.mailboxes.iter().any(|m| m.name == name) {
+                if state.has(&name) {
                     return Some("NO there is one".into());
                 }
                 state.make(&name);
             }
+            "RENAME" => {
+                let mut state = state.lock().unwrap();
+                if state.has(quoted[1]) {
+                    return Some("NO there is one".into());
+                }
+                state.mailbox(quoted[0]).name = quoted[1].to_owned();
+            }
+            // Whatever is in no other mailbox goes with it.
+            "DELETE" => state.lock().unwrap().mailboxes.retain(|m| m.name != quoted[0]),
             "SELECT" if quoted[0].starts_with("Shared/") => end = "NO Permission denied".into(),
             "SELECT" => {
                 let mut state = state.lock().unwrap();
@@ -463,7 +477,7 @@ impl Connection {
                     _ => end = "BAD what?".into(),
                 }
             }
-            "LOGIN" | "ID" | "SUBSCRIBE" => {}
+            "LOGIN" | "ID" | "SUBSCRIBE" | "UNSUBSCRIBE" => {}
             "LOGOUT" => self.say("* BYE")?,
             _ => end = "BAD what?".into(),
         }

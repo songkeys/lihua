@@ -774,7 +774,7 @@ impl Sample<'_> {
         for (folder, letters) in kept {
             let ids = letters.iter().map(|id| Ok(self.message(id)?.thread_id)).collect::<Result<Vec<_>>>()?;
             let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
-            self.act(&Actor::User, Change::File { folder: folder.to_owned() }, &ids, None)?;
+            self.act(&Actor::User, Change::File { folder: folder.to_owned(), new: false }, &ids, None)?;
         }
         for id in ["old-aunt-1", "old-mei-2", "old-leslie-1"] {
             let id = self.message(id)?.thread_id;

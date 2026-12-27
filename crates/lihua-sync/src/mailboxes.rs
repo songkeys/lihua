@@ -8,6 +8,13 @@ use lihua_core::{Role, store::ListEntry};
 
 use crate::imap::Listed;
 
+/// What some servers put all of the user's own folders under: QQ Mail 其他文件夹,
+/// and Proton's bridge this one. Nobody can open either.
+const SHELVES: [&str; 2] = ["&UXZO1mWHTvZZOQ-", "Folders"];
+
+/// How names go over the wire where they are not ASCII (RFC 3501, 5.1.3).
+const UTF7: GeneralPurpose = GeneralPurpose::new(&IMAP_MUTF7, NO_PAD);
+
 /// What servers call their mailboxes when they do not say what they are for
 /// (RFC 6154). Other scripts are in modified UTF-7, as they go over the wire.
 const NAMES: [(Role, &[&str]); 5] = [
@@ -105,10 +112,8 @@ pub fn entries(listed: &[Listed], gmail: bool) -> Vec<ListEntry> {
             found[i].1 = role;
         }
     }
-    let own: Vec<&Listed> =
-        found.iter().filter(|(mailbox, role)| *role == Role::Other && !is_view(mailbox)).map(|(m, _)| *m).collect();
     let entry = |(mailbox, role): (&Listed, Role)| {
-        let folder = own.iter().any(|m| m.name == mailbox.name).then(|| folder_name(mailbox, &own));
+        let folder = (role == Role::Other && !is_view(mailbox)).then(|| folder_name(mailbox, listed));
         ListEntry { name: mailbox.name.clone(), role, folder }
     };
     let mut entries: Vec<_> = found.into_iter().map(entry).collect();
@@ -129,11 +134,10 @@ fn is_view(mailbox: &Listed) -> bool {
     })
 }
 
-/// What the user calls a folder of `own`: with those that it is in, but without
-/// what the server puts all of them under.
-fn folder_name(mailbox: &Listed, own: &[&Listed]) -> String {
-    let is_shelf = |parent| is_inbox(parent) || own.iter().all(|m| split(m).is_some_and(|(other, _)| other == parent));
-    let name = split(mailbox).filter(|(parent, _)| is_shelf(parent)).map_or(&*mailbox.name, |(_, name)| name);
+/// What the user calls a folder: with those that it is in, but without what the
+/// server puts all of them under.
+fn folder_name(mailbox: &Listed, listed: &[Listed]) -> String {
+    let (_, name) = parted(mailbox, listed);
     let parts = match mailbox.delimiter.as_deref() {
         Some(delimiter) if !delimiter.is_empty() => name.split(delimiter).map(readable).collect(),
         _ => vec![readable(name)],
@@ -141,16 +145,67 @@ fn folder_name(mailbox: &Listed, own: &[&Listed]) -> String {
     parts.join("/")
 }
 
-/// Reads a name as it goes over the wire: what is not ASCII is in modified
-/// UTF-7 (RFC 3501, 5.1.3).
+/// The name of a folder in two: what of it is only the server's, and the rest.
+fn parted<'a>(mailbox: &'a Listed, listed: &[Listed]) -> (&'a str, &'a str) {
+    let is_shelf = |parent| is_inbox(parent) || shelf(listed) == Some(parent);
+    let name = split(mailbox).filter(|(parent, _)| is_shelf(parent)).map_or(&*mailbox.name, |(_, name)| name);
+    mailbox.name.split_at(mailbox.name.len() - name.len())
+}
+
+fn shelf(listed: &[Listed]) -> Option<&'static str> {
+    SHELVES.into_iter().find(|shelf| listed.iter().any(|m| m.name == *shelf && !can_be_opened(m)))
+}
+
+/// Where to make a folder that the user calls this, by its name on the wire, and
+/// where else if the server refuses that. `None` if it would read the name in
+/// another way.
+pub fn places(folder: &str, listed: &[Listed]) -> Option<(String, Option<String>)> {
+    let name = coded(folder, listed.iter().find_map(|m| m.delimiter.as_deref()))?;
+    if let Some(shelf) = shelf(listed) {
+        return Some((format!("{shelf}/{name}"), Some(name)));
+    }
+    let is_under = |m: &Listed| is_inbox(&m.name) || split(m).is_some_and(|(parent, _)| is_inbox(parent));
+    let under = listed.iter().all(is_under).then(|| under_inbox(&name, listed));
+    Some((name, under))
+}
+
+/// What a folder is to be called on the wire for the user to call it `folder`.
+pub fn renamed(name: &str, folder: &str, listed: &[Listed]) -> Option<String> {
+    let mailbox = listed.iter().find(|m| m.name == name)?;
+    Some(format!("{}{}", parted(mailbox, listed).0, coded(folder, mailbox.delimiter.as_deref())?))
+}
+
+/// What the user calls a folder, as it goes over the wire: the opposite of what
+/// [`folder_name`] does. `None` if what parts the names there is in one of them.
+fn coded(folder: &str, delimiter: Option<&str>) -> Option<String> {
+    let part = |part: &str| {
+        let chars: Vec<char> = part.chars().collect();
+        let is_plain = |c: &char| matches!(c, ' '..='~');
+        let runs = chars.chunk_by(|a, b| is_plain(a) == is_plain(b)).map(|run| {
+            let run: String = run.iter().collect();
+            if run.starts_with(|c| is_plain(&c)) {
+                return run.replace('\\', r"\\").replace('"', "\\\"").replace('&', "&-");
+            }
+            let bytes: Vec<u8> = run.encode_utf16().flat_map(u16::to_be_bytes).collect();
+            format!("&{}-", UTF7.encode(bytes))
+        });
+        runs.collect::<String>()
+    };
+    match delimiter {
+        None | Some("") => Some(part(folder)),
+        Some(delimiter) if delimiter != "/" && folder.contains(delimiter) => None,
+        Some(delimiter) => Some(folder.split('/').map(part).collect::<Vec<_>>().join(delimiter)),
+    }
+}
+
+/// Reads a name as it goes over the wire.
 fn readable(name: &str) -> String {
-    const BASE64: GeneralPurpose = GeneralPurpose::new(&IMAP_MUTF7, NO_PAD);
     let name = name.replace("\\\"", "\"").replace(r"\\", r"\");
     let mut parts = name.split('&');
     let mut text = parts.next().unwrap_or_default().to_owned();
     for part in parts {
         let (code, rest) = part.split_once('-').unwrap_or((part, ""));
-        let bytes = BASE64.decode(code).unwrap_or_default();
+        let bytes = UTF7.decode(code).unwrap_or_default();
         let units = bytes.as_chunks().0.iter().map(|unit| u16::from_be_bytes(*unit));
         text.extend(char::decode_utf16(units).map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER)));
         if code.is_empty() {
@@ -224,9 +279,10 @@ mod tests {
     use super::*;
 
     fn listed(mailboxes: &[(&str, &[NameAttribute<'static>])]) -> Vec<Listed> {
+        let delimiter = if mailboxes.iter().any(|(name, _)| name.contains('.')) { "." } else { "/" };
         let listed = |(name, attributes): &(&str, &[NameAttribute<'static>])| Listed {
             name: (*name).to_owned(),
-            delimiter: Some(if name.contains('.') { "." } else { "/" }.to_owned()),
+            delimiter: Some(delimiter.to_owned()),
             attributes: attributes.to_vec(),
             status: None,
         };
@@ -288,7 +344,35 @@ mod tests {
         let nested = listed(&[("INBOX", &[]), ("INBOX.Sent", &[]), ("INBOX.Trash", &[]), ("INBOX.Pens.Ink", &[])]);
         let found = entries(&nested, false);
         assert_eq!((of(Role::Sent, &found), folders(&found)), (vec!["INBOX.Sent"], vec!["Pens/Ink"]));
+        assert_eq!(under_inbox("Archive", &nested), "INBOX.Archive");
         assert_eq!(under_inbox("Archive", &nested[1..]), "INBOX.Archive");
-        assert_eq!(under_inbox("Archive", &nested[..1]), "INBOX/Archive", "with the delimiter it is listed with");
+        assert_eq!(under_inbox("Archive", &listed(&[("INBOX", &[])])), "INBOX/Archive");
+    }
+
+    #[test]
+    fn a_new_folder_goes_where_the_server_wants_it() {
+        const OPEN: &[NameAttribute<'static>] = &[];
+        const CLOSED: &[NameAttribute<'static>] = &[NameAttribute::NoSelect];
+        let inbox = ("INBOX", OPEN);
+        let place = |folder: &str, mailboxes: &[_]| -> Vec<String> {
+            let places = places(folder, &listed(mailboxes));
+            places.map_or(vec![], |(name, other)| [name].into_iter().chain(other).collect())
+        };
+
+        // Wherever the user says, as long as the server has no shelf for them.
+        let usual = [inbox, ("Sent", OPEN), ("Clients", CLOSED), ("Clients/Pens", OPEN)];
+        assert_eq!(folders(&entries(&listed(&usual), false)), ["Clients/Pens"]);
+        assert_eq!(place("Pens/发票 & \"Ink\"", &usual), [r#"Pens/&U9F5aA- &- \"Ink\""#]);
+        assert_eq!(place("发票", &[inbox, ("&UXZO1mWHTvZZOQ-", CLOSED)]), ["&UXZO1mWHTvZZOQ-/&U9F5aA-", "&U9F5aA-"]);
+        assert_eq!(place("Ink", &[inbox, ("Folders", CLOSED), ("Labels", CLOSED)]), ["Folders/Ink", "Ink"]);
+        let nested = [inbox, ("INBOX.Sent", OPEN)];
+        assert_eq!(place("Ink/Red", &nested), ["Ink.Red", "INBOX.Ink.Red"]);
+        assert_eq!(place("lihua.example", &nested), Vec::<String>::new());
+
+        // Whatever it is called, it stays there.
+        let qq = listed(&[inbox, ("&UXZO1mWHTvZZOQ-", CLOSED), ("&UXZO1mWHTvZZOQ-/Pens/Ink", OPEN)]);
+        let to = renamed("&UXZO1mWHTvZZOQ-/Pens/Ink", "Pens/墨水", &qq);
+        assert_eq!(to.as_deref(), Some("&UXZO1mWHTvZZOQ-/Pens/&WKhsNA-"));
+        assert_eq!(readable(&coded("墨水 &\\ 😀", Some("/")).unwrap()), "墨水 &\\ 😀");
     }
 }

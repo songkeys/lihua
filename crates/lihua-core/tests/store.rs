@@ -99,6 +99,16 @@ impl Mail {
         self.store.threads(&filter).unwrap().into_iter().map(|thread| thread.id).collect()
     }
 
+    /// What the user's folders are called.
+    fn names(&self) -> Vec<String> {
+        self.store.accounts().unwrap().remove(0).folders
+    }
+
+    /// What the server does not know of them: what it calls each, and what the user does.
+    fn untold(&self) -> Vec<(Option<String>, Option<String>)> {
+        self.store.folder_changes(&self.account).unwrap().into_iter().map(|it| (it.name, it.folder)).collect()
+    }
+
     /// What the server has to do but for flags, each with the Message-ID of a letter.
     fn to_move(&self) -> Vec<(String, ServerChange)> {
         let wants = self.store.wants(&self.account).unwrap();
@@ -1235,7 +1245,7 @@ fn a_letter_is_in_one_folder_at_a_time() {
     let thread = mail.receive_in(Role::Archive, Some((archive, 1)), "1", "mei@pens.example", "", "one");
     mail.receive_in(Role::Sent, Some((sent, 1)), "2", "hua@lihua.example", "1", "two");
     mail.receive_in(Role::Inbox, Some((inbox, 1)), "3", "mei@pens.example", "2", "three");
-    let to = |folder: &str| Change::File { folder: folder.into() };
+    let to = |folder: &str| Change::File { folder: folder.into(), new: false };
     let error = mail.act(&Actor::User, to("Taxes"), &thread).unwrap_err().to_string();
     assert!(error.contains("no folder \"Taxes\""), "{error}");
 
@@ -1297,7 +1307,7 @@ fn what_goes_into_a_folder_is_dealt_with() {
     mail.send(&agent(), &draft, None);
     std::thread::sleep(std::time::Duration::from_millis(2));
 
-    mail.act(&Actor::User, Change::File { folder: "Bills".into() }, &thread).unwrap();
+    mail.act(&Actor::User, Change::File { folder: "Bills".into(), new: false }, &thread).unwrap();
     let filed = mail.store.thread(&thread).unwrap();
     assert_eq!((filed.done_at.is_some(), filed.draft), (true, None));
     // An old letter of it that is still in the inbox does not bring it back.
@@ -1316,7 +1326,7 @@ fn a_letter_can_have_several_labels() {
     let folders = |mail: &Mail| mail.store.thread(&thread).unwrap().folders;
     assert_eq!((mail.place(&thread), folders(&mail)), (Place::Inbox, vec!["Bills".to_owned()]));
 
-    mail.act(&Actor::User, Change::File { folder: "Notes".into() }, &thread).unwrap();
+    mail.act(&Actor::User, Change::File { folder: "Notes".into(), new: false }, &thread).unwrap();
     assert_eq!((mail.place(&thread), folders(&mail)), (Place::Done, vec!["Bills".to_owned(), "Notes".to_owned()]));
     mail.act(&Actor::User, Change::Inbox, &thread).unwrap();
     assert_eq!(folders(&mail), ["Bills", "Notes"], "the inbox is a label like any other");
@@ -1333,6 +1343,129 @@ fn a_letter_can_have_several_labels() {
     // Trash is a place of its own there too.
     mail.act(&Actor::User, Change::Trash, &thread).unwrap();
     assert!(folders(&mail).is_empty());
+}
+
+#[test]
+fn a_folder_is_here_before_the_server_has_it() {
+    let mut mail = mail();
+    mail.know("mei@pens.example");
+    let account = mail.account.clone();
+    let make = |name: &str| Command::MakeFolder { account: account.clone(), name: name.into() };
+    // In the sample there is no server to tell.
+    assert_eq!(mail.order::<String>(&Actor::User, make(" Ink / Black ")), "Ink/Black");
+    assert_eq!((mail.names(), mail.untold()), (vec!["Ink/Black".to_owned()], vec![]));
+
+    let ([inbox], _) = mail.folders([Role::Inbox], ["Bills"], true);
+    let thread = mail.receive_in(Role::Inbox, Some((inbox, 1)), "1", "mei@pens.example", "", "one");
+    assert!(mail.refused(&agent(), make("Taxes")).contains("only the user"));
+    // Whoever puts a letter into a new folder makes it, and once.
+    let into = |folder: &str| Change::File { folder: folder.into(), new: true };
+    let filed = mail.act(&agent(), into("Taxes"), &thread).unwrap();
+    mail.act(&Actor::User, into("taxes"), &thread).unwrap();
+    assert_eq!((mail.names(), mail.filed("Taxes")), (vec!["Bills".into(), "Taxes".into()], vec![thread.clone()]));
+    let made = mail.store.folder_changes(&account).unwrap().remove(0);
+    assert_eq!(mail.untold(), [(None, Some("Taxes".to_owned()))]);
+    let wanted = ("1".to_owned(), ServerChange::Folder(made.mailbox_id, true));
+    assert!(mail.to_move().contains(&wanted));
+
+    // The server knows of others only, and then it has made this one too.
+    mail.folders([Role::Inbox], ["Bills"], true);
+    assert_eq!((mail.untold().len(), mail.names().len()), (1, 2));
+    let (_, [_, taxes]) = mail.folders([Role::Inbox], ["Bills", "Taxes"], true);
+    assert_eq!((taxes, mail.untold()), (made.mailbox_id, vec![]));
+    assert!(mail.to_move().contains(&wanted));
+    mail.undo(&filed);
+    assert_eq!((mail.names().len(), mail.filed("Taxes")), (2, vec![]));
+
+    // One that it does not make is gone, and its letters are done all the same.
+    mail.act(&Actor::User, into("INBOX/Taxes"), &thread).unwrap();
+    let refused = mail.store.folder_changes(&account).unwrap().remove(0);
+    mail.store.folder_refused(&refused).unwrap();
+    mail.folders([Role::Inbox], ["Bills", "Taxes"], true);
+    let shown = mail.store.thread(&thread).unwrap();
+    assert_eq!((shown.place, shown.folders, mail.names().len()), (Place::Done, vec![], 2));
+}
+
+#[test]
+fn a_folder_keeps_its_letters_under_another_name() {
+    let mut mail = mail();
+    mail.know("mei@pens.example");
+    let account = mail.account.clone();
+    let rename = |folder: &str, name: &str| Command::RenameFolder {
+        account: account.clone(),
+        folder: folder.into(),
+        name: name.into(),
+    };
+    let ([inbox], [ink, blue, bills]) = mail.folders([Role::Inbox], ["Ink", "Ink/Blue", "Bills"], false);
+    let thread = mail.receive_in(Role::Other, Some((blue, 1)), "1", "mei@pens.example", "", "one");
+    let other = mail.receive_in(Role::Inbox, Some((inbox, 1)), "2", "mei@pens.example", "", "two");
+    let filed = mail.act(&Actor::User, Change::File { folder: "Ink".into(), new: false }, &other).unwrap();
+    assert!(mail.refused(&Actor::User, rename("Ink", "bills")).contains("there is a folder \"Bills\" already"));
+
+    mail.order::<String>(&Actor::User, rename("Ink", "Pens/Ink"));
+    assert_eq!(mail.names(), ["Bills", "Pens/Ink", "Pens/Ink/Blue"]);
+    assert_eq!((mail.filed("Pens/Ink/Blue"), mail.filed("Pens/Ink")), (vec![thread.clone()], vec![other.clone()]));
+    let to = |was: &str, now: &str| (Some(was.to_owned()), Some(now.to_owned()));
+    let both = [to("Ink", "Pens/Ink"), to("Ink/Blue", "Pens/Ink/Blue")];
+    assert_eq!(mail.untold(), both);
+    mail.folders([Role::Inbox], ["Ink", "Ink/Blue", "Bills"], false);
+    assert_eq!((mail.untold(), mail.names().len()), (both.to_vec(), 3), "what the user has just done holds");
+    // What is known of it stays, and nothing has to be read again.
+    let (_, now) = mail.folders([Role::Inbox], ["Pens/Ink", "Pens/Ink/Blue", "Bills"], false);
+    assert_eq!((now, mail.untold()), ([ink, blue, bills], vec![]));
+    assert_eq!(mail.store.uids(blue).unwrap().len(), 1);
+    // What was put there by another name can still be taken out.
+    mail.undo(&filed);
+    assert_eq!(mail.place(&other), Place::Inbox);
+
+    // Where the server says no, all is as it was.
+    mail.order::<String>(&Actor::User, rename("Pens/Ink", "INBOX"));
+    assert_eq!(mail.filed("INBOX/Blue"), [thread.as_str()]);
+    let refused = mail.store.folder_changes(&account).unwrap().remove(0);
+    mail.store.folder_refused(&refused).unwrap();
+    mail.folders([Role::Inbox], ["Pens/Ink", "Pens/Ink/Blue", "Bills"], false);
+    assert_eq!(
+        (mail.untold(), mail.names()),
+        (vec![], ["Bills", "Pens/Ink", "Pens/Ink/Blue"].map(str::to_owned).into())
+    );
+    assert_eq!(mail.filed("Pens/Ink/Blue"), [thread]);
+}
+
+#[test]
+fn a_folder_goes_and_its_letters_stay() {
+    let mut mail = mail();
+    mail.know("mei@pens.example");
+    let account = mail.account.clone();
+    let drop = |folder: &str| Command::DropFolder { account: account.clone(), folder: folder.into() };
+    let ([inbox], [bills]) = mail.folders([Role::Inbox], ["Bills"], false);
+    let thread = mail.receive_in(Role::Other, Some((bills, 1)), "1", "mei@pens.example", "", "one");
+    let other = mail.receive_in(Role::Inbox, Some((inbox, 1)), "2", "mei@pens.example", "", "two");
+    let filed = mail.act(&Actor::User, Change::File { folder: "Bills".into(), new: false }, &other).unwrap();
+
+    mail.order::<()>(&Actor::User, drop("Bills"));
+    let folders = |mail: &Mail, id: &str| mail.store.thread(id).unwrap().folders;
+    assert_eq!((mail.place(&thread), folders(&mail, &thread), mail.names()), (Place::Done, vec![], vec![]));
+    assert_eq!(mail.to_move(), [("2".to_owned(), ServerChange::Move(Role::Archive))]);
+    mail.undo(&filed);
+    assert_eq!((mail.place(&other), folders(&mail, &other)), (Place::Inbox, vec![]));
+
+    // Until the server hears of it, its letters can be found there.
+    let there = |mail: &Mail| mail.store.mailboxes(&account).unwrap().iter().filter(|m| m.deleted).count();
+    mail.folders([Role::Inbox], ["Bills"], false);
+    assert_eq!((there(&mail), mail.names(), mail.untold()), (1, vec![], vec![(Some("Bills".to_owned()), None)]));
+    let refused = mail.store.folder_changes(&account).unwrap().remove(0);
+    mail.store.folder_refused(&refused).unwrap();
+    mail.folders([Role::Inbox], ["Bills"], false);
+    assert_eq!((mail.names(), mail.filed("Bills")), (vec!["Bills".to_owned()], vec![thread.clone()]));
+
+    mail.order::<()>(&Actor::User, drop("Bills"));
+    mail.folders([Role::Inbox], [], false);
+    mail.store.settle(&account).unwrap();
+    assert_eq!((there(&mail), mail.untold().len(), mail.place(&thread)), (0, 0, Place::Done));
+    // One that the server has never heard of goes without a word.
+    mail.order::<String>(&Actor::User, Command::MakeFolder { account: account.clone(), name: "Taxes".into() });
+    mail.order::<()>(&Actor::User, drop("Taxes"));
+    assert_eq!((mail.untold(), mail.names()), (vec![], vec![]));
 }
 
 #[test]

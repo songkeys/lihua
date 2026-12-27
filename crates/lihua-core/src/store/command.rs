@@ -5,7 +5,7 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
 
-use super::{Actor, Change, Store, ThreadRef, Write, activity, agents, device, drafts, people, threads};
+use super::{Actor, Change, Store, ThreadRef, Write, activity, agents, device, drafts, folders, people, threads};
 use crate::{Error, Kind, Level, Result, ids, now};
 
 /// Something to do. A draft is named by its version, never by its id: what
@@ -84,6 +84,21 @@ pub enum Command {
         id: String,
         change: Map<String, Value>,
     },
+    /// Makes a folder in an account, unless there is one of that name.
+    MakeFolder {
+        account: String,
+        name: String,
+    },
+    RenameFolder {
+        account: String,
+        folder: String,
+        name: String,
+    },
+    /// Deletes a folder. The letters in it stay, and are done.
+    DropFolder {
+        account: String,
+        folder: String,
+    },
     /// Forgets an account and its mail. The mail at its provider stays as it is.
     RemoveAccount {
         id: String,
@@ -139,6 +154,9 @@ pub(super) fn carry_out(db: &Connection, by: &By, command: &Command) -> Result<V
             | C::ForgetAgent { .. }
             | C::SetSettings { .. }
             | C::UpdateAccount { .. }
+            | C::MakeFolder { .. }
+            | C::RenameFolder { .. }
+            | C::DropFolder { .. }
             | C::RemoveAccount { .. }
     );
     if for_the_user && by.actor != Actor::User {
@@ -161,6 +179,9 @@ pub(super) fn carry_out(db: &Connection, by: &By, command: &Command) -> Result<V
         C::ForgetAgent { name } => json(agents::forget(db, name)?),
         C::SetSettings { change } => json(super::set_settings(db, change)?),
         C::UpdateAccount { id, change } => json(super::update_account(db, by, id, change)?),
+        C::MakeFolder { account, name } => json(folders::make(db, account, name)?),
+        C::RenameFolder { account, folder, name } => json(folders::rename(db, account, folder, name)?),
+        C::DropFolder { account, folder } => json(folders::remove(db, account, folder)?),
         C::RemoveAccount { id } => json(super::remove_account(db, id)?),
     }
 }

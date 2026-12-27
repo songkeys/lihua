@@ -21,8 +21,8 @@ CREATE TABLE accounts (
   -- on a device: how much older spam and deleted mail there is, by its server
   older_spam INTEGER NOT NULL DEFAULT 0,
   older_trash INTEGER NOT NULL DEFAULT 0,
-  -- the names of the folders the user has made at the mail service, and whether
-  -- a letter can be in several of them
+  -- the names of the user's folders at the mail service, and whether a letter
+  -- can be in several of them
   folders TEXT NOT NULL DEFAULT '[]',
   labels INTEGER NOT NULL DEFAULT 0
 ) STRICT;
@@ -35,10 +35,15 @@ CREATE VIEW own (address) AS
 CREATE TABLE mailboxes (
   id INTEGER PRIMARY KEY,
   account_id TEXT NOT NULL REFERENCES accounts ON DELETE CASCADE,
-  name TEXT NOT NULL,
+  -- null for a folder that was made here, until the server has it too
+  name TEXT,
   role TEXT NOT NULL,
   -- what the user calls it, if it is a folder of theirs
   folder TEXT,
+  -- how often the server was told in vain that the user has made this folder,
+  -- calls it something else or, where `folder` is null, has deleted it. Null
+  -- when there is nothing to tell
+  tries INTEGER,
   uid_validity INTEGER,
   uid_next INTEGER,
   mod_seq INTEGER,

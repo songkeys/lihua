@@ -75,7 +75,11 @@ pub enum Error {
     NoSuchAddress { address: String, said: String },
     /// It does not show a mailbox that is needed, and does not make it either.
     #[error("{0} shows no mailbox {1}: {2}")]
-    Hidden(String, &'static str, String),
+    Hidden(String, String, String),
+    /// A folder there may have older mail in it than it shows, which would go
+    /// with it.
+    #[error("{0} shows apps only the mail of the last 30 days, so what is older in this folder would be lost with it")]
+    HidesOld(String),
     #[error("the connection to {0} broke: {1}")]
     Lost(String, String),
     #[error("this message is no longer on the server")]
@@ -108,6 +112,7 @@ impl From<&Error> for Problem {
             Error::TooLarge(host, said) => (ProblemKind::TooLarge, Some(host), Some(said)),
             Error::NoSuchAddress { address, said } => (ProblemKind::NoSuchAddress, Some(address), Some(said)),
             Error::Hidden(host, ..) => (ProblemKind::Hidden, Some(host), None),
+            Error::HidesOld(host) => (ProblemKind::HidesOld, Some(host), None),
             Error::Lost(host, _) => (ProblemKind::Lost, Some(host), None),
             Error::Gone => (ProblemKind::Gone, None, None),
             Error::NotLihua(host) => (ProblemKind::NotLihua, Some(host), None),

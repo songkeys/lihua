@@ -330,7 +330,7 @@ fn free(folder: &Path, name: &str) -> Result<PathBuf> {
 pub fn file(session: &mut Session, Folder { to, from }: Folder, threads: Threads) -> Result {
     let folder = |name: String| folder(session, &name);
     let change = match to {
-        Some(name) => Change::File { folder: folder(name)? },
+        Some(name) => Change::File { folder: folder(name)?, new: false },
         None => Change::Unfile { folder: folder(from.unwrap_or_default())? },
     };
     self::change(session, change, threads)
@@ -348,7 +348,7 @@ pub fn change(session: &mut Session, change: Change, threads: Threads) -> Result
         Change::Unread => "Unread".into(),
         Change::Pin => "Pinned".into(),
         Change::Unpin => "Not pinned any more".into(),
-        Change::File { folder } => format!("Moved to {folder}"),
+        Change::File { folder, .. } => format!("Moved to {folder}"),
         Change::Unfile { folder } => format!("Taken out of {folder}"),
         Change::Mute => "Muted".into(),
         Change::Unmute => "Not muted any more".into(),

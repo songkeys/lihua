@@ -2,7 +2,7 @@
 
 mod support;
 
-use lihua_core::{Endpoint, Place, ProblemKind, Server, store::Change};
+use lihua_core::{Endpoint, Event, Place, ProblemKind, Server, store::Change};
 use lihua_sync::{Machine, check};
 use support::{
     Desk, MEI, PASSWORD, aged, id_of, letter, plain, reply,
@@ -120,7 +120,7 @@ fn a_folder_of_gmails_is_a_label() {
 
     // One more is added, while the inbox's is taken off. Nothing leaves All Mail.
     let has = || ["INBOX", bills, pens, ALL_MAIL].map(|name| gmail.subjects(name).join(", "));
-    let filed = desk.act(Change::File { folder: pens.into() }, "Friday");
+    let filed = desk.act(Change::File { folder: pens.into(), new: false }, "Friday");
     desk.until_told();
     assert_eq!(has(), ["", "Friday, Put away", "Friday", "Friday, Put away"]);
     desk.undo(&filed);
@@ -146,6 +146,33 @@ fn a_folder_of_gmails_is_a_label() {
     let opened = gmail.commands("SELECT \"Bills\"").len();
     desk.look_again();
     assert_eq!(gmail.commands("SELECT \"Bills\"").len(), opened);
+}
+
+#[test]
+fn a_label_of_gmails_is_the_users_to_change() {
+    let (mut desk, gmail) = desk("relabel", Service::Gmail);
+    put(&gmail, &["Friday", "Saturday"]);
+    desk.start_and_sync();
+    let is = |desk: &Desk| desk.thread("Friday").map(|it| (it.place, it.folders)).unwrap();
+    desk.act(Change::File { folder: "Clients/Pens".into(), new: true }, "Friday");
+    desk.until_told();
+    assert_eq!(
+        (gmail.subjects("INBOX"), gmail.subjects("Clients/Pens")),
+        (vec!["Saturday".into()], vec!["Friday".into()])
+    );
+
+    // Under another name it has the same letters, which nobody looks at again.
+    desk.rename("Clients/Pens", "Ink & 发票");
+    desk.until_told();
+    desk.look_again();
+    assert_eq!(gmail.subjects("Ink &- &U9F5aA-"), ["Friday"]);
+    assert_eq!(gmail.commands("SELECT \"Ink"), Vec::<String>::new());
+    assert_eq!(is(&desk), (Place::Done, vec!["Ink & 发票".to_owned()]));
+
+    desk.delete("Ink & 发票");
+    desk.until_told();
+    assert_eq!(gmail.subjects(ALL_MAIL), ["Friday", "Saturday"]);
+    assert_eq!((desk.account().folders, is(&desk)), (vec![], (Place::Done, vec![])));
 }
 
 #[test]
@@ -317,7 +344,7 @@ fn a_folder_of_qq_mails_is_a_place() {
     put(&qq, &["One", "Two", "Three"]);
     desk.start_and_sync();
     assert_eq!(desk.account().folders, ["发票"]);
-    desk.act_on(Change::File { folder: "发票".into() }, &["One", "Three"]);
+    desk.act_on(Change::File { folder: "发票".into(), new: false }, &["One", "Three"]);
     desk.until_told();
     assert_eq!((qq.subjects("INBOX"), qq.subjects(bills)), (vec!["Two".into()], vec!["One".into(), "Three".into()]));
     assert_eq!(qq.commands("CREATE"), Vec::<String>::new(), "which takes no archive");
@@ -326,6 +353,46 @@ fn a_folder_of_qq_mails_is_a_place() {
     assert_eq!(qq.subjects(bills), ["Three"]);
     let one = desk.thread("One").unwrap();
     assert_eq!((one.place, one.folders.len()), (Place::Inbox, 0));
+}
+
+/// Which folder the service did not change as the user wanted, and why.
+fn refused(desk: &Desk) -> Option<(String, ProblemKind)> {
+    desk.events().into_iter().find_map(|event| match event {
+        Event::FolderRefused { folder, error } => Some((folder, error.kind)),
+        _ => None,
+    })
+}
+
+#[test]
+fn nothing_is_lost_with_a_folder_of_qq_mails() {
+    let (mut desk, qq) = desk("lost", Service::QqMail);
+    let (bills, archive) = ("&UXZO1mWHTvZZOQ-/&U9F5aA-", "&UXZO1mWHTvZZOQ-/Archive");
+    put(&qq, &["One", "Two"]);
+    desk.start_and_sync();
+    desk.act(Change::File { folder: "发票".into(), new: true }, "One");
+    desk.until_told();
+    assert_eq!((qq.subjects("INBOX"), qq.subjects(bills)), (vec!["Two".into()], vec!["One".into()]));
+
+    // It may have older letters in there and not say so.
+    desk.delete("发票");
+    desk.until("the user is told", |desk| refused(desk) == Some(("发票".into(), ProblemKind::HidesOld)));
+    assert_eq!(
+        (desk.account().folders, desk.thread("One").unwrap().folders),
+        (vec!["发票".into()], vec!["发票".into()])
+    );
+
+    // Now it shows an old one. Another is counted, and not listed yet.
+    qq.put(&["Sent Messages"], &aged(40, &letter("old@lihua.example", "hua@lihua.example", "Old", "Hi")));
+    qq.put_hidden(bills, &letter("Three@pens.example", MEI, "Three", "Hi"));
+    desk.delete("发票");
+    desk.until("its letters leave", |_| qq.subjects(archive) == ["One"]);
+    desk.look_again();
+    assert_eq!((desk.account().folders, qq.commands("DELETE")), (vec![], vec![]));
+    qq.mend();
+    desk.look_again();
+    desk.until_told();
+    assert_eq!((qq.subjects(archive), qq.commands("DELETE").len()), (vec!["One".into(), "Three".into()], 1));
+    assert_eq!(["One", "Three"].map(|it| desk.about(it).unwrap().0), [Place::Done; 2]);
 }
 
 #[test]
@@ -337,6 +404,20 @@ fn a_folder_that_does_not_open_holds_up_nothing() {
     desk.act(Change::Done, "Friday");
     desk.until_told();
     assert_eq!((yahoo.subjects("Archive"), desk.account().error), (vec!["Friday".into()], None));
+}
+
+#[test]
+fn a_folder_that_yahoo_refuses_is_what_it_was() {
+    let (mut desk, yahoo) = desk("refused", Service::Yahoo);
+    yahoo.make("Bills");
+    yahoo.put(&["Bills"], &letter("1@pens.example", MEI, "Friday", "Hi"));
+    desk.start_and_sync();
+    // Another client was faster.
+    yahoo.make("Notes");
+    desk.rename("Bills", "Notes");
+    desk.until("the user is told", |desk| refused(desk) == Some(("Notes".into(), ProblemKind::Refused)));
+    assert_eq!(desk.account().folders, ["Bills", "Notes"]);
+    assert_eq!(desk.thread("Friday").unwrap().folders, ["Bills"]);
 }
 
 #[test]
