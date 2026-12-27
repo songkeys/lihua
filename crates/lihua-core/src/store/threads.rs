@@ -378,11 +378,12 @@ fn note_answers(db: &Connection, lines: &mut [Line]) -> Result<()> {
         return Ok(());
     }
     let own: Vec<String> = all(db, "SELECT address FROM own", [], |r| r.get(0))?;
-    let mut said: HashMap<(String, Option<i64>), Option<Answer>> = HashMap::new();
-    // From the newest on: an answer is one to what came before it.
+    let mut said: HashMap<(String, Option<i64>, i64), Option<Answer>> = HashMap::new();
+    // From the newest on: an answer is one to what came before it, and to the
+    // time that it names.
     for line in lines.iter_mut().rev() {
         let Some(meeting) = &mut line.meeting else { continue };
-        let which = (meeting.uid.clone(), meeting.one);
+        let which = (meeting.uid.clone(), meeting.one, meeting.start);
         if meeting.method == Method::Reply {
             if line.outgoing {
                 said.entry(which).or_insert(meeting.answer);

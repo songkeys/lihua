@@ -231,9 +231,11 @@ fn an_answer_goes_to_the_organizers_calendar() {
     assert_eq!(answered.meeting.unwrap().answer, Some(Answer::Accepted));
     assert_eq!(mail.store.messages(&thread.id).unwrap()[0].meeting.as_ref().unwrap().answer, Some(Answer::Accepted));
 
-    // Once it is moved, nobody knows whether they come then.
-    let moved = letter("2", "mei@pens.example", ME, now + HOUR, &event("REQUEST", "DTSTART:20270302T150000Z"));
-    assert_eq!(mail.arrive(Role::Inbox, &moved).meeting.unwrap().answer, None);
+    // Once it is moved, nobody knows whether they come then, also if they had only not seen that when they answered.
+    for (id, at) in [("2", now - HOUR / 2), ("3", now + HOUR)] {
+        let moved = letter(id, "mei@pens.example", ME, at, &event("REQUEST", "DTSTART:20270302T150000Z"));
+        assert_eq!(mail.arrive(Role::Inbox, &moved).meeting.unwrap().answer, None);
+    }
 }
 
 #[test]
