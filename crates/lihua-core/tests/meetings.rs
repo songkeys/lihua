@@ -122,6 +122,18 @@ fn a_series_goes_on_for_as_long_as_its_letter_is_kept() {
 }
 
 #[test]
+fn an_invitation_to_a_series_that_is_on_begins_with_today() {
+    let first = |lines: &str, at: i64| {
+        let meeting = letter("1", "mei@pens.example", ME, at, &event("REQUEST", lines)).meeting.unwrap();
+        meeting.repeats.unwrap().dates[0]
+    };
+    // Asked to come in the middle of it, and on the day itself.
+    assert_eq!(first(WEEKLY, NOW + 2 * HOUR + HOUR / 4), NOW + 2 * HOUR);
+    let days = "DTSTART;VALUE=DATE:20270302\nDTEND;VALUE=DATE:20270303\nRRULE:FREQ=DAILY";
+    assert_eq!(first(days, NOW), NOW - 12 * HOUR);
+}
+
+#[test]
 fn a_calendar_file_may_say_it_in_other_ways() {
     let read = |lines: &str| {
         let file = event("REQUEST", lines).replace("STATUS:CONFIRMED\n", "").replace("X-GOOGLE-CONFERENCE", "X-OTHER");

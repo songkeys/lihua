@@ -10,6 +10,7 @@ use calcard::{
         ICalendarStatus, ICalendarUserTypes, ICalendarValue, ICalendarValueType, timezone::TzResolver,
     },
 };
+use jiff::{Timestamp, tz::TimeZone};
 use linkify::{LinkFinder, LinkKind};
 use url::Url;
 
@@ -41,10 +42,17 @@ const ROOMS: [&str; 10] = [
 ];
 
 impl Meeting {
-    /// The same at this time: without the dates of a series that are over, and
+    /// When the one began that ends at `now`: all up to then are over. A whole
+    /// day ends at midnight in `zone`, and is kept as if that were UTC.
+    pub fn over(&self, now: i64, zone: &TimeZone) -> i64 {
+        let ahead = Timestamp::from_millisecond(now).map_or(0, |at| i64::from(zone.to_offset(at).seconds()) * 1000);
+        now + if self.all_day { ahead } else { 0 } - (self.end - self.start)
+    }
+
+    /// The same at `now`: without the dates of a series that are over, and
     /// with those of a week at most.
-    pub(crate) fn now(mut self) -> Meeting {
-        let over = crate::now() - (self.end - self.start);
+    pub(crate) fn at(mut self, now: i64, zone: &TimeZone) -> Meeting {
+        let over = self.over(now, zone);
         if let Some(Repeats { dates, until, rule, .. }) = &mut self.repeats {
             let (last, rule) = (dates.last().copied(), std::mem::take(rule));
             // It goes on after those that were kept.
@@ -86,6 +94,7 @@ pub(crate) fn read(file: &str, date: i64) -> Option<Meeting> {
         _ => None,
     });
     let end = event.property(&Property::Dtend).and_then(|it| time(it, &zones)).map(|(end, _)| end);
+    let end = end.or(lasts.map(|it| start + it)).unwrap_or(if all_day { start + DAY } else { start }).max(start);
 
     let text = |name| event.property(&name).and_then(|it| it.values.first()?.as_text()).unwrap_or_default().trim();
     let notes = notes(text(Property::Description));
@@ -99,9 +108,10 @@ pub(crate) fn read(file: &str, date: i64) -> Option<Meeting> {
         one: event.property(&Property::RecurrenceId).and_then(|it| time(it, &zones)).map(|(at, _)| at),
         title: mime::one_line(text(Property::Summary)),
         start,
-        end: end.or(lasts.map(|it| start + it)).unwrap_or(if all_day { start + DAY } else { start }).max(start),
+        end,
         all_day,
-        repeats: repeats(&calendar, event, date),
+        // With the one that is on as the letter comes, wherever it is read.
+        repeats: repeats(&calendar, event, date - (end - start) - DAY),
         link: link(event, place, &notes),
         place: if is_link(place) { String::new() } else { mime::one_line(place) },
         notes,
@@ -304,4 +314,24 @@ pub(crate) fn write(meeting: &Meeting, now: i64) -> String {
     calendar.add_property(Property::Method, ICalendarValue::Method(method));
     calendar.component_ids = vec![1];
     ICalendar { components: vec![calendar, event] }.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_whole_day_ends_at_midnight_where_the_user_is() {
+        let file = "BEGIN:VCALENDAR\nMETHOD:REQUEST\nBEGIN:VEVENT\nUID:1\nDTSTART;VALUE=DATE:20270302\n\
+            RRULE:FREQ=DAILY\nEND:VEVENT\nEND:VCALENDAR\n";
+        let meeting = read(file, 0).unwrap();
+        let next = |now: &str, zone: &str| {
+            let now = now.parse::<Timestamp>().unwrap().as_millisecond();
+            let dates = meeting.clone().at(now, &TimeZone::get(zone).unwrap()).repeats.unwrap().dates;
+            Timestamp::from_millisecond(dates[0]).unwrap().to_string()
+        };
+        // The evening of the 5th, and the night to the 6th.
+        assert_eq!(next("2027-03-06T02:00:00Z", "America/Los_Angeles"), "2027-03-05T00:00:00Z");
+        assert_eq!(next("2027-03-05T18:00:00Z", "Asia/Shanghai"), "2027-03-06T00:00:00Z");
+    }
 }

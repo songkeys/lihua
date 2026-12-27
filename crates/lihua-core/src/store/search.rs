@@ -241,7 +241,8 @@ impl Store {
         limit: u32,
         many: usize,
     ) -> Result<Vec<Thread>> {
-        let Query { with, without, sought, mut thread, mut message, place_given } = Query::parse(text, &self.zone()?)?;
+        let zone = self.zone()?;
+        let Query { with, without, sought, mut thread, mut message, place_given } = Query::parse(text, &zone)?;
         if [&with, &without, &thread.sql, &message.sql].iter().all(|asked| asked.is_empty()) {
             return Ok(vec![]);
         }
@@ -296,7 +297,7 @@ impl Store {
                 thread.sql.join(" AND ")
             ),
             params_from_iter(values),
-            |r| Ok((threads::read(r)?, r.get::<_, Option<String>>("found_in")?)),
+            |r| Ok((threads::read(r, &zone)?, r.get::<_, Option<String>>("found_in")?)),
         )?;
         let shown = threads.into_iter().map(|(thread, message)| {
             let found = message.map(|id| self.found(&thread, id, &sought)).transpose()?;

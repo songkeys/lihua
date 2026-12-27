@@ -92,12 +92,10 @@ fn whereabouts(thread: &Thread, zone: &TimeZone) -> String {
 fn when(meeting: &Meeting, zone: &TimeZone) -> String {
     let next = meeting.repeats.as_ref().and_then(|repeats| repeats.dates.first().copied());
     let (start, length) = (next.unwrap_or(meeting.start), meeting.end - meeting.start);
-    let day = |at, zone: &TimeZone| written(at, zone, "%a %Y-%m-%d");
-    let (first, last) = match meeting.all_day {
-        // It ends as the day after begins.
-        true => (day(start, &TimeZone::UTC), day((start + length - 1).max(start), &TimeZone::UTC)),
-        false => (day(start, zone), day(start + length, zone)),
-    };
+    // Whole days are kept as if they were in UTC, and end as the next one begins.
+    let (days, rest) = if meeting.all_day { (&TimeZone::UTC, 1) } else { (zone, 0) };
+    let day = |at| written(at, days, "%a %Y-%m-%d");
+    let (first, last) = (day(start), day((start + length - rest).max(start)));
     let clock = |at| written(at, zone, "%H:%M");
     let at = match (meeting.all_day, first == last) {
         (true, true) => format!("{first}, all day"),
@@ -110,8 +108,8 @@ fn when(meeting: &Meeting, zone: &TimeZone) -> String {
         0 | 1 => format!("every {}", repeats.every),
         n => format!("every {n} {}s", repeats.every),
     };
-    let until = repeats.until.map(|until| format!(" until {}", day(until, zone))).unwrap_or_default();
-    format!("{every}{until}, {} {at}", if next.is_some_and(|at| at > lihua_core::now()) { "next" } else { "last" })
+    let until = repeats.until.map(|until| format!(" until {}", day(until))).unwrap_or_default();
+    format!("{every}{until}, {} {at}", if start > meeting.over(lihua_core::now(), zone) { "next" } else { "last" })
 }
 
 fn said(answer: Option<Answer>) -> &'static str {

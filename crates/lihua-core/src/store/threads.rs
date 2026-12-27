@@ -1,5 +1,6 @@
 use std::collections::{BTreeSet, HashMap};
 
+use jiff::tz::TimeZone;
 use rusqlite::{Connection, Row, params};
 use serde::{Deserialize, Serialize};
 
@@ -520,7 +521,7 @@ pub(super) const COLUMNS: &str = concat!(
       ELSE t.address END AS other"
 );
 
-pub(super) fn read(row: &Row) -> rusqlite::Result<Thread> {
+pub(super) fn read(row: &Row, zone: &TimeZone) -> rusqlite::Result<Thread> {
     Ok(Thread {
         id: row.get("id")?,
         account_id: row.get("account_id")?,
@@ -541,7 +542,7 @@ pub(super) fn read(row: &Row) -> rusqlite::Result<Thread> {
         later_until: row.get("later_until")?,
         woken: row.get::<_, Option<i64>>("woken_at")?.is_some(),
         code: row.get("code")?,
-        meeting: json_or_none(row, "meeting")?.map(Meeting::now),
+        meeting: json_or_none(row, "meeting")?.map(|it: Meeting| it.at(now(), zone)),
         note: json_or_none(row, "note")?,
         draft: row.get::<_, Option<DraftState>>("draft")?,
         done_at: row.get("done_at")?,
@@ -581,6 +582,7 @@ impl Store {
             false => ("", ""),
         };
         let part = filter.part.map_or("TRUE".to_owned(), |part| part.condition(now()));
+        let zone = self.zone()?;
         all(
             &self.db,
             &format!(
@@ -599,7 +601,7 @@ impl Store {
                 folder
             ],
             |row| {
-                let thread = read(row)?;
+                let thread = read(row, &zone)?;
                 if !sent {
                     return Ok(thread);
                 }
@@ -615,7 +617,8 @@ impl Store {
     }
 
     pub fn thread(&self, id: &str) -> Result<Thread> {
-        one(&self.db, &format!("SELECT {COLUMNS} FROM threads t WHERE id = ?"), [id], read)?
+        let zone = self.zone()?;
+        one(&self.db, &format!("SELECT {COLUMNS} FROM threads t WHERE id = ?"), [id], |r| read(r, &zone))?
             .ok_or_else(|| Error::NotFound(id.to_owned()))
     }
 
@@ -632,6 +635,7 @@ impl Store {
         let sql = format!(
             "SELECT m.*, b.held, b.text, b.history, b.html FROM messages m LEFT JOIN bodies b ON b.row = m.row WHERE {which}"
         );
+        let zone = self.zone()?;
         let mut messages = all(&self.db, &sql, [id], |r| {
             let recipients: Recipients = json(r, "recipients")?;
             let words = words::read(r)?;
@@ -657,7 +661,7 @@ impl Store {
                 held: words.held,
                 attachments: vec![],
                 unsubscribe: json_or_none(r, "unsubscribe")?,
-                meeting: json_or_none(r, "meeting")?.map(Meeting::now),
+                meeting: json_or_none(r, "meeting")?.map(|it: Meeting| it.at(now(), &zone)),
                 rfc_id: r.get("rfc_id")?,
                 references: json(r, "refs")?,
             })
