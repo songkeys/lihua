@@ -41,7 +41,7 @@ Where things lie is worked out in one place, [`src/desk.ts`](../src/desk.ts), fr
 
 Newsletters, codes and what comes from an address that takes no answers have no blue sheet under them; Reply is in the menu over them. Somebody new has a question there in its place, whether they may write at all.
 
-An invitation has the slip there that comes with one, to be torn off and sent back: Accept, Maybe or Decline. The letter over it says what one has to know first, on the leaf of a calendar and in a few lines: when, how often, where, how to join, who else comes. What was changed stands struck through beside what it is now. All letters about one meeting are one conversation, so there is one slip for all of them. If an assistant looked at it first, the slip says what it would answer, and why.
+An invitation has the slip there that comes with one, to be torn off and sent back: Accept, Maybe or Decline. The letter over it says what one has to know first, on the leaf of a calendar and in a few lines: when, how often, where, how to join, who else comes. What was changed stands struck through beside what it is now. The email that a calendar made of all this is folded away below, and the same button folds it out and in. All letters about one meeting are one conversation, so there is one slip for all of them. If an assistant looked at it first, the slip says what it would answer, and why.
 
 Whoever a letter names can be pressed. Their card has the address, says how much mail came from them and went to them, and has what can be done about them: write to them, find their mail, let them in or block them, choose the picture on their stamp. The arrow beside the sender unfolds everybody the letter went to.
 

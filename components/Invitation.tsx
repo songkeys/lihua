@@ -1,4 +1,4 @@
-import { computed, type JSX, locale, openUrl, signal, Text, View } from "nsh";
+import { computed, type JSX, locale, openUrl, signal, Text, View, type ViewRef } from "nsh";
 import { TextView } from "nsh/base";
 import { t } from "nsh/i18n";
 import { openFile } from "../src/files";
@@ -12,6 +12,7 @@ import { Icon } from "../ui/Icon";
 import type { IconName } from "../ui/icons";
 import { Lead } from "../ui/Lead";
 import { asides, lettering, MessageBody } from "./MessageView";
+import { Ways } from "./Original";
 import { OWN, Stamp } from "./Stamp";
 import { named, Who } from "./Who";
 
@@ -85,7 +86,7 @@ export function Invitation(props: { message: Message; among: Message[] }) {
           />
         </View>
       </If>
-      <If when={!meeting().form || laidOut(message())}>
+      <If when={!meeting().form}>
         <View class="mt-6">
           <MessageBody message={message()} />
         </View>
@@ -93,19 +94,38 @@ export function Invitation(props: { message: Message; among: Message[] }) {
       <If when={meeting().guests.length > 1}>
         <Guests of={meeting()} />
       </If>
-      <If when={meeting().form && message().page && !laidOut(message())}>
-        <View class="mt-5 self-start">
-          <Button
-            small
-            kind="quiet"
-            icon="chevron-right"
-            label={t("meeting.letter")}
-            onPress={() => turn(message())}
-            class="-ml-3"
-          />
-        </View>
+      <If when={meeting().form && message().page}>
+        <Form message={message()} />
       </If>
     </>
+  );
+}
+
+/** The letter that a calendar made of all this, for whoever wants to see that too. The way back is where the way there was. */
+function Form(props: { message: Message }) {
+  const open = () => laidOut(props.message);
+  let place!: ViewRef;
+  const toggle = () => {
+    turn(props.message);
+    if (open()) place.reveal({ vertical: "start" });
+  };
+  return (
+    <View ref={place} class="mt-5">
+      <Button
+        small
+        kind="quiet"
+        icon={open() ? "chevron-down" : "chevron-right"}
+        label={t(open() ? "meeting.letter.hide" : "meeting.letter")}
+        onPress={toggle}
+        class="-ml-3 self-start"
+      />
+      <If when={open()}>
+        <Ways of={props.message} class="mt-2" />
+        <View class="mt-3">
+          <MessageBody inset message={props.message} />
+        </View>
+      </If>
+    </View>
   );
 }
 

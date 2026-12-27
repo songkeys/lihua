@@ -383,7 +383,10 @@ function Top(props: { open: Open }) {
           <Code main thread={thread()} />
         </View>
       </If>
-      <Ways of={message()} />
+      {/* The email of an invitation is further down, and says so there. */}
+      <If when={!message().meeting?.form}>
+        <Ways of={message()} />
+      </If>
       <If when={thread().note}>{(note) => <Note note={note()} class="select-text" />}</If>
     </>
   );

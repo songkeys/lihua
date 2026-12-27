@@ -133,6 +133,7 @@ meeting.people: { en: "%{yes} of %{count} will be there", zh: "%{count} 人，%{
 meeting.organizer: { en: organizer, zh: 组织者 }
 meeting.more: { en: "%{count} more", zh: "还有 %{count} 人" }
 meeting.letter: { en: Show the email, zh: 看原来的邮件 }
+meeting.letter.hide: { en: Hide the email, zh: 收起原来的邮件 }
 meeting.question: { en: Will you be there?, zh: 你参加吗？ }
 meeting.advice.accepted: { en: "%{agent} would accept", zh: "%{agent} 建议参加" }
 meeting.advice.tentative: { en: "%{agent} would say maybe", zh: "%{agent} 建议先待定" }
