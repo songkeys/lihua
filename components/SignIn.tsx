@@ -652,12 +652,7 @@ function Choice(props: { form: SignInForm; place: Place; icon: IconName }) {
         <Icon name={props.icon} class="size-[18px] tint-blue-ink group-checked:tint-primary" />
       </Lead>
       <View class="min-w-0 flex-1 gap-1">
-        <View class="flex-row items-center gap-2">
-          <Text class="text-sm font-medium text-blue-ink">{t(`place.${props.place}`)}</Text>
-          <If when={props.place === "official"}>
-            <Text class="rounded-[5px] bg-blue-ink/10 px-1.5 py-px text-xs text-blue-ink">{t("place.invited")}</Text>
-          </If>
-        </View>
+        <Text class="text-sm font-medium text-blue-ink">{t(`place.${props.place}`)}</Text>
         <Text class="text-sm text-blue-ink/85">{t(`place.${props.place}.note`)}</Text>
       </View>
     </Radio>

@@ -31,7 +31,7 @@ The name: for decades every Chinese student has written letters for a boy called
 
 ## Status
 
-It is young, and runs on macOS. It signs in with IMAP and SMTP, which covers Gmail, iCloud, Fastmail, Yahoo, QQ Mail, 163 and most others, with a password you make for it on the service's website. Sync and sending are tested against real server software and against stand-ins for Gmail and QQ Mail. Of the services themselves only Gmail has been tried so far, and there not yet with drafts. Of the calendars that get your answers to invitations it is only Google's. So keep your other client around.
+It is young, and runs on macOS. It signs in with IMAP and SMTP, which covers Gmail, iCloud, Fastmail, Yahoo, QQ Mail, 163 and most others, with a password you make for it on the service's website. Sync and sending are tested against real server software and against stand-ins for Gmail and QQ Mail. Of the services themselves only Gmail has been tried so far. Of the calendars that get your answers to invitations it is only Google's. So keep your other client around.
 
 What is missing:
 
@@ -41,7 +41,6 @@ What is missing:
 - phones
 - older spam and deleted mail. The newest 500 of each come along, and whatever is caught or deleted from then on. For those before, go to your mail service's website
 - colours, fonts and pictures from the web in what you write. A draft from another mail app that has any loses them once you change it here
-- an official server that is open to all. There is one at lihua.app, for now by invitation only
 - the way back from a server. To keep your mail on one computer only again, you unlink that and add your accounts anew
 - opening `mailto:` links from other apps, which [Native Shell](https://nsh.dev), the framework it is built with, does not offer yet
 
@@ -83,9 +82,9 @@ Read, sort and draft is where it starts. Each account can have a lower level of 
 
 These levels keep an honest agent within what you allowed. As long as it may not send by itself, they also keep a letter that talks it into something from doing lasting harm through Lihua. They are not a sandbox: a program that runs as you could read the mail on your disk directly.
 
-## A server of your own
+## With a server
 
-On its own, Lihua gets mail and sends letters while it is open. A server does that with your computer off, keeps all your devices the same, and lets agents work there directly. It comes with the `lihua` command:
+On its own, Lihua gets mail and sends letters while it is open. A server does that with your computer off, keeps all your devices the same, and lets agents work there directly. There is one at lihua.app for everybody. Or run your own, which comes with the `lihua` command:
 
 ```sh
 cargo install --path crates/lihua-cli
@@ -100,6 +99,8 @@ docker run -d --name lihua --restart unless-stopped -p 127.0.0.1:8420:8420 -v li
 ```
 
 It speaks plain HTTP, so put something in front of it that speaks HTTPS, such as Caddy or `tailscale serve`. Then add your first mailbox in the app: "Keep It on a Server…" on the sheet for it leads to "Your own server", where you type its address. If your mail is in Lihua already, "Move to a Server…" under Settings › Devices takes all of it there. The same page links your next device.
+
+Whoever is new on your server needs an invitation, which `lihua server invite` makes. Start it with `--open`, and it takes in everybody who has a mailbox, as lihua.app does.
 
 The server keeps what letters say, and their files, for 30 days; `--keep` changes that. Of older ones it knows who wrote, when, about what and how they begin. Your devices have all the words, and get the files when you open them.
 

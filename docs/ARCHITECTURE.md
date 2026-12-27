@@ -82,7 +82,7 @@ This is the model [Replicache describes](https://doc.replicache.dev/concepts/how
 
 **Everybody has a home of their own:** a folder with a store and an engine, the same as on a single computer. Nothing that one person asks for can reach the mail of another, nobody waits for what another one writes, and when somebody leaves, a folder is deleted. All they share is `server.db`, which knows who lives there and what lets them in.
 
-**Whoever has the password of a mailbox is let in.** There is nothing else to sign up for. The first mailbox somebody brings is what they sign in with from then on, and the others come along with it. Somebody new needs an invitation (`lihua server invite`), unless the server is open to all. A device that is in already can show a code for the next one.
+**Whoever has the password of a mailbox is let in.** There is nothing else to sign up for. The first mailbox somebody brings is what they sign in with from then on, and the others come along with it. Somebody new needs an invitation (`lihua server invite`), unless the server is open to all, as the one at lihua.app is. A device that is in already can show a code for the next one.
 
 **A device has a token** of 200 random bits, of which the server keeps only a hash, and which can be taken away again. The token of a device opens `/v1` and that of an agent `/mcp`, and it says which it is in its first letters, [as GitHub's do](https://github.blog/engineering/behind-githubs-new-authentication-token-formats/), so that one that has leaked can be recognised.
 

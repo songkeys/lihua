@@ -6,7 +6,6 @@ place.official: { en: Lihua’s server, zh: 李华的服务器 }
 place.official.note: { en: "Works even while your computer is off, and all your devices show the same.", zh: 电脑关着也照样收发，几台设备上都一样。 }
 place.own: { en: Your own server, zh: 自己的服务器 }
 place.own.note: { en: "Does the same, but you set it up and look after it.", zh: 本领一样，不过要自己搭、自己照看。 }
-place.invited: { en: By invitation, zh: 凭邀请码 }
 
 signin.title: { en: Add your email, zh: 添加邮箱 }
 signin.hail: { en: "Dear Lihua,", zh: 李华： }

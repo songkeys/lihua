@@ -118,11 +118,13 @@ async fn whoever_has_the_password_is_let_in() {
     );
     assert_eq!(server.guest().status(Method::GET, "/v1/changes").await, StatusCode::UNAUTHORIZED);
 
-    // It all is there after the server was away.
+    // It all is there after the server was away. Once it is open to all, nobody needs an invitation.
     server.stop().await;
-    let server = Running::new(dir.path()).await;
+    let server = Running::start(dir.path(), true).await;
     let tablet = Device { at: server.at, ..tablet };
     assert!(tablet.accounts().await.into_values().eq(["hua@lihua.example"]));
+    let phone = server.sign_in(&mei, None).await.unwrap();
+    assert!(phone.accounts().await.into_values().eq(["mei@pens.example"]));
     server.stop().await;
 }
 
