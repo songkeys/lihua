@@ -102,10 +102,23 @@ fn an_invitation_is_read_from_its_calendar_file() {
         [("Mei Lin", Some(Answer::Accepted), false), ("hua", None, false), ("Tom", Some(Answer::Tentative), true)]
     );
     // It goes on at nine in New York, whose clocks go forward on the 14th.
-    let Repeats { every, interval, until, dates } = meeting.repeats.unwrap();
+    let Repeats { every, interval, until, dates, .. } = meeting.repeats.unwrap();
     assert_eq!((every, interval, until), (Every::Week, 1, None));
     let days = dates.iter().map(|at| (at - NOW) as f64 / (24 * HOUR) as f64 * 24.0).take(3).collect::<Vec<_>>();
     assert_eq!(days, [2.0, 14.0 * 24.0 + 1.0, 21.0 * 24.0 + 1.0]);
+}
+
+#[test]
+fn a_series_goes_on_for_as_long_as_its_letter_is_kept() {
+    let mut mail = mail();
+    let file = event("REQUEST", &WEEKLY.replace("2027", "2010"));
+    let long_ago = NOW - 17 * 365 * 24 * HOUR;
+    let thread = mail.arrive(Role::Inbox, &letter("1", "mei@pens.example", ME, long_ago, &file));
+    let (now, week) = (lihua_core::now(), 7 * 24 * HOUR);
+    let dates = thread.meeting.unwrap().repeats.unwrap().dates;
+    assert_eq!(dates.len(), 7);
+    // The clocks go forward in some week.
+    assert!((now - HOUR..now + week + HOUR).contains(&dates[0]), "{dates:?}");
 }
 
 #[test]

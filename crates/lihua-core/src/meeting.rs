@@ -45,9 +45,16 @@ impl Meeting {
     /// with those of a week at most.
     pub(crate) fn now(mut self) -> Meeting {
         let over = crate::now() - (self.end - self.start);
-        if let Some(Repeats { dates, .. }) = &mut self.repeats {
-            let next = dates.partition_point(|at| *at <= over).min(dates.len().saturating_sub(1));
-            *dates = dates.iter().skip(next).take(7).copied().collect();
+        if let Some(Repeats { dates, until, rule, .. }) = &mut self.repeats {
+            let (last, rule) = (dates.last().copied(), std::mem::take(rule));
+            // It goes on after those that were kept.
+            if last <= Some(over)
+                && last != *until
+                && let Ok(calendar) = ICalendar::parse(&rule)
+            {
+                *dates = all_dates(&calendar);
+            }
+            *dates = next(dates, over + 1, 7);
         }
         self
     }
@@ -125,18 +132,43 @@ fn repeats(calendar: &ICalendar, event: &ICalendarComponent, date: i64) -> Optio
         ICalendarFrequency::Yearly => Every::Year,
         _ => return None,
     };
-    let all = calendar.expand_dates(Tz::UTC, REACH).events;
-    let mut dates: Vec<i64> = all.iter().map(|it| it.start.timestamp_millis()).collect();
-    dates.sort_unstable();
+    let dates = all_dates(calendar);
     let last = *dates.last()?;
-    let ends = (rule.until.is_some() || rule.count.is_some()) && all.len() < REACH;
-    let next = dates.partition_point(|at| *at < date).min(dates.len() - 1);
+    let ends = (rule.until.is_some() || rule.count.is_some()) && dates.len() < REACH;
     Some(Repeats {
         every,
         interval: rule.interval.unwrap_or(1),
         until: ends.then_some(last),
-        dates: dates.into_iter().skip(next).take(KEPT).collect(),
+        dates: next(&dates, date, KEPT),
+        rule: wordless(calendar),
     })
+}
+
+/// When all of a series begin, as far as that is worked out.
+fn all_dates(calendar: &ICalendar) -> Vec<i64> {
+    let all = calendar.expand_dates(Tz::UTC, REACH).events;
+    let mut dates: Vec<_> = all.iter().map(|it| it.start.timestamp_millis()).collect();
+    dates.sort_unstable();
+    dates
+}
+
+/// The first `most` of them from `date` on, or the last one.
+fn next(dates: &[i64], date: i64, most: usize) -> Vec<i64> {
+    let next = dates.partition_point(|at| *at < date).min(dates.len().saturating_sub(1));
+    dates.iter().skip(next).take(most).copied().collect()
+}
+
+/// The file with no more in it than when things are.
+fn wordless(calendar: &ICalendar) -> String {
+    use Property::{Dtend, Dtstart, Duration, Exdate, Rdate, RecurrenceId, Rrule, Sequence};
+    let mut calendar = calendar.clone();
+    for event in calendar.components.iter_mut().filter(|it| it.component_type.is_event()) {
+        event.component_ids.clear();
+        event.entries.retain(|it| {
+            matches!(it.name, Dtstart | Dtend | Duration | Rrule | Rdate | Exdate | RecurrenceId | Sequence)
+        });
+    }
+    calendar.to_string()
 }
 
 /// Whether it is a person who is asked, and not a room or a projector.

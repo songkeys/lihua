@@ -618,6 +618,10 @@ pub struct Repeats {
     pub until: Option<i64>,
     /// When the next ones begin, or the last one once it is over.
     pub dates: Vec<i64>,
+    /// What tells those after them: the calendar file, without its words. Only
+    /// the store has it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub rule: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
