@@ -107,6 +107,10 @@ fn an_agent_answers_an_invitation_for_the_user() {
     let id = home.text(&["search", "is:invitation from:mei", "--ids"]);
     let shown = home.text(&["show", id.trim()]);
     assert!(shown.contains("Invitation: The pier, with the paper signs\nWhen: "), "{shown}");
+    // Another one may have come since that nobody has seen, with another time.
+    let seen = id.trim().replace(".1", ".0");
+    let output = home.run(&["answer", &seen, "yes"]);
+    assert!(String::from_utf8(output.stderr).unwrap().contains("read it again first"));
 
     let sent = home.json(&["answer", id.trim(), "maybe", "--body", "Only if it stays dry."]);
     assert_eq!(sent["state"], "waiting", "an agent's answer waits for the user too");

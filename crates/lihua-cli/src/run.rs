@@ -472,7 +472,7 @@ pub fn answer(session: &mut Session, to: &str, all: bool, letter: Letter) -> Res
 
 /// Answers the last letter about a meeting in a conversation, or that one.
 pub fn respond(session: &mut Session, id: &str, answer: Answer, letter: Letter) -> Result {
-    let messages = session.messages(id)?;
+    let messages = session.seen(id)?;
     let invites = |it: &&Message| it.meeting.as_ref().is_some_and(|meeting| meeting.method != Method::Reply);
     let Some(message) = messages.iter().rfind(invites) else { return refuse("this mail is about no meeting") };
     let start = session.store.answer(message, answer)?;

@@ -142,8 +142,7 @@ impl Session {
     /// The message meant by an id: itself, or the last one others wrote in a
     /// conversation, as far as that was seen.
     pub fn message(&self, id: &str) -> Result<Message> {
-        let mut messages = self.messages(id)?;
-        ThreadRef::from(id).check(messages.len() as u32)?;
+        let mut messages = self.seen(id)?;
         let last = messages.iter().rposition(|m| !m.outgoing).unwrap_or(messages.len() - 1);
         Ok(messages.swap_remove(last))
     }
@@ -152,6 +151,14 @@ impl Session {
     pub fn messages(&self, id: &str) -> Result<Vec<Message>> {
         let thread = self.thread(id)?;
         if id.starts_with("msg_") { Ok(vec![self.store.message(id)?]) } else { self.store.messages(&thread.id) }
+    }
+
+    /// The same, for something to be done about them: refused if more came
+    /// since they were seen.
+    pub fn seen(&self, id: &str) -> Result<Vec<Message>> {
+        let messages = self.messages(id)?;
+        ThreadRef::from(id).check(messages.len() as u32)?;
+        Ok(messages)
     }
 
     /// Drafts this command may see: an agent only knows its own, in accounts
