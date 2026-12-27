@@ -386,27 +386,36 @@ impl Document {
         }
     }
 
-    /// Takes off this letter, which it ends with, and the line that says whose
+    /// Takes off this letter, which it ends with, and the lines that say whose
     /// that is. False if it ends with anything else.
-    pub fn unquote(&mut self, mut letter: Document) -> bool {
+    pub fn unquote(&mut self, letter: &Message) -> bool {
+        let subject = subject::read(&letter.subject).1;
+        let mut letter = Document::of(letter);
         let shown = pictures(&mut letter.blocks).count() + pictures(&mut letter.history).count();
         let whole =
             |letter: &Document| spelled(&[&*letter.blocks, &*letter.history].map(|it| words_of(it, true)).concat());
         // An answer may quote what its pictures are called.
-        for quoted in [whole(&letter), whole(&letter.without_pictures())] {
+        let found = [whole(&letter), whole(&letter.without_pictures())].iter().find_map(|quoted| {
             let (mut at, mut end) = (self.blocks.len(), String::new());
             while at > 0 && end.len() < quoted.len() {
                 at -= 1;
                 end.insert_str(0, &spelled(&words_of(&self.blocks[at..=at], true)));
             }
             // One more picture is an answer between its lines.
-            if !quoted.is_empty() && end == quoted && pictures(&mut self.blocks[at..]).count() <= shown {
-                let at = self.introduced(at);
-                self.blocks.truncate(at);
-                return true;
-            }
+            let is_whole = end == *quoted && pictures(&mut self.blocks[at..]).count() <= shown;
+            (is_whole && !quoted.is_empty()).then_some(at)
+        });
+        let Some(at) = found else { return false };
+        let below = self.blocks.len() - at;
+        let head = find_head(&self.blocks[..at], subject).filter(|(above, _)| above + 1 == at);
+        let start = head.map_or(at, |(above, line)| self.part(above, line));
+        let start = self.introduced(start);
+        // If nothing says whose words they are, the author may have written the same ones.
+        if self.blocks.len() - start == below {
+            return false;
         }
-        false
+        self.blocks.truncate(start);
+        true
     }
 
     /// The pictures that it shows, by their Content-IDs.

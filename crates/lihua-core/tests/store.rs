@@ -1194,6 +1194,20 @@ fn a_draft_comes_back_from_another_program_as_it_was() {
     assert!(is.body.starts_with("Yes\n\n") && is.body.ends_with("map.png\\]"), "{}", is.body);
     assert_eq!(is.message_id, was.message_id);
     assert_eq!(is.files.iter().map(|file| &*file.name).collect::<Vec<_>>(), ["map.png", "tea.ics"]);
+
+    // Outlook quotes in its own way. The same words without a quote are the author's own.
+    let words = "<p>Dear Hua,</p><p>Tea at <b>five</b>?</p>";
+    let quote = format!("<p>Yes</p><hr><p>From: Mei<br>Sent: Monday<br>To: Hua<br>Subject: Tea</p>{words}");
+    for (page, says, quotes) in [(&*quote, "Yes", true), (words, "Dear Hua,\n\nTea at **five**?", false)] {
+        let answer = mail.store.reply(&message, false).unwrap();
+        let was = mail.write(&Actor::User, None, Write { body: "Yes".into(), ..answer });
+        let (copy, _) = elsewhere.put(&mut mail, &was);
+        let raw =
+            format!("Message-ID: <2>\r\nReferences: <1>\r\nSubject: Re: Tea\r\nContent-Type: text/html\r\n\r\n{page}");
+        elsewhere.write(&mut mail, &copy, &raw);
+        let is = mail.store.draft(&was.id).unwrap();
+        assert_eq!((&*is.body, is.message_id), (says, was.message_id.filter(|_| quotes)));
+    }
 }
 
 #[test]

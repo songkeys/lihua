@@ -162,7 +162,7 @@ impl Store {
         // The app shows both of them under what is written, and a letter gets them
         // as it goes out. Some programs sign under the quote.
         page.unsign(&account.signature);
-        let quotes = answered.as_ref().is_some_and(|message| page.unquote(Document::of(message)));
+        let quotes = answered.as_ref().is_some_and(|message| page.unquote(message));
         page.unsign(&account.signature);
         let answered = answered.filter(|_| quotes);
 
