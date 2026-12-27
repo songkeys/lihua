@@ -1610,7 +1610,12 @@ fn a_letter_can_have_several_labels() {
     let folders = |mail: &Mail| mail.store.thread(&thread).unwrap().folders;
     assert_eq!((mail.place(&thread), folders(&mail)), (Place::Inbox, vec!["Bills".to_owned()]));
 
-    mail.act(&Actor::User, Change::File { folder: "Notes".into(), new: false }, &thread).unwrap();
+    let into = |folder: &str| Change::File { folder: folder.into(), new: false };
+    let filed = mail.act(&Actor::User, into("Bills"), &thread).unwrap();
+    let logged = mail.store.thread_activity(&thread, 1).unwrap().remove(0);
+    assert_eq!(logged.folder.as_deref(), Some("Bills"), "the log says where to, though it was there before");
+    mail.undo(&filed);
+    mail.act(&Actor::User, into("Notes"), &thread).unwrap();
     assert_eq!((mail.place(&thread), folders(&mail)), (Place::Done, vec!["Bills".to_owned(), "Notes".to_owned()]));
     mail.act(&Actor::User, Change::Inbox, &thread).unwrap();
     assert_eq!(folders(&mail), ["Bills", "Notes"], "the inbox is a label like any other");
@@ -1917,7 +1922,8 @@ fn what_was_answered_is_no_longer_thrown_away() {
     let passed_on = post(&mut mail, forward);
     assert_ne!(passed_on, thread);
     let logged = mail.store.activity(&Actor::User, false, 1).unwrap().remove(0);
-    assert_eq!((logged.verb, logged.thread_id), (Verb::Send, Some(passed_on)), "the log leads to what was sent");
+    let what = (logged.verb, logged.draft_kind, logged.thread_id);
+    assert_eq!(what, (Verb::Send, Some(DraftKind::Forward), Some(passed_on)), "the log leads to what was sent");
     assert_eq!((mail.place(&thread), moving(&mail)), (Place::Trash, vec![]));
 
     let answer = Write { body: "Sorry, only now".into(), ..mail.store.reply(&letter, false).unwrap() };

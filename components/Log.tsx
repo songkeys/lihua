@@ -282,7 +282,7 @@ function whatWasDone(items: Activity[], name: Name) {
     case "send": {
       const back = verb === "ask" ? draftOf(first)?.state !== "waiting" : first.undone;
       const now = back ? "draft" : verb;
-      const what = t(first.threadId ? "activity.reply" : "activity.new");
+      const what = t(first.draftKind === "reply" ? "activity.reply" : "activity.new");
       return t(`activity.did.${now}`, { what, name: name(first.who, personOf(first)) });
     }
   }

@@ -66,7 +66,8 @@ pub(super) const KINDS: [Kind; 9] = [
         name: "activity",
         table: "activity",
         key: "id",
-        columns: "id batch at agent verb thread_id draft_id address subject who reason before* after* undone",
+        columns: "id batch at agent verb thread_id draft_id draft_kind address folder subject who reason before* \
+                  after* undone",
     },
 ];
 

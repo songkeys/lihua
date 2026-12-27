@@ -733,8 +733,10 @@ pub struct Activity {
     /// `None` is the user.
     pub agent: Option<String>,
     pub verb: Verb,
+    /// The conversation it is about, or the one that came of a new letter.
     pub thread_id: Option<String>,
     pub draft_id: Option<String>,
+    pub draft_kind: Option<DraftKind>,
     /// The address of whom it is about: a sender, or the one a letter goes to.
     pub address: Option<String>,
     /// The folder that something went into, came out of or lies in.

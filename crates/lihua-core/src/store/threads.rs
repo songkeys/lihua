@@ -810,20 +810,23 @@ pub(super) fn act(
             Some((_, count, account)) => check(db, &by.actor, Level::Triage, Some(account))
                 .and_then(|()| if change.puts_away() { wanted.check(*count) } else { Ok(()) })
                 .and_then(|()| match change {
-                    Change::File { folder, new: true } => folders::make(db, account, folder),
-                    Change::File { folder, .. } | Change::Unfile { folder } => folders::find(db, account, folder),
-                    _ => Ok(String::new()),
+                    Change::File { folder, new: true } => folders::make(db, account, folder).map(Some),
+                    Change::File { folder, .. } | Change::Unfile { folder } => {
+                        folders::find(db, account, folder).map(Some)
+                    }
+                    _ => Ok(None),
                 }),
         };
         let error = allowed.as_ref().err().map(ToString::to_string);
         // What the account calls the folder, if it is about one.
-        let folder = allowed.unwrap_or_default();
+        batch.folder = allowed.unwrap_or_default();
+        let folder = batch.folder.as_deref().unwrap_or_default();
         match change {
             _ if error.is_some() => {}
             Change::Read => mark_read(db, &batch, wanted)?,
             Change::Unread => mark_unread(db, &batch, &wanted.id)?,
             Change::Pin => pin(db, &batch, &wanted.id)?,
-            Change::File { .. } => file(db, &batch, &wanted.id, &folder)?,
+            Change::File { .. } => file(db, &batch, &wanted.id, folder)?,
             Change::Unfile { .. } => self::change(db, &batch, Verb::Unfile, &wanted.id, |state| {
                 state.folders.retain(|(name, _)| *name != folder);
             })?,

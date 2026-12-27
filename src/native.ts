@@ -308,8 +308,10 @@ export type Activity = {
   at: number;
   agent: string | null;
   verb: Verb;
+  /** The conversation it is about, or the one that came of a new letter. */
   threadId: string | null;
   draftId: string | null;
+  draftKind: Draft["kind"] | null;
   /** The address of whom it is about: a sender, or the one a letter goes to. */
   address: string | null;
   /** The folder that something went into, came out of or lies in. */

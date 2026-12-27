@@ -1,10 +1,10 @@
-use std::{cell::Cell, collections::BTreeSet};
+use std::cell::Cell;
 
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 
 use super::{By, Command, Store, View, agents, all, folders, from_json, one, people, threads, to_json};
-use crate::{Activity, Draft, Error, Level, Message, Place, Result, Verb, ids, now};
+use crate::{Activity, Draft, DraftKind, Error, Level, Message, Place, Result, Verb, ids, now};
 
 /// Who is doing something.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -71,6 +71,8 @@ const KEPT: i64 = 30 * 24 * 3_600_000;
 pub(super) struct Batch<'a> {
     by: &'a By,
     reason: Option<&'a str>,
+    /// Which folder something goes into or comes out of, if it does.
+    pub folder: Option<String>,
     logged: Cell<u32>,
     pub items: Vec<Item>,
 }
@@ -80,7 +82,9 @@ pub(super) struct Batch<'a> {
 struct Entry<'a> {
     thread_id: Option<&'a str>,
     draft_id: Option<&'a str>,
+    draft_kind: Option<DraftKind>,
     address: Option<&'a str>,
+    folder: Option<&'a str>,
     subject: &'a str,
     who: &'a str,
     before: Option<String>,
@@ -90,15 +94,15 @@ struct Entry<'a> {
 impl<'a> Batch<'a> {
     pub fn new(by: &'a By, reason: Option<&'a str>) -> Batch<'a> {
         let reason = reason.map(str::trim).filter(|r| !r.is_empty());
-        Batch { by, reason, logged: Cell::new(0), items: vec![] }
+        Batch { by, reason, folder: None, logged: Cell::new(0), items: vec![] }
     }
 
     fn log(&self, db: &Connection, verb: Verb, entry: Entry) -> Result<()> {
         // The same command gives its entries the same ids wherever it runs.
         let n = self.logged.replace(self.logged.get() + 1);
         db.prepare_cached(
-            "INSERT INTO activity (id, batch, at, agent, verb, thread_id, draft_id, address, subject, who, reason, before, after)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+            "INSERT INTO activity (id, batch, at, agent, verb, thread_id, draft_id, draft_kind, address, folder, subject, who, reason, before, after)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
         )?
         .execute(params![
             ids::derived("act", &[&self.by.id, &n.to_string()]),
@@ -108,7 +112,9 @@ impl<'a> Batch<'a> {
             verb,
             entry.thread_id,
             entry.draft_id,
+            entry.draft_kind,
             entry.address,
+            entry.folder,
             entry.subject,
             entry.who,
             self.reason,
@@ -131,7 +137,15 @@ impl<'a> Batch<'a> {
         self.log(
             db,
             verb,
-            Entry { thread_id: Some(id), subject: &subject, who: &who, before, after, ..Entry::default() },
+            Entry {
+                thread_id: Some(id),
+                folder: self.folder.as_deref(),
+                subject: &subject,
+                who: &who,
+                before,
+                after,
+                ..Entry::default()
+            },
         )
     }
 
@@ -166,6 +180,7 @@ impl<'a> Batch<'a> {
             verb,
             Entry {
                 draft_id: Some(&draft.id),
+                draft_kind: Some(draft.kind),
                 thread_id: draft.thread_id.as_deref(),
                 address,
                 subject: &draft.subject,
@@ -192,9 +207,8 @@ impl<'a> Batch<'a> {
 
     fn log_reading(&self, db: &Connection, reading: &Reading) -> Result<()> {
         let About { verb, thread_id, subject, who, folder } = about(db, reading)?;
-        let after = folder.map(|name| to_json(&Folders { folders: [(name, String::new())].into() })).transpose()?;
-        let thread_id = thread_id.as_deref();
-        self.log(db, verb, Entry { thread_id, subject: &subject, who: &who, after, ..Entry::default() })
+        let (thread_id, folder) = (thread_id.as_deref(), folder.as_deref());
+        self.log(db, verb, Entry { thread_id, folder, subject: &subject, who: &who, ..Entry::default() })
     }
 
     pub fn outcome(self) -> Outcome {
@@ -246,26 +260,6 @@ pub(super) fn read(db: &Connection, by: &By, readings: &[Reading]) -> Result<()>
     agents::check(db, &by.actor, Level::Read, None)?;
     let batch = Batch::new(by, None);
     readings.iter().try_for_each(|reading| batch.log_reading(db, reading))
-}
-
-/// The part of what is kept of a change, or of a list that was read, that says
-/// which folders it is about.
-#[derive(Default, Serialize, Deserialize)]
-struct Folders {
-    folders: BTreeSet<(String, String)>,
-}
-
-/// The folder that something went into or lies in, or else came out of.
-fn folder(verb: Verb, before: Option<String>, after: Option<String>) -> rusqlite::Result<Option<String>> {
-    if !matches!(verb, Verb::File | Verb::Unfile | Verb::List) {
-        return Ok(None);
-    }
-    let names = |state: Option<String>| -> rusqlite::Result<BTreeSet<String>> {
-        let Folders { folders } = state.map_or(Ok(Folders::default()), |state| from_json(&state))?;
-        Ok(folders.into_iter().map(|(name, _)| name).collect())
-    };
-    let (before, after) = (names(before)?, names(after)?);
-    Ok(after.difference(&before).chain(before.difference(&after)).next().cloned())
 }
 
 /// Whether an entry `a` of the log is about accounts that are open to agents,
@@ -331,17 +325,17 @@ impl Store {
             ),
             params,
             |r| {
-                let verb = r.get("verb")?;
                 Ok(Activity {
                     id: r.get("id")?,
                     batch: r.get("batch")?,
                     at: r.get("at")?,
                     agent: r.get("agent")?,
-                    verb,
+                    verb: r.get("verb")?,
                     thread_id: r.get("thread_id")?,
                     draft_id: r.get("draft_id")?,
+                    draft_kind: r.get("draft_kind")?,
                     address: r.get("address")?,
-                    folder: folder(verb, r.get("before")?, r.get("after")?)?,
+                    folder: r.get("folder")?,
                     subject: r.get("subject")?,
                     who: r.get("who")?,
                     reason: r.get("reason")?,
