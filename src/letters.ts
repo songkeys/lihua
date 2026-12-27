@@ -762,14 +762,20 @@ export function foremost(threadId: string) {
 /** Whether a letter that goes out tells somebody if the user comes to their meeting. That is seen where they were asked. */
 const says = (draft: Draft) => draft.answer !== null && sentOff(draft) && !stuck(draft);
 
-/** What the user says to the meeting that a letter asks them to: with what is on its way, or as it stands. */
-export const said = ({ thread, main }: Open) => written(thread.id).find(says)?.answer ?? main.meeting?.answer ?? null;
+/**
+ * What the user says to the meeting that a letter asks them to: with what is on its way to that, or as it stands. A
+ * conversation may ask them to more than one date of a series.
+ */
+export const said = ({ thread, main }: Open) =>
+  written(thread.id).find((draft) => says(draft) && draft.messageId === main.id)?.answer ??
+  main.meeting?.answer ??
+  null;
 
 /** What an assistant would say to it, if it only wrote whether the user comes. */
-export function advised({ thread }: Open) {
+export function advised({ thread, main }: Open) {
   const draft = foremost(thread.id);
-  if (!draft?.answer || draft.state !== "waiting") return;
-  return engine.answer(draft.messageId!, draft.answer).body === draft.body ? draft : undefined;
+  if (draft?.messageId !== main.id || !draft.answer || draft.state !== "waiting") return;
+  return engine.answer(main.id, draft.answer).body === draft.body ? draft : undefined;
 }
 
 /** Whether the open letter asks the user to a meeting, for them to say if they come. */
