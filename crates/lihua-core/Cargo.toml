@@ -11,6 +11,7 @@ publish = false
 [dependencies]
 ammonia = "4.2"
 calcard = { version = "0.3.14", default-features = false }
+comrak = { version = "1.4", default-features = false }
 cssparser = "0.38"
 directories = "6"
 dom_query = "0.30"
@@ -22,7 +23,6 @@ mail-builder = "2"
 mail-parser = { version = "1", features = ["full_encoding"] }
 miniz_oxide = "0.9"
 psl = "2.1.284"
-pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 rusqlite = { version = "0.44", features = ["bundled", "fallible_uint"] }
 sanitize-filename = "0.6.0"
 serde = { version = "1", features = ["derive"] }

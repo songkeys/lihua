@@ -3,13 +3,13 @@
 
 use std::path::{Path, PathBuf};
 
+use comrak::{Arena, Options, nodes::NodeValue};
 use jiff::{Timestamp, tz::TimeZone};
 use mail_builder::{
     MessageBuilder,
     headers::{address::Address, content_type::ContentType},
     mime::MimePart,
 };
-use pulldown_cmark::{Event, Options, Parser, TagEnd};
 
 use crate::{
     Account, Draft, DraftKind, Error, Guest, Meeting, Message, Method, Person, Result,
@@ -151,27 +151,38 @@ fn read(path: &Path) -> Result<Vec<u8>> {
 /// and HTML in it is text. Only a table may be HTML: that is how the editor
 /// writes one that Markdown cannot say, such as one without a head.
 pub fn markdown(source: &str) -> Document {
-    let options = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS;
-    let mut table = false;
-    let events = Parser::new_ext(source, options).map(|event| match event {
-        Event::SoftBreak => Event::HardBreak,
-        Event::Html(html) if table => Event::Html(html),
-        Event::Html(html) if html.starts_with("<table") => {
-            table = true;
+    let mut options = Options::default();
+    options.extension.strikethrough = true;
+    options.extension.subscript = true;
+    options.extension.table = true;
+    options.extension.tasklist = true;
+    // Chinese has no space after `**注意：**`, where Markdown wants one.
+    options.extension.cjk_friendly_emphasis = true;
+    options.render.hardbreaks = true;
+    options.render.escape = true;
+    let arena = Arena::new();
+    let root = comrak::parse_document(&arena, source, &options);
+    for node in root.descendants() {
+        let mut data = node.data_mut();
+        match &mut data.value {
+            // Two of them strike words out. One stands in 1~3天, or ends a friendly line~
+            NodeValue::Subscript => data.value = NodeValue::EscapedTag("~"),
             // Unlike those in other mail, it is there for what is in it.
-            Event::Html(html.replacen("<table", "<table border=\"1\"", 1).into())
+            NodeValue::HtmlBlock(html) if html.literal.starts_with("<table") => {
+                data.value = NodeValue::Raw(html.literal.replacen("<table", "<table border=\"1\"", 1));
+            }
+            // Mail has no checkboxes.
+            NodeValue::TaskItem(task) => {
+                let mark = if task.symbol.is_some() { "☑ " } else { "☐ " };
+                if let Some(words) = node.first_child() {
+                    words.prepend(arena.alloc(NodeValue::Text(mark.into()).into()));
+                }
+            }
+            _ => {}
         }
-        Event::End(TagEnd::HtmlBlock) => {
-            table = false;
-            event
-        }
-        Event::Html(html) | Event::InlineHtml(html) => Event::Text(html),
-        // Mail has no checkboxes.
-        Event::TaskListMarker(done) => Event::Text(if done { "☑ " } else { "☐ " }.into()),
-        event => event,
-    });
+    }
     let mut html = String::new();
-    pulldown_cmark::html::push_html(&mut html, events);
+    comrak::format_html(root, &options, &mut html).expect("a string takes everything");
     Document::from_html(&html)
 }
 
@@ -244,6 +255,11 @@ mod tests {
         let indented = markdown("　　你好。\n　　张三　李四\n\n　　再见");
         assert_eq!(indented.html(), "<p>　　你好。<br>　　张三　李四</p><p>　　再见</p>");
         assert_eq!(indented.text(), "　　你好。\n　　张三　李四\n\n　　再见");
+        let chinese = markdown("**注意：**请看*《合同》*，1~3天或5~7天回复~~我~~他。");
+        assert_eq!(
+            chinese.html(),
+            "<p><strong>注意：</strong>请看<em>《合同》</em>，1~3天或5~7天回复<s>我</s>他。</p>"
+        );
     }
 
     #[test]
