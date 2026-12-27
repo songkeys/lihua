@@ -221,6 +221,7 @@ said.unsure: { en: "Your email to %{name} may not have been sent", zh: "给 %{na
 said.leaving: { en: "Sending, then quitting…", zh: 发完就退出… }
 said.handing: { en: "Syncing with your server, then quitting…", zh: 和服务器同步完就退出… }
 said.refused: { en: "Your server did not do that, so everything is as it was. It said: %{why}", zh: "服务器没有照做，已经改回原样。它的回复：%{why}" }
+said.wait: { en: One moment…, zh: 请稍等… }
 said.removing: { en: Removing the account…, zh: 正在移除邮箱… }
 said.scheduled: { en: "Goes to %{name} %{time}", zh: "%{time} 发给 %{name}" }
 said.discarded: { en: Draft deleted, zh: 草稿已删除 }
@@ -531,4 +532,6 @@ problem.signedOut: { en: "%{host} does not let this computer in any more. Your m
 problem.uninvited: { en: "%{host} takes new people by invitation only. Ask whoever runs it for one.", zh: "%{host} 只接受受邀的新用户，找管理它的人要一个邀请码。" }
 problem.wrongCode: { en: This code is wrong or no longer works. Try a new one., zh: 这个码不对，或者已经失效了，换一个新的再试。 }
 problem.tooOften: { en: "That was tried too often. Wait a minute, then try again.", zh: 试得太频繁了，过一分钟再试。 }
+problem.livesThere: { en: "%{host} has this mailbox already, from another device. To use it here too, remove your accounts under Settings › Accounts and add them again. Press “Keep It on a Server…” when you do.", zh: "%{host} 上已经有这个邮箱了，是从别的设备搬过去的。想在这台电脑上也用它，先到“设置 › 邮箱”里移除现在的邮箱，再重新添加，添加时点“存到服务器上…”。" }
+problem.otherVersion: { en: "%{host} runs another version of Lihua than this computer. Update both, then try again.", zh: "%{host} 上的李华和这台电脑上的版本不一样，都更新以后再试。" }
 problem.interrupted: { en: Lihua was closed while this was on its way., zh: 发送途中李华被关掉了。 }

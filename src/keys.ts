@@ -49,6 +49,7 @@ const unlisted: Shortcut[] = ["undo", "trash", "welcome", "block", "activity"];
 
 /** Leaves the innermost thing that is open. */
 function back() {
+  if (mail.closing()) return;
   if (menuOpen()) closeMenu();
   else if (paletteOpen()) paletteOpen.set(false);
   else if (taken()) putBack();
@@ -73,7 +74,8 @@ export function bindKeys() {
   // The list's keys rest while something is open over it, or something is being
   // written: letters are for that then, wherever the focus is.
   const free = (run: () => unknown) => () => {
-    if (!paletteOpen() && !taken() && !asking() && !question() && !signingIn() && !writing()) run();
+    if (mail.closing() || paletteOpen() || taken() || asking() || question() || signingIn() || writing()) return;
+    run();
   };
   const tell = () => {
     if (!mail.mailbox() || told) return;
@@ -104,7 +106,8 @@ export function bindKeys() {
       if (held && unlisted.includes(what as Shortcut)) bound.push(keymap.bind(held, free(run)));
     }
     const [held] = keysOf("palette");
-    if (held) bound.push(keymap.bind(held, () => mail.mailbox() && paletteOpen.update((open) => !open), always));
+    const find = () => mail.mailbox() && !mail.closing() && paletteOpen.update((open) => !open);
+    if (held) bound.push(keymap.bind(held, find, always));
     return () => bound.forEach((remove) => remove());
   });
 }

@@ -1,20 +1,41 @@
-// Signing in to a mailbox: what is asked on the sheet for it, and what comes of it.
+// Signing in to a mailbox, and moving the mail to a server: what is asked on the sheet for it, and what comes of it.
 import { batch, computed, type InputRef, reduceMotion, signal, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { complain, toast } from "../ui/Toast";
-import { close, onDesk } from "./letters";
-import { accounts, fly, following, go, greeting, leaving, mailbox, page as open, settled } from "./mail";
-import { type Account, engine, type Lihua, type Mailbox, type Provider, Refusal, type Server } from "./native";
-import { chinese, offline, spaced } from "./text";
-import { showMain } from "./windows";
+import { close, forget, onDesk, tidy } from "./letters";
+import {
+  accounts,
+  closed,
+  fly,
+  following,
+  go,
+  greeting,
+  leaving,
+  mailbox,
+  onHappened,
+  page as open,
+  settled,
+} from "./mail";
+import {
+  type Account,
+  engine,
+  type Lihua,
+  type Mailbox,
+  type Moving,
+  type Provider,
+  Refusal,
+  type Server,
+} from "./native";
+import { chinese, hostOf, offline, spaced } from "./text";
+import { openSettings, settingsOpen, showMain } from "./windows";
 
-/** What the sheet asks for: a mailbox, where its mail is to be kept, or a code from another device. */
-type Page = "account" | "place" | "code";
+/** What the sheet asks for: a mailbox, where mail is to be kept, a code from another device, or whether to move it all. */
+type Page = "account" | "place" | "code" | "move";
 /** Where the mail is kept: on the server that we run, on one that the user runs, or on this computer alone. */
 export type Place = "official" | "own" | "here";
 
-/** The address of the server that we run. It is not up yet, and until it has one nobody can choose it. */
-export const official = null as string | null;
+/** The address of the server that we run. */
+const official = "https://lihua.app";
 
 /** The services most people have, to finish an address with. */
 const usual = {
@@ -62,12 +83,18 @@ export const codeOf = (provider: Provider | null) =>
 /** Whether the server that has the mail of this computer has forgotten it, so that it has to come there again. */
 const forgotten = () => following()?.trouble?.kind === "signedOut";
 
-/** Everything the sheet shows, for a new account or for one whose password was refused. */
-function signInForm(account: Account | null) {
+/** How far the mail is on its way to a server. */
+export const moving = signal<Moving | null>(null);
+onHappened((event) => event.type === "moving" && moving.set(event));
+
+/** Everything the sheet shows, for a new account, for one whose password was refused, or for one that `moves` them all. */
+function signInForm(account: Account | null, moves: boolean) {
   /** Nobody has mail here yet, so where it is to be kept is still open. */
   const first = () => !account && mailbox() !== "own";
-  const page = signal<Page>("account");
-  const place = signal<Place>(official ? "official" : "here");
+  /** Where the sheet begins. */
+  const start: Page = moves ? "place" : "account";
+  const page = signal<Page>(start);
+  const place = signal<Place>(moves ? "official" : "here");
   /** The address of their own server as the user typed it, or the link that another device gave them. */
   const typed = signal("");
   /** The server that the user comes to with their mailbox. Without one, it is added to what is here. */
@@ -86,7 +113,7 @@ function signInForm(account: Account | null) {
   const chosen = signal<Server | null>(account?.server ?? null);
   const serverOpen = signal(false);
 
-  const doing = signal<"asking" | "linking" | "looking" | "checking" | null>(null);
+  const doing = signal<"asking" | "linking" | "looking" | "checking" | "moving" | null>(null);
   /** The user is done with a page and waits for what comes of it. */
   const working = signal(false);
   /** What went wrong, and how a mail server put it. */
@@ -136,8 +163,9 @@ function signInForm(account: Account | null) {
   };
   /** What the button says that goes on. */
   const go = () => {
-    if (page() !== "account") return t(page() === "code" ? "signin.link" : "signin.continue");
-    return t(!known() ? "signin.continue" : again ? "signin.go" : "signin.add");
+    if (page() === "code") return t("signin.link");
+    if (page() === "move") return t("signin.move");
+    return t(page() === "place" || !known() ? "signin.continue" : again ? "signin.go" : "signin.add");
   };
 
   /** What may be missing from the end of the address. */
@@ -178,8 +206,10 @@ function signInForm(account: Account | null) {
 
   const form = {
     account,
+    moves,
     again,
     first,
+    start,
     /** Whether the password stays on this computer. */
     alone: () => !keeper() && !following(),
     page,
@@ -224,6 +254,7 @@ function signInForm(account: Account | null) {
     back,
     keep,
     link,
+    move,
     submit,
   };
 
@@ -247,10 +278,10 @@ function signInForm(account: Account | null) {
     focus();
   }
 
-  /** Goes back one step: to the mailbox, from there to where the user was. What is under way cannot be called off. */
+  /** Goes back one step: to where the sheet began, from there to where the user was. What is under way goes on. */
   function back() {
     if (working()) return;
-    if (page() !== "account") show("account");
+    if (page() !== start) show(start);
     else putAway();
   }
 
@@ -280,6 +311,13 @@ function signInForm(account: Account | null) {
 
   /** What most likely went wrong, and what to try. */
   function why({ problem, message }: Refusal) {
+    if (moves) {
+      const email = problem.kind === "password" && moving()?.account;
+      if (!email) return message;
+      const of = engine.provider(email);
+      const service = of ? serviceOf(of) : (problem.host ?? "");
+      return spaced(t("signin.move.refused", { service, email, host: hostOf(keeper()!.server) }));
+    }
     const of = provider();
     const service = of ? serviceOf(of) : (problem.host ?? "");
     /** Whether it is about a service whose servers are known, so that nothing is wrong with their names. */
@@ -321,12 +359,12 @@ function signInForm(account: Account | null) {
         keeper.set(null);
         return show("account");
       }
-      const [server, code] = (place() === "official" ? official! : typed().trim()).split("#");
+      const [server, code] = (place() === "official" ? official : typed().trim()).split("#");
       if (!server) return;
-      doing.set(code ? "linking" : "asking");
-      if (code) return done(await engine.join(server, code));
+      doing.set(code && !moves ? "linking" : "asking");
+      if (code && !moves) return done(await engine.join(server, code));
       keeper.set(await engine.about(server));
-      show("account");
+      show(moves ? "move" : "account");
     });
   }
 
@@ -335,6 +373,21 @@ function signInForm(account: Account | null) {
     return attempt(async () => {
       doing.set("linking");
       await done(await engine.join(keeper()!.server, code()));
+    });
+  }
+
+  /** Moves the mail of this computer to the server. What is being written goes along as a draft. */
+  function move() {
+    return attempt(async () => {
+      const { server } = keeper()!;
+      doing.set("moving");
+      moving.set(null);
+      settingsOpen.set(false);
+      tidy();
+      forget();
+      await done(await closed(engine.moveIn(server, invitation().trim() || null)));
+      const another = { label: t("devices.another…"), run: () => openSettings("devices") };
+      toast(t("signin.moved", { host: hostOf(server) }), another, 10_000);
     });
   }
 
@@ -386,16 +439,22 @@ function signInForm(account: Account | null) {
 
 export type SignInForm = ReturnType<typeof signInForm>;
 
-/** What the user signs in with now: for a new account, or again for one that was refused. */
+/** The sheet that the user fills in now. */
 export const signingIn = signal<SignInForm | null>(null);
-/** The sheet for a new account while it is put away: what is written on it stays there. */
+/** One for a new account or for moving while it is put away: what is written on it stays there. */
 let unfinished: SignInForm | null = null;
 
-export function signIn(account: Account | null = null) {
-  if (signingIn()?.account === account) return showMain();
+/** Asks for a new account, or again for one whose password was refused. */
+export const signIn = (account: Account | null = null) => ask(account, false);
+/** Asks which server the mail of this computer is to move to. */
+export const moveMail = () => ask(null, true);
+
+function ask(account: Account | null, moves: boolean) {
+  const now = signingIn();
+  if (now?.account === account && now.moves === moves) return showMain();
   // A server that has forgotten this computer comes first, and its sheet is for nothing else.
-  if (unfinished?.again !== forgotten()) unfinished = null;
-  lay(account ? signInForm(account) : (unfinished ??= signInForm(null)));
+  if (unfinished?.again !== forgotten() || unfinished.moves !== moves) unfinished = null;
+  lay(account ? signInForm(account, false) : (unfinished ??= signInForm(null, moves)));
 }
 
 /** Lays a sheet on the desk, the way it was left. */

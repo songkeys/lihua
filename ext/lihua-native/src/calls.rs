@@ -15,7 +15,7 @@ use lihua_sync::{Face, Machine, SignIn, Unsubscribed, protocol::Enter, providers
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::{OPEN, command};
+use crate::{OPEN, command, tell};
 
 #[derive(Deserialize)]
 #[serde(tag = "do", rename_all = "camelCase", rename_all_fields = "camelCase")]
@@ -158,6 +158,12 @@ enum Request {
         server: String,
         code: String,
     },
+    /// Moves the mail that this computer has had to itself to a Lihua server. The
+    /// app hears how far it is.
+    MoveIn {
+        server: String,
+        code: Option<String>,
+    },
     /// Unlinks it, and deletes the copy it has.
     Leave {
         anyway: bool,
@@ -283,6 +289,7 @@ pub fn request(request: &str) -> Result<String, String> {
         }
         Request::Enter { server, account, code } => enter(&server, account, code),
         Request::Join { server, code } => moved(|dir| lihua_sync::join(dir, &server, &code)),
+        Request::MoveIn { server, code } => move_in(&here()?, &server, code),
         Request::Leave { anyway } => leave(&here()?, anyway),
         Request::MoveOut => {
             let dir = here()?;
@@ -315,7 +322,7 @@ fn sign_in(new: &SignIn) -> Result<Value, Problem> {
 
 fn enter(server: &str, account: SignIn, code: Option<String>) -> Result<Value, Problem> {
     let SignIn { email, name, password, server: at, .. } = account;
-    let with = Enter { email, name, password, server: Some(at), code, device: lihua_sync::device() };
+    let with = Enter { email, name, password, server: Some(at), code, device: lihua_sync::device(), moving: None };
     moved(|dir| lihua_sync::enter(dir, server, &with))
 }
 
@@ -332,13 +339,24 @@ fn moved(come: impl FnOnce(&Path) -> lihua_sync::Result<()>) -> Result<Value, Pr
     Ok(json!({ "mailbox": Whose::Own }))
 }
 
+/// Moves the mail of this computer to a server. What is here can be read
+/// meanwhile, and goes on as before if it does not work.
+fn move_in(dir: &Path, server: &str, code: Option<String>) -> Result<Value, Problem> {
+    finish();
+    let moved = lihua_sync::move_in(dir, server, code, |event| tell(&event));
+    reopen().and_then(|mailbox| moved.map(|()| mailbox).map_err(problem))
+}
+
 /// Unlinks this computer. What is here can be read until that is done, and
 /// stays if it does not work.
 fn leave(dir: &Path, anyway: bool) -> Result<Value, Problem> {
     finish();
     let left = lihua_sync::leave(dir, anyway, || *OPEN.lock().unwrap() = None);
-    let mailbox = open().map_err(|text| Problem { kind: ProblemKind::Other, host: None, said: None, text });
-    left.map_err(problem).and(mailbox)
+    reopen().and_then(|mailbox| left.map(|()| mailbox).map_err(problem))
+}
+
+fn reopen() -> Result<Value, Problem> {
+    open().map_err(|text| Problem { kind: ProblemKind::Other, host: None, said: None, text })
 }
 
 fn remove_account(dir: &Path, id: &str) -> lihua_sync::Result<()> {

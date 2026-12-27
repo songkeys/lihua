@@ -31,7 +31,7 @@ The name: for decades every Chinese student has written letters for a boy called
 
 ## Status
 
-It is young, and runs on macOS. It signs in with IMAP and SMTP, which covers Gmail, iCloud, Fastmail, Yahoo, QQ Mail, 163 and most others, with a password you make for it on the service's website. Sync and sending are tested against real server software and against stand-ins for Gmail and QQ Mail. Of the services themselves only Gmail has been tried so far, and only for reading, and no real calendar has had an answer from it yet. So keep your other client around.
+It is young, and runs on macOS. It signs in with IMAP and SMTP, which covers Gmail, iCloud, Fastmail, Yahoo, QQ Mail, 163 and most others, with a password you make for it on the service's website. Sync and sending are tested against real server software and against stand-ins for Gmail and QQ Mail. Of the services themselves only Gmail has been tried so far, and of the calendars that get your answers to invitations only Google's. So keep your other client around.
 
 What is missing:
 
@@ -41,8 +41,8 @@ What is missing:
 - phones
 - older spam and deleted mail. The newest 500 of each come along, and whatever is caught or deleted from then on. For those before, go to your mail service's website
 - drafts from your other mail apps. They don't show in Lihua, and Lihua's don't show there
-- the official server, for those who don't want to run their own. The app lists it as coming soon
-- moving mail you already have in Lihua to a server. For now you remove the accounts and add them again there
+- an official server that is open to all. There is one at lihua.app, for now by invitation only
+- the way back from a server. To keep your mail on one computer only again, you unlink that and add your accounts anew
 - opening `mailto:` links from other apps, which [Native Shell](https://nsh.dev), the framework it is built with, does not offer yet
 
 ## Try it
@@ -99,7 +99,7 @@ docker build -t lihua .
 docker run -d --name lihua --restart unless-stopped -p 127.0.0.1:8420:8420 -v lihua:/data lihua
 ```
 
-It speaks plain HTTP, so put something in front of it that speaks HTTPS, such as Caddy or `tailscale serve`. Then add your first mailbox in the app: "Keep It on a Server…" on the sheet for it leads to "Your own server", where you type its address. Settings › Devices links the next device.
+It speaks plain HTTP, so put something in front of it that speaks HTTPS, such as Caddy or `tailscale serve`. Then add your first mailbox in the app: "Keep It on a Server…" on the sheet for it leads to "Your own server", where you type its address. If your mail is in Lihua already, "Move to a Server…" under Settings › Devices takes all of it there. The same page links your next device.
 
 The server keeps what letters say, and their files, for 30 days; `--keep` changes that. Of older ones it knows who wrote, when, about what and how they begin. Your devices have all the words, and get the files when you open them.
 
@@ -107,7 +107,7 @@ This part is new. Its tests pass on Linux too, but it has only been tried with t
 
 ## Your mail stays yours
 
-Mail is in a SQLite database on your computer and goes straight between it and your mail server, with the passwords in the system keychain. If you choose a server, that has your passwords, the letters of the last 30 days and the beginnings of older ones, and whoever runs it can read your mail. Nothing goes through a server of ours, there is no sign-up and no telemetry.
+Mail is in a SQLite database on your computer and goes straight between it and your mail server, with the passwords in the system keychain. If you choose a server, that has your passwords, the letters of the last 30 days and the beginnings of older ones, and whoever runs it can read your mail. Nothing goes through a server of ours unless you choose lihua.app for that. There is no sign-up and no telemetry.
 
 Three things are asked for elsewhere. When somebody writes from a company, Lihua gets its logo from the company's own website. A person's picture comes from Gravatar, where many people keep one for all to see, or from QQ Mail if they write from a QQ number. Gravatar is asked with a hash of the address and can tell from that whom you write with, so it has a switch of its own. And a letter gets its pictures and web fonts from where the sender keeps them, so the sender can tell when you opened it. One switch in the settings turns off all three.
 

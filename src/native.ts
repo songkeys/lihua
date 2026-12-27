@@ -106,6 +106,8 @@ export type Problem = {
     | "uninvited"
     | "wrongCode"
     | "tooOften"
+    | "livesThere"
+    | "otherVersion"
     | "other";
   host: string | null;
   /** The server's own words. */
@@ -381,7 +383,11 @@ export type Happened =
   /** The server did not do something, and it was taken back here. */
   | { type: "refused"; id: string; why: string }
   /** The same for what the user did to a folder, by the mail server. */
-  | { type: "folderRefused"; folder: string; error: Problem };
+  | { type: "folderRefused"; folder: string; error: Problem }
+  | ({ type: "moving" } & Moving);
+
+/** How far the mail of this computer is on its way to a server: it signs in to `account`, or has so much of it, up to 1. */
+export type Moving = { account: string | null; share: number };
 
 type Part = "people" | "invitations" | "codes" | "notices" | "newsletters";
 type Page = { view: View; account?: string | null; part?: Part; limit: number };
@@ -501,6 +507,8 @@ export const engine = {
   enter: (server: string, account: SignIn, code: string | null) => request<Mailbox>("enter", { server, account, code }),
   /** The same with a code from a device that is linked already. */
   join: (server: string, code: string) => request<Mailbox>("join", { server, code }),
+  /** Moves the mail to a server that this computer has had to itself. All else has to wait meanwhile. */
+  moveIn: (server: string, code: string | null) => request<Mailbox>("moveIn", { server, code }),
   /** Unlinks it and deletes what it has: once the server has heard of everything, or `anyway`. */
   leave: (anyway: boolean) => request<Mailbox>("leave", { anyway }),
   /** The same after the server has deleted everything too. */

@@ -2,6 +2,7 @@ import { type JSX, platform, Scroll, Text, View } from "nsh";
 import { Tab, Tabs } from "nsh/base";
 import { Window } from "nsh/desktop";
 import { t } from "nsh/i18n";
+import { Hold } from "../components/Hold";
 import { Sheet } from "../components/Paper";
 import { mailbox } from "../src/mail";
 import { inSettings, type Section, section, settingsOpen } from "../src/windows";
@@ -77,6 +78,7 @@ export function SettingsWindow() {
         <If when={inSettings()}>
           <Toaster class="right-5 bottom-9 left-[208px] px-7" />
         </If>
+        <Hold />
       </View>
     </Window>
   );

@@ -172,6 +172,52 @@ test("a link from another device is all it takes", async () => {
   expect(asked).toEqual([{ do: "join", server: paperboat, code: "ABCDE-FGHJK" }]);
 });
 
+test("the mail of this computer moves to a server, and nothing can be done with it meanwhile", async () => {
+  const moved: Request[] = [];
+  const answers: ((answer: object) => void)[] = [];
+  const app = await greet((request) => {
+    if (request.do === "about") return { answer: { server: paperboat, open: false } };
+    if (request.do === "moveIn") {
+      moved.push(request);
+      return new Promise((answer) => answers.push(answer));
+    }
+    engine.openSample(false, "Hello", "Hello");
+    return { answer: { mailbox: "own" } };
+  });
+  await app.press("Add Email Account…");
+  await app.type("label:My email is", "hua@gmail.com");
+  await app.type("label:app password", "abcdefghijklmnop");
+  await app.press("label:Add Account");
+  await app.waitFor(row("Come to Beijing"));
+  await app.waitUntil(() => !app.shows("label:My email is"));
+
+  await app.keyboard.press("mod+,");
+  await app.press("role:tab[Devices]");
+  await app.press("Move to a Server…");
+  await app.press("text:Your own server");
+  await app.type("label:Address of the server", "mail.paperboat.example");
+  await app.press("label:Continue");
+  await app.type("label:My invitation is", "BCDFG-HJKMN");
+  await app.press("label:Move My Mail");
+  await app.waitFor("text:Getting ready…");
+  const inbox = () => engine.counts(null).inbox;
+  const before = inbox();
+  await expect(app.press(row("Come to Beijing"))).rejects.toThrow("is covered");
+  for (const key of ["escape", "e", "mod+k"]) await app.keyboard.press(key);
+  answers[0]({ problem: { kind: "livesThere", host: "mail.paperboat.example", said: null, text: "" } });
+  await app.waitFor("text:/has this mailbox already/");
+  expect([app.shows("id:hold"), inbox()]).toEqual([false, before]);
+
+  await app.press("label:Move My Mail");
+  await app.waitUntil(() => answers.length === 2);
+  answers[1]({ answer: { mailbox: "own" } });
+  await app.waitFor("text:Your mail is on mail.paperboat.example now");
+  const once = { do: "moveIn", server: paperboat, code: "BCDFG-HJKMN" };
+  expect(moved).toEqual([once, once]);
+  await app.waitUntil(() => !app.shows("label:My invitation is"));
+  await app.press(row("Come to Beijing"));
+});
+
 test("without its last account the app greets as on the first day", async () => {
   const app = await start();
   app.onDialog(() => "Remove Account");

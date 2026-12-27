@@ -1095,15 +1095,18 @@ export function settled(open: Mailbox["mailbox"]) {
   });
 }
 
-let closing = false;
+/** Whether the mailbox is about to be closed, or moves to a server. Nothing can be done with it until that is over. */
+export const closing = signal(false);
 
 /** Shows what there is once the mailbox is closed, or the same one if that does not work. */
 export async function closed(work: Promise<Mailbox>) {
-  closing = true;
+  closing.set(true);
   try {
-    settled((await work).mailbox);
+    const open = await work;
+    settled(open.mailbox);
+    return open;
   } finally {
-    closing = false;
+    closing.set(false);
     load();
   }
 }
@@ -1111,7 +1114,7 @@ export async function closed(work: Promise<Mailbox>) {
 export function start() {
   listen((event) => {
     // What is still heard of a mailbox that is closed, or about to be, comes too late.
-    if (closing || !mailbox()) return;
+    if ((closing() && event.type !== "moving") || !mailbox()) return;
     if (event.type === "changed") load();
     else if (event.type === "progress") {
       const { [event.accountId]: _, ...others } = fetching();

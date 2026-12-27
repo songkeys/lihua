@@ -92,8 +92,7 @@ devices.alone: { en: Your mail is on this computer only, zh: 邮件只放在这�
 devices.alone.note: { en: It comes in and goes out while Lihua is open, zh: 李华开着的时候才收发邮件 }
 devices.several: { en: Want it on several devices?, zh: 想在几台设备上用？ }
 devices.alone.how: { en: "A Lihua server can get and keep your mail for you, even while this computer is off. All your devices then show the same.", zh: 可以让一台李华服务器替你收信、存信：电脑关着也照样收发，每台设备上看到的都一样。 }
-devices.alone.soon: { en: "Lihua’s own server is not up yet. For now you have to set one up yourself.", zh: 李华的官方服务器还没上线，现在想用，得自己搭一台。 }
-devices.alone.switch: { en: "To switch, remove your accounts under Accounts and add them again. Press “Keep It on a Server…” when you do.", zh: 要换过去，先在“邮箱”里移除现在的邮箱，再重新添加，添加时点“存到服务器上…”。 }
+devices.move…: { en: Move to a Server…, zh: 搬到服务器… }
 devices.connected: { en: Connected. It gets and sends your mail even while this computer is off, zh: 已连接。这台电脑关着，它也照样收发 }
 devices.linked: { en: Your devices, zh: 你的设备 }
 devices.this: { en: This computer, zh: 这台电脑 }

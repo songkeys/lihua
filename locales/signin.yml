@@ -6,8 +6,7 @@ place.official: { en: Lihua’s server, zh: 李华的服务器 }
 place.official.note: { en: "Works even while your computer is off, and all your devices show the same.", zh: 电脑关着也照样收发，几台设备上都一样。 }
 place.own: { en: Your own server, zh: 自己的服务器 }
 place.own.note: { en: "Does the same, but you set it up and look after it.", zh: 本领一样，不过要自己搭、自己照看。 }
-place.recommended: { en: Recommended, zh: 推荐 }
-place.soon: { en: Coming soon, zh: 即将上线 }
+place.invited: { en: By invitation, zh: 凭邀请码 }
 
 signin.title: { en: Add your email, zh: 添加邮箱 }
 signin.hail: { en: "Dear Lihua,", zh: 李华： }
@@ -49,6 +48,7 @@ signin.asking: { en: Asking the server…, zh: 正在连接服务器… }
 signin.linking: { en: Linking…, zh: 正在连接… }
 signin.stamped: { en: Done, zh: 加好了 }
 signin.stamped.again: { en: Done, zh: 登录好了 }
+signin.stamped.move: { en: Done, zh: 搬好了 }
 signin.done: { en: "%{email} is here", zh: "%{email} 加好了" }
 signin.done.again: { en: "Signed in to %{email} again", zh: "%{email} 重新登录好了" }
 signin.another…: { en: Add Another…, zh: 再加一个… }
@@ -61,7 +61,7 @@ signin.refused.length: { en: "%{service} did not take it. What goes here is the 
 signin.refused.plain: { en: "%{service} did not take this password. Look for a typo. If you sign in there with another name, enter it under Server settings. Some services want a separate password for apps, which is made in the settings on their website.", zh: "%{service} 没有接受这个密码。看看有没有打错；要是登录名不是邮箱地址，就填到“服务器设置”里。有的邮箱还要给应用单独设一个密码，在它网页版的设置里。" }
 signin.noServer: { en: Fill in the addresses of both servers first., zh: 先把收信和寄信的服务器都填上。 }
 
-signin.again: { en: Sign in again, zh: 重新登录 }
+signin.title.again: { en: Sign in again, zh: 重新登录 }
 signin.again…: { en: Sign In Again…, zh: 重新登录… }
 signin.expired: { en: "%{service} no longer takes the old %{code}. Enter a new one.", zh: "%{service} 不再接受原来的%{code}了，重新填一个。" }
 
@@ -84,6 +84,20 @@ signin.useCode…: { en: Use a Code…, zh: 用配对码… }
 signin.code: { en: Enter the code, zh: 输入配对码 }
 signin.code.label: { en: "Code, 10 letters and digits", zh: 配对码，10 位字母和数字 }
 signin.code.note: { en: "On a device that is linked to %{host} already, open Settings › Devices and choose Link Another Device.", zh: "在已经连到 %{host} 的设备上，打开“设置 › 设备”，选“连接另一台设备”。" }
+
+signin.title.move: { en: Move to a server, zh: 搬到服务器 }
+signin.move: { en: Move My Mail, zh: 开始搬 }
+signin.move.please: { en: "Please move my mail to %{host}.", zh: "请把我的邮件搬到 %{host}。" }
+signin.move.invitation: { en: The code you were given. It works only once., zh: 邀请你的人给的码，只能用一次。 }
+signin.move.all: { en: "Emails, drafts, what you put off for later and your settings all go along. This computer keeps a copy.", zh: 邮件、草稿、稍后处理的信和设置都会搬过去，这台电脑上也留一份。 }
+signin.move.passwords: { en: "%{host} signs in to %{emails} by itself from then on, so it gets the passwords. It keeps them encrypted, and they are deleted from this computer.", zh: "以后由 %{host} 登录 %{emails}，所以密码也会交给它，加密保存；这台电脑上的会删掉。" }
+signin.move.time: { en: "This can take a few minutes, and Lihua cannot be used meanwhile.", zh: 可能要几分钟，这期间李华用不了。 }
+signin.move.refused: { en: "%{service} did not let %{host} in to %{email}, so nothing was moved.", zh: "%{service} 没有让 %{host} 登录 %{email}，所以什么都没有搬。" }
+signin.moving: { en: Moving…, zh: 正在搬… }
+signin.moving.begin: { en: Getting ready…, zh: 正在准备… }
+signin.moving.account: { en: "Signing in to %{email}…", zh: "正在登录 %{email}…" }
+signin.moving.share: { en: "%{percent}% of your mail is there", zh: "已经搬了 %{percent}%" }
+signin.moved: { en: "Your mail is on %{host} now", zh: "邮件已经搬到 %{host}" }
 
 service.qq: { en: QQ Mail, zh: QQ 邮箱 }
 service.exmail: { en: Tencent Exmail, zh: 腾讯企业邮箱 }

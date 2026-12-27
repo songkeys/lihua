@@ -244,9 +244,9 @@ const inWords = (items: Items, disabled = false): MenuItem[] =>
 export const menuBar = () =>
   effect(() => {
     const them = mail.inHand();
-    const away = !mail.mailbox();
+    const away = !mail.mailbox() || mail.closing();
     /** Keys such as ⌘E are for the letter in hand: not while one is written, or something else lies over it. */
-    const none = !them.length || writing() !== null || inSettings() || taken();
+    const none = away || !them.length || writing() !== null || inSettings() || taken();
     const nobody = none || them.every(strange);
     /** An answer that is being written can still be made one to all. */
     const answering = !inSettings() && writing()?.kind === "reply" && writing()!.place() === "beside";
@@ -256,7 +256,12 @@ export const menuBar = () =>
         submenu: [
           { role: "about" },
           line,
-          { label: t("settings…"), shortcut: key("settings", true), onSelect: () => openSettings() },
+          {
+            label: t("settings…"),
+            shortcut: key("settings", true),
+            disabled: mail.closing(),
+            onSelect: () => openSettings(),
+          },
           line,
           { role: "hide" },
           { role: "hideOthers" },
@@ -272,7 +277,7 @@ export const menuBar = () =>
           {
             label: t("menu.fetch"),
             shortcut: key("fetch", true),
-            disabled: mail.mailbox() !== "own",
+            disabled: away || mail.mailbox() !== "own",
             onSelect: mail.fetchMail,
           },
           line,

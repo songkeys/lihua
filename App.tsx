@@ -6,6 +6,7 @@ import { Cat } from "./components/Cat";
 import { Daylight } from "./components/Daylight";
 import { FolderPanel } from "./components/FolderPanel";
 import { Headline, nothing } from "./components/Headline";
+import { Hold } from "./components/Hold";
 import { LaterPanel } from "./components/LaterPanel";
 import { ListHead } from "./components/ListHead";
 import { Log } from "./components/Log";
@@ -119,6 +120,7 @@ function Main() {
       <PointerMenu />
       <Viewer />
       <Palette />
+      <Hold />
       {/* At the foot of the list, where the eye and the pointer are. */}
       <If when={!inSettings()}>
         <Toaster style={{ left: desk().list.left, width: desk().list.width - 8, bottom: 14 }} />

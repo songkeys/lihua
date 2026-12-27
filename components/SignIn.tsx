@@ -15,24 +15,25 @@ import {
   View,
   type ViewRef,
 } from "nsh";
-import { Input, OtpInput, type OtpInputRef, Radio, RadioGroup } from "nsh/base";
+import { Input, OtpInput, type OtpInputRef, Progress, Radio, RadioGroup } from "nsh/base";
 import { t } from "nsh/i18n";
 import { desk, TOP } from "../src/desk";
 import { onDesk } from "../src/letters";
+import { accounts } from "../src/mail";
 import type { Endpoint, Provider, Server } from "../src/native";
 import {
   AWAY,
   codeOf,
   LENGTH,
   lengthOf,
-  official,
+  moving,
   type Place,
   putAway,
   serviceOf,
   type SignInForm,
   signingIn,
 } from "../src/signin";
-import { chinese, hostOf, spaced } from "../src/text";
+import { chinese, hostOf, listed, spaced } from "../src/text";
 import { Button } from "../ui/Button";
 import { focus } from "../ui/focus";
 import { Field, Labeled } from "../ui/Form";
@@ -59,6 +60,8 @@ export function SignIn(props: { form: SignInForm }) {
             return <Where form={form} />;
           case "code":
             return <Code form={form} />;
+          case "move":
+            return <Move form={form} />;
         }
       })()}
     </>
@@ -118,8 +121,9 @@ function Asks(props: {
 }) {
   const { form } = props;
   const done = () => form.stamped();
+  const what = form.moves ? ".move" : form.again ? ".again" : "";
   const says = () => {
-    if (done()) return t(form.again ? "signin.stamped.again" : "signin.stamped");
+    if (done()) return t(`signin.stamped${what}`);
     return form.doing() ? t(`signin.${form.doing()!}`) : form.go();
   };
   /** Whether a password is still to be had. The page where it is made is what to press then. */
@@ -130,7 +134,7 @@ function Asks(props: {
     <View class="flex-1 pb-6 text-pretty">
       {/* Once it is stamped it leaves by itself. */}
       <Crown margin={LEFT} onClose={() => done() || putAway()}>
-        <Kind icon="mail">{t(form.again ? "signin.again" : "signin.title")}</Kind>
+        <Kind icon={form.moves ? "server" : "mail"}>{t(`signin.title${what}`)}</Kind>
       </Crown>
       <View class={`min-h-[70px] pt-1.5 ${sides}`}>
         <Text
@@ -157,7 +161,7 @@ function Asks(props: {
         <If when={!done()}>
           <Button
             kind="clear"
-            label={t(form.page() === "account" ? "cancel" : "back")}
+            label={t(form.page() === form.start ? "cancel" : "back")}
             disabled={form.working()}
             onPress={form.back}
           />
@@ -177,7 +181,33 @@ function Asks(props: {
           </View>
         )}
       </If>
+      <If when={form.doing() === "moving"}>
+        <Underway />
+      </If>
       <View class={`mt-auto shrink-0 pt-4 ${sides}`}>{props.end}</View>
+    </View>
+  );
+}
+
+/** How far the mail is that moves to a server. */
+function Underway() {
+  const share = () => moving()?.share ?? 0;
+  const says = () => {
+    if (share()) return t("signin.moving.share", { percent: Math.floor(share() * 100) });
+    return moving() ? t("signin.moving.account", { email: moving()!.account! }) : t("signin.moving.begin");
+  };
+  return (
+    <View class={`shrink-0 gap-2 pt-5 ${sides}`}>
+      <Progress
+        value={share() * 100}
+        indeterminate={!share()}
+        accessibilityLabel={says()}
+        trackClass="h-1 overflow-hidden rounded-full bg-blue-ink/20"
+        indicatorClass={`h-full rounded-full bg-primary ${share() ? "transition-all duration-240" : "w-1/4 animate-pulse motion-reduce:animate-none"}`}
+      />
+      <Text class="text-sm text-blue-ink" style={{ fontVariant: ["tabular-nums"] }}>
+        {says()}
+      </Text>
     </View>
   );
 }
@@ -583,7 +613,9 @@ function Where(props: { form: SignInForm }) {
   return (
     <Asks form={form} title={t("signin.place")} ready={place() !== "own" || typed().trim() !== ""} onGo={form.keep}>
       <RadioGroup axis="vertical" accessibilityLabel={t("signin.place")} class="mt-2 gap-2.5">
-        <Choice form={form} place="here" icon="laptop" />
+        <If when={!form.moves}>
+          <Choice form={form} place="here" icon="laptop" />
+        </If>
         <Choice form={form} place="official" icon="cloud" />
         <Choice form={form} place="own" icon="server" />
         <If when={place() === "own"}>
@@ -608,14 +640,13 @@ function Where(props: { form: SignInForm }) {
 /** One place for the mail, and what comes with it. */
 function Choice(props: { form: SignInForm; place: Place; icon: IconName }) {
   const { place, working } = props.form;
-  const soon = props.place === "official" && !official;
   return (
     <Radio
       ref={(view) => place() === props.place && (props.form.at.place = view)}
       checked={place() === props.place}
-      disabled={soon || working()}
+      disabled={working()}
       onChange={() => place.set(props.place)}
-      class={`group flex-row gap-3 rounded-[12px] border border-blue-ink/30 px-4 py-3.5 transition-colors duration-120 ${soon ? "border-dashed" : "hover:bg-paper/30 checked:border-primary checked:!bg-paper/50"} ${focus}`}
+      class={`group flex-row gap-3 rounded-[12px] border border-blue-ink/30 px-4 py-3.5 transition-colors duration-120 hover:bg-paper/30 checked:border-primary checked:!bg-paper/50 ${focus}`}
     >
       <Lead class="text-sm">
         <Icon name={props.icon} class="size-[18px] tint-blue-ink group-checked:tint-primary" />
@@ -624,14 +655,50 @@ function Choice(props: { form: SignInForm; place: Place; icon: IconName }) {
         <View class="flex-row items-center gap-2">
           <Text class="text-sm font-medium text-blue-ink">{t(`place.${props.place}`)}</Text>
           <If when={props.place === "official"}>
-            <Text class="rounded-[5px] bg-blue-ink/10 px-1.5 py-px text-xs text-blue-ink">
-              {t(soon ? "place.soon" : "place.recommended")}
-            </Text>
+            <Text class="rounded-[5px] bg-blue-ink/10 px-1.5 py-px text-xs text-blue-ink">{t("place.invited")}</Text>
           </If>
         </View>
         <Text class="text-sm text-blue-ink/85">{t(`place.${props.place}.note`)}</Text>
       </View>
     </Radio>
+  );
+}
+
+/** Asks once more before the server gets all there is, and the passwords with it. */
+function Move(props: { form: SignInForm }) {
+  const { form } = props;
+  const { invitation, keeper, working } = form;
+  const host = () => hostOf(keeper()!.server);
+  const invited = () => !keeper()!.open;
+  const emails = () => listed(accounts().map(({ email }) => email));
+  return (
+    <Asks
+      form={form}
+      title={t("signin.hail")}
+      ready={!invited() || invitation().trim() !== ""}
+      onGo={form.move}
+      asked={
+        <Text class="mt-3.5 pb-2 font-letter text-lg text-blue-ink">{t("signin.move.please", { host: host() })}</Text>
+      }
+    >
+      <If when={invited()}>
+        <Line
+          says={t("signin.invitation")}
+          code
+          autoFocus
+          readonly={working()}
+          value={invitation()}
+          onChange={invitation.set}
+          onSubmit={form.move}
+          note={<Note>{t("signin.move.invitation")}</Note>}
+        />
+      </If>
+      <View class="mt-1 gap-2.5">
+        <Note icon="mail">{t("signin.move.all")}</Note>
+        <Note icon="key-round">{t("signin.move.passwords", { host: host(), emails: emails() })}</Note>
+        <Note icon="clock">{t("signin.move.time")}</Note>
+      </View>
+    </Asks>
   );
 }
 

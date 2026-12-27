@@ -34,6 +34,7 @@ import forward from "../assets/icons/forward.svg";
 import image from "../assets/icons/image.svg";
 import inbox from "../assets/icons/inbox.svg";
 import italic from "../assets/icons/italic.svg";
+import keyRound from "../assets/icons/key-round.svg";
 import keyboard from "../assets/icons/keyboard.svg";
 import laptop from "../assets/icons/laptop.svg";
 import link from "../assets/icons/link.svg";
@@ -110,6 +111,7 @@ export const icons = {
   image,
   inbox,
   italic,
+  "key-round": keyRound,
   keyboard,
   laptop,
   link,

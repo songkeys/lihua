@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { copyLink, letIn, moveOut, pairing, unlink } from "../../src/devices";
 import { cutOff, following } from "../../src/mail";
 import type { Following, Token } from "../../src/native";
-import { official, signIn } from "../../src/signin";
+import { moveMail, signIn } from "../../src/signin";
 import { aloud, clock, hostOf, lastUsed, offline, trouble } from "../../src/text";
 import { Button } from "../../ui/Button";
 import { Group, Setting } from "../../ui/Form";
@@ -24,12 +24,9 @@ export function Devices() {
             />
           </Group>
           <Group title={t("devices.several")}>
-            <View class="gap-3">
+            <View class="gap-4">
               <Text class="text-base text-muted-foreground">{t("devices.alone.how")}</Text>
-              <If when={!official}>
-                <Text class="text-base text-muted-foreground">{t("devices.alone.soon")}</Text>
-              </If>
-              <Text class="text-base text-muted-foreground">{t("devices.alone.switch")}</Text>
+              <Button label={t("devices.move…")} onPress={moveMail} class="self-start" />
             </View>
           </Group>
         </>
