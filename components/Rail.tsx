@@ -24,9 +24,9 @@ import {
   account,
   accounts,
   agents,
+  asking,
   folder,
   go,
-  kept,
   landing,
   news,
   onlyAccount,
@@ -34,7 +34,6 @@ import {
   type Page,
   query,
   tidied,
-  waiting,
   type Where,
 } from "../src/mail";
 import { folderPages } from "../src/menus";
@@ -94,10 +93,13 @@ export function Rail() {
           label={t("agents")}
           shortcut="activity"
           on={page() === "activity" && query() === null}
-          said={tidied().length ? t("tidied.short", { count: tidied().length }) : ""}
+          said={aloud(
+            asking().length > 0 && t("waiting.title", { count: asking().length }),
+            tidied().length > 0 && t("tidied.short", { count: tidied().length }),
+          )}
           onPress={() => go("activity")}
         >
-          <If when={tidied().length}>
+          <If when={asking().length || tidied().length}>
             <View class="absolute top-[7px] left-[31px] size-2 rounded-full bg-primary" />
           </If>
         </Spot>
@@ -144,20 +146,14 @@ const box = `h-10 w-12 items-center justify-center rounded-[12px] transition-col
 /** What is not where one is. */
 const other = "hover:bg-glass-hover active:bg-glass";
 
-/**
- * A place letters can be in. How many wait there for the user is told, and nothing else is counted: drafts that were only
- * begun, as long as none of an assistant's waits.
- */
+/** A place letters can be in. Nothing is counted but new mail: a number says that there is something to do. */
 function Tab(props: { page: Page; icon: IconName; shortcut?: Shortcut; open?: boolean }) {
   const { page: name, icon, shortcut } = props;
   let place!: ViewRef;
   if (name === "folder") effect(() => stand(FOLDERS, place));
   const on = () => page() === name && query() === null;
-  const count = () => (name === "inbox" ? news() : name === "drafts" ? waiting().length || kept().length : 0);
-  const said = () => {
-    if (name === "folder") return on() && folder();
-    return count() > 0 && t(name === "inbox" ? "tab.unread" : "count.drafts", { count: count() });
-  };
+  const count = () => (name === "inbox" ? news() : 0);
+  const said = () => (name === "folder" ? on() && folder() : count() > 0 && t("tab.unread", { count: count() }));
   return (
     <View
       ref={(view: ViewRef) => places.set(name, (place = view))}
@@ -171,25 +167,13 @@ function Tab(props: { page: Page; icon: IconName; shortcut?: Shortcut; open?: bo
     >
       <Icon name={icon} class={`size-5 ${on() ? "tint-primary" : ""}`} />
       <If when={count()}>
-        <If
-          when={name === "drafts" && waiting().length}
-          else={
-            <Text
-              maxFontSizeMultiplier={1.12}
-              class={`absolute top-[3px] left-[33px] text-[11px]/[14px] font-semibold ${name === "inbox" ? "text-primary" : "text-muted-foreground"}`}
-              style={{ fontVariant: ["tabular-nums"] }}
-            >
-              {many(count())}
-            </Text>
-          }
+        <Text
+          maxFontSizeMultiplier={1.12}
+          class="absolute top-[3px] left-[33px] text-[11px]/[14px] font-semibold text-primary"
+          style={{ fontVariant: ["tabular-nums"] }}
         >
-          {/* What an assistant wrote waits on blue paper. */}
-          <View class="absolute top-0.5 left-[30px] h-4 min-w-4 items-center justify-center rounded-[5px] bg-blue px-1 ring-1 ring-blue-line">
-            <Text maxFontSizeMultiplier={1.12} class="text-[11px]/[15px] font-semibold text-blue-ink">
-              {many(count())}
-            </Text>
-          </View>
-        </If>
+          {many(count())}
+        </Text>
       </If>
     </View>
   );

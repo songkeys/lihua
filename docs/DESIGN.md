@@ -32,7 +32,7 @@ Where things lie is worked out in one place, [`src/desk.ts`](../src/desk.ts), fr
 
 | | |
 | --- | --- |
-| At the left, 72 wide | the rail: every place a letter can be in, the assistants, the settings, and the cat, behind which are the mailboxes. It is always the same, and counts what is new in the inbox and what lies in Drafts, or only what waits there for the user's word if anything does |
+| At the left, 72 wide | the rail: every place a letter can be in, the assistants, the settings, and the cat, behind which are the mailboxes. It is always the same, and counts nothing but new mail. A dot tells that an assistant did something, or waits for a word on a letter, since the user last looked |
 | Beside it, 284 to 392 | the list, on the desk itself: a stamp and two lines for each letter. At its head stand the name of the page, a glass to search with and blue paper to write on. The glass opens into a field over the name. What is found takes the place of the list, and the open letter stays |
 | Then | the open letter. It is as high as what it says, and at most 860 wide |
 | Under it | the edge of the blue sheet it is answered on, along a line of holes. It opens there, and a long letter keeps two fifths of the room to be read by |

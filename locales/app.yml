@@ -88,7 +88,6 @@ part.notices: { en: Updates, zh: 通知 }
 part.newsletters: { en: Newsletters, zh: 订阅 }
 part.done: { en: "Mark %{count} done", zh: "处理完这 %{count} 封" }
 part.more: { en: "Show %{count} more", zh: "还有 %{count} 封" }
-count.drafts: { en: "%{count} not sent yet", zh: "%{count} 封还没发送" }
 count.search: { en: "%{count} found", zh: "找到 %{count} 封" }
 aside.later: { en: "Press Later on an email, and it comes back at the time you choose", zh: "按“稍后提醒”，信会先离开，到时间自己回来" }
 aside.done: { en: Everything you have dealt with. A reply brings it back to the inbox, zh: 处理完的信都在这里，对方一回信，它就回到收件箱 }

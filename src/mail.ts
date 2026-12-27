@@ -191,10 +191,12 @@ export const reaches = computed(() =>
 const own = computed(() => drafts().filter((draft) => !account() || draft.accountId === account()));
 /** Drafts agents wrote that wait for the user's word. */
 export const waiting = computed(() => own().filter(({ state }) => state === "waiting"));
+/** Those of them that came since the user last looked at what agents do. */
+export const asking = computed(() => waiting().filter(({ updatedAt }) => updatedAt > Number(lookedAt())));
 /** The others: letters the user left unfinished or that leave later, and those an agent writes again. */
 const unfinished = computed(() => own().filter(({ state }) => state !== "waiting"));
 /** All that lies in Drafts: what waits for the user comes before what they left unfinished. */
-export const kept = computed(() => [...waiting(), ...unfinished()]);
+const kept = computed(() => [...waiting(), ...unfinished()]);
 /** Whether a letter did not get through and waits for the user. */
 export const stuck = (draft: Draft) => draft.state === "failed" || draft.state === "unsure";
 /** Those: they come back like mail that could not be delivered. */
