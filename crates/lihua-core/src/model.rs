@@ -230,6 +230,14 @@ named! {
         Unsubscribe = "unsubscribe",
         /// Moved a sender between people and machines.
         Sort = "sort",
+        /// Looked through the letters in a place. This and what follows is what
+        /// an agent only reads.
+        List = "list",
+        Search = "search",
+        /// Read a conversation.
+        Open = "open",
+        /// Took a file out of a letter.
+        Fetch = "fetch",
     }
 }
 
@@ -727,7 +735,12 @@ pub struct Activity {
     pub verb: Verb,
     pub thread_id: Option<String>,
     pub draft_id: Option<String>,
-    /// What it was done to, as it was called then.
+    /// The address of whom it is about: a sender, or the one a letter goes to.
+    pub address: Option<String>,
+    /// The folder that something went into, came out of or lies in.
+    pub folder: Option<String>,
+    /// What it was done to, as it was called then: a conversation, a sender, a
+    /// file or a place, or what was searched for.
     pub subject: String,
     pub who: String,
     pub reason: Option<String>,

@@ -13,7 +13,7 @@ use std::{
 use lihua_core::{
     Answer, Attachment, Counts, Draft, DraftKind, DraftState, Held, Kind, Level, Message, Method, Person, Results,
     Store, now,
-    store::{self, Actor, Change, Command as Order, Filter, Outcome, Part, Sending, View, Whose, Write},
+    store::{self, Actor, Change, Command as Order, Filter, Outcome, Part, Reading, Sending, View, Whose, Write},
     when,
 };
 use lihua_sync::{Engine, Machine, Unsubscribed};
@@ -200,7 +200,7 @@ fn tally(counts: &Counts) -> String {
     parts.map(|(_, (what, n))| format!("{what} {n}")).collect::<Vec<_>>().join(", ")
 }
 
-pub fn list(session: &Session, list: List) -> Result {
+pub fn list(session: &mut Session, list: List) -> Result {
     let part = match () {
         _ if list.people => Some(Part::People),
         _ if list.invitations => Some(Part::Invitations),
@@ -215,7 +215,9 @@ pub fn list(session: &Session, list: List) -> Result {
     let anywhere = matches!(view, View::Pinned | View::Folder(_));
     let (actor, limit) = (session.actor.clone(), list.show.limit);
     let filter = Filter { actor, view, account_id, part, unread: list.unread, limit, offset: 0 };
-    listing(session, &session.store.threads(&filter)?, &list.show, anywhere)
+    let threads = session.store.threads(&filter)?;
+    session.store.note_readings(&session.actor, vec![Reading::List(filter.view)])?;
+    listing(session, &threads, &list.show, anywhere)
 }
 
 /// What a folder is called that somebody has named in their own way.
@@ -232,11 +234,15 @@ fn folder(session: &Session, name: &str) -> Result<String> {
     })
 }
 
-pub fn search(session: &Session, search: Search) -> Result {
+pub fn search(session: &mut Session, search: Search) -> Result {
     let account = session.account_id(search.show.account.as_deref())?;
     let (text, limit) = (search.words.join(" "), search.show.limit);
+    if text.trim().is_empty() {
+        return refuse("say what to look for; a list shows what is in a place");
+    }
     let what = store::Search { text: &text, account_id: account.as_deref(), limit, ..Default::default() };
     let Results { best, threads, elsewhere, instead } = session.store.search(&session.actor, what)?;
+    session.store.note_readings(&session.actor, vec![Reading::Search(text)])?;
     let mut parts: Vec<_> =
         instead.iter().map(|text| print::dim(format!("Nothing says that. Found for: {text}"))).collect();
     if !best.is_empty() {
@@ -284,7 +290,7 @@ fn named(thread: &lihua_core::Thread) -> Value {
     value
 }
 
-pub fn show(session: &Session, ids: &[String], quotes: bool) -> Result {
+pub fn show(session: &mut Session, ids: &[String], quotes: bool) -> Result {
     let accounts = session.accounts()?;
     let mut all = vec![];
     for id in ids {
@@ -292,7 +298,7 @@ pub fn show(session: &Session, ids: &[String], quotes: bool) -> Result {
     }
     // What is missing of them comes in one go: every time takes a sign-in.
     let why = lihua_sync::download(session.store.dir(), &session.machine, &all).err().map(|e| e.to_string());
-    let (mut texts, mut shown) = (vec![], vec![]);
+    let (mut texts, mut shown, mut read) = (vec![], vec![], vec![]);
     for id in ids {
         let (thread, messages) = (session.thread(id)?, session.messages(id)?);
         let drafts = session.mine(session.store.thread_drafts(&thread.id)?);
@@ -307,11 +313,13 @@ pub fn show(session: &Session, ids: &[String], quotes: bool) -> Result {
             value
         });
         shown.push(json!({ "thread": named(&thread), "messages": messages.collect::<Vec<_>>(), "drafts": drafts }));
+        read.push(Reading::Open(thread.id));
     }
+    session.store.note_readings(&session.actor, read)?;
     reply(texts.join("\n\n"), json!(shown))
 }
 
-pub fn attachments(session: &Session, ids: &[String], to: Option<&Path>) -> Result {
+pub fn attachments(session: &mut Session, ids: &[String], to: Option<&Path>) -> Result {
     let mut files = vec![];
     for id in ids {
         let (mut file, mut path) = attachment(session, id)?;
@@ -328,11 +336,13 @@ pub fn attachments(session: &Session, ids: &[String], to: Option<&Path>) -> Resu
 }
 
 /// An attachment and where it is, fetched if it was not here.
-pub fn attachment(session: &Session, id: &str) -> Result<(Attachment, PathBuf)> {
+pub fn attachment(session: &mut Session, id: &str) -> Result<(Attachment, PathBuf)> {
     let file = session.store.attachment(id)?;
     // Whoever may read the letter may have it.
     session.message(&file.message_id)?;
-    Ok((file, lihua_sync::file(session.store.dir(), &session.machine, id)?))
+    let path = lihua_sync::file(session.store.dir(), &session.machine, id)?;
+    session.store.note_readings(&session.actor, vec![Reading::Fetch(id.to_owned())])?;
+    Ok((file, path))
 }
 
 /// Where `name` can go in `folder` without taking the place of another file.
@@ -694,7 +704,7 @@ pub fn leave(actor: &Actor, anyway: bool) -> Result {
 }
 
 /// Says every new letter as it comes, until nobody listens any more.
-pub fn watch(session: &Session, json: bool) -> Result<()> {
+pub fn watch(session: &mut Session, json: bool) -> Result<()> {
     session.store.check(&session.actor, Level::Read, None)?;
     let _engine = Engine::start(session.store.dir(), session.machine.clone(), |_| {})?;
     let mut last = session.last;
@@ -703,7 +713,11 @@ pub fn watch(session: &Session, json: bool) -> Result<()> {
     loop {
         let now = session.store.version()?;
         if version.replace(now) != Some(now) {
-            for (row, message) in session.store.arrived_after(&session.actor, last)? {
+            let arrived = session.store.arrived_after(&session.actor, last)?;
+            if !arrived.is_empty() {
+                session.store.note_readings(&session.actor, vec![Reading::List(View::Inbox)])?;
+            }
+            for (row, message) in arrived {
                 last = row;
                 let line = if json { json!(message).to_string() } else { print::arrival(&message, &session.zone) };
                 if writeln!(out, "{line}").and_then(|()| out.flush()).is_err() {

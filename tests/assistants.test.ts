@@ -1,7 +1,7 @@
 // What agents wrote and did, and who has the last word on it.
 import { expect, test } from "nsh/test";
 import { engine } from "../src/native";
-import { type App, draftTo, placeOf, row, start } from "./start";
+import { type App, draftTo, isOpen, placeOf, row, start } from "./start";
 
 test("whoever writes back to a letter is shown what an agent wrote to it, and can write their own beside that", async () => {
   const app = await start();
@@ -114,4 +114,28 @@ test("what an assistant did is taken back letter by letter, and the rest of it a
   expect(app.count("text:Put back")).toBe(4);
   await app.press("label:/^View Draft/ >> nth=0");
   expect(app.shows("label:Not Needed")).toBe(true);
+});
+
+test("what an assistant read is told too, and every name leads to what it stands for", async () => {
+  const app = await start();
+  const page = () => app.keyboard.press("a");
+  await page();
+  expect(app.count("text:/^I looked through/")).toBe(1);
+  expect(app.shows("label:/^Leslie Grant, Table manners/")).toBe(false);
+  await app.press("7 emails");
+  await app.press("label:/^Leslie Grant, Table manners/");
+  expect(isOpen(app, "Table manners (urgent)")).toBe(true);
+
+  await page();
+  await app.press("role:link[invoice 118]");
+  await app.waitFor(row("Invoice 118"));
+  expect(app.value("label:Search")).toBe("invoice 118");
+  // The page is still there behind what was found.
+  await app.keyboard.press("escape");
+  await app.press("role:link[Inbox]");
+  expect(app.shows(row("Come to Beijing"))).toBe(true);
+
+  await page();
+  await app.press("label:/^Jonas Weber, jonas@/");
+  expect(app.shows("label:Write to Them")).toBe(true);
 });

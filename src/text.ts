@@ -85,8 +85,12 @@ export const many = (count: number) => (count > 99 ? "99+" : `${count}`);
 export const fileLabel = (file: { name: string; size: number | null }) =>
   aloud(file.name, file.size && size(file.size));
 
-/** A sentence with a name in it: Chinese puts a space next to Latin words, but none between its own. */
-export const spaced = (text: string) => text.replace(/(?<=\p{Script=Han}) (?=\p{Script=Han})/gu, "");
+/** A name in a sentence, between the marks Unicode has for one that may be written in another direction. */
+export const marked = (name: string) => `\u2068${name}\u2069`;
+
+/** A sentence with names in it: Chinese puts a space next to Latin words, but none between its own. */
+export const spaced = (text: string) =>
+  text.replace(/(?<=[\p{Script=Han}”]\u2069?) (?=\u2068?[\p{Script=Han}“])/gu, "");
 
 export const nameOf = (person: Person) => person.name || person.address;
 
@@ -123,6 +127,9 @@ export const unbroken = (text: string) =>
 
 /** Names or addresses, one after the other. */
 export const listed = (names: string[]) => names.join(chinese() ? "、" : ", ");
+
+/** Several names in a sentence, or things that were done: "one, two, and three". */
+export const and = (names: string[]) => new Intl.ListFormat(locale()).format(names);
 
 /** To whom something goes. */
 export const to = (names: string) => spaced(t("to", { names }));

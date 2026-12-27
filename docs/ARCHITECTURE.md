@@ -38,7 +38,7 @@ What was found is listed by date, since most look for something recent. If it is
 
 A rare word is looked up first and then its conversations. With a common one it is faster to go through the conversations from the newest until there are enough, so that is what happens from 2,000 matches on. In that mailbox half of all searches take less than 10 ms on an M1 Pro, and the widest, such as “in”, 60 ms.
 
-**The log.** What the user or an agent does to a conversation or a sender is written down: who did it, why, and how things were before and after. Undo puts back each part that nobody has changed since. What agents write and what is sent is in the log too, but Undo does not reach it, and settings are not in it.
+**The log.** What the user or an agent does to a conversation or a sender is written down: who did it, why, and how things were before and after. Undo puts back each part that nobody has changed since. What agents write and what is sent is in the log too, but Undo does not reach it, and settings are not in it. What an agent only reads is written down for the user as well: the places it lists, what it searches for, and every conversation and file it opens. The same again within the hour is no news, and after 30 days all of this is forgotten.
 
 ## In step with the mail server
 

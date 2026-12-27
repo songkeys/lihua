@@ -5,7 +5,9 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
 
-use super::{Actor, Change, Store, ThreadRef, Write, activity, agents, device, drafts, folders, people, threads};
+use super::{
+    Actor, Change, Reading, Store, ThreadRef, Write, activity, agents, device, drafts, folders, people, threads,
+};
 use crate::{Error, Kind, Level, Result, ids, now};
 
 /// Something to do. A draft is named by its version, never by its id: what
@@ -15,6 +17,10 @@ use crate::{Error, Kind, Level, Result, ids, now};
 pub enum Command {
     /// An agent says that it is here, for the user to know of it.
     Meet,
+    /// An agent says what it reads, for the same reason.
+    Read {
+        readings: Vec<Reading>,
+    },
     /// Changes conversations, each on its own: one that cannot be changed
     /// says why and the others still are.
     Act {
@@ -164,6 +170,7 @@ pub(super) fn carry_out(db: &Connection, by: &By, command: &Command) -> Result<V
     }
     match command {
         C::Meet => json(by.actor.agent().map_or(Ok(()), |name| agents::meet(db, name))?),
+        C::Read { readings } => json(activity::read(db, by, readings)?),
         C::Act { change, threads, reason } => json(threads::act(db, by, change, threads, reason.as_deref())?),
         C::Undo { id } => json(activity::undo(db, by, id)?),
         C::Welcome { address } => json(people::welcome(db, by, address)?),

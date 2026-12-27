@@ -42,6 +42,10 @@ enum Call {
     Thread {
         id: String,
     },
+    /// A conversation as the list has it, without its letters.
+    Head {
+        id: String,
+    },
     Original {
         message: String,
         images: bool,
@@ -106,8 +110,9 @@ enum Call {
         message: String,
         answer: core::Answer,
     },
+    /// What agents did, and what they read for it too if that is wanted.
     Activity {
-        agents: bool,
+        readings: bool,
         limit: u32,
     },
     Agents,
@@ -468,6 +473,7 @@ fn answer(store: &mut Store, call: Call) -> Answer {
             ..Filter::default()
         })),
         Call::Thread { id } => thread(store, &id),
+        Call::Head { id } => json(store.thread(&id)),
         Call::Original { message, images } => original(store, &message, images),
         Call::Order { command } => json(store.order::<Value>(me, command)),
         Call::Sweep { what, account, look } => {
@@ -492,7 +498,8 @@ fn answer(store: &mut Store, call: Call) -> Answer {
         Call::Answer { message, answer } => {
             json(store.message(&message).and_then(|message| store.answer(&message, answer)))
         }
-        Call::Activity { agents, limit } => json(store.activity(me, agents, limit)),
+        Call::Activity { readings: true, limit } => json(store.agents_at_work(limit)),
+        Call::Activity { readings: false, limit } => json(store.activity(me, true, limit)),
         Call::Agents => json(store.agents()),
         Call::Settings => json(store.settings()),
         Call::When { text } => json(store.zone().and_then(|zone| when::parse(&text, lihua_core::now(), &zone))),

@@ -30,6 +30,7 @@ const english: Record<string, string> = {
   稍后提醒: "Later",
   定时发送: "Send Later",
   "放回，海港银行": "Put Back, Harbour Bank",
+  "7 封信": "7 emails",
   全部放回: "Put All",
   看草稿: "View Draft",
   搜索: "Search",
@@ -285,6 +286,9 @@ const scenes: Record<string, Scene> = {
   async log(app, take) {
     await press(app, "a");
     await take("log");
+    await app.press(say("7 封信"));
+    await take("log-read");
+    await app.press(say("7 封信"));
     await app.press(`label:${say("放回，海港银行")}`);
     await take("log-one");
     await app.press(`label:/^${say("全部放回")}/ >> nth=0`);

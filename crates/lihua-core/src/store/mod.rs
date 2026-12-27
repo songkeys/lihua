@@ -29,7 +29,7 @@ use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehav
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
 
-pub use activity::{Actor, Item, Outcome};
+pub use activity::{Actor, Item, Outcome, Reading};
 pub use arrive::{Arrived, Letter};
 pub use command::{By, Command};
 pub use copies::DraftCopy;
@@ -47,7 +47,7 @@ pub use words::Words;
 
 use crate::{Account, Counts, Error, Level, Look, Result, Server, Settings, ids, now};
 
-const SCHEMA: i64 = 15;
+const SCHEMA: i64 = 16;
 
 /// Whose mail a store holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

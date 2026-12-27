@@ -96,7 +96,10 @@ impl Follower {
             let Answers { answers, at } = self.carry(&orders).await?;
             self.shared.store().answered(&orders.orders, &answers, at)?;
             for (order, answer) in orders.orders.into_iter().zip(answers) {
-                if let Answer::Refused(why) = answer {
+                // What an agent has read is nothing the user waits for.
+                if let Answer::Refused(why) = answer
+                    && order.agent.is_none()
+                {
                     self.shared.tell(Event::Refused { id: order.id, why });
                 }
             }

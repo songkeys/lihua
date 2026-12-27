@@ -344,6 +344,8 @@ impl Store {
             "UPDATE drafts SET rfc_id = ?2, thread_id = ?3 WHERE id = ?1",
             params![id, mail.rfc_id, arrived.thread_id],
         )?;
+        // From what an agent did one gets to the letter that came of it.
+        self.db.execute("UPDATE activity SET thread_id = ?2 WHERE draft_id = ?1", [id, &arrived.thread_id])?;
         Ok(arrived)
     }
 

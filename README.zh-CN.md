@@ -64,7 +64,7 @@ scripts/package.sh --run
 claude mcp add lihua -- ~/.local/bin/lihua mcp
 ```
 
-然后就可以问你的 Agent 今天有哪些信要处理，或者让它告诉小林周四可以。它写好的信会在 App 里等你：直接发送、自己修改，或者附上一句话退回去让它重写。
+然后就可以问你的 Agent 今天有哪些信要处理，或者让它告诉小林周四可以。它写好的信会在 App 里等你：直接发送、自己修改，或者附上一句话退回去让它重写。窗口左边的机器人图标里，记着每个 Agent 读了什么、做了什么、为什么这么做。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/answer-dark.zh.webp">

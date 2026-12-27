@@ -18,7 +18,7 @@ use serde_json::{Map, json};
 use crate::{
     Answer, Draft, DraftKind, Error, Every, Guest, Held, Level, Meeting, Message, Method, Person, Repeats, Result,
     Role, Store, compose, meeting, mime,
-    store::{self, Actor, Change, Command, Flags, Outcome, Sending, Write, data_dir},
+    store::{self, Actor, Change, Command, Filter, Flags, Outcome, Part, Reading, Sending, View, Write, data_dir},
     when,
 };
 
@@ -447,8 +447,13 @@ impl Sample<'_> {
         } else {
             format!("Decide by noon on {noon}. Mei leans towards B")
         };
+        let claude = Actor::Agent("claude-code".into());
+        let morning = Filter { part: Some(Part::People), limit: 7, ..Filter::default() };
+        let read = self.store.threads(&morning)?.into_iter().map(|thread| Reading::Open(thread.id));
+        let read = std::iter::once(Reading::List(View::Inbox)).chain(read).collect();
+        self.store.note_readings(&claude, read)?;
         let reason = self.say("早上过一遍收件箱", "Going through the inbox this morning").to_owned();
-        self.act(&Actor::Agent("claude-code".into()), Change::Note { text: note }, &[&mei], Some(&reason))
+        self.act(&claude, Change::Note { text: note }, &[&mei], Some(&reason))
     }
 
     fn invitations(&mut self) -> Result<()> {
@@ -853,8 +858,11 @@ impl Sample<'_> {
             let body = format!(
                 "小姨：\n\n票订好了，{day}早上九点的车，下午一点半到。\n\n蛋糕我来订，保证不写岁数。饺子馅照旧，韭菜鸡蛋和白菜猪肉各一半，行吗？\n\n华"
             );
+            self.store.note_readings(&claude, vec![Reading::Search("订票".into())])?;
             self.answer(&claude, "aunt-1", &body, "日期和时间来自今天的订票确认信，饺子馅是我猜的")?;
         } else {
+            let print = Reading::Open(self.message("print-2")?.thread_id);
+            self.store.note_readings(&codex, vec![Reading::Search("invoice 118".into()), print])?;
             self.answer(
                 &codex,
                 "print-2",
@@ -864,7 +872,10 @@ impl Sample<'_> {
             )?;
         }
 
-        let write = self.store.answer(&self.message("club-5")?, Answer::Accepted)?;
+        let club = self.message("club-5")?;
+        let read = vec![Reading::Search("reading group".into()), Reading::Open(club.thread_id.clone())];
+        self.store.note_readings(&claude, read)?;
+        let write = self.store.answer(&club, Answer::Accepted)?;
         let why = self
             .say("前四次你都去了，那几天也没有别的安排", "You went to the last four, and nothing else is on that day");
         self.offer(&claude, write, why)?;

@@ -431,7 +431,7 @@ command.old: { en: Mark everything older than two weeks as Done, zh: 两周以�
 command.answer: { en: Read the reply the AI drafted, zh: 看看 AI 拟的回信 }
 
 empty.activity: { en: Nothing from your AI assistants yet, zh: AI 助手还没有做过什么 }
-activity.empty: { en: "What an assistant puts away or writes for you, and why, will be written down here.\nWhatever it moved can be put back.", zh: "AI 助手替你收好了哪些信、写了哪些回信，还有为什么，都会记在这里。\n收错了，一按就放回来。" }
+activity.empty: { en: "What an assistant reads, puts away or writes for you, and why, will be written down here.\nWhatever it moved can be put back.", zh: "AI 助手看了哪些信，替你收好了哪些、写了哪些回信，还有为什么，都会记在这里。\n收错了，一按就放回来。" }
 activity.connect…: { en: Set Up an Assistant…, zh: 接入 AI 助手… }
 activity.earlier: { en: Show Earlier, zh: 看更早的 }
 activity.all: { en: Show All, zh: 全部显示 }
@@ -449,6 +449,9 @@ activity.notice.one: { en: this update, zh: 这封通知 }
 activity.newsletter: { en: "%{count} newsletters", zh: "%{count} 封订阅邮件" }
 activity.newsletter.one: { en: this newsletter, zh: 这封订阅邮件 }
 activity.senders: { en: "%{count} senders", zh: "%{count} 位发件人" }
+activity.place: { en: "%{name}", zh: "“%{name}”" }
+activity.more: { en: "%{count} more", zh: "另外 %{count} 个" }
+activity.gone: { en: No longer here, zh: 已经不在了 }
 activity.reply: { en: a reply, zh: 回信 }
 activity.new: { en: an email, zh: 一封信 }
 
@@ -456,8 +459,8 @@ activity.new: { en: an email, zh: 一封信 }
 activity.did.done: { en: "I marked %{what} as done.", zh: "我把 %{what} 收进了“已处理”。" }
 activity.did.inbox: { en: "I put %{what} back in the inbox.", zh: "我把 %{what} 放回了收件箱。" }
 activity.did.later: { en: "I put %{what} off until later.", zh: "我把 %{what} 放进了稍后提醒。" }
-activity.did.file: { en: "I put %{what} into a folder.", zh: "我把 %{what} 放进了文件夹。" }
-activity.did.unfile: { en: "I took %{what} out of a folder.", zh: "我把 %{what} 从文件夹里拿了出来。" }
+activity.did.file: { en: "I put %{what} into %{folder}.", zh: "我把 %{what} 放进了 %{folder}。" }
+activity.did.unfile: { en: "I took %{what} out of %{folder}.", zh: "我把 %{what} 从 %{folder} 里拿了出来。" }
 activity.did.spam: { en: "I marked %{what} as spam.", zh: "我把 %{what} 标成了垃圾邮件。" }
 activity.did.trash: { en: "I deleted %{what}.", zh: "我删除了 %{what}。" }
 activity.did.read: { en: "I marked %{what} as read.", zh: "我把 %{what} 标成了已读。" }
@@ -474,6 +477,13 @@ activity.did.welcome: { en: "I let mail from %{name} in.", zh: "我收下了 %{n
 activity.did.block: { en: "I blocked %{name}.", zh: "我替你挡住了 %{name} 的信。" }
 activity.did.unsubscribe: { en: "I unsubscribed you from %{name}.", zh: "我退订了 %{name}。" }
 activity.did.sort: { en: "I sorted the mail from %{name}.", zh: "我给 %{name} 的来信归了类。" }
+
+# What it read is all told in one sentence.
+activity.did: { en: "I %{what}.", zh: "我%{what}。" }
+activity.did.list: { en: "looked through %{what}", zh: "看了 %{what}" }
+activity.did.search: { en: "searched for %{what}", zh: "搜索了 %{what}" }
+activity.did.open: { en: "read %{what}", zh: "读了 %{what}" }
+activity.did.fetch: { en: "opened %{what}", zh: "打开了 %{what}" }
 
 did.done: { en: "%{count} done", zh: "处理了 %{count} 封" }
 did.inbox: { en: "%{count} back to the inbox", zh: "放回收件箱 %{count} 封" }

@@ -41,6 +41,8 @@ CREATE TABLE queue (
   n INTEGER PRIMARY KEY,
   id TEXT NOT NULL UNIQUE,
   at INTEGER NOT NULL,
+  -- the agent that gave it, if it was not the user
+  agent TEXT,
   command TEXT NOT NULL,
   -- the last change on the server once it had done this
   done_at INTEGER
@@ -134,7 +136,7 @@ impl Store {
         if !self.follows {
             return Ok(None);
         }
-        let sql = "SELECT *, (SELECT count(*) FROM queue WHERE done_at IS NULL) AS waiting FROM link";
+        let sql = "SELECT *, (SELECT count(*) FROM queue WHERE done_at IS NULL AND agent IS NULL) AS waiting FROM link";
         one(&self.db, sql, [], |r| {
             let (server, heard_at) = (r.get("server")?, r.get("heard_at")?);
             Ok(Following { server, heard_at, trouble: json_or_none(r, "trouble")?, waiting: r.get("waiting")? })
@@ -246,8 +248,8 @@ impl Store {
             "SELECT * FROM (SELECT *, sum(octet_length(command)) OVER (ORDER BY n) - octet_length(command) AS before
             FROM queue WHERE done_at IS NULL) WHERE before < ? ORDER BY n";
         all(&self.db, sql, [REQUEST], |r| {
-            let (id, at, command) = (r.get("id")?, r.get::<_, i64>("at")?, super::json(r, "command")?);
-            Ok(Order { id, agent: None, age: now - at, command })
+            let (id, at, agent) = (r.get("id")?, r.get::<_, i64>("at")?, r.get("agent")?);
+            Ok(Order { id, agent, age: now - at, command: super::json(r, "command")? })
         })
     }
 
@@ -287,19 +289,25 @@ pub(super) fn doubt(db: &Connection) -> Result<()> {
 
 /// Does what the user orders on this copy, and keeps the order for the server.
 pub(super) fn preview(db: &Connection, by: &By, command: &Command) -> Result<Value> {
-    // What an agent may do is for the server to say.
-    if by.actor != Actor::User || matches!(command, Command::RemoveAccount { .. }) {
+    // What an agent may do is for the server to say. What it reads here the
+    // server hears later.
+    let of_the_user = by.actor == Actor::User && !matches!(command, Command::RemoveAccount { .. });
+    if !of_the_user && !matches!(command, Command::Read { .. }) {
         return Err(Error::Refused("only the server can do this".into()));
     }
     let answer = ahead(db, || carry_out(db, by, command))?;
-    db.execute("INSERT INTO queue (id, at, command) VALUES (?1, ?2, ?3)", params![by.id, by.at, to_json(command)?])?;
+    db.execute(
+        "INSERT INTO queue (id, at, agent, command) VALUES (?1, ?2, ?3, ?4)",
+        params![by.id, by.at, by.actor.agent(), to_json(command)?],
+    )?;
     Ok(answer)
 }
 
 /// Runs what the user ordered on top of what the server told last.
 fn lay(db: &Connection) -> Result<()> {
-    let queued = all(db, "SELECT id, at, command FROM queue ORDER BY n", [], |r| {
-        Ok((By { id: r.get(0)?, actor: Actor::User, at: r.get(1)? }, r.get::<_, String>(2)?))
+    let queued = all(db, "SELECT id, at, agent, command FROM queue ORDER BY n", [], |r| {
+        let actor = r.get::<_, Option<String>>(2)?.map_or(Actor::User, Actor::Agent);
+        Ok((By { id: r.get(0)?, actor, at: r.get(1)? }, r.get::<_, String>(3)?))
     })?;
     if queued.is_empty() {
         return Ok(());

@@ -64,7 +64,7 @@ One press on Settings › AI assistants installs the `lihua` command, and shows 
 claude mcp add lihua -- ~/.local/bin/lihua mcp
 ```
 
-After that, ask your agent what needs you today, or to tell Tom that Thursday works. What it writes waits for you in the app: send it, change it, or send it back with a word on what to change.
+After that, ask your agent what needs you today, or to tell Tom that Thursday works. What it writes waits for you in the app: send it, change it, or send it back with a word on what to change. The robot at the left of the window has a page about every agent: what it read, what it did, and why.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/answer-dark.webp">

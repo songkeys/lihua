@@ -59,6 +59,26 @@ fn what_an_agent_files_is_logged_and_can_be_taken_back() {
 }
 
 #[test]
+fn the_user_sees_what_an_agent_read() {
+    let home = Home::new();
+    home.text(&["list", "--folder", "Receipts"]);
+    let id = home.text(&["search", "has:pdf", "from:mei", "--ids"]);
+    let shown = home.json(&["show", id.trim()]);
+    let (letter, file) = (&shown[0]["thread"]["subject"], &shown[0]["messages"][0]["attachments"][0]);
+    home.text(&["attachment", file["id"].as_str().unwrap()]);
+    assert_eq!(home.run(&["search", " "]).status.code(), Some(1), "that looks for nothing");
+
+    let store = Store::open(home.0.path().join("sample")).unwrap();
+    let log = store.agents_at_work(4).unwrap();
+    let read: Vec<_> = log.iter().map(|entry| json!([entry.agent, entry.verb, entry.subject])).collect();
+    let by = |verb: &str, what: &Value| json!(["tester", verb, what]);
+    let first = [by("search", &json!("has:pdf from:mei")), by("list", &json!("Receipts"))];
+    assert_eq!(read, [&[by("fetch", &file["name"]), by("open", letter)], &first[..]].concat());
+    let changed = home.json(&["log"]);
+    assert!(changed.as_array().unwrap().iter().all(|entry| entry["agent"] != "tester"), "that changes nothing");
+}
+
+#[test]
 fn a_folder_is_known_by_its_name() {
     let home = Home::new();
     let ids = home.text(&["search", "from:cornerbakery", "--ids"]);

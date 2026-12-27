@@ -13,9 +13,11 @@ use tempfile::TempDir;
 
 use super::*;
 use crate::{
-    Counts, Draft, DraftKind, DraftState, Held, Kind as What, Look, Person, Place, Problem, ProblemKind, Role, mime,
+    Counts, Draft, DraftKind, DraftState, Held, Kind as What, Look, Person, Place, Problem, ProblemKind, Role, Verb,
+    mime,
     store::{
-        Change, Filter, LARGEST_FILE, Letter, ListEntry, Outcome, Rows, Search, Sending, ThreadRef, View, Words, Write,
+        Change, Filter, LARGEST_FILE, Letter, ListEntry, Outcome, Reading, Rows, Search, Sending, ThreadRef, View,
+        Words, Write,
         moving::{TABLES as GO_ALONG, every_row},
     },
 };
@@ -450,6 +452,31 @@ fn an_agent_is_known_from_its_first_order() {
 }
 
 #[test]
+fn what_an_agent_reads_on_a_device_the_server_hears_later() {
+    let mut server = server();
+    let thread = server.receive("mei@pens.example", None, Role::Inbox);
+    let mut device = device_of(&server);
+    let read = vec![Reading::Open(thread.clone()), Reading::Search("tea".into())];
+    device.store.note_readings(&Actor::Agent("codex".into()), read).unwrap();
+    let log = |store: &Store| store.agents_at_work(9).unwrap().into_iter().map(|it| it.verb).collect::<Vec<_>>();
+    assert_eq!(log(&device.store), [Verb::Search, Verb::Open]);
+    assert_eq!(device.store.following().unwrap().unwrap().waiting, 0, "the user does not wait for that");
+    device.hand_over(&mut server);
+    device.listen_to_all(&server);
+    device.same_as(&server);
+    assert_eq!(log(&server.store), [Verb::Search, Verb::Open]);
+
+    // After a month it is forgotten, and what was changed is not.
+    server.store.order::<Outcome>(&Actor::User, act(Change::Done, &thread)).unwrap();
+    server.store.db.execute("UPDATE activity SET at = at - ?", [31 * DAY]).unwrap();
+    server.store.tidy(None).unwrap();
+    assert_eq!(log(&server.store), []);
+    assert_eq!(server.store.activity(&Actor::User, false, 9).unwrap().len(), 1);
+    device.listen_to_all(&server);
+    device.same_as(&server);
+}
+
+#[test]
 fn a_server_that_was_put_back_to_an_earlier_day_is_followed_from_there() {
     let mut server = server();
     server.receive("mei@pens.example", None, Role::Inbox);
@@ -787,6 +814,10 @@ fn live_through(seeds: impl IntoIterator<Item = u64>) {
                         // It may be refused, as on a computer alone.
                         let _ = device.store.order::<Value>(&Actor::User, whim);
                     }
+                    // An agent reads what lies on top.
+                    let top = device.store.threads(&Filter { limit: 1, ..Filter::default() }).unwrap();
+                    let top = top.into_iter().map(|thread| Reading::Open(thread.id)).collect();
+                    let _ = device.store.note_readings(&Actor::Agent("codex".into()), top);
                 }
                 // The line breaks before the answer has come.
                 6 if dice.one_in(3) => _ = server.store.carry(&device.store.queued().unwrap()).unwrap(),

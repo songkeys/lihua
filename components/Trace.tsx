@@ -26,11 +26,11 @@ type Step = Activity & { verb: (typeof told)[number] };
 const isStep = (item: Activity): item is Step => item.agent !== null && told.some((verb) => verb === item.verb);
 
 /** What was done, in the words of whoever did it. */
-const said = ({ verb, who }: Step) =>
+const said = ({ verb, who, folder }: Step) =>
   spaced(
     verb === "unsubscribe"
       ? t("activity.did.unsubscribe", { name: who })
-      : t(`activity.did.${verb}`, { what: t("activity.letter.one") }),
+      : t(`activity.did.${verb}`, { what: t("activity.letter.one"), folder: `“${folder}”` }),
   );
 
 /** What agents did to a conversation, under it, with the way back. */

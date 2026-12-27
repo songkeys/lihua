@@ -5,7 +5,7 @@ use lihua_core::{
     mime,
     store::{
         Actor, Arrived, Change, Command, DraftCopy, Filter, Flag, Flags, Letter, ListEntry, Mailbox, Outcome, Part,
-        Search, Sending, ServerChange, Standing, Sweep, ThreadRef, View, Want, Write,
+        Reading, Search, Sending, ServerChange, Standing, Sweep, ThreadRef, View, Want, Write,
     },
 };
 use serde::de::DeserializeOwned;
@@ -758,6 +758,35 @@ fn agents_hear_of_nothing_that_was_done_in_an_account_closed_to_them() {
     let welcome = log(&mail, &Actor::User).pop().unwrap();
     let undo = Command::Undo { id: welcome.batch };
     assert!(mail.refused(&agent(), undo).starts_with("nothing here is called"));
+}
+
+#[test]
+fn the_user_sees_what_agents_read() {
+    let mut mail = mail();
+    let plan = mail.receive("plan", "Tom <tom@pens.example>", "", "See the file");
+    let read = |mail: &mut Mail, actor: &Actor| {
+        let list = Reading::List(View::Folder("Travel".into()));
+        let all = [list, Reading::Search(" plan".into()), Reading::Open(plan.clone())];
+        mail.store.note_readings(actor, all.into()).unwrap();
+        mail.store.agents_at_work(9).unwrap()
+    };
+    assert_eq!(read(&mut mail, &Actor::User), [], "what the user reads is nobody's business");
+    let log = read(&mut mail, &agent());
+    let said: Vec<_> = log.iter().map(|it| (it.verb, &*it.subject, it.folder.as_deref())).collect();
+    let list = (Verb::List, "Travel", Some("Travel"));
+    assert_eq!(said, [(Verb::Open, "About plan", None), (Verb::Search, "plan", None), list]);
+    assert_eq!((log[0].thread_id.as_ref(), &*log[0].who), (Some(&plan), "Tom"));
+
+    // The same again is worth a word only once there is more to read.
+    assert_eq!(read(&mut mail, &agent()).len(), 3);
+    mail.clock = lihua_core::now();
+    mail.receive("more", "Tom <tom@pens.example>", "plan", "And this one");
+    assert_eq!(read(&mut mail, &agent()).len(), 4);
+
+    // Nothing was done to anything by that.
+    assert_eq!(mail.store.activity(&agent(), false, 9).unwrap(), []);
+    assert_eq!(mail.store.thread_activity(&plan, 9).unwrap(), []);
+    assert_eq!(mail.store.last_batch(&agent()).unwrap(), None);
 }
 
 #[test]
@@ -1885,7 +1914,10 @@ fn what_was_answered_is_no_longer_thrown_away() {
     };
     // Passing it on says nothing of the kind.
     let forward = Write { to: vec![Person::new("", "tom@pens.example")], ..mail.store.forward(&letter).unwrap() };
-    assert_ne!(post(&mut mail, forward), thread);
+    let passed_on = post(&mut mail, forward);
+    assert_ne!(passed_on, thread);
+    let logged = mail.store.activity(&Actor::User, false, 1).unwrap().remove(0);
+    assert_eq!((logged.verb, logged.thread_id), (Verb::Send, Some(passed_on)), "the log leads to what was sent");
     assert_eq!((mail.place(&thread), moving(&mail)), (Place::Trash, vec![]));
 
     let answer = Write { body: "Sorry, only now".into(), ..mail.store.reply(&letter, false).unwrap() };

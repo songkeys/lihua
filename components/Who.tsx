@@ -1,5 +1,5 @@
 // People, wherever a letter names them: pressing on one shows who that is and what can be done about them.
-import { Clipboard, computed, type JSX, signal, Text, View } from "nsh";
+import { Clipboard, computed, type JSX, signal, Text, View, type ViewRef } from "nsh";
 import { Popover } from "nsh/base";
 import { t } from "nsh/i18n";
 import { choosePicture, OWN, onStamp, removePicture } from "../src/faces";
@@ -19,7 +19,13 @@ import { Mark, Stamp } from "./Stamp";
 export const named = (person: Person) => (isUser(person.address) ? t("you") : nameOf(person));
 
 /** What stands for somebody. Pressing it shows their card. It takes no more room than what is in it. */
-export function Who(props: { is: Person; label?: string; class?: string; children: JSX.Element }) {
+export function Who(props: {
+  ref?: (view: ViewRef) => void;
+  is: Person;
+  label?: string;
+  class?: string;
+  children: JSX.Element;
+}) {
   const open = signal(false);
   return (
     <Popover
@@ -34,6 +40,7 @@ export function Who(props: { is: Person; label?: string; class?: string; childre
       popupMacos={{ backdrop: { material: "menu", blending: "behindWindow" } }}
       trigger={
         <View
+          ref={props.ref}
           role="button"
           accessibilityLabel={props.label ?? aloud(...new Set([named(props.is), props.is.address]))}
           class={`max-w-full flex-row items-center rounded-[7px] px-1.5 py-0.5 transition-colors duration-120 hover:bg-hover active:bg-press ${focus} ${props.class ?? ""}`}

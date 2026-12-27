@@ -34,7 +34,10 @@ export type Verb =
   | "welcome"
   | "block"
   | "unsubscribe"
-  | "sort";
+  | "sort"
+  | Reading;
+/** What an agent only read: the letters in a place, what a search found, a conversation, a file. */
+export type Reading = "list" | "search" | "open" | "fetch";
 
 export type Person = { name: string; address: string };
 export type Endpoint = { host: string; port: number; security: "tls" | "starttls" | "plain" };
@@ -307,6 +310,11 @@ export type Activity = {
   verb: Verb;
   threadId: string | null;
   draftId: string | null;
+  /** The address of whom it is about: a sender, or the one a letter goes to. */
+  address: string | null;
+  /** The folder that something went into, came out of or lies in. */
+  folder: string | null;
+  /** What it was done to, as it was called then: a conversation, a sender, a file or a place, or what was searched for. */
   subject: string;
   who: string;
   reason: string | null;
@@ -447,6 +455,8 @@ export const engine = {
   /** The same while the app goes on. */
   seek: async (what: Sought) => JSON.parse(await Mail.search(JSON.stringify(what))) as Results,
   thread: (id: string) => call<Conversation>("thread", { id }),
+  /** The same as the list has it, without its letters. */
+  head: (id: string) => call<Thread>("head", { id }),
   /** The message as its sender laid it out, as a page that can load nothing but what it is allowed. */
   original: (message: string, images: boolean) => call<string>("original", { message, images }),
 
@@ -499,7 +509,8 @@ export const engine = {
   unsend: ({ version }: Seen) => order<Draft>("unsend", { draft: version }),
   discard: ({ version }: Seen) => order<null>("discard", { draft: version }),
 
-  activity: (agents: boolean, limit: number) => call<Activity[]>("activity", { agents, limit }),
+  /** What agents did, newest first, and what they read for it too if that is wanted. */
+  activity: (readings: boolean, limit: number) => call<Activity[]>("activity", { readings, limit }),
   agents: () => call<Agent[]>("agents"),
   agentLevel: (name: string, level: Level) => order<null>("agentLevel", { name, level }),
   forgetAgent: (name: string) => order<null>("forgetAgent", { name }),

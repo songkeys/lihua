@@ -117,14 +117,16 @@ const amongDeleted = signal(false);
 export const found = signal<(Results & { by: Sought; unclear: boolean }) | null>(null);
 export const accounts = stored<Account[]>([]);
 export const agents = stored<Agent[]>([]);
-/** What agents did, newest first, as far back as it is read. */
+/** What agents changed lately, newest first. */
 export const activity = signal<Activity[]>([]);
+/** The same with what they read for it, for the page about that, as far back as it is read. */
+export const work = signal<Activity[]>([]);
 const DEEDS = 200;
 const deeds = signal(DEEDS);
-/** Whether that is all they ever did, and how to read on if it is not. */
-export const toldAll = () => activity().length < deeds();
+/** Whether that is all they ever did, and how to read on if it is not: some read hundreds of letters at a time. */
+export const toldAll = () => work().length < deeds();
 export function tellMore() {
-  deeds.update((n) => n + DEEDS);
+  deeds.update((n) => n * 2);
   load();
 }
 export const settings = stored<Settings>({
@@ -456,8 +458,12 @@ export function load() {
         engine.drafts().filter((d) => !thrown.has(d.id)),
       ),
     );
-    activity.set(agents().length ? keep(activity(), engine.activity(true, deeds())) : []);
-    if (shown === "activity") setLookedAt(String(Date.now()));
+    const told = (readings: boolean, limit: number) => (agents().length ? engine.activity(readings, limit) : []);
+    activity.set(keep(activity(), told(false, DEEDS)));
+    if (shown === "activity") {
+      work.set(keep(work(), told(true, deeds())));
+      setLookedAt(String(Date.now()));
+    }
     if (query() !== null) {
       if (wanted()) tell(findNow(sought()), sought());
     } else if (shown === "inbox") {

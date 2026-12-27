@@ -1,6 +1,6 @@
 use rusqlite::{Connection, params};
 
-use super::{Actor, Store, all, cap, one, settings};
+use super::{Actor, Store, activity::READINGS, all, cap, one, settings};
 use crate::{Agent, Error, Level, Result};
 
 /// Whether `actor` may do something that takes `need`, in `account` or at all.
@@ -47,7 +47,10 @@ impl Store {
         let week_ago = crate::now() - 7 * 24 * 3_600_000;
         all(
             &self.db,
-            "SELECT *, (SELECT count(*) FROM activity WHERE agent = name AND at > ?) AS recent FROM agents ORDER BY last_seen DESC",
+            &format!(
+                "SELECT *, (SELECT count(*) FROM activity WHERE agent = name AND at > ? AND verb NOT IN {READINGS}) AS recent
+                 FROM agents ORDER BY last_seen DESC"
+            ),
             [week_ago],
             |r| {
                 Ok(Agent {

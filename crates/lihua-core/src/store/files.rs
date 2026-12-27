@@ -188,6 +188,9 @@ impl Store {
         if let Some(before) = keeps_since {
             self.forget_words(before)?;
         }
+        if !self.follows {
+            self.forget_readings()?;
+        }
         self.clear_files()
     }
 

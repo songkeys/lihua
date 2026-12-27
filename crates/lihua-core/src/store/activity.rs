@@ -1,10 +1,10 @@
-use std::cell::Cell;
+use std::{cell::Cell, collections::BTreeSet};
 
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 
-use super::{By, Store, agents, all, folders, from_json, one, people, threads, to_json};
-use crate::{Activity, Draft, Error, Level, Message, Place, Result, Verb, ids};
+use super::{By, Command, Store, View, agents, all, folders, from_json, one, people, threads, to_json};
+use crate::{Activity, Draft, Error, Level, Message, Place, Result, Verb, ids, now};
 
 /// Who is doing something.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -45,6 +45,27 @@ impl Outcome {
         self.items.iter().filter(|i| i.error.is_some()).count()
     }
 }
+
+/// What an agent reads, for the user to know of.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Reading {
+    /// The letters in a place.
+    List(View),
+    /// What a search found.
+    Search(String),
+    /// A conversation, by its id.
+    Open(String),
+    /// A file, by its id.
+    Fetch(String),
+}
+
+/// The verbs for these. An agent that asks for the same again within
+/// [`AGAIN`] is not telling the user anything new, and after [`KEPT`] nobody
+/// asks any more.
+pub(super) const READINGS: &str = "('list', 'search', 'open', 'fetch')";
+const AGAIN: i64 = 3_600_000;
+const KEPT: i64 = 30 * 24 * 3_600_000;
 
 /// The changes one command makes, logged under its id.
 pub(super) struct Batch<'a> {
@@ -105,13 +126,7 @@ impl<'a> Batch<'a> {
         before: &threads::State,
         after: &threads::State,
     ) -> Result<()> {
-        let (subject, senders, recipients): (String, String, String) = db
-            .prepare_cached("SELECT subject, senders, recipients FROM threads WHERE id = ?")?
-            .query_row([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
-        let names = |json: &str| {
-            from_json::<Vec<String>>(json).map(|n| n.into_iter().filter(|n| !n.is_empty()).collect::<Vec<_>>())
-        };
-        let who = [names(&senders)?, names(&recipients)?].concat().join(", ");
+        let (subject, who) = conversation(db, id)?;
         let (before, after) = (Some(to_json(before)?), Some(to_json(after)?));
         self.log(
             db,
@@ -145,12 +160,14 @@ impl<'a> Batch<'a> {
     /// What happens to a draft is not undone here: a draft has its own way back.
     pub fn log_draft(&self, db: &Connection, verb: Verb, draft: &Draft) -> Result<()> {
         let who = draft.to.iter().map(|p| p.display()).collect::<Vec<_>>().join(", ");
+        let address = if let [one] = &draft.to[..] { Some(&*one.address) } else { None };
         self.log(
             db,
             verb,
             Entry {
                 draft_id: Some(&draft.id),
                 thread_id: draft.thread_id.as_deref(),
+                address,
                 subject: &draft.subject,
                 who: &who,
                 ..Entry::default()
@@ -173,9 +190,82 @@ impl<'a> Batch<'a> {
         )
     }
 
+    fn log_reading(&self, db: &Connection, reading: &Reading) -> Result<()> {
+        let About { verb, thread_id, subject, who, folder } = about(db, reading)?;
+        let after = folder.map(|name| to_json(&Folders { folders: [(name, String::new())].into() })).transpose()?;
+        let thread_id = thread_id.as_deref();
+        self.log(db, verb, Entry { thread_id, subject: &subject, who: &who, after, ..Entry::default() })
+    }
+
     pub fn outcome(self) -> Outcome {
         Outcome { batch: (self.logged.get() > 0).then(|| self.by.id.clone()), items: self.items }
     }
+}
+
+/// What a conversation is about, and who is in it.
+fn conversation(db: &Connection, id: &str) -> Result<(String, String)> {
+    let sql = "SELECT subject, senders, recipients FROM threads WHERE id = ?";
+    let row = one(db, sql, [id], |r| Ok((r.get(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?;
+    let (subject, senders, recipients) = row.ok_or_else(|| Error::NotFound(id.to_owned()))?;
+    let names: Vec<String> = [from_json::<Vec<_>>(&senders)?, from_json(&recipients)?].concat();
+    Ok((subject, names.into_iter().filter(|name| !name.is_empty()).collect::<Vec<_>>().join(", ")))
+}
+
+/// What the log says of something an agent reads.
+struct About {
+    verb: Verb,
+    thread_id: Option<String>,
+    subject: String,
+    who: String,
+    folder: Option<String>,
+}
+
+fn about(db: &Connection, reading: &Reading) -> Result<About> {
+    let blank = |verb, subject| About { verb, subject, thread_id: None, who: String::new(), folder: None };
+    Ok(match reading {
+        Reading::List(View::Folder(name)) => About { folder: Some(name.clone()), ..blank(Verb::List, name.clone()) },
+        Reading::List(view) => blank(Verb::List, serde_json::to_value(view)?.as_str().unwrap_or_default().to_owned()),
+        Reading::Search(text) => blank(Verb::Search, text.trim().to_owned()),
+        Reading::Open(thread) => {
+            let (subject, who) = conversation(db, thread)?;
+            About { thread_id: Some(thread.clone()), who, ..blank(Verb::Open, subject) }
+        }
+        Reading::Fetch(file) => {
+            let sql =
+                "SELECT a.name, m.thread_id FROM attachments a JOIN messages m ON m.id = a.message_id WHERE a.id = ?";
+            let of: Option<(String, String)> = one(db, sql, [file], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            let (name, thread) = of.ok_or_else(|| Error::NotFound(file.clone()))?;
+            let (_, who) = conversation(db, &thread)?;
+            About { thread_id: Some(thread), who, ..blank(Verb::Fetch, name) }
+        }
+    })
+}
+
+/// Writes down what an agent reads.
+pub(super) fn read(db: &Connection, by: &By, readings: &[Reading]) -> Result<()> {
+    agents::check(db, &by.actor, Level::Read, None)?;
+    let batch = Batch::new(by, None);
+    readings.iter().try_for_each(|reading| batch.log_reading(db, reading))
+}
+
+/// The part of what is kept of a change, or of a list that was read, that says
+/// which folders it is about.
+#[derive(Default, Serialize, Deserialize)]
+struct Folders {
+    folders: BTreeSet<(String, String)>,
+}
+
+/// The folder that something went into or lies in, or else came out of.
+fn folder(verb: Verb, before: Option<String>, after: Option<String>) -> rusqlite::Result<Option<String>> {
+    if !matches!(verb, Verb::File | Verb::Unfile | Verb::List) {
+        return Ok(None);
+    }
+    let names = |state: Option<String>| -> rusqlite::Result<BTreeSet<String>> {
+        let Folders { folders } = state.map_or(Ok(Folders::default()), |state| from_json(&state))?;
+        Ok(folders.into_iter().map(|(name, _)| name).collect())
+    };
+    let (before, after) = (names(before)?, names(after)?);
+    Ok(after.difference(&before).chain(before.difference(&after)).next().cloned())
 }
 
 /// Whether an entry `a` of the log is about accounts that are open to agents,
@@ -183,44 +273,75 @@ impl<'a> Batch<'a> {
 const OPEN_TO_AGENTS: &str = "(SELECT ifnull(min(agent_level <> 'off'), FALSE) FROM accounts WHERE id IN (
     SELECT account_id FROM threads WHERE id = a.thread_id
     UNION ALL SELECT account_id FROM drafts WHERE id = a.draft_id
-    UNION ALL SELECT account_id FROM threads WHERE a.thread_id IS NULL AND address = a.address))";
+    UNION ALL SELECT account_id FROM threads WHERE ifnull(a.thread_id, a.draft_id) IS NULL AND address = a.address))";
 
 /// Whether what an entry `a` of the log says can be taken back at all. The
 /// conversation may be gone.
 const UNDOABLE: &str = "(before IS NOT NULL AND (a.thread_id IS NULL OR a.thread_id IN (SELECT id FROM threads)))";
 
 impl Store {
-    /// The log as `actor` may read it, newest first: everyone's, or only what
-    /// agents did.
+    /// What was done, newest first and as `actor` may read it: by everyone, or
+    /// only by agents.
     pub fn activity(&self, actor: &Actor, agents_only: bool, limit: u32) -> Result<Vec<Activity>> {
         self.check(actor, Level::Read, None)?;
         self.read_activity(
-            &format!("(NOT ?1 OR agent IS NOT NULL) AND (NOT ?3 OR {OPEN_TO_AGENTS})"),
-            params![agents_only, limit, actor.agent().is_some()],
+            &format!("verb NOT IN {READINGS} AND (NOT ?2 OR agent IS NOT NULL) AND (NOT ?3 OR {OPEN_TO_AGENTS})"),
+            params![limit, agents_only, actor.agent().is_some()],
         )
+    }
+
+    /// What agents did, and what they read for it, newest first.
+    pub fn agents_at_work(&self, limit: u32) -> Result<Vec<Activity>> {
+        self.read_activity("agent IS NOT NULL", [limit])
     }
 
     /// What was done to one conversation, newest first.
     pub fn thread_activity(&self, thread_id: &str, limit: u32) -> Result<Vec<Activity>> {
-        self.read_activity("thread_id = ?1", params![thread_id, limit])
+        self.read_activity(&format!("verb NOT IN {READINGS} AND thread_id = ?2"), params![limit, thread_id])
+    }
+
+    /// Has the user know what `actor` reads, if that is an agent. What it read
+    /// a moment ago, and is as it was then, stands there already.
+    pub fn note_readings(&mut self, actor: &Actor, readings: Vec<Reading>) -> Result<()> {
+        let Some(agent) = actor.agent() else { return Ok(()) };
+        let mut news = vec![];
+        for reading in readings {
+            let About { verb, thread_id, subject, .. } = about(&self.db, &reading)?;
+            let sql = "SELECT 1 FROM activity WHERE agent = ?1 AND verb = ?2 AND thread_id IS ?3 AND subject = ?4
+                AND at > max(?5, ifnull((SELECT date FROM threads WHERE id = ?3), 0))";
+            let there = params![agent, verb, thread_id, subject, now() - AGAIN];
+            if !self.db.prepare_cached(sql)?.exists(there)? {
+                news.push(reading);
+            }
+        }
+        if news.is_empty() { Ok(()) } else { self.order(actor, Command::Read { readings: news }) }
+    }
+
+    /// Forgets what agents read long ago.
+    pub(super) fn forget_readings(&self) -> Result<()> {
+        self.db.execute(&format!("DELETE FROM activity WHERE at < ? AND verb IN {READINGS}"), [now() - KEPT])?;
+        Ok(())
     }
 
     fn read_activity(&self, condition: &str, params: impl rusqlite::Params) -> Result<Vec<Activity>> {
         all(
             &self.db,
             &format!(
-                "SELECT *, {UNDOABLE} AS undoable FROM activity a WHERE {condition} ORDER BY at DESC, row DESC LIMIT ?2"
+                "SELECT *, {UNDOABLE} AS undoable FROM activity a WHERE {condition} ORDER BY at DESC, row DESC LIMIT ?1"
             ),
             params,
             |r| {
+                let verb = r.get("verb")?;
                 Ok(Activity {
                     id: r.get("id")?,
                     batch: r.get("batch")?,
                     at: r.get("at")?,
                     agent: r.get("agent")?,
-                    verb: r.get("verb")?,
+                    verb,
                     thread_id: r.get("thread_id")?,
                     draft_id: r.get("draft_id")?,
+                    address: r.get("address")?,
+                    folder: folder(verb, r.get("before")?, r.get("after")?)?,
                     subject: r.get("subject")?,
                     who: r.get("who")?,
                     reason: r.get("reason")?,
