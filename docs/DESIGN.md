@@ -89,7 +89,7 @@ People get stamps, machines a plain round mark, as printed post does. A stamp sa
 
 A company has its logo in its round mark, in the colours it is known by. Whoever writes to the user from a company has the logo on their stamp, over the initial that is their own: the shape says who writes, a person or a machine, and the logo from where. It is printed on the paper of the stamp, and one with a ground of its own fills the place of the picture to its edges. Photos and logos fade in over what was there before them, and nothing moves. Where there is none the picture or the initial stays.
 
-The stamp with the cat is the user's own. It shows pale on a new letter, and comes down on every one as it is sent.
+The stamp with the cat is the user's own, until there is a photo of them: one they put at Gravatar, or chose in the settings or on their own card. Nobody else sees it. It shows pale on a new letter, and comes down on every one as it is sent.
 
 A letter that is dealt with gets a postmark. It is the scenic date stamp of a Chinese post office, with the cat and the day, and 已处理, or DONE in English, in place of the town.
 

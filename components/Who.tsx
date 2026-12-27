@@ -2,7 +2,7 @@
 import { Clipboard, computed, type JSX, signal, Text, View } from "nsh";
 import { Popover } from "nsh/base";
 import { t } from "nsh/i18n";
-import { choosePicture, onStamp, removePicture } from "../src/faces";
+import { choosePicture, OWN, onStamp, removePicture } from "../src/faces";
 import { writeTo } from "../src/letters";
 import { attempt, block, caught, conversation, isUser, search, welcome } from "../src/mail";
 import { engine, type Message, type Person } from "../src/native";
@@ -13,7 +13,7 @@ import { Icon } from "../ui/Icon";
 import type { IconName } from "../ui/icons";
 import { popup } from "../ui/Select";
 import { Tip } from "../ui/Tip";
-import { Mark, OWN, Stamp } from "./Stamp";
+import { Mark, Stamp } from "./Stamp";
 
 export const named = (person: Person) => (isUser(person.address) ? t("you") : nameOf(person));
 
@@ -61,6 +61,13 @@ function Card(props: { of: Person; onDone: () => void }) {
     if (thread) return { welcome, block }[to]([thread]);
     attempt(() => engine[to](address), spaced(t(`said.${to}`, { name: nameOf(props.of) })));
   };
+  const face = own ? OWN : address;
+  const picture = (): Deed[] => [
+    { label: t("who.picture…"), icon: "image", run: () => void choosePicture(face) },
+    ...(onStamp(face)
+      ? [{ label: t("who.picture.none"), icon: "x", run: () => void removePicture(face) } as const]
+      : []),
+  ];
   const deeds = (): Deed[] => [
     ...(waits ? [] : [{ label: t("who.write"), icon: "square-pen", run: () => writeTo(props.of) } as const]),
     ...(received || sent
@@ -78,14 +85,7 @@ function Card(props: { of: Person; onDone: () => void }) {
     ...(received && standing !== "blocked"
       ? [{ label: t("act.block"), icon: "ban", run: decide("block") } as const]
       : []),
-    ...(person && !doubtful
-      ? [
-          { label: t("who.picture…"), icon: "image", run: () => void choosePicture(address) } as const,
-          ...(onStamp(address)
-            ? [{ label: t("who.picture.none"), icon: "x", run: () => void removePicture(address) } as const]
-            : []),
-        ]
-      : []),
+    ...(person && !doubtful ? picture() : []),
   ];
   const said = () => {
     if (own) return t("who.own");
@@ -130,26 +130,24 @@ function Card(props: { of: Person; onDone: () => void }) {
           <Text class="mt-0.5 text-[13px]/[18px] text-muted-foreground">{said()}</Text>
         </View>
       </View>
-      <If when={!own}>
-        <View class="border-t border-border pt-1">
-          <Each of={deeds()} key={({ icon }) => icon}>
-            {(deed) => (
-              <View
-                role="button"
-                accessibilityLabel={deed().label}
-                onPress={() => {
-                  props.onDone();
-                  deed().run();
-                }}
-                class={`h-8 flex-row items-center gap-2.5 rounded-[7px] px-2.5 hover:bg-selected active:bg-press ${focus}`}
-              >
-                <Icon name={deed().icon} class="size-4 tint-popover-foreground" />
-                <Text class="text-sm text-popover-foreground">{deed().label}</Text>
-              </View>
-            )}
-          </Each>
-        </View>
-      </If>
+      <View class="border-t border-border pt-1">
+        <Each of={own ? picture() : deeds()} key={({ icon }) => icon}>
+          {(deed) => (
+            <View
+              role="button"
+              accessibilityLabel={deed().label}
+              onPress={() => {
+                props.onDone();
+                deed().run();
+              }}
+              class={`h-8 flex-row items-center gap-2.5 rounded-[7px] px-2.5 hover:bg-selected active:bg-press ${focus}`}
+            >
+              <Icon name={deed().icon} class="size-4 tint-popover-foreground" />
+              <Text class="text-sm text-popover-foreground">{deed().label}</Text>
+            </View>
+          )}
+        </Each>
+      </View>
     </View>
   );
 }

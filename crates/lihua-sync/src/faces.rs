@@ -53,14 +53,15 @@ pub struct Face {
 }
 
 /// What is here of the looks of whoever writes from an address: a person's
-/// picture, or the logo of the `company`. This asks nobody.
+/// picture, or the logo of the `company`. No address stands for the user. This
+/// asks nobody.
 pub fn face(store: &Store, address: &str, company: bool) -> lihua_core::Result<Face> {
-    let sender = Sender::new(store, address, company);
+    let sender = Sender::new(store, address, company)?;
     if let Ok(chosen) = fs::read(&sender.chosen) {
         return Ok(Face { picture: shown(&chosen), due: false });
     }
     let settings = store.settings()?;
-    if !settings.remote_images || !store.deals_with(&sender.address)? {
+    if !settings.remote_images || !(address.is_empty() || store.deals_with(address)?) {
         return Ok(Face::default());
     }
     let since = fs::metadata(&sender.found).and_then(|found| found.modified()).ok().and_then(|at| at.elapsed().ok());
@@ -76,7 +77,7 @@ pub fn find_face(dir: impl Into<PathBuf>, address: &str, company: bool) -> Resul
     if !known.due {
         return Ok(known.picture);
     }
-    let sender = Sender::new(&store, address, company);
+    let sender = Sender::new(&store, address, company)?;
     // Many sites say only to a phone what they want to look like on its home screen.
     let client =
         net::outside()?.user_agent(PHONE).build().map_err(|e| Error::Insecure(address.into(), e.to_string()))?;
@@ -98,11 +99,12 @@ pub fn find_face(dir: impl Into<PathBuf>, address: &str, company: bool) -> Resul
 
 /// Has a person shown by the picture that the user has for them, or by none.
 pub fn choose_face(store: &Store, address: &str, picture: Option<&[u8]>) -> lihua_core::Result<()> {
-    keep(store, &Sender::new(store, address, false).chosen, picture.unwrap_or_default())
+    keep(store, &Sender::new(store, address, false)?.chosen, picture.unwrap_or_default())
 }
 
 struct Sender {
-    address: String,
+    /// Where they may be known. That is one address, unless it is the user.
+    addresses: Vec<String>,
     /// The domain of a company as it is registered, without what stands before
     /// it for its mail.
     company: Option<String>,
@@ -125,15 +127,18 @@ enum Source {
 }
 
 impl Sender {
-    fn new(store: &Store, address: &str, company: bool) -> Sender {
+    fn new(store: &Store, address: &str, company: bool) -> lihua_core::Result<Sender> {
         let address = address.trim().to_lowercase();
         let domain = address.rsplit_once('@').and_then(|(_, domain)| psl::domain_str(domain)).unwrap_or_default();
         let company = company.then(|| domain.to_owned());
         let faces = store.dir().join("faces");
-        let person = faces.join(ids::derived("per", &[&address]));
-        let chosen = person.with_extension("chosen");
+        let own = address.is_empty();
+        let addresses = if own { own_addresses(store)? } else { vec![address] };
+        let person = faces.join(ids::derived("per", &addresses.iter().map(String::as_str).collect::<Vec<_>>()));
+        // What the user looks like does not change with the addresses they have.
+        let chosen = if own { faces.join("own.chosen") } else { person.with_extension("chosen") };
         let found = company.as_ref().map_or(person, |domain| faces.join(ids::derived("com", &[domain])));
-        Sender { address, company, found, chosen }
+        Ok(Sender { addresses, company, found, chosen })
     }
 
     /// Who may be asked for it, the best first.
@@ -142,24 +147,35 @@ impl Sender {
             // Anybody may write from the domain of a mail service. And where anybody may have a domain, one that is
             // only for this letter would tell its sender that somebody has got it.
             let shared = psl::suffix(domain.as_bytes()).is_some_and(|suffix| suffix.typ() == Some(psl::Type::Private));
-            if domain.is_empty() || shared || providers::for_email(&self.address).is_some() {
+            let service = self.addresses.iter().any(|address| providers::for_email(address).is_some());
+            if domain.is_empty() || shared || service {
                 return vec![];
             }
             let sites = [format!("www.{domain}"), domain.clone()].map(Source::Site);
             return [Source::Domain(domain.clone())].into_iter().chain(sites).collect();
         }
         let mut sources = vec![];
-        let number = self.address.strip_suffix("@qq.com").filter(|name| name.bytes().all(|b| b.is_ascii_digit()));
-        if let Some(number) = number {
-            // Of whoever has no picture there comes one of 40 by 40 pixels.
-            sources.push(Source::Here(format!("https://q1.qlogo.cn/g?b=qq&nk={number}&s=140")));
-        }
-        if gravatar {
-            let hash: String = Sha256::digest(&self.address).iter().map(|byte| format!("{byte:02x}")).collect();
-            sources.push(Source::Here(format!("https://gravatar.com/avatar/{hash}?s={ENOUGH}&d=404")));
+        for address in &self.addresses {
+            let number = address.strip_suffix("@qq.com").filter(|name| name.bytes().all(|b| b.is_ascii_digit()));
+            if let Some(number) = number {
+                // Of whoever has no picture there comes one of 40 by 40 pixels.
+                sources.push(Source::Here(format!("https://q1.qlogo.cn/g?b=qq&nk={number}&s=140")));
+            }
+            if gravatar {
+                let hash: String = Sha256::digest(address).iter().map(|byte| format!("{byte:02x}")).collect();
+                sources.push(Source::Here(format!("https://gravatar.com/avatar/{hash}?s={ENOUGH}&d=404")));
+            }
         }
         sources
     }
+}
+
+/// Where the user is known, first of all by what they sign in with. The
+/// addresses of the sample are nobody's.
+fn own_addresses(store: &Store) -> lihua_core::Result<Vec<String>> {
+    let accounts = store.accounts()?;
+    let real = accounts.iter().filter(|account| account.server.is_some());
+    Ok(real.flat_map(|account| account.addresses().cloned()).collect())
 }
 
 /// Whole or not at all, since somebody may read it meanwhile.
@@ -356,7 +372,7 @@ mod tests {
         let store = Store::open(dir.path()).unwrap();
         for address in ["noreply@github.com", "news@email.apple.com", "notice@douban.com", "hello@stripe.com"] {
             let client = net::outside().unwrap().user_agent(PHONE).build().unwrap();
-            let sources = Sender::new(&store, address, true).sources(false);
+            let sources = Sender::new(&store, address, true).unwrap().sources(false);
             assert!(
                 block_on(look(sources, async |url, page| ask(&client, url, page, LARGEST).await)).is_some(),
                 "{address}"
@@ -368,7 +384,8 @@ mod tests {
     fn it_asks_only_where_there_may_be_one() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(dir.path()).unwrap();
-        let sources = |address: &str, company, gravatar| Sender::new(&store, address, company).sources(gravatar);
+        let sources =
+            |address: &str, company, gravatar| Sender::new(&store, address, company).unwrap().sources(gravatar);
         let shop = [
             Source::Domain("shop.co.uk".into()),
             Source::Site("www.shop.co.uk".into()),
@@ -404,7 +421,7 @@ mod tests {
             store.order::<()>(&Actor::User, Command::SetSettings { change }).unwrap();
             assert_eq!(face(&store, who, false).unwrap(), unknown(leave), "it takes the user's leave");
         }
-        let found = Sender::new(&store, who, false).found;
+        let found = Sender::new(&store, who, false).unwrap().found;
         keep(&store, &found, &png(140)).unwrap();
         let known = |due| Face { picture: shown(&png(140)), due };
         assert_eq!(face(&store, who, false).unwrap(), known(false));
@@ -419,5 +436,29 @@ mod tests {
                 assert_eq!(face(&store, who, company).unwrap(), Face { picture, due: false });
             }
         }
+    }
+
+    #[test]
+    fn the_users_own_may_be_at_any_of_their_addresses() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(dir.path()).unwrap();
+        let own = |store: &Store| Sender::new(store, "", false).unwrap();
+        assert_eq!(own(&store).sources(true), []);
+
+        let server = providers::for_email("hua@icloud.com").unwrap().server;
+        let id = store.add_account("hua@icloud.com", "Li Hua", "Letters", server).unwrap().id;
+        let also = |store: &mut Store, aliases: &[&str]| {
+            let change = Map::from_iter([("aliases".to_owned(), json!(aliases))]);
+            store.order::<()>(&Actor::User, Command::UpdateAccount { id: id.clone(), change }).unwrap();
+        };
+        also(&mut store, &["10000@qq.com"]);
+        assert_eq!(own(&store).sources(true).len(), 3);
+        assert_eq!(own(&store).sources(false).len(), 1);
+        assert_eq!(face(&store, "", false).unwrap(), Face { picture: None, due: true });
+        assert_eq!(face(&store, "", true).unwrap(), Face::default(), "the user has no logo");
+
+        choose_face(&store, "", Some(&png(320))).unwrap();
+        also(&mut store, &[]);
+        assert_eq!(face(&store, "", false).unwrap().picture, shown(&png(320)));
     }
 }

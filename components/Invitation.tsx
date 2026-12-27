@@ -1,6 +1,7 @@
 import { computed, type JSX, locale, openUrl, signal, Text, View, type ViewRef } from "nsh";
 import { TextView } from "nsh/base";
 import { t } from "nsh/i18n";
+import { OWN } from "../src/faces";
 import { openFile } from "../src/files";
 import { isUser } from "../src/mail";
 import { before, isCalendar, next, often, time } from "../src/meetings";
@@ -13,7 +14,7 @@ import type { IconName } from "../ui/icons";
 import { Lead } from "../ui/Lead";
 import { asides, lettering, MessageBody } from "./MessageView";
 import { Ways } from "./Original";
-import { OWN, Stamp } from "./Stamp";
+import { Stamp } from "./Stamp";
 import { named, Who } from "./Who";
 
 /** What a letter asks the user to: when, how often and where, who else is asked, and then what it says. */

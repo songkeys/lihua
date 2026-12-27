@@ -14,6 +14,7 @@ import {
 import { Collapsible, TextView, type TextViewImage } from "nsh/base";
 import { Menu } from "nsh/desktop";
 import { t } from "nsh/i18n";
+import { OWN } from "../src/faces";
 import { missingPictures } from "../src/files";
 import { inShort } from "../src/meetings";
 import { itemsAt, messageItems } from "../src/menus";
@@ -31,7 +32,7 @@ import { Attachments } from "./Attachments";
 import { unfold } from "./motion";
 import { Original, Ways } from "./Original";
 import { serif } from "./Paper";
-import { Mark, OWN, Stamp } from "./Stamp";
+import { Mark, Stamp } from "./Stamp";
 import { People, Toward } from "./Who";
 
 const onWhite = { quiet: "text-muted-foreground", line: "border-input", rule: "bg-input", well: "bg-well" };

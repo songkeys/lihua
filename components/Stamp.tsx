@@ -1,13 +1,10 @@
 import { computed, createAnimatedValue, effect, Image, Text, untracked, View } from "nsh";
-import { onStamp, pictureOf, spoiled } from "../src/faces";
+import { OWN, onStamp, pictureOf, spoiled } from "../src/faces";
 import { chinese, initial } from "../src/text";
 import { strike } from "./motion";
 import { stamp } from "./stamps";
 
 const drawing = (svg: string) => `data:image/svg+xml,${encodeURIComponent(svg)}`;
-
-/** The user's own stamp. */
-export const OWN = "";
 
 /**
  * A company's logo in the place of the picture, printed on the paper of the stamp. One with a ground of its own fills
@@ -34,13 +31,13 @@ function Emblem(props: { of: string; logo: string; fade: number }) {
 /**
  * A person's stamp: people write letters, so letters carry one, always the same. It has a picture on it and their
  * initial, or a photo of them. Whoever writes for a company has its logo in the place of the picture, printed on the
- * paper of the stamp. Spam is `doubtful` and gets neither: it may come in the name of somebody the user knows. As wide
- * as the class says.
+ * paper of the stamp. Spam is `doubtful` and gets neither: it may come in the name of somebody the user knows. The
+ * user's own has the tabby on it, or their photo. As wide as the class says.
  */
 export function Stamp(
   props: { doubtful?: boolean; class?: string } & ({ of: string; name: string } | { of: typeof OWN; name?: undefined }),
 ) {
-  const found = computed(() => (props.of && !props.doubtful ? onStamp(props.of) : null));
+  const found = computed(() => (props.doubtful ? null : onStamp(props.of)));
   const print = computed(() => drawing(stamp(props.of, initial(props.name ?? ""), found())));
   /** As it was shown first. What is found later takes the place of that, and not of nothing. */
   const first = computed(() => (props.of, untracked(print)));

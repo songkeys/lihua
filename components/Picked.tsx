@@ -1,6 +1,7 @@
 import { computed, createAnimatedValue, effect, reduceMotion, signal, Text, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
 import { desk, TOP } from "../src/desk";
+import { OWN } from "../src/faces";
 import { caught, conversation, leaving, outgoing, select, spread } from "../src/mail";
 import type { Thread } from "../src/native";
 import { face, human, moment, others, to } from "../src/text";
@@ -11,7 +12,7 @@ import { settle } from "./motion";
 import { lying as shadow, paper, serif } from "./Paper";
 import { sliding, tall } from "./pile";
 import { read } from "./rows";
-import { OWN, Paid, Stamp } from "./Stamp";
+import { Paid, Stamp } from "./Stamp";
 
 /** How high each of them is, and how much of it is seen at least under the next. */
 const TALL = 188;

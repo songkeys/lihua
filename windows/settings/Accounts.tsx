@@ -1,12 +1,14 @@
 import { signal, Text, View } from "nsh";
 import { Collapsible, Radio, RadioGroup } from "nsh/base";
 import { t } from "nsh/i18n";
+import { Stamp } from "../../components/Stamp";
+import { choosePicture, OWN, onStamp, removePicture } from "../../src/faces";
 import { person } from "../../src/letters";
 import { accounts, agents, attempt, cutOff, following, removeAccount, settings } from "../../src/mail";
 import { type Account, engine, type Problem } from "../../src/native";
 import { signIn } from "../../src/signin";
 import { curable, fullDay, hostOf, offline, trouble } from "../../src/text";
-import { Button } from "../../ui/Button";
+import { Button, IconButton } from "../../ui/Button";
 import { confirm } from "../../ui/confirm";
 import { focus } from "../../ui/focus";
 import { Field, Setting } from "../../ui/Form";
@@ -29,6 +31,9 @@ export function Accounts() {
           </View>
         )}
       </If>
+      <If when={accounts().length}>
+        <Yourself />
+      </If>
       <Each of={accounts()} key={(account) => account.id}>
         {(account) => <Mailbox account={account()} />}
       </Each>
@@ -43,6 +48,20 @@ export function Accounts() {
     </View>
   );
 }
+
+/** The picture on the user's own stamp. */
+const Yourself = () => (
+  <Setting
+    label={t("account.picture")}
+    note={t("account.picture.note")}
+    lead={<Stamp of={OWN} class="mr-1 w-11 rotate-2" />}
+  >
+    <If when={onStamp(OWN)}>
+      <IconButton icon="x" label={t("who.picture.none")} onPress={() => void removePicture(OWN)} />
+    </If>
+    <Button label={t("who.picture…")} onPress={() => void choosePicture(OWN)} />
+  </Setting>
+);
 
 /** Whether it takes the user to get it going again. A server that cannot be heard does not say so. */
 const refused = ({ error }: Account) => !cutOff() && error !== null && curable(error);

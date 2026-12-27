@@ -17,6 +17,7 @@ import {
 } from "nsh";
 import { t } from "nsh/i18n";
 import { desk, doorstep, TOP } from "../src/desk";
+import { OWN } from "../src/faces";
 import { beside, onDesk, openDraft } from "../src/letters";
 import {
   catchUp,
@@ -49,7 +50,7 @@ import { Ways } from "./Original";
 import { lying as shadow, paper } from "./Paper";
 import { centre, foresee, lean, lies, type Lying, lying, share, sliding, tall, want } from "./pile";
 import { Code } from "./rows";
-import { OWN, Paid, Stamp } from "./Stamp";
+import { Paid, Stamp } from "./Stamp";
 import { Trace } from "./Trace";
 import { People, Toward } from "./Who";
 

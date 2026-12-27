@@ -125,6 +125,8 @@ devices.moveOut.text: { en: "%{host} deletes your accounts, mail, drafts and set
 devices.moveOut.yes: { en: Delete Everything, zh: 全部删除 }
 devices.movingOut: { en: Deleting…, zh: 正在删除… }
 
+account.picture: { en: Your picture, zh: 你的头像 }
+account.picture.note: { en: "Goes on the stamp of what you write. Only you see it", zh: 贴在你写的信上，只有你自己看得到 }
 account.local: { en: A sample. Nothing in it is really sent, zh: 示例邮箱，不会真的收发 }
 account.first: { en: Getting its mail for the first time…, zh: 正在第一次收信… }
 account.reaches: { en: "All emails since %{day} are here. Older ones are still coming in", zh: "%{day}以来的信都到了，更早的还在收取" }

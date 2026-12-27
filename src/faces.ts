@@ -1,7 +1,7 @@
 // What those look like who write: the pictures on their stamps, and the logos of companies.
 import { computed, Picker, type Signal, signal } from "nsh";
 import { trying } from "../ui/Toast";
-import { mailbox, settings } from "./mail";
+import { accounts, mailbox, settings } from "./mail";
 import { engine } from "./native";
 
 /** How many are looked for at once. */
@@ -15,7 +15,12 @@ let looking = 0;
 /** How often the user has chosen a picture themselves. */
 const chosen = signal(0);
 const allowed = computed(() => `${settings().remoteImages} ${settings().gravatar}`);
-const nameOf = (address: string, company: boolean) => `${address} ${company} ${allowed()}`;
+/** The user's own may be at any of their addresses, so with new ones it is looked for again. */
+const nameOf = (address: string, company: boolean) =>
+  `${address || accounts().map(({ email, aliases }) => [email, aliases])} ${company} ${allowed()}`;
+
+/** What stands for the user in the place of an address. */
+export const OWN = "";
 
 /**
  * The picture of whoever writes from an address, or the logo of a `company`. When none is here yet and there may be one,
