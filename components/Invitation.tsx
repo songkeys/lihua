@@ -21,9 +21,7 @@ export function Invitation(props: { message: Message; among: Message[] }) {
   const meeting = () => message().meeting!;
   const off = () => meeting().method === "cancel";
   /** What it was before, if this letter changes it. */
-  const was = computed(() =>
-    meeting().method === "request" ? before(meeting().uid, message().id, props.among) : undefined,
-  );
+  const was = computed(() => (meeting().method === "request" ? before(message(), props.among) : undefined));
   const old = (say: (of: Meeting) => string) => (was() && say(was()!) !== say(meeting()) ? say(was()!) : null);
   const file = () => message().attachments.find(isCalendar);
   /** Whether it is time to go there. */

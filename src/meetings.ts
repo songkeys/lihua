@@ -71,24 +71,32 @@ export function often({ repeats, allDay }: Meeting) {
 }
 
 /** What whoever sent a letter does with it, said after their name. */
-export function deed({ meeting, id }: Message, messages: Message[]) {
-  const { method, answer, uid } = meeting!;
+export function deed(message: Message, messages: Message[]) {
+  const { method, answer } = message.meeting!;
   if (method === "cancel") return t("meeting.cancels");
   if (method === "reply") return t(`meeting.comes.${answer ?? "accepted"}`);
-  return t(before(uid, id, messages) ? "meeting.moves" : "meeting.asks");
+  return t(before(message, messages) ? "meeting.moves" : "meeting.asks");
 }
 
 /** What a letter about a meeting comes to, said after the name of whoever sent it. */
 export const inShort = (message: Message, messages: Message[]) =>
   aloud(deed(message, messages), message.meeting!.method === "request" && time(message.meeting!, true));
 
-/** What a letter that came before this one said of the same meeting. */
-export function before(uid: string, id: string, messages: Message[]) {
+/**
+ * What a letter that came before this one said of the same meeting. For one of a series that may have been a letter about
+ * all of them, and then it is what that said of this one.
+ */
+export function before({ id, meeting }: Message, messages: Message[]) {
+  const { uid, one } = meeting!;
   const earlier = messages.slice(
     0,
-    messages.findIndex((one) => one.id === id),
+    messages.findIndex((message) => message.id === id),
   );
-  return earlier.findLast(({ meeting }) => meeting?.uid === uid && meeting.method === "request")?.meeting;
+  const was = earlier.findLast(
+    ({ meeting: it }) => it?.method === "request" && it.uid === uid && [one, null].includes(it.one),
+  )?.meeting;
+  if (!was || one === null || was.one !== null) return was;
+  return { ...was, start: one, end: one + was.end - was.start, repeats: null };
 }
 
 /** The file that a calendar reads it from. */
