@@ -20,7 +20,7 @@ use std::{
 use lihua_core::{
     Account, Draft, DraftFile, DraftKind, DraftState, Endpoint, Event, Person, Place, ProblemKind, Security, Server,
     Store, Thread,
-    store::{Actor, Change, Command, Filter, Outcome, Sending, View, Write as Letter},
+    store::{Actor, By, Change, Command, Filter, Outcome, Sending, View, Write as Letter},
 };
 use lihua_sync::{Engine, Key, Machine};
 use serde::de::DeserializeOwned;
@@ -260,6 +260,20 @@ impl Desk {
         draft
     }
 
+    /// The user began a letter a while ago, or went on with one, and left it.
+    pub fn write(&mut self, over: Option<&Draft>, subject: &str, body: &str) -> Draft {
+        let blank = letter_of(&self.account(), "mei@pens.example", subject, body, vec![]);
+        let write = match over {
+            Some(draft) => Letter { kind: draft.kind, message_id: draft.message_id.clone(), ..blank },
+            None => blank,
+        };
+        let over = over.map(|draft| draft.version.clone());
+        let by = By { at: lihua_core::now() - 60_000, ..By::now(&Actor::User) };
+        let draft = self.store.order_as(&by, Command::Write { over, write }).unwrap();
+        self.poke();
+        draft
+    }
+
     /// Whether everything that was sent is in the server's Sent mailbox.
     pub fn all_filed(&self) -> bool {
         let outbox = std::fs::read_dir(self.dir().join("outbox").join(&self.account.id));
@@ -304,9 +318,18 @@ pub fn unsend(store: &mut Store, draft: &str) {
 
 /// Sends a letter from an account, without the time to think again.
 pub fn send(store: &mut Store, account_id: &str, to: &str, subject: &str, body: &str, files: Vec<DraftFile>) -> String {
-    let letter = Letter {
-        account_id: account_id.to_owned(),
-        from: store.account(account_id).unwrap().email,
+    let write = letter_of(&store.account(account_id).unwrap(), to, subject, body, files);
+    let draft = order::<Draft>(store, Command::Write { over: None, write }).id;
+    undo_send(store, 0);
+    post(store, &draft, None);
+    draft
+}
+
+/// A letter from an account.
+pub fn letter_of(account: &Account, to: &str, subject: &str, body: &str, files: Vec<DraftFile>) -> Letter {
+    Letter {
+        account_id: account.id.clone(),
+        from: account.email.clone(),
         kind: DraftKind::New,
         message_id: None,
         to: vec![Person::new("", to)],
@@ -316,11 +339,7 @@ pub fn send(store: &mut Store, account_id: &str, to: &str, subject: &str, body: 
         body: body.into(),
         files,
         answer: None,
-    };
-    let draft = order::<Draft>(store, Command::Write { over: None, write: letter }).id;
-    undo_send(store, 0);
-    post(store, &draft, None);
-    draft
+    }
 }
 
 /// A letter to the user. Its date is when it is written.
@@ -415,6 +434,14 @@ impl Client {
     /// How many messages about something there are in a mailbox.
     pub fn count(&mut self, mailbox: &str, subject: &str) -> usize {
         self.uids(mailbox, &format!("UNDELETED SUBJECT \"{subject}\"")).len()
+    }
+
+    /// Deletes what has these words from a mailbox.
+    pub fn delete(&mut self, mailbox: &str, words: &str) {
+        for uid in self.uids(mailbox, &format!("UNDELETED BODY \"{words}\"")) {
+            self.run(&format!("UID STORE {uid} +FLAGS (\\Deleted)"));
+        }
+        self.run("EXPUNGE");
     }
 
     /// Moves a message the way every server understands.

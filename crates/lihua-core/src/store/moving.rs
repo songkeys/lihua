@@ -13,7 +13,7 @@ use super::{Link, SCHEMA, Store, all, device, files::stays_inside, mirror, one, 
 use crate::{Error, Result, ids};
 
 /// What goes along, each table after those that it points at.
-pub(super) const TABLES: [&str; 14] = [
+pub(super) const TABLES: [&str; 15] = [
     "settings",
     "agents",
     "people",
@@ -27,13 +27,20 @@ pub(super) const TABLES: [&str; 14] = [
     "wants",
     "attachments",
     "drafts",
+    "copies",
     "activity",
 ];
 
 /// What does not: the numbers that a store gives by itself, what is about one
 /// machine only, and what came with the passwords.
-const STAYS: [(&str, &str); 5] =
-    [("accounts", "server"), ("accounts", "sealed"), ("messages", "row"), ("attachments", "here"), ("activity", "row")];
+const STAYS: [(&str, &str); 6] = [
+    ("accounts", "server"),
+    ("accounts", "sealed"),
+    ("messages", "row"),
+    ("attachments", "here"),
+    ("copies", "id"),
+    ("activity", "row"),
+];
 
 /// About how much goes in one part, in bytes.
 const PART: usize = 2 << 20;
@@ -175,9 +182,9 @@ impl Moving {
         let Moving { mut store, .. } = self;
         // Only who talks to the mail services has these. The mailboxes take
         // along what is known of where each message is.
-        store
-            .db
-            .execute_batch("DELETE FROM wants; DELETE FROM refs; DELETE FROM written_to; DELETE FROM mailboxes;")?;
+        for table in ["wants", "refs", "written_to", "copies", "mailboxes"] {
+            store.db.execute(&format!("DELETE FROM {table}"), [])?;
+        }
         device::begin(&store.db, link)?;
         device::doubt(&store.db)?;
         store.db.execute_batch("COMMIT")?;

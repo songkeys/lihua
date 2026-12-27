@@ -261,6 +261,7 @@ fn own_name<'a>(mailbox: &'a Listed, listed: &[Listed]) -> &'a str {
 pub fn new(role: Role) -> (&'static str, &'static str) {
     match role {
         Role::Sent => ("Sent", "\\Sent"),
+        Role::Drafts => ("Drafts", "\\Drafts"),
         Role::Spam => ("Junk", "\\Junk"),
         Role::Trash => ("Trash", "\\Trash"),
         _ => ("Archive", "\\Archive"),

@@ -377,6 +377,53 @@ impl Document {
         trimmed(&[self.text(), self.history_text()].join("\n\n")).to_owned()
     }
 
+    /// Takes the user's signature off its end, if that is what stands there.
+    pub fn unsign(&mut self, signature: &str) {
+        let mark = self.blocks.iter().rposition(|block| *block == Block::Signature);
+        if let Some(at) = mark.filter(|at| spelled(&words_of(&self.blocks[*at..], true)) == spelled(signature)) {
+            self.blocks.truncate(at);
+        }
+    }
+
+    /// Takes off this letter, which it ends with, and the line that says whose
+    /// that is. False if it ends with anything else.
+    pub fn unquote(&mut self, letter: Document) -> bool {
+        let whole =
+            |letter: &Document| spelled(&[&*letter.blocks, &*letter.history].map(|it| words_of(it, true)).concat());
+        // An answer may quote what its pictures are called.
+        for quoted in [whole(&letter), whole(&letter.without_pictures())] {
+            let (mut at, mut end) = (self.blocks.len(), String::new());
+            while at > 0 && end.len() < quoted.len() {
+                at -= 1;
+                end.insert_str(0, &spelled(&words_of(&self.blocks[at..=at], true)));
+            }
+            if !quoted.is_empty() && end == quoted {
+                let at = self.introduced(at);
+                self.blocks.truncate(at);
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The pictures that it shows, by where they are.
+    pub fn pictures(&mut self) -> Vec<&str> {
+        let inlines = self.blocks.iter_mut().flat_map(Block::lines).flatten();
+        inlines.filter_map(|it| if let Inline::Image { source, .. } = it { Some(&**source) } else { None }).collect()
+    }
+
+    /// As Markdown, for somebody to go on writing. Its pictures are named.
+    pub fn markdown(self) -> String {
+        let mut blocks = self.without_pictures().blocks;
+        for block in &mut blocks {
+            if *block == Block::Signature {
+                *block = Block::Paragraph(vec![Inline::Text { text: "--".to_owned(), marks: 0, link: None }]);
+            }
+            block.lines().for_each(marked);
+        }
+        Dom::fragment(html_of(&blocks)).md(None).to_string()
+    }
+
     /// The opening words, for a list: the author's own, unless there are none,
     /// and past the lines that only greet those it was sent `to`.
     pub fn snippet(&self, to: &[Person]) -> String {
@@ -1567,6 +1614,46 @@ pub(crate) fn on_one_line(text: &str) -> String {
     line
 }
 
+/// Its letters and digits. These are the same whatever program passes it on.
+fn spelled(text: &str) -> String {
+    text.chars().filter(|c| c.is_alphanumeric()).collect()
+}
+
+/// Leaves in a line the marks that Markdown has, and where it can have them: the
+/// colon in `**注意**：请看` goes without, for with it not every reader would find
+/// the end of the mark.
+fn marked(line: &mut Vec<Inline>) {
+    let link = |it: &Inline| if let Inline::Text { link, .. } = it { Some(link.clone()) } else { None };
+    let runs = line.chunk_by(|a, b| link(a).is_some() && link(a) == link(b));
+    *line = runs
+        .flat_map(|run| {
+            let Some(link) = link(&run[0]) else { return run.to_vec() };
+            let mut chars: Vec<(char, u8)> = vec![];
+            for inline in run {
+                if let Inline::Text { text, marks, .. } = inline {
+                    let marks = if marks & CODE != 0 { CODE } else { marks & (BOLD | ITALIC | STRIKE) };
+                    chars.extend(text.chars().map(|c| (c, marks)));
+                }
+            }
+            // The marks of the letter before a sign, and then of that after it.
+            for _ in 0..2 {
+                let mut beside = u8::MAX;
+                for (c, marks) in &mut chars {
+                    match () {
+                        () if c.is_whitespace() || *marks == CODE => beside = u8::MAX,
+                        () if c.is_alphanumeric() => beside = *marks,
+                        () => *marks &= beside,
+                    }
+                }
+                chars.reverse();
+            }
+            let same = chars.chunk_by(|a, b| a.1 == b.1);
+            let text = |run: &[(char, u8)]| run.iter().map(|(c, _)| c).collect();
+            same.map(|run| Inline::Text { text: text(run), marks: run[0].1, link: link.clone() }).collect()
+        })
+        .collect();
+}
+
 /// Only the words, line by line: no signs for lists and quotes, no pictures,
 /// and not where links lead. Without `all` it leaves out what is quoted, small
 /// print, which pictures are named in too, and lines that are only a link
@@ -2269,6 +2356,37 @@ mod tests {
         }
         assert_eq!(snippet("明天的会取消了，\n改到周五。"), "明天的会取消了，改到周五。");
         assert_eq!(snippet("两个方案：\nA 和 B"), "两个方案：A 和 B");
+    }
+
+    #[test]
+    fn what_was_written_elsewhere_can_be_written_on() {
+        let written = |html: &str| {
+            let document = Document::from_html(html);
+            let (page, text) = (document.html(), document.markdown());
+            (text.clone(), crate::compose::markdown(&text).html(), page)
+        };
+        // Whatever stands in it, it says the same as before.
+        for html in [
+            "<div>one</div><div>two</div><div><br></div><div>three</div>",
+            "<p>first<br>---<br>second<br>===<br># no<br>- no<br>1. no<br>+ no<br>&gt; no</p>",
+            "<p>a_b_c 3 * 4 * 5 ~5 $5 [x] (y) `tick` \\ back &lt;b&gt; &amp;amp; 1~3天 5~7天</p>",
+            "<p>a <b>b</b> c <b><i>both</i></b> <b>a</b>b <s>gone</s> <code>x_y</code></p>",
+            "<ul><li><p>a</p><p>b</p></li><li>c</li></ul><ol start=\"3\"><li>d</li><li>e</li></ol>",
+            "<p><a href=\"https://a.example/x_(z)?a=1&amp;b=2\">here [1]</a> https://a.example/x_y me@x.example</p>",
+            "<blockquote><p>a</p><blockquote><p>b</p></blockquote><p>c</p></blockquote><p>d</p>",
+            "<h2>Title</h2><pre><code>a ``` b\n```\n  c</code></pre><hr><p>　　你好。<br>　　再见</p>",
+            "<table><tr><td>Desk</td><td>300</td></tr><tr><td>Lamp</td><td>a|b</td></tr></table>",
+        ] {
+            let (text, now, was) = written(html);
+            assert_eq!(now, was, "{text}");
+        }
+        let text = |html| written(html).0;
+        assert_eq!(
+            text("<p><b>注意：</b>请看<i>（这里）</i>吧<b>！</b> <b>好。</b></p>"),
+            "**注意**：请看（*这里*）吧！ **好。**"
+        );
+        assert_eq!(text("<p>see <img src=\"cid:x\" alt=\"cat.png\"> here</p>"), "see \\[image: cat.png\\] here");
+        assert_eq!(text("<p>Bye</p><p>-- <br>Mei</p>"), "Bye\n\n\\--\n\nMei");
     }
 
     #[test]

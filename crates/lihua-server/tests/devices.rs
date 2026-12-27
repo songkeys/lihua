@@ -6,6 +6,7 @@ mod running;
 mod support;
 
 use std::{
+    collections::BTreeSet,
     fs,
     net::SocketAddr,
     path::Path,
@@ -22,7 +23,7 @@ use lihua_sync::{Engine, Error, Machine, Unsubscribed, protocol::Code};
 use running::{Mailbox, Running};
 use serde::de::DeserializeOwned;
 use serde_json::json;
-use support::{MEI, Wire, aged, letter, send, use_memory_for_secrets};
+use support::{MEI, Wire, aged, letter, send, services::DRAFTS, use_memory_for_secrets};
 use tempfile::TempDir;
 use tokio::runtime::Runtime;
 
@@ -492,6 +493,14 @@ fn a_computer_moves_its_mail_to_a_server() {
         assert_eq!(computer.thread("Friday").unwrap().note.unwrap().text, "He wants an answer");
         assert_eq!(computer.store.accounts().unwrap().len(), 2);
     }
+    // The server knows its draft by the copy at the mail service, and takes in what is begun there.
+    let cake = letter("4@lihua.example", "Li Hua <hua@lihua.example>", "Cake", "Shall I bring one?");
+    world.hua.imap.put(&[DRAFTS], &cake);
+    desk.app.as_ref().unwrap().refresh();
+    desk.until("both are there", |it| it.store.drafts().unwrap().len() > 1);
+    let drafts = desk.store.drafts().unwrap();
+    assert_eq!(drafts.iter().map(|draft| &*draft.subject).collect::<BTreeSet<_>>(), ["Cake", "Tea"].into());
+
     desk.order::<()>(Command::SetSettings { change: [("undoSendSeconds".to_owned(), json!(0))].into_iter().collect() });
     desk.order::<Sending>(Command::Send { draft: tea.version, at: None, reason: None });
     desk.until("the letter has left", |it| it.store.draft(&tea.id).unwrap().state == DraftState::Sent);

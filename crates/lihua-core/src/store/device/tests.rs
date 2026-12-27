@@ -237,6 +237,7 @@ fn a_column_is_mirrored_or_known_to_stay_where_it_is() {
         ("attachments", "here"),
         ("drafts", "try_at"),
         ("drafts", "rfc_id"),
+        ("drafts", "refs"),
         ("activity", "row"),
     ];
     let store = server().store;
@@ -524,8 +525,11 @@ fn a_computer_moves_to_a_server_with_all_it_has() {
     let account = computer.account.clone();
     let mut dice = Dice(7919);
     (0..80).for_each(|_| happen(&mut dice, &mut computer));
-    let mailboxes = [ListEntry { name: "INBOX".into(), role: Role::Inbox, folder: None }, listed("Bills")];
-    let inbox = computer.store.set_mailboxes(&account, &mailboxes, false).unwrap()[0].id;
+    let own = |name: &str, role| ListEntry { name: name.into(), role, folder: None };
+    let mailboxes = [own("INBOX", Role::Inbox), own("Drafts", Role::Drafts), listed("Bills")];
+    let mailboxes = computer.store.set_mailboxes(&account, &mailboxes, false).unwrap();
+    let [inbox, drafts] =
+        [Role::Inbox, Role::Drafts].map(|role| mailboxes.iter().find(|it| it.role == role).unwrap().id);
     let map = format!(
         "From: <mei@pens.example>\r\nTo: {ME}\r\nSubject: Map\r\nMessage-ID: <map@test>\r\n\
          Content-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\n\r\nTurn left.\r\n\
@@ -534,6 +538,9 @@ fn a_computer_moves_to_a_server_with_all_it_has() {
     let map = mime::read(map.as_bytes(), now(), Held::Whole).unwrap();
     let map = Letter { at: Some((inbox, 7)), ..Letter::new(Role::Inbox, &map) };
     let map = computer.store.arrive(&account, &map).unwrap();
+    let draft: Draft = computer.store.order(&Actor::User, write(&account, "Shall we?")).unwrap();
+    let (copy, _) = computer.store.copy(&draft).unwrap();
+    computer.store.copy_is_at(&copy, (drafts, 3)).unwrap();
     let mut order = |command| computer.store.order::<Value>(&Actor::User, command).unwrap();
     order(act(Change::Done, &map.thread_id));
     order(Command::SetSettings { change: serde_json::from_value(json!({ "undoSendSeconds": 20 })).unwrap() });

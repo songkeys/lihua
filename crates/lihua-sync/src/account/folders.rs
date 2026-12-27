@@ -153,7 +153,8 @@ impl Session<'_> {
     /// Whether the server shows any mail from before the last month.
     async fn shows_old(&mut self) -> Result<bool> {
         let month_ago = lihua_core::now() - 32 * DAY;
-        for i in 0..self.folders.len() {
+        let letters = |folder: &Folder| folder.mailbox.role != Role::Drafts;
+        for i in (0..self.folders.len()).filter(|i| letters(&self.folders[*i])).collect::<Vec<_>>() {
             if self.open(i).await?.exists > 0 {
                 let oldest = self.imap.page(1, 1).await?;
                 if oldest.iter().any(|mail| mail.received.is_some_and(|at| at < month_ago)) {

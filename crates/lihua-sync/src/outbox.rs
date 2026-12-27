@@ -80,7 +80,7 @@ async fn connect(shared: &Shared, account: &Account) -> Result<Option<Smtp>> {
 
 /// Fetches the letter that this one answers or forwards, as far as it takes
 /// something from it that is not here.
-async fn take_along(shared: &Shared, draft: &Draft) -> Result<(), Failure> {
+pub async fn take_along(shared: &Shared, draft: &Draft) -> Result<(), Failure> {
     let Some(id) = &draft.message_id else { return Ok(()) };
     let first = shared.store().message(id).map_err(Error::Store)?;
     let goes_on = draft.kind == DraftKind::Forward;

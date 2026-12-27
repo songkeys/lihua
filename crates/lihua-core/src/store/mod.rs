@@ -6,6 +6,7 @@ mod activity;
 mod agents;
 mod arrive;
 mod command;
+mod copies;
 mod device;
 mod drafts;
 mod feed;
@@ -29,6 +30,7 @@ use serde_json::{Map, Value};
 pub use activity::{Actor, Item, Outcome};
 pub use arrive::{Arrived, Letter};
 pub use command::{By, Command};
+pub use copies::DraftCopy;
 pub use device::{Following, Link};
 pub use drafts::{Sending, Write};
 pub use feed::{Answer, Changed, Order, Page};
@@ -42,7 +44,7 @@ pub use words::Words;
 
 use crate::{Account, Counts, Error, Level, Look, Result, Server, Settings, ids, now};
 
-const SCHEMA: i64 = 13;
+const SCHEMA: i64 = 14;
 
 /// Whose mail a store holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

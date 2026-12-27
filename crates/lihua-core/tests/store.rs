@@ -3,8 +3,8 @@
 use lihua_core::{
     Draft, DraftKind, DraftState, Held, Kind, Level, Person, Place, Problem, ProblemKind, Role, Store, Verb, mime,
     store::{
-        Actor, Arrived, Change, Command, Filter, Flag, Flags, Letter, ListEntry, Mailbox, Outcome, Part, Sending,
-        ServerChange, Standing, Sweep, ThreadRef, View, Want, Write,
+        Actor, Arrived, Change, Command, DraftCopy, Filter, Flag, Flags, Letter, ListEntry, Mailbox, Outcome, Part,
+        Sending, ServerChange, Standing, Sweep, ThreadRef, View, Want, Write,
     },
 };
 use serde::de::DeserializeOwned;
@@ -1103,6 +1103,129 @@ fn what_was_drawn_is_passed_on_as_it_was_drawn() {
     }
     assert!(!page.contains("count()") && !page.contains("opened.gif"), "{page}");
     assert!(sent.text.contains("The left one?") && sent.text.contains("They are here."), "{}", sent.text);
+}
+
+/// The drafts that lie at the mail service, as another mail program finds them there and puts them back. Each time they
+/// have a new uid.
+struct Elsewhere {
+    mailbox: i64,
+    uid: u32,
+}
+
+impl Elsewhere {
+    /// Puts a draft there. Gives its copy, and what the message says.
+    fn put(&mut self, mail: &mut Mail, draft: &Draft) -> (DraftCopy, String) {
+        let (copy, raw) = mail.store.copy(draft).unwrap();
+        self.uid += 1;
+        mail.store.copy_is_at(&copy, (self.mailbox, self.uid)).unwrap();
+        (copy, String::from_utf8(raw).unwrap())
+    }
+
+    /// The other program writes over it.
+    fn write(&mut self, mail: &mut Mail, over: &DraftCopy, raw: &str) {
+        let written = mime::read(raw.as_bytes(), lihua_core::now(), Held::Whole).unwrap();
+        self.uid += 1;
+        mail.store.take_in(&mail.account, (self.mailbox, self.uid), &written, Some(over)).unwrap();
+    }
+}
+
+#[test]
+fn a_draft_comes_back_from_another_program_as_it_was() {
+    let mut mail = mail();
+    let mut elsewhere = Elsewhere { mailbox: mail.mailboxes([Role::Drafts])[0], uid: 0 };
+    let sign = mail.account_with("signature", "Li Hua\nLetters & Co".into());
+    mail.order::<()>(&Actor::User, sign);
+    let raw = "From: Mei <mei@pens.example>\r\nTo: hua@lihua.example\r\nMessage-ID: <1>\r\nSubject: Tea\r\n\
+               Content-Type: multipart/mixed; boundary=x\r\n\r\n\
+               --x\r\nContent-Type: text/html\r\n\r\n<p>Dear Hua,</p><p>Tea at <b>five</b>?</p>\r\n\
+               --x\r\nContent-Disposition: attachment; filename=map.txt\r\n\r\nleft\r\n--x--\r\n";
+    let letter = mime::read(raw.as_bytes(), mail.clock, Held::Whole).unwrap();
+    let came = mail.store.arrive(&mail.account, &Letter::new(Role::Inbox, &letter)).unwrap();
+    let message = mail.store.message(&came.message_id).unwrap();
+
+    let blank = Write { to: vec![], subject: String::new(), body: String::new(), ..mail.letter("") };
+    let answer = mail.store.reply(&message, true).unwrap();
+    let forward = mail.store.forward(&message).unwrap();
+    let new = Write { cc: vec![Person::new("Tom", "tom@pens.example")], ..mail.letter("mei@pens.example") };
+    for write in [blank, new, answer, forward] {
+        let is_blank = write.to.is_empty() && write.subject.is_empty();
+        let body = if is_blank { "" } else { "**注意**：yes\n\n- one\n- two" };
+        let write = Write { bcc: vec![Person::new("", "ann@pens.example")], body: body.into(), ..write };
+        let was = mail.write(&Actor::User, None, write);
+        let (copy, raw) = elsewhere.put(&mut mail, &was);
+        assert!(raw.contains("ann@pens.example"), "its author sees all whom it goes to");
+        elsewhere.write(&mut mail, &copy, &raw);
+        let is = mail.store.draft(&was.id).unwrap();
+        let about = |draft: &Draft| (draft.kind, draft.message_id.clone(), draft.thread_id.clone(), draft.from.clone());
+        let to = |draft: &Draft| (draft.to.clone(), draft.cc.clone(), draft.bcc.clone());
+        let says = |draft: &Draft| (draft.subject.clone(), draft.body.clone(), draft.files.len());
+        assert_eq!((about(&is), to(&is), says(&is)), (about(&was), to(&was), says(&was)));
+        assert!(mail.store.uncopied(&mail.account).unwrap().is_empty(), "it is there as it is here");
+        assert!(mail.store.stale_copies(&mail.account).unwrap().is_empty());
+    }
+    assert_eq!(mail.store.drafts().unwrap().len(), 4);
+}
+
+#[test]
+fn a_draft_that_was_changed_in_two_places_is_two() {
+    let mut mail = mail();
+    let mut elsewhere = Elsewhere { mailbox: mail.mailboxes([Role::Drafts])[0], uid: 0 };
+    let letter = |mail: &Mail, body: &str| Write { body: body.into(), ..mail.letter("tom@pens.example") };
+    let begun = mail.write(&Actor::User, None, letter(&mail, "In spring"));
+    let (copy, raw) = elsewhere.put(&mut mail, &begun);
+    let mine = mail.write(&Actor::User, Some(&begun), letter(&mail, "In autumn"));
+    elsewhere.write(&mut mail, &copy, &raw.replace("In spring", "In winter"));
+    let bodies = |mail: &Mail| -> Vec<String> { mail.store.drafts().unwrap().into_iter().map(|it| it.body).collect() };
+    assert_eq!(bodies(&mail).len(), 2);
+    assert!(bodies(&mail).contains(&"In winter".into()) && bodies(&mail).contains(&"In autumn".into()));
+
+    // Only what was seen there last is gone with it.
+    let (copy, _) = elsewhere.put(&mut mail, &mine);
+    let mine = mail.write(&Actor::User, Some(&mine), letter(&mail, "In October"));
+    mail.store.copies_gone(&[copy]).unwrap();
+    assert!(bodies(&mail).contains(&"In October".into()));
+    elsewhere.put(&mut mail, &mine);
+    let copies = mail.store.copies(&mail.account).unwrap();
+    mail.store.copies_gone(&copies).unwrap();
+    assert_eq!(bodies(&mail), Vec::<String>::new());
+}
+
+#[test]
+fn only_what_may_still_leave_lies_at_the_mail_service() {
+    let mut mail = mail();
+    let mut elsewhere = Elsewhere { mailbox: mail.mailboxes([Role::Drafts])[0], uid: 0 };
+    // How many are to go there, and how many to go from there.
+    let left = |mail: &Mail| {
+        (mail.store.uncopied(&mail.account).unwrap().len(), mail.store.stale_copies(&mail.account).unwrap().len())
+    };
+    let letter = mail.letter("tom@pens.example");
+    let draft = mail.write(&Actor::User, None, letter.clone());
+    let (_, ripe) = mail.store.uncopied(&mail.account).unwrap().remove(0);
+    assert!(ripe >= draft.updated_at + 5_000, "its author may still be writing");
+    elsewhere.put(&mut mail, &draft);
+    assert_eq!(left(&mail), (0, 0));
+
+    // The old one stays until the new one is there.
+    let draft = mail.write(&Actor::User, Some(&draft), Write { subject: "Hello again".into(), ..letter });
+    assert_eq!(left(&mail), (1, 0));
+    elsewhere.put(&mut mail, &draft);
+    assert_eq!(left(&mail), (0, 1));
+    let old = mail.store.stale_copies(&mail.account).unwrap();
+    mail.store.forget_copies(&old).unwrap();
+
+    mail.send(&Actor::User, &draft.id, None);
+    assert_eq!(left(&mail), (0, 1));
+    let draft = mail.unsend(&draft.id);
+    assert_eq!(left(&mail), (1, 0), "it may be there again");
+    mail.send_and_take(&draft.id);
+    assert_eq!(left(&mail), (0, 1));
+
+    // What an agent asks to send may be read there too, until the user says no.
+    let draft = mail.draft(&agent(), "tom@pens.example");
+    let asked = mail.send(&agent(), &draft, None).draft;
+    assert_eq!(left(&mail).0, 1);
+    mail.order::<Draft>(&Actor::User, Command::Decline { draft: asked.version, feedback: "No".into() });
+    assert_eq!(left(&mail).0, 0);
 }
 
 #[test]

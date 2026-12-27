@@ -1,21 +1,29 @@
 //! One account over one connection: what the user changed goes to the server,
 //! and what changed on the server comes into the store.
 
+mod drafts;
 mod folders;
 
-use std::{cell::Cell, collections::HashMap, fs, mem, rc::Rc, time::Duration};
+use std::{
+    cell::Cell,
+    collections::{HashMap, HashSet},
+    fs, mem,
+    rc::Rc,
+    time::Duration,
+};
 
 use lihua_core::{
     Account, Event, Held, Problem, Role, Server, mime,
-    store::{Flag, Flags, Letter, Location, Mailbox, ServerChange, Want},
+    store::{DraftCopy, Flag, Flags, Letter, Location, Mailbox, ServerChange, Want},
 };
 use tokio::{
     sync::Notify,
     task::yield_now,
-    time::{Instant, sleep, sleep_until},
+    time::{Instant, sleep, sleep_until, timeout},
 };
 use tracing::{error, warn};
 
+use self::drafts::Tried;
 use crate::{
     Shared,
     imap::{Fetched, Imap, Listed, Opened},
@@ -63,6 +71,7 @@ const DAY: i64 = 24 * 60 * 60 * 1000;
 pub struct Signal {
     changed: Notify,
     refresh: Cell<bool>,
+    leaving: Cell<bool>,
 }
 
 impl Signal {
@@ -76,9 +85,15 @@ impl Signal {
         self.refresh.set(true);
         self.changed.notify_one();
     }
+
+    /// Finish what is there to do, and stop.
+    pub fn leave(&self) {
+        self.leaving.set(true);
+        self.changed.notify_one();
+    }
 }
 
-/// Keeps an account and its server in step until it is stopped.
+/// Keeps an account and its server in step until it is told to leave.
 pub async fn keep(shared: Rc<Shared>, account: Account, server: Server, signal: Rc<Signal>) {
     let mut failures = 0;
     loop {
@@ -87,6 +102,9 @@ pub async fn keep(shared: Rc<Shared>, account: Account, server: Server, signal: 
             Ok(mut session) => match session.stay().await {
                 Ok(()) => {
                     session.imap.logout().await;
+                    if signal.leaving.get() {
+                        return;
+                    }
                     failures = 0;
                     continue;
                 }
@@ -101,6 +119,9 @@ pub async fn keep(shared: Rc<Shared>, account: Account, server: Server, signal: 
             },
             Err(error) => error,
         };
+        if signal.leaving.get() {
+            return;
+        }
         // Trying again changes nothing about these. A server may lock an
         // account after many wrong passwords, and the system may ask the user
         // each time the keychain is read.
@@ -121,7 +142,7 @@ pub async fn keep(shared: Rc<Shared>, account: Account, server: Server, signal: 
             n => Duration::from_secs(5 << (n - 1).min(6)).min(most),
         };
         let asked = async {
-            while !signal.refresh.take() {
+            while !signal.refresh.take() && !signal.leaving.get() {
                 signal.changed.notified().await;
             }
         };
@@ -136,6 +157,7 @@ pub async fn keep(shared: Rc<Shared>, account: Account, server: Server, signal: 
 /// so long.
 pub async fn visit(shared: &Shared, account: &Account, server: &Server, patience: Duration) -> Result<()> {
     let signal = Signal::default();
+    signal.leave();
     let mut session = Session::start(shared, account, server, &signal).await?;
     session.catch_up().await?;
     while session.started.elapsed() < patience && session.look_back().await? {
@@ -219,8 +241,12 @@ struct Session<'a> {
     imap: Imap,
     listed: Vec<Listed>,
     listed_at: Instant,
-    /// The inbox first: whatever there is to do, it goes first there.
+    /// The inbox first: whatever there is to do, it goes first there. The drafts
+    /// come last, for some answer what is in the others.
     folders: Vec<Folder>,
+    /// Copies of drafts that are no longer where they were.
+    gone: Vec<DraftCopy>,
+    tried: Tried,
     /// Until the newest of every mailbox was listed once.
     first: bool,
     done: u32,
@@ -261,6 +287,8 @@ impl<'a> Session<'a> {
             listed: vec![],
             listed_at: Instant::now(),
             folders: vec![],
+            gone: vec![],
+            tried: HashSet::new(),
             first: synced_at.is_none(),
             done: 0,
             total: 0,
@@ -285,7 +313,8 @@ impl<'a> Session<'a> {
         let mut known = mem::take(&mut self.folders);
         let main = [Role::Inbox, Role::Sent, Role::Archive, Role::Trash, Role::Spam];
         let main = main.iter().filter_map(|role| mailboxes.iter().find(|m| m.role == *role));
-        for mailbox in main.chain(mailboxes.iter().filter(|m| m.folder.is_some() || m.deleted)) {
+        let own = mailboxes.iter().filter(|m| m.folder.is_some() || m.deleted);
+        for mailbox in main.chain(own).chain(mailboxes.iter().find(|m| m.role == Role::Drafts)) {
             let mut folder = match known.iter().position(|f| f.mailbox.id == mailbox.id) {
                 Some(i) => {
                     // How far it was read may be further than the store knows.
@@ -385,6 +414,9 @@ impl<'a> Session<'a> {
                 return Ok(());
             }
             self.catch_up().await?;
+            if self.signal.leaving.get() {
+                return Ok(());
+            }
             if !self.look_back().await? {
                 self.wait().await?;
             } else if self.glanced.elapsed() > GLANCE {
@@ -412,16 +444,19 @@ impl<'a> Session<'a> {
                 (Some(due), _) if due > 0 && self.listed_at < self.folders[due].due => self.list().await?,
                 (Some(due), _) => self.look(due).await?,
                 (None, Some(queued)) => self.download(queued).await?,
-                (None, None) => match self.file_sent().await {
-                    Ok(true) => {}
-                    Ok(false) => break,
-                    // What was sent stays here for the next time.
-                    Err(error @ (Error::Refused(..) | Error::Hidden(..))) => {
-                        warn!(account = self.account.id, "sent mail is not filed: {error}");
+                (None, None) => {
+                    let filed = match self.file_sent().await {
+                        // What was sent stays here for the next time.
+                        Err(error @ (Error::Refused(..) | Error::Hidden(..))) => {
+                            warn!(account = self.account.id, "sent mail is not filed: {error}");
+                            false
+                        }
+                        filed => filed?,
+                    };
+                    if !filed && !self.copy_drafts().await? {
                         break;
                     }
-                    Err(error) => return Err(error),
-                },
+                }
             }
             news = true;
         }
@@ -469,12 +504,12 @@ impl<'a> Session<'a> {
         }
         let round = self.folders.iter().map(|f| f.due).chain(self.again).min().unwrap_or_else(Instant::now);
         let round = if self.imap.can_idle() { round } else { round.min(Instant::now() + POLL) };
-        let (shared, account, signal, folders) = (self.shared, self.account, self.signal, &self.folders);
-        let may_read = !self.held_up;
+        let (shared, account, signal) = (self.shared, self.account, self.signal);
+        let (folders, tried, may_read) = (&self.folders, &self.tried, !self.held_up);
         let until = async {
             tokio::select! {
                 () = sleep_until(round) => {}
-                () = called(shared, account, signal, folders, may_read) => {}
+                () = called(shared, account, signal, folders, tried, may_read) => {}
             }
         };
         if !self.imap.can_idle() {
@@ -587,7 +622,7 @@ impl<'a> Session<'a> {
         folder.due = Instant::now() + ROUND;
         let opened = match opened {
             // The user may see that others have a folder, and not what is in it.
-            Err(error @ Error::Refused(..)) if folder.mailbox.role == Role::Other => {
+            Err(error @ Error::Refused(..)) if matches!(folder.mailbox.role, Role::Other | Role::Drafts) => {
                 warn!(account = self.account.id, "a folder does not open: {error}");
                 folder.last = Some(Opened::default());
                 return Ok(());
@@ -598,6 +633,9 @@ impl<'a> Session<'a> {
         if folder.is_as(&opened) {
             folder.last = Some(opened);
             return Ok(());
+        }
+        if folder.mailbox.role == Role::Drafts {
+            return self.look_at_drafts(i, opened).await;
         }
         let Mailbox { id, uid_next: next, older, .. } = folder.mailbox;
         let known = self.shared.store().uids(id)?;
@@ -795,6 +833,9 @@ impl<'a> Session<'a> {
         }
         let folder = &mut self.folders[i];
         let Mailbox { id, role, .. } = folder.mailbox;
+        if role == Role::Drafts {
+            return self.take_in_draft(i).await;
+        }
         let uids = folder.queue.split_off(folder.queue.len().saturating_sub(BATCH));
         let (listed, missing) = self.fetch(i, &uids, false, Imap::summaries).await?;
         self.folders[i].missed.extend(missing);
@@ -857,13 +898,18 @@ impl<'a> Session<'a> {
             yield_now().await;
         }
         self.note_progress(i)?;
+        self.tell_progress();
+        Ok(())
+    }
+
+    /// Has the app show what has come and, at first, how much is still to come.
+    fn tell_progress(&mut self) {
         self.shared.tell(Event::Changed);
         if self.first {
             self.done = self.total - self.folders.iter().map(|f| f.queue.len() as u32).sum::<u32>();
             let account_id = self.account.id.clone();
             self.shared.tell(Event::Progress { account_id, done: self.done, total: self.total });
         }
-        Ok(())
     }
 
     /// Tells the server what the user changed. False when that is nothing.
@@ -1066,7 +1112,7 @@ impl<'a> Session<'a> {
             let filed = self.shared.store().locations(&message_id)?.iter().any(|l| l.role == Role::Sent);
             if !filed {
                 let raw = fs::read(&file).map_err(lihua_core::Error::Io)?;
-                self.imap.append(&self.folders[sent].mailbox.name, &raw).await?;
+                self.imap.append(&self.folders[sent].mailbox.name, "\\Seen", &raw).await?;
                 self.folders[sent].due = Instant::now();
             }
             fs::remove_file(&file).map_err(lihua_core::Error::Io)?;
@@ -1110,18 +1156,31 @@ fn exists(opened: &Opened, mails: &[Fetched]) -> u32 {
 }
 
 /// Ends when there is something for the server to hear, when the user asks for
-/// new mail, or when somebody waits for old mail and there `may` be some now.
-async fn called(shared: &Shared, account: &Account, signal: &Signal, folders: &[Folder], may_read: bool) {
+/// new mail or leaves, or when somebody waits for old mail and there `may` be some
+/// now.
+async fn called(
+    shared: &Shared,
+    account: &Account,
+    signal: &Signal,
+    folders: &[Folder],
+    tried: &Tried,
+    may_read: bool,
+) {
     let waited_for = || unread(shared, account, folders, i64::MIN, true).is_ok_and(|unread| unread.is_some());
     loop {
         let wants = shared.store().wants(&account.id).unwrap_or_default();
         let changes = shared.store().folder_changes(&account.id).unwrap_or_default();
+        let left = drafts::left(shared, account, tried).unwrap_or_default();
+        let ripe = left.drafts.first().map(|(_, at)| *at);
         let news = wants.iter().any(|want| want.tries == 0 && want.locations.iter().any(|at| shows(folders, at)))
-            || changes.iter().any(|change| change.tries == 0);
-        if news || signal.refresh.get() || may_read && waited_for() {
+            || changes.iter().any(|change| change.tries == 0)
+            || ripe.is_some_and(|at| drafts::is_ripe(signal, at))
+            || !left.copies.is_empty();
+        if news || signal.refresh.get() || signal.leaving.get() || may_read && waited_for() {
             return;
         }
-        signal.changed.notified().await;
+        let rest = ripe.map_or(ROUND, |at| Duration::from_millis((at - lihua_core::now()).max(0) as u64));
+        let _ = timeout(rest, signal.changed.notified()).await;
     }
 }
 

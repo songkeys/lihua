@@ -454,6 +454,21 @@ impl Imap {
         self.texts(uids, &format!("UID BODY.PEEK[]{part}")).await
     }
 
+    /// Downloads all of a message, in parts, for it may have large files. `None`
+    /// when it is not there.
+    pub async fn whole(&mut self, uid: u32) -> Result<Option<Vec<u8>>> {
+        const PART: u32 = 1 << 20;
+        let mut raw = vec![];
+        loop {
+            let part = self.bodies(&[uid], Some((raw.len() as u32, PART))).await?.pop();
+            let part = part.and_then(|mail| mail.text).unwrap_or_default();
+            raw.extend_from_slice(&part);
+            if part.len() < PART as usize {
+                return Ok((!raw.is_empty()).then_some(raw));
+            }
+        }
+    }
+
     async fn texts(&mut self, uids: &[u32], what: &str) -> Result<Vec<Fetched>> {
         let mut found = vec![];
         for set in self.sets(uids) {
@@ -525,6 +540,12 @@ impl Imap {
             return self.transfer("MOVE", uids, to).await;
         }
         let new = self.transfer("COPY", uids, to).await?;
+        self.remove(uids).await?;
+        Ok(new)
+    }
+
+    /// Deletes messages for good.
+    pub async fn remove(&mut self, uids: &[u32]) -> Result<()> {
         for set in self.sets(uids) {
             self.run(&format!("UID STORE {set} +FLAGS.SILENT (\\Deleted)"), |_| {}).await?;
             // Without UIDPLUS they stay behind, marked as deleted: a bare
@@ -533,7 +554,7 @@ impl Imap {
                 self.run(&format!("UID EXPUNGE {set}"), |_| {}).await?;
             }
         }
-        Ok(new)
+        Ok(())
     }
 
     async fn transfer(&mut self, how: &str, uids: &[u32], to: &str) -> Result<Vec<(u32, u32)>> {
@@ -551,13 +572,23 @@ impl Imap {
         Ok(new)
     }
 
-    /// Puts a message into a mailbox, as read.
-    pub async fn append(&mut self, mailbox: &str, raw: &[u8]) -> Result<()> {
-        let id = self.send(&format!("APPEND {} (\\Seen) {{{}}}", quoted(mailbox), raw.len())).await?;
+    /// Puts a message into a mailbox with these flags, and says which uid it has
+    /// got, if the server tells.
+    pub async fn append(&mut self, mailbox: &str, flags: &str, raw: &[u8]) -> Result<Option<u32>> {
+        let id = self.send(&format!("APPEND {} ({flags}) {{{}}}", quoted(mailbox), raw.len())).await?;
         self.go_ahead(&id).await?;
         self.write(raw).await?;
         self.write(b"\r\n").await?;
-        self.finish(&id, |_| {}).await
+        let mut uid = None;
+        self.finish(&id, |response| {
+            if let Response::Data { outcome, .. } | Response::Done { outcome, .. } = response
+                && let Some(ResponseCode::AppendUid(_, uids)) = &outcome.code
+            {
+                uid = spread(uids).next();
+            }
+        })
+        .await?;
+        Ok(uid)
     }
 
     /// Waits until the server is ready for the rest of a command.

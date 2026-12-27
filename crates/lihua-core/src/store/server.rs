@@ -500,6 +500,7 @@ impl Store {
     pub fn mailbox_renumbered(&mut self, id: i64) -> Result<Mailbox> {
         self.write(|tx| {
             clear(tx, id)?.iter().try_for_each(|message| refile(tx, message))?;
+            tx.execute("UPDATE copies SET mailbox_id = NULL WHERE mailbox_id = ?", [id])?;
             let sql =
                 "UPDATE mailboxes SET uid_validity = NULL, uid_next = NULL, mod_seq = NULL, older = 0, count = NULL,
                 listed_at = NULL WHERE id = ? RETURNING *";

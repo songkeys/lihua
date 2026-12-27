@@ -19,19 +19,25 @@ use crate::{
 
 pub struct Outgoing {
     pub raw: Vec<u8>,
+    /// Its Message-ID.
+    pub rfc_id: String,
     pub from: String,
     /// Everyone it goes to, the hidden ones too.
     pub recipients: Vec<String>,
 }
 
-/// `files` are where the draft's files are, in their order, and `zone` is where
-/// its author is.
+/// What it `answers` is named by its Message-IDs where that is not the
+/// `original`. `files` are where the draft's files are, in their order, and `zone`
+/// is where its author is. A `copy` is for its author's other mail programs, and
+/// says whom it goes to without the others' knowledge.
 pub fn compose(
     draft: &Draft,
     account: &Account,
     original: Option<&Message>,
+    mut answers: Vec<String>,
     files: &[PathBuf],
     zone: &TimeZone,
+    copy: bool,
 ) -> Result<Outgoing> {
     let body = markdown(&draft.body);
     let mut text = body.text();
@@ -40,7 +46,7 @@ pub fn compose(
     // What answers an invitation is a form.
     let answer = draft.answer.zip(original.and_then(|message| message.meeting.as_ref()));
     let signature = account.signature.trim();
-    if !signature.is_empty() && answer.is_none() {
+    if !signature.is_empty() && answer.is_none() && !is_signed(&draft.body) {
         text.push_str(&format!("\n\n-- \n{signature}"));
         html.push_str(&format!("<p class=\"lihua_signature\" style=\"color:#777\">{}</p>", lines(signature)));
     }
@@ -119,25 +125,35 @@ pub fn compose(
     }
 
     let domain = draft.from.split_once('@').map_or("localhost", |(_, domain)| domain);
+    // A resend of the same draft carries the same id, so servers and clients can
+    // tell it is the same message. A copy is none that anybody gets.
+    let rfc_id = format!("{}@{domain}", ids::derived(if copy { "draft" } else { "lihua" }, &[&draft.id]));
     let mut message = MessageBuilder::new()
-        // A resend of the same draft carries the same id, so servers and
-        // clients can tell it is the same message.
-        .message_id(format!("{}@{domain}", ids::derived("lihua", &[&draft.id])))
+        .message_id(rfc_id.as_str())
         .date(crate::now() / 1000)
         .from((account.name.as_str(), draft.from.as_str()))
-        .to(addresses(&draft.to))
         .subject(draft.subject.as_str())
         .body(body);
+    // A field without an address is none.
+    if !draft.to.is_empty() {
+        message = message.to(addresses(&draft.to));
+    }
     if !draft.cc.is_empty() {
         message = message.cc(addresses(&draft.cc));
     }
+    if copy && !draft.bcc.is_empty() {
+        message = message.bcc(addresses(&draft.bcc));
+    }
     if let Some(original) = original.filter(|_| draft.kind == DraftKind::Reply) {
-        let mut references = original.references.clone();
-        references.push(original.rfc_id.clone());
-        message = message.in_reply_to(original.rfc_id.as_str()).references(references);
+        answers.clone_from(&original.references);
+        answers.push(original.rfc_id.clone());
+    }
+    if let Some(last) = answers.last().cloned() {
+        message = message.in_reply_to(last).references(answers);
     }
     Ok(Outgoing {
         raw: message.write_to_vec()?,
+        rfc_id,
         from: draft.from.clone(),
         recipients: draft.to.iter().chain(&draft.cc).chain(&draft.bcc).map(|p| p.address.clone()).collect(),
     })
@@ -145,6 +161,12 @@ pub fn compose(
 
 fn read(path: &Path) -> Result<Vec<u8>> {
     std::fs::read(path).map_err(|e| Error::Refused(format!("cannot read the file {}: {e}", path.display())))
+}
+
+/// Whether a letter has a signature among its words, as one that was begun in
+/// another mail program may have.
+fn is_signed(body: &str) -> bool {
+    body.lines().any(|line| line.trim_end().replace('\\', "") == "--")
 }
 
 /// What Markdown says. A line break in it is a line break, as in a letter,

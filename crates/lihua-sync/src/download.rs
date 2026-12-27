@@ -13,8 +13,6 @@ use crate::{
     net::{Error, Result},
 };
 
-const PART: u32 = 1 << 20;
-
 /// Fetches these messages. One that cannot be had does not keep the others from
 /// coming. The error is the first there was.
 pub async fn download(shared: &Shared, messages: Vec<Message>) -> Result<()> {
@@ -63,16 +61,7 @@ async fn read(imap: &mut Imap, mailboxes: &[Mailbox], locations: &[Location]) ->
                 continue;
             }
         }
-        let mut raw = vec![];
-        loop {
-            let part = imap.bodies(&[at.uid], Some((raw.len() as u32, PART))).await?.pop();
-            let part = part.and_then(|mail| mail.text).unwrap_or_default();
-            raw.extend_from_slice(&part);
-            if part.len() < PART as usize {
-                break;
-            }
-        }
-        if !raw.is_empty() {
+        if let Some(raw) = imap.whole(at.uid).await? {
             return Ok(Some(raw));
         }
     }

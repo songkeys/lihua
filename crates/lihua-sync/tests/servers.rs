@@ -21,9 +21,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-use lihua_core::{DraftState, Event, Held, Place, ProblemKind, Role, store::Change};
+use lihua_core::{
+    Draft, DraftKind, DraftState, Event, Held, Place, ProblemKind, Role,
+    store::{Change, Command},
+};
 use lihua_sync::{Error, Machine, check, download, flush};
-use support::{Client, Desk, MEI, Manner, Wire, aged, id_of, imap_server, letter, reply};
+use support::{
+    Client, Desk, MEI, Manner, Wire, aged, id_of, imap_server, letter, letter_of, order, post, reply, undo_send,
+};
 
 /// A user with one conversation in the inbox, from someone they know.
 fn desk_with(test: &str, subject: &str) -> Option<Desk> {
@@ -352,6 +357,64 @@ fn a_folder_is_the_users_to_change() {
     desk.until_told();
     assert_eq!(is(&desk), (Place::Done, vec![]));
     assert_eq!(desk.account().folders, ["Ink/New"]);
+}
+
+#[test]
+fn a_draft_is_the_same_everywhere() {
+    let Some(mut desk) = desk_with("drafts", "Friday") else { return };
+    let there = desk.other.mailbox_or_new("Drafts");
+    let hua = "Li Hua <hua@lihua.example>";
+    let begun = |id: &str, body: &str| {
+        reply(
+            id,
+            "first@pens.example",
+            hua,
+            "Re: Friday",
+            &format!("{body}\r\n\r\nOn 21 Dec 2026, Mei wrote:\r\n> Hello"),
+        )
+    };
+    desk.other.append(&there, "\\Draft \\Seen", &begun("begun@lihua.example", "At noon?"));
+    desk.start_and_sync();
+    let draft = desk.store.drafts().unwrap().remove(0);
+    assert_eq!((draft.kind, &*draft.subject, &*draft.body), (DraftKind::Reply, "Re: Friday", "At noon?"));
+    assert_eq!(draft.thread_id, desk.thread("Friday").map(|thread| thread.id));
+
+    // The user goes on with it here, and then in another mail program. Each time
+    // there is one, as it is now.
+    let is_there = |desk: &mut Desk, words: &str| {
+        let all = desk.other.uids(&there, "UNDELETED");
+        all.len() == 1 && all == desk.other.uids(&there, &format!("UNDELETED BODY \"{words}\""))
+    };
+    desk.write(Some(&draft), "Re: Friday", "At one?");
+    desk.until("it is there as well", |desk| is_there(desk, "At one"));
+    assert!(is_there(&mut desk, "Hello"), "with what it answers");
+    let copy = desk.store.copies(&desk.account.id).unwrap().remove(0);
+    desk.other.append(&there, "\\Draft \\Seen", &begun(&copy.rfc_id, "At two?"));
+    desk.other.delete(&there, "At one");
+    desk.refresh();
+    desk.until("it is here as well", |desk| desk.store.drafts().unwrap()[0].body == "At two?");
+    let drafts = desk.store.drafts().unwrap();
+    assert_eq!((drafts.len(), &*drafts[0].id), (1, &*draft.id));
+
+    // It goes in both places, wherever it is sent or thrown away.
+    desk.other.delete(&there, "At two");
+    desk.refresh();
+    desk.until("it is gone here", |desk| desk.store.drafts().unwrap().is_empty());
+    let draft = desk.write(None, "Saturday", "Or Saturday?");
+    desk.until("it is there", |desk| is_there(desk, "Or Saturday"));
+    undo_send(&mut desk.store, 0);
+    post(&mut desk.store, &draft.id, None);
+    desk.until_sent(&draft.id);
+    desk.until("it is gone there", |desk| desk.other.uids(&there, "UNDELETED").is_empty());
+
+    // Whoever closes the app may go on with it elsewhere at once.
+    let letter = Command::Write {
+        over: None,
+        write: letter_of(&desk.account(), "mei@pens.example", "Sunday", "Then Sunday", vec![]),
+    };
+    order::<Draft>(&mut desk.store, letter);
+    desk.stop();
+    assert!(is_there(&mut desk, "Then Sunday"));
 }
 
 #[test]

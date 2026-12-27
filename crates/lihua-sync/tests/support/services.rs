@@ -41,7 +41,7 @@ struct State {
     mod_seq: u32,
     /// Comes to the inbox when the mailboxes are listed the next time.
     late: Option<String>,
-    /// Hands over no message at all.
+    /// Hands over no message at all, and takes none.
     down: bool,
     /// Yahoo hides the older messages of a mailbox beyond its limit, and QQ
     /// Mail the mailboxes of the user's own.
@@ -95,9 +95,14 @@ impl Imap {
             Service::Yahoo => {
                 &[("INBOX", ""), ("Archive", "\\Archive"), ("Sent", "\\Sent"), ("Trash", "\\Trash"), ("Bulk", "\\Junk")]
             }
-            Service::QqMail => {
-                &[("INBOX", ""), ("Sent Messages", ""), ("Deleted Messages", ""), ("Junk", ""), (OWN, "\\NoSelect")]
-            }
+            Service::QqMail => &[
+                ("INBOX", ""),
+                ("Sent Messages", ""),
+                ("Drafts", ""),
+                ("Deleted Messages", ""),
+                ("Junk", ""),
+                (OWN, "\\NoSelect"),
+            ],
         };
         let mailbox = |(name, attributes): &(&str, &'static str)| Mailbox {
             name: (*name).to_owned(),
@@ -409,7 +414,17 @@ impl Connection {
                 self.say("+ go ahead")?;
                 let mut raw = vec![0; length + 2];
                 self.stream.read_exact(&mut raw).ok()?;
-                state.lock().unwrap().put(&[quoted[0]], &String::from_utf8(raw).unwrap(), Shown::Whole);
+                let mut state = state.lock().unwrap();
+                if state.down {
+                    return Some("NO not now".into());
+                }
+                state.put(&[quoted[0]], &String::from_utf8(raw).unwrap(), Shown::Whole);
+                let flags = rest.split_once('(')?.1.split_once(')')?.0;
+                state.mails.last_mut()?.flags = flags.split(' ').map(str::to_owned).collect();
+                // Not every service says which uid it has got.
+                if service != Service::QqMail {
+                    end = format!("OK [APPENDUID 1 {}] fine", state.mailbox(quoted[0]).next - 1);
+                }
             }
             "UID" | "FETCH" => {
                 let by_uid = verb == "UID";
@@ -453,6 +468,21 @@ impl Connection {
                         let flag = command.rsplit_once('(')?.1.trim_end_matches(')');
                         for (_, _, mail) in named {
                             state.mark(mail, flag, command.contains("+FLAGS"));
+                        }
+                    }
+                    "EXPUNGE" => {
+                        let open = self.open.clone()?;
+                        named.retain(|(_, _, mail)| state.mails[*mail].flags.iter().any(|flag| flag == "\\Deleted"));
+                        state.mod_seq += 1;
+                        for (_, _, mail) in named {
+                            // Gmail throws a draft away, and deletes for good only what is in Trash.
+                            let thrown = service == Service::Gmail && open == DRAFTS;
+                            for from in state.mailboxes.iter_mut().filter(|m| thrown || m.name == open) {
+                                from.holds.retain(|(_, held)| *held != mail);
+                            }
+                            if thrown {
+                                state.add(TRASH, mail);
+                            }
                         }
                     }
                     "COPY" | "MOVE" => {

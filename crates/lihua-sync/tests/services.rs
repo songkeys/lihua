@@ -2,11 +2,15 @@
 
 mod support;
 
-use lihua_core::{Endpoint, Event, Place, ProblemKind, Server, store::Change};
+use lihua_core::{
+    Endpoint, Event, Place, ProblemKind, Server,
+    store::{Change, Command},
+};
 use lihua_sync::{Machine, check};
 use support::{
-    Desk, MEI, PASSWORD, aged, id_of, letter, plain, reply,
+    Desk, MEI, PASSWORD, aged, id_of, letter, order, plain, post, reply,
     services::{ALL_MAIL, DRAFTS, Imap, SPAM, Service, TRASH},
+    undo_send,
 };
 
 fn desk(test: &str, service: Service) -> (Desk, Imap) {
@@ -83,6 +87,34 @@ fn a_draft_in_all_mail_is_no_letter() {
     gmail.put(&[], &letter("2@pens.example", MEI, "Put away", "Hi"));
     desk.start_and_sync();
     assert_eq!((desk.threads().len(), desk.about("Begun")), (1, None));
+}
+
+#[test]
+fn gmail_keeps_no_old_version_of_a_draft() {
+    let (mut desk, gmail) = desk("versions", Service::Gmail);
+    gmail.put(&["INBOX"], &letter("1@pens.example", MEI, "Friday", "Hello"));
+    desk.start_and_sync();
+    let until_only = |desk: &mut Desk, drafts: &[&str]| {
+        desk.until("it is there as it is now", |_| {
+            let all = [&["Friday"], drafts].concat();
+            gmail.subjects(DRAFTS) == drafts && gmail.subjects(ALL_MAIL) == all && gmail.subjects(TRASH).is_empty()
+        });
+    };
+    let walls = desk.write(None, "Walls", "Which colour?");
+    until_only(&mut desk, &["Walls"]);
+    let walls = desk.write(Some(&walls), "The walls", "Which colour?");
+    until_only(&mut desk, &["The walls"]);
+    order::<()>(&mut desk.store, Command::Discard { draft: walls.version });
+    desk.poke();
+    until_only(&mut desk, &[]);
+
+    let floors = desk.write(None, "Floors", "Oak?");
+    until_only(&mut desk, &["Floors"]);
+    undo_send(&mut desk.store, 0);
+    post(&mut desk.store, &floors.id, None);
+    desk.until_sent(&floors.id);
+    until_only(&mut desk, &[]);
+    assert_eq!(desk.about("Friday"), Some((Place::Inbox, true, 1)));
 }
 
 #[test]
@@ -546,6 +578,42 @@ fn qq_mail_may_leave_out_mail_that_is_there() {
     assert_eq!(qq.subjects("INBOX"), ["Three", "Five", "Six"]);
     assert_eq!(qq.subjects("&UXZO1mWHTvZZOQ-/Archive"), ["One", "Two"]);
     assert_eq!((desk.about("Three"), desk.told()), (here, 2));
+}
+
+#[test]
+fn a_draft_at_qq_mail_goes_by_its_message_id() {
+    let (mut desk, qq) = desk("drafts-qq", Service::QqMail);
+    desk.start_and_sync();
+    let is_one = |desk: &mut Desk| {
+        let copies = desk.store.copies(&desk.account.id).unwrap();
+        copies.len() == 1 && copies[0].uid.is_some() && desk.store.drafts().unwrap().len() == 1
+    };
+    let draft = desk.write(None, "Walls", "Which colour?");
+    desk.until("it is found there", is_one);
+    let draft = desk.write(Some(&draft), "The walls", "Which colour?");
+    desk.until("there is one", |desk| qq.subjects("Drafts") == ["The walls"] && is_one(desk));
+
+    // What is not listed for a while is not gone.
+    qq.leave_out(&["The walls"]);
+    desk.look_again();
+    assert!(is_one(&mut desk));
+    qq.mend();
+    desk.look_again();
+    assert!(is_one(&mut desk));
+
+    // It is asked once to take what it does not want.
+    let appended = qq.commands("APPEND").len();
+    qq.is_down(true);
+    desk.write(Some(&draft), "Our walls", "Which colour?");
+    desk.until("it is asked", |_| qq.commands("APPEND").len() > appended);
+    let said = qq.commands("").len();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert!(qq.commands("").len() < said + 10, "it is asked again and again");
+    assert_eq!((qq.subjects("Drafts"), desk.trouble()), (vec!["The walls".into()], None));
+    qq.is_down(false);
+    desk.stop();
+    desk.start();
+    desk.until("it is there after all", |desk| qq.subjects("Drafts") == ["Our walls"] && is_one(desk));
 }
 
 #[test]

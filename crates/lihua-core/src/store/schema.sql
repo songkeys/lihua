@@ -253,6 +253,9 @@ CREATE TABLE drafts (
   subject TEXT NOT NULL,
   body TEXT NOT NULL,
   files TEXT NOT NULL,
+  -- the Message-IDs of what it answers, if that is no message here that it can
+  -- quote: a draft from another mail program has its quote among its words
+  refs TEXT NOT NULL DEFAULT '[]',
   -- what it says to the meeting that the letter it answers asks the user to
   answer TEXT,
   state TEXT NOT NULL,
@@ -270,6 +273,22 @@ CREATE TABLE drafts (
 CREATE INDEX drafts_by_version ON drafts (version);
 CREATE INDEX drafts_by_thread ON drafts (thread_id);
 CREATE INDEX drafts_by_message ON drafts (message_id);
+
+-- The drafts that lie at the mail services as well, for other mail programs. One
+-- that has changed or gone here has a row for as long as its copy is there.
+CREATE TABLE copies (
+  id INTEGER PRIMARY KEY,
+  account_id TEXT NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  draft_id TEXT NOT NULL,
+  -- the one that it is a copy of
+  version TEXT NOT NULL,
+  rfc_id TEXT NOT NULL,
+  -- where it is. No mailbox means that this is not known, or no longer
+  mailbox_id INTEGER REFERENCES mailboxes ON DELETE SET NULL,
+  uid INTEGER,
+  UNIQUE (mailbox_id, uid)
+) STRICT;
+CREATE INDEX copies_by_draft ON copies (draft_id);
 
 CREATE TABLE activity (
   row INTEGER PRIMARY KEY,

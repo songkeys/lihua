@@ -15,7 +15,9 @@ use super::{
 };
 use crate::{
     Answer, Draft, DraftFile, DraftKind, DraftState, Error, Level, Message, Method, Person, Place, Problem,
-    ProblemKind, Result, Role, Verb, ids,
+    ProblemKind, Result, Role, Verb,
+    compose::{Outgoing, compose},
+    ids,
     mime::Incoming,
     subject::{self, Prefix},
 };
@@ -181,7 +183,7 @@ pub struct Sending {
     pub why: Option<String>,
 }
 
-fn read(row: &Row) -> rusqlite::Result<Draft> {
+pub(super) fn read(row: &Row) -> rusqlite::Result<Draft> {
     let recipients: Recipients = json(row, "recipients")?;
     Ok(Draft {
         id: row.get("id")?,
@@ -397,12 +399,18 @@ impl Store {
     }
 
     /// The draft as the bytes that go to the server.
-    pub fn compose(&self, id: &str) -> Result<crate::compose::Outgoing> {
-        let draft = self.draft(id)?;
+    pub fn compose(&self, id: &str) -> Result<Outgoing> {
+        self.composed(&self.draft(id)?, false)
+    }
+
+    /// The draft as it goes out or, for a `copy`, as it lies at the mail service.
+    pub(super) fn composed(&self, draft: &Draft, copy: bool) -> Result<Outgoing> {
         let account = self.account(&draft.account_id)?;
         let original = draft.message_id.as_deref().map(|id| self.message(id)).transpose()?;
+        let answers = one(&self.db, "SELECT refs FROM drafts WHERE id = ?", [&draft.id], |r| json(r, "refs"))?;
         let files = draft.files.iter().map(|file| self.file(&file.id)).collect::<Result<Vec<_>>>()?;
-        crate::compose::compose(&draft, &account, original.as_ref(), &files, &self.zone()?)
+        let answers = answers.unwrap_or_default();
+        compose(draft, &account, original.as_ref(), answers, &files, &self.zone()?, copy)
     }
 }
 
