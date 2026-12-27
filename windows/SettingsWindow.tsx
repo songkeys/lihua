@@ -63,7 +63,7 @@ export function SettingsWindow() {
                   class={`group min-h-10 flex-row items-center gap-3 rounded-full px-4 py-2 ${focus}`}
                 >
                   <Icon name={sections[id()][0]} class="size-[18px] group-selected:tint-foreground" />
-                  <Text class="min-w-0 flex-1 text-base text-muted-foreground group-selected:font-semibold group-selected:text-foreground">
+                  <Text class="min-w-0 flex-1 text-base text-muted-foreground group-selected:text-foreground">
                     {t(`settings.${id()}`)}
                   </Text>
                 </Tab>

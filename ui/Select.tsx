@@ -5,7 +5,10 @@ import { Icon } from "./Icon";
 
 type Option<T extends string> = { value: T; title: string; dot?: string };
 
-/** One of a few values, behind a button that shows the current one. */
+/**
+ * One of a few values, behind a button that shows the current one. It has room for the widest, so that nothing beside it
+ * moves when another is chosen.
+ */
 export function Select<T extends string>(props: {
   label: string;
   value: T;
@@ -47,9 +50,16 @@ export function Select<T extends string>(props: {
           class={`min-h-8 max-w-full flex-row items-center gap-1.5 rounded-[8px] py-1 pr-1.5 pl-2.5 transition-colors duration-120 ${focus} ${props.blue ? "hover:bg-blue-line active:bg-blue-line" : "border border-input bg-paper hover:bg-hover active:bg-press"}`}
         >
           {dot(current()?.dot)}
-          <Text class={`shrink truncate text-sm ${props.blue ? "text-blue-ink" : "text-foreground"}`}>
-            {current()?.title ?? ""}
-          </Text>
+          <View class="min-w-0 shrink">
+            <Text class={`truncate text-sm ${props.blue ? "text-blue-ink" : "text-foreground"}`}>
+              {current()?.title ?? ""}
+            </Text>
+            <If when={!props.blue}>
+              <View class="h-0 overflow-hidden" accessibilityElementsHidden>
+                <Each of={props.options}>{(option) => <Text class="text-sm">{option().title}</Text>}</Each>
+              </View>
+            </If>
+          </View>
           <Icon name="chevron-down" class={`size-3.5 ${props.blue ? "tint-blue-ink/70" : "tint-faint"}`} />
         </View>
       }

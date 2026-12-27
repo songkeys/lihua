@@ -1,6 +1,7 @@
 // The colours the app comes in: whatever can be read in blue can be read in all of them.
 import { expect, test } from "nsh/test";
 import { allTints, palette } from "../src/colors";
+import { start } from "./start";
 
 const channels = (color: string) => [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16) / 255);
 const luminance = (color: string) => {
@@ -35,4 +36,16 @@ test("words are read as well in every tint, by day and by night", () => {
           if (by < 4.5) pale.push(`${tint} ${when}: ${ink} on ${ground} ${by.toFixed(2)}`);
         }
   expect(pale).toEqual([]);
+});
+
+test("the colours stay where they are, whichever is chosen", async () => {
+  const app = await start();
+  await app.keyboard.press("mod+,");
+  const names = ["Sky", "Lilac", "Rose", "Amber", "Moss", "Slate"];
+  const places = () => names.map((name) => app.layout(`label:${name}`)!.x);
+  const before = places();
+  for (const name of names) {
+    await app.press(`label:${name}`);
+    expect(places()).toEqual(before);
+  }
 });

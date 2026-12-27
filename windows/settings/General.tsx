@@ -96,7 +96,10 @@ export function General() {
   );
 }
 
-/** One of a few looks. Each is a small picture of itself, with its name under it. */
+/**
+ * One of a few looks. Each is a small picture of itself, with its name under it. The one that is chosen has no heavier
+ * letters, or the row would get wider with a long name.
+ */
 function Looks<T extends string>(props: {
   label: string;
   value: T;
@@ -116,9 +119,7 @@ function Looks<T extends string>(props: {
             <View class="self-stretch overflow-hidden rounded-[8px] ring-1 ring-input group-checked:ring-2 group-checked:ring-primary">
               {look().picture()}
             </View>
-            <Text class="text-sm text-muted-foreground group-checked:font-semibold group-checked:text-foreground">
-              {look().name}
-            </Text>
+            <Text class="text-sm text-muted-foreground group-checked:text-foreground">{look().name}</Text>
           </Radio>
         )}
       </Each>

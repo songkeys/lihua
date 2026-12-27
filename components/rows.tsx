@@ -301,6 +301,7 @@ export function ThreadRow(props: { thread: Thread; at: string }) {
   const thread = () => props.thread;
   const person = () => human(thread().kind);
   const fresh = () => thread().unread && !outgoing();
+  const name = () => `${person() ? "text-base" : "text-sm"} text-foreground ${oneLine}`;
   /** The code somebody is probably waiting for now is ready to be copied here. */
   const code = () => (codes().some(({ id }) => id === thread().id) ? thread().code : null);
   /** What is taken back is there at once, but its words only once the rows that were there have made room for them. */
@@ -332,11 +333,13 @@ export function ThreadRow(props: { thread: Thread; at: string }) {
           class={`min-w-0 flex-1 ${comes() || moving().includes(thread().id) ? "opacity-0" : "transition-opacity duration-180"}`}
         >
           <View class="flex-row items-center gap-1.5">
-            <Text
-              class={`shrink ${person() ? "text-base" : "text-sm"} text-foreground ${oneLine} ${fresh() ? "font-semibold" : ""}`}
-            >
-              {nameIn(thread())}
-            </Text>
+            <View class="min-w-0 shrink">
+              <Text class={`${name()} ${fresh() ? "font-semibold" : ""}`}>{nameIn(thread())}</Text>
+              {/* What is beside it stays where it is when it was read. */}
+              <View class="h-0 overflow-hidden" accessibilityElementsHidden>
+                <Text class={`${name()} font-semibold`}>{nameIn(thread())}</Text>
+              </View>
+            </View>
             <If when={thread().count > 1}>
               <Text class="text-xs text-muted-foreground">{thread().count}</Text>
             </If>

@@ -25,7 +25,7 @@ export function Assistants() {
       <View>
         <Text class="pb-4 text-base text-muted-foreground">{t("agents.about")}</Text>
         <View class="border-t border-border">
-          <Setting label={t("agents.on")} note={settings().agents ? t("agents.on.note") : undefined}>
+          <Setting label={t("agents.on")} note={t("agents.on.note")}>
             <Switch label={t("agents.on")} checked={settings().agents} onChange={(on) => set({ agents: on })} />
           </Setting>
         </View>
@@ -65,7 +65,7 @@ function Levels(props: { label: string; value: Level; onChange: (level: Level) =
               <View class="size-[18px] rounded-full border-[1.5px] border-muted-foreground group-checked:border-[5.5px] group-checked:border-primary" />
             </Lead>
             <View class="min-w-0 flex-1 gap-0.5">
-              <Text class="text-base text-foreground group-checked:font-semibold">{t(`level.${level()}`)}</Text>
+              <Text class="text-base text-foreground">{t(`level.${level()}`)}</Text>
               <Text class="text-sm text-faint group-hover:text-muted-foreground group-active:text-foreground">
                 {t(`level.${level()}.note`)}
               </Text>

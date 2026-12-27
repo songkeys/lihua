@@ -143,6 +143,7 @@ Whatever is done often has a key, and one command is one function: the button, t
 - An icon alone always has a label, which is its tooltip and its accessible name.
 - An ellipsis on an item means it asks for something more before it does anything.
 - Buttons are pills, paper has corners of 8, rows and cards 10 to 14.
+- Nothing moves because something is chosen or read. What is chosen gets a colour or a ring but no heavier letters, and what shows one of several words has room for the widest.
 - Whatever fades out cannot be pressed, reached with Tab or read out any more.
 
 ## Words

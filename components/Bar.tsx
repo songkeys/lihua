@@ -56,7 +56,9 @@ export function Bar() {
       <Acts />
       <If when={picks().length} else={<One />}>
         <View class="flex-row items-center gap-1 pl-1">
-          <Text class="text-sm text-muted-foreground">{t("several", { count: picks().length })}</Text>
+          <Text class="text-sm text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+            {t("several", { count: picks().length })}
+          </Text>
           <IconButton small icon="x" label={t("several.drop")} shortcut="escape" onPress={letGo} />
         </View>
       </If>
