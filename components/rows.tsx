@@ -53,7 +53,7 @@ import { among, draftSides, sides } from "./pushes";
 import { Sign } from "./Sign";
 import { Stamp } from "./Stamp";
 
-const row = `group flex-row items-center gap-3.5 rounded-[12px] pr-3 pl-2.5 transition-colors duration-120 active:bg-glass ${focusWithin}`;
+const row = `flex-row items-center gap-3.5 rounded-[12px] pr-3 pl-2.5 transition-colors duration-120 active:bg-glass ${focusWithin}`;
 /** The one that is open is the only one with a place of its own. */
 const lit = (on: boolean) => (on ? "bg-glass-press" : "hover:bg-glass-hover");
 /** Where the words of all rows begin, whatever stands before them. */
@@ -233,6 +233,8 @@ export function ThreadRow(props: { thread: Thread; at: string }) {
   const name = () => `${person() ? "text-base" : "text-sm"} text-foreground ${oneLine}`;
   /** The code somebody is probably waiting for now is ready to be copied here. */
   const code = () => (codes().some(({ id }) => id === thread().id) ? thread().code : null);
+  /** Whether buttons come up where the pointer is, which what is there otherwise makes room for. */
+  const quick = () => !code() && !picks().length;
   /** What is taken back is there at once, but its words only once the rows that were there have made room for them. */
   const back = computed(() => returning()?.ids.includes(thread().id) ?? false);
   const comes = linkedSignal(back);
@@ -251,7 +253,7 @@ export function ThreadRow(props: { thread: Thread; at: string }) {
         onMouseMove={(e) => point(thread().id, e)}
         onMouseLeave={() => pointed.set(null)}
         onContextMenu={(e) => menuAt(e.pagePosition, threadItems(among(thread()), { at: thread().id }))}
-        class={`${person() ? "min-h-[58px]" : "min-h-[50px]"} py-1.5 ${row} ${lit(on())}`}
+        class={`${quick() ? "group" : ""} ${person() ? "min-h-[58px]" : "min-h-[50px]"} py-1.5 ${row} ${lit(on())}`}
       >
         <Sign thread={thread()} />
         {/* It hangs in the gap, so that all names begin at one edge. */}
@@ -294,8 +296,11 @@ export function ThreadRow(props: { thread: Thread; at: string }) {
           </View>
           <About thread={thread()} fresh={fresh()} />
         </View>
-        <If when={code()} else={<If when={!picks().length}>{() => <Quick thread={thread()} />}</If>}>
+        <If when={code()}>
           <Code thread={thread()} />
+        </If>
+        <If when={quick()}>
+          <Quick thread={thread()} />
         </If>
       </View>
     </Swipe>
