@@ -10,6 +10,8 @@ publish = false
 
 [dependencies]
 ammonia = "4.2"
+calcard = { version = "0.3.14", default-features = false }
+cssparser = "0.38"
 directories = "6"
 dom_query = "0.30"
 html5ever = "0.40"

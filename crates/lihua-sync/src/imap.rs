@@ -9,9 +9,13 @@ use std::{borrow::Cow, collections::HashSet, future::Future, time::Duration};
 use async_imap::{Client, imap_proto};
 use imap_proto::{
     AttributeValue, Capability, MailboxDatum, NameAttribute, Outcome, RequestId, Response, ResponseCode, Status,
-    rfc4315::UidSetMember,
+    StatusAttribute, rfc4315::UidSetMember,
 };
-use lihua_core::{Endpoint, Security, Server, mime::HEADER};
+use lihua_core::{
+    Endpoint, Security, Server,
+    mime::HEADER,
+    store::{self, Flag},
+};
 use tokio::{
     io::AsyncWriteExt,
     time::{sleep, timeout},
@@ -39,7 +43,7 @@ pub struct Imap {
     pub read: u64,
 }
 
-/// What the server says about a mailbox when it is opened.
+/// What the server says about a mailbox when it is opened, or listed.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Opened {
     pub uid_validity: u32,
@@ -53,6 +57,8 @@ pub struct Listed {
     pub name: String,
     pub delimiter: Option<String>,
     pub attributes: Vec<NameAttribute<'static>>,
+    /// How it is now, from a server that says so without opening it.
+    pub status: Option<Opened>,
 }
 
 /// What the server says about a message, as far as it was asked.
@@ -73,7 +79,8 @@ pub struct Fetched {
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Flags {
-    pub seen: bool,
+    /// Those that mean something in the store too.
+    pub kept: store::Flags,
     pub deleted: bool,
     pub draft: bool,
 }
@@ -81,12 +88,21 @@ pub struct Flags {
 impl Flags {
     fn read(flags: &[Cow<str>]) -> Flags {
         let has = |flag: &str| flags.iter().any(|f| f.eq_ignore_ascii_case(flag));
-        Flags { seen: has("\\Seen"), deleted: has("\\Deleted"), draft: has("\\Draft") }
+        let kept = store::Flags { seen: has(name(Flag::Seen)), flagged: has(name(Flag::Flagged)) };
+        Flags { kept, deleted: has("\\Deleted"), draft: has("\\Draft") }
     }
 
     /// It is no mail: it only waits to be removed, or was never sent.
     pub fn hidden(self) -> bool {
         self.deleted || self.draft
+    }
+}
+
+/// What a flag is called on the wire.
+fn name(flag: Flag) -> &'static str {
+    match flag {
+        Flag::Seen => "\\Seen",
+        Flag::Flagged => "\\Flagged",
     }
 }
 
@@ -266,19 +282,43 @@ impl Imap {
         }
     }
 
+    /// Every mailbox there is. Where the server can, it also says how each of
+    /// them is now (RFC 5819), which saves opening those that are as they were.
     pub async fn list(&mut self) -> Result<Vec<Listed>> {
-        let mut found = vec![];
+        let mut found: Vec<Listed> = vec![];
+        let mut asked = vec![];
         // Gmail and most others say what a mailbox is for without being asked.
-        let asked = self.has("SPECIAL-USE") && self.has("LIST-EXTENDED") && !self.is_gmail();
-        let command = if asked { r#"LIST "" "*" RETURN (SPECIAL-USE)"# } else { r#"LIST "" "*""# };
-        self.run(command, |response| {
-            if let Response::MailboxData(MailboxDatum::List(data)) = response {
-                found.push(Listed {
-                    name: data.name.to_string(),
-                    delimiter: data.delimiter.as_ref().map(ToString::to_string),
-                    attributes: data.name_attributes.iter().map(|a| a.clone().into_owned()).collect(),
-                });
+        if self.has("SPECIAL-USE") && self.has("LIST-EXTENDED") && !self.is_gmail() {
+            asked.push("SPECIAL-USE");
+        }
+        if self.has("LIST-STATUS") && self.has("CONDSTORE") {
+            asked.push("STATUS (MESSAGES UIDNEXT UIDVALIDITY HIGHESTMODSEQ)");
+        }
+        let mut command = r#"LIST "" "*""#.to_owned();
+        if !asked.is_empty() {
+            command.push_str(&format!(" RETURN ({})", asked.join(" ")));
+        }
+        self.run(&command, |response| match response {
+            Response::MailboxData(MailboxDatum::List(data)) => found.push(Listed {
+                name: data.name.to_string(),
+                delimiter: data.delimiter.as_ref().map(ToString::to_string),
+                attributes: data.name_attributes.iter().map(|a| a.clone().into_owned()).collect(),
+                status: None,
+            }),
+            Response::MailboxData(MailboxDatum::Status { mailbox, status }) => {
+                let mut now = Opened::default();
+                for said in status {
+                    match said {
+                        StatusAttribute::Messages(count) => now.exists = *count,
+                        StatusAttribute::UidNext(next) => now.uid_next = *next,
+                        StatusAttribute::UidValidity(validity) => now.uid_validity = *validity,
+                        StatusAttribute::HighestModSeq(seq) if *seq > 0 => now.mod_seq = Some(*seq as i64),
+                        _ => {}
+                    }
+                }
+                found.iter_mut().filter(|listed| listed.name == *mailbox).for_each(|listed| listed.status = Some(now));
             }
+            _ => {}
         })
         .await?;
         Ok(found)
@@ -427,10 +467,10 @@ impl Imap {
         if self.tencent { ranges } else { vec![ranges.join(",")] }
     }
 
-    pub async fn mark(&mut self, uids: &[u32], seen: bool) -> Result<()> {
-        let sign = if seen { '+' } else { '-' };
+    pub async fn mark(&mut self, uids: &[u32], flag: Flag, on: bool) -> Result<()> {
+        let sign = if on { '+' } else { '-' };
         for set in self.sets(uids) {
-            self.run(&format!("UID STORE {set} {sign}FLAGS.SILENT (\\Seen)"), |_| {}).await?;
+            self.run(&format!("UID STORE {set} {sign}FLAGS.SILENT ({})", name(flag)), |_| {}).await?;
         }
         Ok(())
     }

@@ -333,8 +333,10 @@ fn restore(before: &threads::State, after: &threads::State, now: &threads::State
         }
     }
     if now.pinned == after.pinned {
-        back.pinned = before.pinned;
+        back.pinned = before.pinned.clone();
     }
+    let (added, taken) = (&after.folders - &before.folders, &before.folders - &after.folders);
+    back.folders = &(&now.folders - &added) | &taken;
     if now.muted == after.muted {
         back.muted = before.muted;
     }

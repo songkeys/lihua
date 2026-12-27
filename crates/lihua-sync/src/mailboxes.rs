@@ -1,7 +1,10 @@
 //! What each of the server's mailboxes is for.
 
 use async_imap::imap_proto::NameAttribute;
-use lihua_core::Role;
+use base64::{
+    Engine as _, alphabet::IMAP_MUTF7, engine::general_purpose::GeneralPurpose, engine::general_purpose::NO_PAD,
+};
+use lihua_core::{Role, store::ListEntry};
 
 use crate::imap::Listed;
 
@@ -83,7 +86,8 @@ const NAMES: [(Role, &[&str]); 5] = [
 
 /// Every mailbox that can be opened with what it is for. Each role is given
 /// once: to the mailbox the server names, or to the first with a known name.
-pub fn roles(listed: &[Listed], gmail: bool) -> Vec<(String, Role)> {
+/// What is left are the user's own folders, but for views of other mailboxes.
+pub fn entries(listed: &[Listed], gmail: bool) -> Vec<ListEntry> {
     let mut found: Vec<(&Listed, Role)> = vec![];
     for mailbox in listed.iter().filter(|m| can_be_opened(m)) {
         let role = declared(mailbox, gmail).filter(|role| found.iter().all(|(_, taken)| taken != role));
@@ -101,12 +105,60 @@ pub fn roles(listed: &[Listed], gmail: bool) -> Vec<(String, Role)> {
             found[i].1 = role;
         }
     }
-    let mut roles: Vec<_> = found.into_iter().map(|(mailbox, role)| (mailbox.name.clone(), role)).collect();
-    if roles.iter().all(|(_, role)| *role != Role::Inbox) {
+    let own: Vec<&Listed> =
+        found.iter().filter(|(mailbox, role)| *role == Role::Other && !is_view(mailbox)).map(|(m, _)| *m).collect();
+    let entry = |(mailbox, role): (&Listed, Role)| {
+        let folder = own.iter().any(|m| m.name == mailbox.name).then(|| folder_name(mailbox, &own));
+        ListEntry { name: mailbox.name.clone(), role, folder }
+    };
+    let mut entries: Vec<_> = found.into_iter().map(entry).collect();
+    if entries.iter().all(|entry| entry.role != Role::Inbox) {
         // It is always there, listed or not.
-        roles.push(("INBOX".to_owned(), Role::Inbox));
+        entries.push(ListEntry { name: "INBOX".to_owned(), role: Role::Inbox, folder: None });
     }
-    roles
+    entries
+}
+
+/// Whether a mailbox shows what is in others: all mail, starred mail, or what
+/// Gmail takes to be important.
+fn is_view(mailbox: &Listed) -> bool {
+    mailbox.attributes.iter().any(|attribute| match attribute {
+        NameAttribute::All | NameAttribute::Flagged => true,
+        NameAttribute::Extension(name) => name.eq_ignore_ascii_case("\\Important"),
+        _ => false,
+    })
+}
+
+/// What the user calls a folder of `own`: with those that it is in, but without
+/// what the server puts all of them under.
+fn folder_name(mailbox: &Listed, own: &[&Listed]) -> String {
+    let is_shelf = |parent| is_inbox(parent) || own.iter().all(|m| split(m).is_some_and(|(other, _)| other == parent));
+    let name = split(mailbox).filter(|(parent, _)| is_shelf(parent)).map_or(&*mailbox.name, |(_, name)| name);
+    let parts = match mailbox.delimiter.as_deref() {
+        Some(delimiter) if !delimiter.is_empty() => name.split(delimiter).map(readable).collect(),
+        _ => vec![readable(name)],
+    };
+    parts.join("/")
+}
+
+/// Reads a name as it goes over the wire: what is not ASCII is in modified
+/// UTF-7 (RFC 3501, 5.1.3).
+fn readable(name: &str) -> String {
+    const BASE64: GeneralPurpose = GeneralPurpose::new(&IMAP_MUTF7, NO_PAD);
+    let name = name.replace("\\\"", "\"").replace(r"\\", r"\");
+    let mut parts = name.split('&');
+    let mut text = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let (code, rest) = part.split_once('-').unwrap_or((part, ""));
+        let bytes = BASE64.decode(code).unwrap_or_default();
+        let units = bytes.as_chunks().0.iter().map(|unit| u16::from_be_bytes(*unit));
+        text.extend(char::decode_utf16(units).map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER)));
+        if code.is_empty() {
+            text.push('&');
+        }
+        text.push_str(rest);
+    }
+    text
 }
 
 fn can_be_opened(mailbox: &Listed) -> bool {
@@ -176,12 +228,17 @@ mod tests {
             name: (*name).to_owned(),
             delimiter: Some(if name.contains('.') { "." } else { "/" }.to_owned()),
             attributes: attributes.to_vec(),
+            status: None,
         };
         mailboxes.iter().map(listed).collect()
     }
 
-    fn of(role: Role, roles: &[(String, Role)]) -> Vec<&str> {
-        roles.iter().filter(|(_, r)| *r == role).map(|(name, _)| &**name).collect()
+    fn of(role: Role, entries: &[ListEntry]) -> Vec<&str> {
+        entries.iter().filter(|entry| entry.role == role).map(|entry| &*entry.name).collect()
+    }
+
+    fn folders(entries: &[ListEntry]) -> Vec<&str> {
+        entries.iter().filter_map(|entry| entry.folder.as_deref()).collect()
     }
 
     #[test]
@@ -191,19 +248,23 @@ mod tests {
             ("[Gmail]", &[NameAttribute::NoSelect]),
             ("[Gmail]/&YkBnCZCuTvY-", &[NameAttribute::All]),
             ("[Gmail]/&XfJT0ZABkK5O9g-", &[NameAttribute::Sent]),
+            ("[Gmail]/&XfJmH2gH-", &[NameAttribute::Flagged]),
+            ("[Gmail]/Important", &[NameAttribute::Extension("\\Important".into())]),
             ("Archive", &[]),
+            ("Clients", &[NameAttribute::NoSelect]),
+            ("Clients/M&APw-ller &- Co", &[]),
         ]);
-        let roles = roles(&found, true);
-        assert_eq!(of(Role::Archive, &roles), ["[Gmail]/&YkBnCZCuTvY-"]);
-        assert_eq!(of(Role::Sent, &roles), ["[Gmail]/&XfJT0ZABkK5O9g-"]);
-        assert_eq!(of(Role::Other, &roles), ["Archive"], "the user's own label, and no [Gmail]");
+        let entries = entries(&found, true);
+        assert_eq!(of(Role::Archive, &entries), ["[Gmail]/&YkBnCZCuTvY-"]);
+        assert_eq!(of(Role::Sent, &entries), ["[Gmail]/&XfJT0ZABkK5O9g-"]);
+        assert_eq!(folders(&entries), ["Archive", "Clients/Müller & Co"], "the user's own labels, and no [Gmail]");
     }
 
     #[test]
     fn knows_mailboxes_by_name() {
         // As QQ and 163 list theirs.
-        let qq =
-            roles(&listed(&[("Sent Messages", &[]), ("Deleted Messages", &[]), ("Junk", &[]), ("INBOX", &[])]), false);
+        let qq = [("Sent Messages", &[] as &[_]), ("Deleted Messages", &[]), ("Junk", &[]), ("INBOX", &[])];
+        let qq = entries(&listed(&qq), false);
         assert_eq!(of(Role::Sent, &qq), ["Sent Messages"]);
         assert_eq!((of(Role::Trash, &qq), of(Role::Spam, &qq)), (vec!["Deleted Messages"], vec!["Junk"]));
         // Folders of the user's own are in one that is only there for that.
@@ -212,18 +273,21 @@ mod tests {
             ("&UXZO1mWHTvZZOQ-", &[NameAttribute::NoSelect]),
             ("&UXZO1mWHTvZZOQ-/Archive", &[]),
             ("&UXZO1mWHTvZZOQ-/Pens/Sent", &[]),
+            ("&UXZO1mWHTvZZOQ-/&U9F5aA-", &[]),
         ];
-        let own = roles(&listed(&own), false);
+        let own = entries(&listed(&own), false);
         assert_eq!(of(Role::Archive, &own), ["&UXZO1mWHTvZZOQ-/Archive"]);
         assert_eq!(of(Role::Sent, &own), Vec::<&str>::new());
-        let netease = roles(&listed(&[("INBOX", &[]), ("&XfJT0ZAB-", &[]), ("&V4NXPpCuTvY-", &[])]), false);
+        assert_eq!(folders(&own), ["Pens/Sent", "发票"]);
+        let netease = entries(&listed(&[("INBOX", &[]), ("&XfJT0ZAB-", &[]), ("&V4NXPpCuTvY-", &[])]), false);
         assert_eq!((of(Role::Sent, &netease), of(Role::Spam, &netease)), (vec!["&XfJT0ZAB-"], vec!["&V4NXPpCuTvY-"]));
     }
 
     #[test]
     fn mailboxes_may_all_be_under_inbox() {
-        let nested = listed(&[("INBOX", &[]), ("INBOX.Sent", &[]), ("INBOX.Trash", &[])]);
-        assert_eq!(of(Role::Sent, &roles(&nested, false)), ["INBOX.Sent"]);
+        let nested = listed(&[("INBOX", &[]), ("INBOX.Sent", &[]), ("INBOX.Trash", &[]), ("INBOX.Pens.Ink", &[])]);
+        let found = entries(&nested, false);
+        assert_eq!((of(Role::Sent, &found), folders(&found)), (vec!["INBOX.Sent"], vec!["Pens/Ink"]));
         assert_eq!(under_inbox("Archive", &nested[1..]), "INBOX.Archive");
         assert_eq!(under_inbox("Archive", &nested[..1]), "INBOX/Archive", "with the delimiter it is listed with");
     }

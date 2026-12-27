@@ -1,6 +1,7 @@
 //! What each command does. The MCP server's tools are these same functions.
 
 use std::{
+    collections::BTreeSet,
     fs,
     io::{IsTerminal, Read, Write as _},
     path::{Path, PathBuf},
@@ -10,15 +11,15 @@ use std::{
 };
 
 use lihua_core::{
-    Attachment, Counts, Draft, DraftKind, DraftState, Held, Kind, Level, Person, Store, now,
-    store::{self, Actor, Change, Command as Order, Filter, Outcome, Part, Sending, Whose, Write},
+    Answer, Attachment, Counts, Draft, DraftKind, DraftState, Held, Kind, Level, Message, Method, Person, Store, now,
+    store::{self, Actor, Change, Command as Order, Filter, Outcome, Part, Sending, View, Whose, Write},
     when,
 };
 use lihua_sync::{Engine, Machine, Unsubscribed};
 use serde_json::{Value, json};
 
 use crate::{
-    args::{Command, Leaving, Letter, List, Listing, Search, Threads},
+    args::{Command, Folder, Leaving, Letter, List, Listing, Search, Threads},
     print,
     session::Session,
 };
@@ -53,6 +54,7 @@ pub fn run(session: &mut Session, command: Command) -> Result {
 
         Command::Done(threads) => change(session, Change::Done, threads),
         Command::Inbox(threads) => change(session, Change::Inbox, threads),
+        Command::Move { threads, folder } => file(session, folder, threads),
         Command::Later { threads, until } => {
             let until = time(session, until.as_deref())?;
             change(session, Change::Later { until }, threads)
@@ -78,6 +80,9 @@ pub fn run(session: &mut Session, command: Command) -> Result {
         Command::Compose { from, letter } => compose(session, from.as_deref(), typed(letter)?),
         Command::Reply { message, all, letter } => answer(session, &message, all, typed(letter)?),
         Command::Forward { message, letter } => forward(session, &message, typed(letter)?),
+        Command::Answer { message, answer, body, leaving } => {
+            respond(session, &message, answer, typed(Letter { body, leaving, ..Letter::default() })?)
+        }
         Command::Edit { draft, letter } => edit(session, &draft, typed(letter)?),
         Command::Discard { draft } => discard(session, &draft),
         Command::Send { draft, leaving } => send(session, &draft, &leaving),
@@ -128,6 +133,11 @@ pub fn status(session: &Session) -> Result {
         let addresses: Vec<_> = account.addresses().filter(|it| **it != account.label).map(String::as_str).collect();
         lines.push(format!("{}  {}", print::bold(&account.label), addresses.join(", ")).trim_end().to_owned());
         lines.push(format!("  {}", tally(&counts)));
+        if !account.folders.is_empty() {
+            let unread = |name| counts.folders.get(name).map_or(String::new(), |n| format!(" ({n} unread)"));
+            let folders: Vec<_> = account.folders.iter().map(|name| format!("{name}{}", unread(name))).collect();
+            lines.push(format!("  folders: {}", folders.join(", ")));
+        }
         if let Some(limit) = level.filter(|level| account.agent_level < *level).map(|_| account.agent_level) {
             lines.push(format!("  Here an agent may go no further than \"{limit}\"."));
         }
@@ -143,7 +153,7 @@ pub fn status(session: &Session) -> Result {
         counted.push(json!({
             "id": account.id, "email": account.email, "aliases": account.aliases, "name": account.name, "label": account.label,
             "agentLevel": account.agent_level, "syncedAt": account.synced_at, "error": account.error,
-            "reaches": account.reaches, "counts": counts,
+            "reaches": account.reaches, "folders": account.folders, "counts": counts,
         }));
     }
     let drafts = session.mine(session.store.drafts_at_hand()?);
@@ -166,7 +176,7 @@ fn may(level: Level) -> &'static str {
         Level::Off => "You may not do anything here.",
         Level::Read => "You may list, search and read.",
         Level::Triage => {
-            "You may read and sort mail: done, later, pin, mute, note, unsubscribe. You may not write any."
+            "You may read and sort mail: done, later, folders, pin, mute, note, unsubscribe. You may not write any."
         }
         Level::Draft => "You may read, sort and write mail. What you want to send goes to the user, who decides.",
         Level::Send => {
@@ -178,7 +188,7 @@ fn may(level: Level) -> &'static str {
 fn tally(counts: &Counts) -> String {
     let parts = [
         ("inbox", counts.inbox),
-        ("unread from people", counts.unread),
+        ("unread from people and invitations", counts.unread),
         ("later", counts.later),
         ("screener", counts.screener),
         ("drafts", counts.drafts),
@@ -190,21 +200,35 @@ fn tally(counts: &Counts) -> String {
 }
 
 pub fn list(session: &Session, list: List) -> Result {
-    let part = match (list.people, list.machines) {
-        (true, _) => Some(Part::People),
-        (_, true) => Some(Part::Machines),
+    let part = match () {
+        _ if list.people => Some(Part::People),
+        _ if list.invitations => Some(Part::Invitations),
+        _ if list.machines => Some(Part::Machines),
         _ => None,
     };
-    let threads = session.store.threads(&Filter {
-        actor: session.actor.clone(),
-        view: list.place,
-        account_id: session.account_id(list.show.account.as_deref())?,
-        part,
-        unread: list.unread,
-        limit: list.show.limit,
-        offset: 0,
-    })?;
-    listing(session, &threads, &list.show, false)
+    let account_id = session.account_id(list.show.account.as_deref())?;
+    let view = match list.folder {
+        Some(name) => View::Folder(folder(session, &name)?),
+        None => list.place,
+    };
+    let anywhere = matches!(view, View::Pinned | View::Folder(_));
+    let (actor, limit) = (session.actor.clone(), list.show.limit);
+    let filter = Filter { actor, view, account_id, part, unread: list.unread, limit, offset: 0 };
+    listing(session, &session.store.threads(&filter)?, &list.show, anywhere)
+}
+
+/// What a folder is called that somebody has named in their own way.
+fn folder(session: &Session, name: &str) -> Result<String> {
+    let folders: BTreeSet<String> = session.accounts()?.into_iter().flat_map(|account| account.folders).collect();
+    let same = |folder: &&String| folder.to_lowercase() == name.to_lowercase();
+    if let Some(folder) = folders.get(name).or_else(|| folders.iter().find(same)) {
+        return Ok(folder.clone());
+    }
+    let there = folders.into_iter().collect::<Vec<_>>().join(", ");
+    refuse(match &*there {
+        "" => "the user has no folders".into(),
+        there => format!("there is no folder {name:?}, only {there}"),
+    })
 }
 
 pub fn search(session: &Session, search: Search) -> Result {
@@ -303,6 +327,15 @@ fn free(folder: &Path, name: &str) -> Result<PathBuf> {
     Ok(paths.into_iter().find(|path| !path.exists()).expect("numbers do not run out"))
 }
 
+pub fn file(session: &mut Session, Folder { to, from }: Folder, threads: Threads) -> Result {
+    let folder = |name: String| folder(session, &name);
+    let change = match to {
+        Some(name) => Change::File { folder: folder(name)? },
+        None => Change::Unfile { folder: folder(from.unwrap_or_default())? },
+    };
+    self::change(session, change, threads)
+}
+
 pub fn change(session: &mut Session, change: Change, threads: Threads) -> Result {
     let done = match &change {
         Change::Done => "Done".into(),
@@ -315,6 +348,8 @@ pub fn change(session: &mut Session, change: Change, threads: Threads) -> Result
         Change::Unread => "Unread".into(),
         Change::Pin => "Pinned".into(),
         Change::Unpin => "Not pinned any more".into(),
+        Change::File { folder } => format!("Moved to {folder}"),
+        Change::Unfile { folder } => format!("Taken out of {folder}"),
         Change::Mute => "Muted".into(),
         Change::Unmute => "Not muted any more".into(),
         Change::Note { text } if text.trim().is_empty() => "The note is gone".into(),
@@ -425,6 +460,7 @@ pub fn compose(session: &mut Session, from: Option<&str>, letter: Letter) -> Res
         subject: String::new(),
         body: String::new(),
         files: vec![],
+        answer: None,
     };
     write(session, None, blank, letter)
 }
@@ -432,6 +468,15 @@ pub fn compose(session: &mut Session, from: Option<&str>, letter: Letter) -> Res
 pub fn answer(session: &mut Session, to: &str, all: bool, letter: Letter) -> Result {
     let start = session.store.reply(&session.message(to)?, all)?;
     write(session, None, start, letter)
+}
+
+/// Answers the last letter about a meeting in a conversation, or that one.
+pub fn respond(session: &mut Session, id: &str, answer: Answer, letter: Letter) -> Result {
+    let messages = session.messages(id)?;
+    let invites = |it: &&Message| it.meeting.as_ref().is_some_and(|meeting| meeting.method != Method::Reply);
+    let Some(message) = messages.iter().rfind(invites) else { return refuse("this mail is about no meeting") };
+    let start = session.store.answer(message, answer)?;
+    write(session, None, start, Letter { send: true, ..letter })
 }
 
 pub fn forward(session: &mut Session, id: &str, letter: Letter) -> Result {
@@ -457,6 +502,7 @@ pub fn edit(session: &mut Session, id: &str, letter: Letter) -> Result {
         subject: draft.subject,
         body: draft.body,
         files: draft.files,
+        answer: draft.answer,
     };
     write(session, Some(draft.version), start, letter)
 }

@@ -5,7 +5,7 @@ use std::{cell::Cell, collections::HashMap, fs, mem, rc::Rc, time::Duration};
 
 use lihua_core::{
     Account, Event, Held, Problem, Role, Server, mime,
-    store::{Letter, Location, Mailbox, ServerChange, Want},
+    store::{Flag, Flags, Letter, Location, Mailbox, ServerChange, Want},
 };
 use tokio::{
     sync::Notify,
@@ -182,6 +182,14 @@ impl Folder {
     fn leaves_out(&self, uid: u32) -> bool {
         self.left_out.binary_search(&uid).is_ok()
     }
+
+    /// Whether nothing has changed since the last look, which may have been over
+    /// an earlier connection.
+    fn is_as(&self, opened: &Opened) -> bool {
+        let Mailbox { uid_validity, mod_seq, count, .. } = self.mailbox;
+        let known = (uid_validity, mod_seq, count);
+        opened.mod_seq.is_some() && known == (Some(opened.uid_validity), opened.mod_seq, Some(opened.exists))
+    }
 }
 
 /// What a mailbox has, as far as the server was asked.
@@ -208,6 +216,7 @@ struct Session<'a> {
     signal: &'a Signal,
     imap: Imap,
     listed: Vec<Listed>,
+    listed_at: Instant,
     /// The inbox first: whatever there is to do, it goes first there.
     folders: Vec<Folder>,
     /// Until the newest of every mailbox was listed once.
@@ -242,12 +251,13 @@ impl<'a> Session<'a> {
         shared.store().retry_drafts(&account.id)?;
         let synced_at = shared.store().account(&account.id)?.synced_at;
         signal.refresh.set(false);
-        let mut session = Session {
+        Ok(Session {
             shared,
             account,
             signal,
             imap,
             listed: vec![],
+            listed_at: Instant::now(),
             folders: vec![],
             first: synced_at.is_none(),
             done: 0,
@@ -261,25 +271,31 @@ impl<'a> Session<'a> {
             again: None,
             later: None,
             held_up: false,
-        };
-        session.list().await?;
-        Ok(session)
+        })
     }
 
-    /// Learns which mailboxes there are.
+    /// Learns which mailboxes there are, and which of them to look at.
     async fn list(&mut self) -> Result<()> {
         self.listed = self.imap.list().await?;
-        let roles = mailboxes::roles(&self.listed, self.imap.is_gmail());
-        let mailboxes = self.shared.store().set_mailboxes(&self.account.id, &roles)?;
+        let gmail = self.imap.is_gmail();
+        let entries = mailboxes::entries(&self.listed, gmail);
+        let mailboxes = self.shared.store().set_mailboxes(&self.account.id, &entries, gmail)?;
         let mut known = mem::take(&mut self.folders);
-        for role in [Role::Inbox, Role::Sent, Role::Archive, Role::Trash, Role::Spam] {
-            let Some(mailbox) = mailboxes.iter().find(|m| m.role == role) else { continue };
-            let folder = match known.iter().position(|f| f.mailbox.id == mailbox.id) {
+        let main = [Role::Inbox, Role::Sent, Role::Archive, Role::Trash, Role::Spam];
+        let main = main.iter().filter_map(|role| mailboxes.iter().find(|m| m.role == *role));
+        for mailbox in main.chain(mailboxes.iter().filter(|m| m.folder.is_some())) {
+            let mut folder = match known.iter().position(|f| f.mailbox.id == mailbox.id) {
                 Some(i) => known.swap_remove(i),
                 None => Folder::new(mailbox.clone()),
             };
+            let status = self.listed.iter().find(|m| m.name == mailbox.name).and_then(|m| m.status);
+            if let Some(status) = status.filter(|status| folder.missed.is_empty() && folder.is_as(status)) {
+                folder.last = Some(status);
+                folder.due = Instant::now() + ROUND;
+            }
             self.folders.push(folder);
         }
+        self.listed_at = Instant::now();
         Ok(())
     }
 
@@ -365,7 +381,10 @@ impl<'a> Session<'a> {
 
     /// Works until neither side has anything to tell the other.
     async fn catch_up(&mut self) -> Result<()> {
-        let mut news = false;
+        let mut news = self.folders.is_empty();
+        if news {
+            self.list().await?;
+        }
         loop {
             news |= self.push().await?;
             let now = Instant::now();
@@ -375,6 +394,8 @@ impl<'a> Session<'a> {
                 // New mail in the inbox comes before a look at the archive,
                 // except at first, when the user wants to know how much there is.
                 (Some(due), Some(queued)) if queued < due && !self.first => self.download(queued).await?,
+                // One question may tell which of the others need no look.
+                (Some(due), _) if due > 0 && self.listed_at < self.folders[due].due => self.list().await?,
                 (Some(due), _) => self.look(due).await?,
                 (None, Some(queued)) => self.download(queued).await?,
                 (None, None) => match self.file_sent().await {
@@ -551,12 +572,11 @@ impl<'a> Session<'a> {
         let folder = &mut self.folders[i];
         folder.due = Instant::now() + ROUND;
         folder.queue.append(&mut folder.missed);
-        let Mailbox { id, uid_next: next, mod_seq, older, count, .. } = folder.mailbox;
-        if opened.mod_seq.is_some() && opened.mod_seq == mod_seq && Some(opened.exists) == count {
-            // Nothing has, not even since an earlier connection.
+        if folder.is_as(&opened) {
             folder.last = Some(opened);
             return Ok(());
         }
+        let Mailbox { id, uid_next: next, older, .. } = folder.mailbox;
         let known = self.shared.store().uids(id)?;
         let Look { mails, from, all } = self.list_mail(i, opened, &known).await?;
 
@@ -580,10 +600,10 @@ impl<'a> Session<'a> {
 
         let (mut flags, mut gone) = (vec![], vec![]);
         let mut left_out: Vec<u32> = folder.left_out.iter().copied().filter(|uid| *uid < from).collect();
-        for (uid, seen) in &known {
+        for (uid, were) in &known {
             match mails.binary_search_by_key(uid, |mail| mail.uid).map(|at| mails[at].flags) {
                 Ok(now) if now.deleted => gone.push(*uid),
-                Ok(now) if now.seen != *seen => flags.push((*uid, now.seen)),
+                Ok(now) if now.kept != *were => flags.push((*uid, now.kept)),
                 Err(_) if *uid < from => {}
                 Err(_) if self.imap.tencent => left_out.push(*uid),
                 Err(_) if folder.behind.is_none() => gone.push(*uid),
@@ -633,7 +653,7 @@ impl<'a> Session<'a> {
     ///
     /// SEARCH and QRESYNC would tell it in fewer, but what iCloud, QQ Mail and
     /// NetEase answer to them is not to be relied on.
-    async fn list_mail(&mut self, i: usize, opened: Opened, known: &[(u32, bool)]) -> Result<Look> {
+    async fn list_mail(&mut self, i: usize, opened: Opened, known: &[(u32, Flags)]) -> Result<Look> {
         let Folder { hidden_below, ref mailbox, ref left_out, .. } = self.folders[i];
         let Mailbox { uid_next, mod_seq, count, listed_at, .. } = *mailbox;
         if opened.exists == 0 {
@@ -768,7 +788,7 @@ impl<'a> Session<'a> {
                 mail: header,
                 role: role_of(mail, role),
                 at: Some((id, mail.uid)),
-                seen: mail.flags.seen,
+                flags: mail.flags.kept,
                 old: self.first || received(mail) < self.since || role.is_thrown(),
             };
             let letters: Vec<_> = some.iter().map(|(mail, header)| letter((mail, header))).collect();
@@ -805,7 +825,7 @@ impl<'a> Session<'a> {
             let read = bodies.remove(&mail.uid).and_then(|raw| mime::read(&raw, received(&mail), held));
             let Some(incoming) = read else { continue };
             let (role, at) = (role_of(&mail, role), Some((id, mail.uid)));
-            let letter = Letter { at, seen: mail.flags.seen, ..Letter::new(role, &incoming) };
+            let letter = Letter { at, flags: mail.flags.kept, ..Letter::new(role, &incoming) };
             let arrived = self.shared.store().arrive(&self.account.id, &letter)?;
             if arrived.notify {
                 let (thread_id, message_id) = (arrived.thread_id, arrived.message_id);
@@ -832,12 +852,20 @@ impl<'a> Session<'a> {
         }
         let retry = !mem::replace(&mut self.retried, true);
         let mut news = false;
-        // Flags first: what has moved has another uid.
-        for moves in [false, true] {
+        let labels = self.imap.is_gmail();
+        let turn = |change| match change {
+            // First, for what has moved has another uid.
+            ServerChange::Flag(..) => 0,
+            // Into a folder that is no label a letter goes from wherever it is.
+            ServerChange::Folder(_, true) if !labels => 1,
+            ServerChange::Move(_) => 2,
+            ServerChange::Folder(..) => 3,
+        };
+        for now in 0..=3 {
             let mut work: Vec<Batch> = vec![];
             let wants = self.shared.store().wants(&self.account.id)?;
             for mut want in wants {
-                let its_turn = matches!(want.change, ServerChange::Move(_)) == moves && (want.tries == 0 || retry);
+                let its_turn = turn(want.change) == now && (want.tries == 0 || retry);
                 // Without a place, it was moved on another device. Where to is
                 // known after a full round.
                 want.locations.retain(|at| shows(&self.folders, at));
@@ -860,8 +888,8 @@ impl<'a> Session<'a> {
             for Batch { at, change, wants } in work {
                 for wants in wants.chunks(BATCH) {
                     let told = match change {
-                        ServerChange::Seen(seen) => self.mark(at, seen, wants).await,
-                        ServerChange::Move(to) => self.relocate(at, to, wants).await,
+                        ServerChange::Flag(flag, on) => self.mark(at, flag, on, wants).await,
+                        _ => self.relocate(at, change, wants).await,
                     };
                     let error = match told {
                         Err(error @ (Error::Refused(..) | Error::Hidden(..))) => Problem::from(&error),
@@ -895,16 +923,23 @@ impl<'a> Session<'a> {
             if either.is_empty() { copies(or) } else { either }
         };
         let mut found = match want.change {
-            ServerChange::Seen(seen) => copies(&|l| l.seen != seen),
+            ServerChange::Flag(flag, on) => copies(&|l| l.flags.has(flag) != on),
             ServerChange::Move(Role::Inbox) if want.locations.iter().any(|l| l.role == Role::Inbox) => vec![],
             // One in the inbox is enough, whatever the number of copies.
             ServerChange::Move(Role::Inbox) => {
-                let mut one = first_of(copies(&thrown), &|l| l.role == Role::Archive);
+                let mut one = first_of(copies(&thrown), &|l| matches!(l.role, Role::Archive | Role::Other));
                 one.truncate(1);
                 one
             }
             ServerChange::Move(Role::Archive) => first_of(copies(&|l| l.role == Role::Inbox), &thrown),
             ServerChange::Move(to) => copies(&|l| l.role != to && l.role != Role::Sent),
+            ServerChange::Folder(at, true) if want.locations.iter().any(|l| l.mailbox_id == at) => vec![],
+            ServerChange::Folder(_, true) => {
+                let mut one = first_of(copies(&|l| l.role != Role::Sent), &|_| true);
+                one.truncate(1);
+                one
+            }
+            ServerChange::Folder(at, false) => copies(&|l| l.mailbox_id == at),
         };
         if self.imap.is_gmail() {
             // There they are labels on one message.
@@ -913,35 +948,41 @@ impl<'a> Session<'a> {
         found
     }
 
-    async fn mark(&mut self, at: i64, seen: bool, wants: &[(Want, Location)]) -> Result<()> {
+    async fn mark(&mut self, at: i64, flag: Flag, on: bool, wants: &[(Want, Location)]) -> Result<()> {
         let at = self.folders.iter().position(|f| f.mailbox.id == at);
         // With new uids, the next round finds the messages and tries again.
         let Some(at) = at else { return Ok(()) };
         if !self.enter(at).await? {
             return Ok(());
         }
-        self.imap.mark(&uids(wants), seen).await?;
+        self.imap.mark(&uids(wants), flag, on).await?;
         for (want, copy) in wants {
             let marked = if self.imap.is_gmail() { &*want.locations } else { std::slice::from_ref(copy) };
             for copy in marked {
-                self.shared.store().server_marked(want, copy, seen)?;
+                self.shared.store().server_marked(want, copy, flag, on)?;
             }
         }
         Ok(())
     }
 
-    async fn relocate(&mut self, from: i64, to: Role, wants: &[(Want, Location)]) -> Result<()> {
-        let to = self.folder_for(to).await?;
+    async fn relocate(&mut self, from: i64, change: ServerChange, wants: &[(Want, Location)]) -> Result<()> {
+        let to = match change {
+            ServerChange::Move(role) => Some(self.folder_for(role).await?),
+            ServerChange::Folder(_, false) => Some(self.folder_for(Role::Archive).await?),
+            ServerChange::Folder(id, true) => self.folders.iter().position(|f| f.mailbox.id == id),
+            ServerChange::Flag(..) => None,
+        };
         let from = self.folders.iter().position(|f| f.mailbox.id == from);
-        let Some(from) = from else { return Ok(()) };
+        let (Some(from), Some(to)) = (from, to) else { return Ok(()) };
         if !self.enter(from).await? {
             return Ok(());
         }
         let Mailbox { id: to_id, name: ref to_name, role: to_role, .. } = self.folders[to].mailbox;
         // Whatever is taken out of Gmail's All Mail is deleted. It gets the
-        // inbox's label and stays.
+        // label, as the inbox is one too, and stays.
         let from_role = self.folders[from].mailbox.role;
-        let stays = self.imap.is_gmail() && from_role == Role::Archive && to_role == Role::Inbox;
+        let stays =
+            self.imap.is_gmail() && (to_role == Role::Other || from_role == Role::Archive && to_role == Role::Inbox);
         // What is there in Trash or Spam is nowhere else.
         let alone = self.imap.is_gmail() && to_role.is_thrown();
         let moved = if stays {
@@ -1053,12 +1094,12 @@ async fn called(shared: &Shared, account: &Account, signal: &Signal, folders: &[
 }
 
 /// Which mailbox a message counts as being in. Gmail's archive is everything
-/// there is, wherever it is.
+/// there is, wherever it is, and its folders are labels.
 fn role_of(mail: &Fetched, mailbox: Role) -> Role {
     let labelled = |name: &str| mail.labels.iter().any(|label| label == name);
     match mailbox {
-        Role::Archive if labelled("\\Sent") => Role::Sent,
-        Role::Archive if labelled("\\Inbox") => Role::Inbox,
+        Role::Archive | Role::Other if labelled("\\Sent") => Role::Sent,
+        Role::Archive | Role::Other if labelled("\\Inbox") => Role::Inbox,
         mailbox => mailbox,
     }
 }

@@ -142,6 +142,11 @@ impl Query {
                     [Value::Text(name.into()), Value::Text(name.into()), Value::Text(name.into())],
                 );
             }
+            ("folder" | "label", name) => {
+                let name = [Value::Text(value.into()), Value::Text(name.into())];
+                let is_in = "EXISTS (SELECT 1 FROM json_each(t.folders) WHERE value = ? OR lower(value) = ?)";
+                self.thread.require(not, is_in, name);
+            }
             ("has", "attachment" | "attachments" | "file") => self.thread.require(not, "t.has_attachments", []),
             ("has", "note") => self.thread.require(not, "t.note IS NOT NULL", []),
             ("has", "code") => self.message.require(not, "m.code IS NOT NULL", []),
@@ -150,7 +155,7 @@ impl Query {
             ("is", "pinned" | "starred") => self.thread.require(not, "t.pinned", []),
             ("is", "muted") => self.thread.require(not, "t.muted", []),
             ("is", "unanswered") => self.thread.require(not, "t.sent_at IS NULL OR t.sent_at < t.date", []),
-            ("is", kind @ ("person" | "code" | "notice" | "newsletter" | "returned")) => {
+            ("is", kind @ ("person" | "code" | "notice" | "newsletter" | "returned" | "invitation")) => {
                 self.thread.require(not, "t.kind = ?", [Value::Text(kind.into())]);
             }
             ("in" | "is", "inbox" | "later" | "done" | "screener" | "spam" | "trash") => {

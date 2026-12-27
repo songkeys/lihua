@@ -7,6 +7,7 @@ pub mod body;
 pub mod classify;
 pub mod compose;
 pub mod ids;
+mod meeting;
 pub mod mime;
 pub mod model;
 pub mod outside;

@@ -14,7 +14,7 @@ use tempfile::TempDir;
 use super::*;
 use crate::{
     Counts, Draft, DraftKind, DraftState, Held, Kind as What, Look, Person, Place, Problem, ProblemKind, Role, mime,
-    store::{Change, Filter, LARGEST_FILE, Letter, Outcome, Sending, ThreadRef, View, Words, Write},
+    store::{Change, Filter, LARGEST_FILE, Letter, ListEntry, Outcome, Sending, ThreadRef, View, Words, Write},
 };
 
 const ME: &str = "hua@lihua.example";
@@ -196,6 +196,7 @@ fn letter(account: &str, body: &str) -> Write {
         subject: "Tea".into(),
         body: body.into(),
         files: vec![],
+        answer: None,
     }
 }
 
@@ -412,7 +413,8 @@ fn what_was_told_too_late_changes_nothing() {
 #[test]
 fn a_device_knows_how_much_deleted_mail_only_the_mail_service_has() {
     let mut server = server();
-    server.store.set_mailboxes(&server.account, &[("Trash".into(), Role::Trash)]).unwrap();
+    let trash = ListEntry { name: "Trash".into(), role: Role::Trash, folder: None };
+    server.store.set_mailboxes(&server.account, &[trash], false).unwrap();
     server.store.db.execute("UPDATE mailboxes SET older = 7", []).unwrap();
     server.store.synced(&server.account, None).unwrap();
     let device = device_of(&server);
@@ -524,7 +526,8 @@ impl Dice {
 
 /// Something a user might do, going by what they have before them.
 fn whim(dice: &mut Dice, store: &Store, account: &str) -> Option<Command> {
-    let view = *dice.pick(&[View::Inbox, View::Inbox, View::Later, View::Done, View::Screener, View::Trash])?;
+    let views = [View::Inbox, View::Inbox, View::Later, View::Done, View::Screener, View::Trash];
+    let view = dice.pick(&views)?.clone();
     let threads = store.threads(&Filter { view, limit: 20, ..Filter::default() }).unwrap();
     let drafts = store.drafts().unwrap();
     let draft = dice.pick(&drafts).cloned();
@@ -540,6 +543,9 @@ fn whim(dice: &mut Dice, store: &Store, account: &str) -> Option<Command> {
                 Change::Unread,
                 Change::Pin,
                 Change::Unpin,
+                Change::File { folder: "Bills".into() },
+                Change::File { folder: "Notes".into() },
+                Change::Unfile { folder: "Notes".into() },
                 Change::Mute,
                 Change::Note { text: format!("note {}", dice.roll(9)) },
             ];
@@ -624,6 +630,12 @@ fn live_through(seeds: impl IntoIterator<Item = u64>) {
         let mut dice = Dice(seed * 7919);
         let mut server = server();
         let account = server.account.clone();
+        let folders = ["Bills", "Notes"].map(|name| ListEntry {
+            name: name.into(),
+            role: Role::Other,
+            folder: Some(name.into()),
+        });
+        server.store.set_mailboxes(&account, &folders, seed % 2 == 0).unwrap();
         (0..dice.roll(30)).for_each(|_| happen(&mut dice, &mut server));
         let mut backup = server.back_up();
         let mut devices = [device(), device()];

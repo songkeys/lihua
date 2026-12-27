@@ -12,8 +12,9 @@ Start with `lihua status`. It says what you may do, which accounts there are, an
 ## Read
 
 ```sh
-lihua list                      # the inbox; with --people, --unread, -n 50
-lihua list screener             # new senders, who are not in the inbox until they are let in; also later, done, sent
+lihua list                      # the inbox; with --people, --invitations, --unread, -n 50
+lihua list screener             # new senders, who are not in the inbox until they are let in; also later, done, pinned, sent
+lihua list --folder Receipts    # a folder of the user's; `status` names them
 lihua search from:lin has:attachment newer_than:30d
 lihua search invoice in:done account:work
 lihua search from:lin in:anywhere   # with spam and trash, which are left out otherwise
@@ -30,6 +31,7 @@ An id like `thr_x.4` says you have seen 4 messages. Pass ids on as you got them:
 ```sh
 lihua done thr_x.4 thr_y.1 --reason "shipping notices, both delivered"
 lihua later thr_x.4 --until "mon 9:00"     # or as soon as someone answers; without --until only then
+lihua move thr_x.4 --to Receipts           # into a folder of the user's and out of the inbox; --from takes it out again
 lihua note thr_x.4 "Wants the signed contract by Friday, 14 March"
 lihua unsubscribe thr_x.4                  # leaves the mailing list; cannot be undone
 lihua trash thr_x.4                        # the mail service clears the trash, often after 30 days
@@ -49,6 +51,7 @@ EOF
 lihua compose --from work --to "Tom <tom@example.com>" --subject "Drawings" --body "…" --attach plan.pdf
 lihua edit drf_z --body "…"
 lihua send drf_z --reason "you asked me to confirm Thursday"
+lihua answer thr_x.4 no --body "I am on a train then."   # an invitation to a meeting: yes, maybe or no; this sends it
 ```
 
 Write in Markdown, in the user's voice and in the language of the conversation. Leave out the signature and the quoted mail; Lihua adds them. Show the user what you wrote, unless they already told you to send it.

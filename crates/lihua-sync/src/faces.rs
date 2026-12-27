@@ -10,15 +10,14 @@ use std::{
     fs,
     io::{Cursor, Write as _},
     path::{Path, PathBuf},
-    str,
     time::Duration,
 };
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use ico::IconDir;
-use imagesize::{ImageSize, ImageType};
+use imagesize::ImageSize;
 use lihua_core::{Store, ids, page};
-use reqwest::{Client, Url, header::REFERER};
+use reqwest::Url;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use simple_dns::{TYPE, rdata::RData};
@@ -27,6 +26,7 @@ use tokio::time::timeout;
 use crate::{
     block_on, dns,
     net::{self, Error, Result},
+    pictures::{Answer, PHONE, ask, is_drawing, kind},
     providers,
 };
 
@@ -42,10 +42,6 @@ const LARGEST: usize = 1 << 20;
 const SMALLEST: usize = 48;
 /// What the largest stamp and mark take, and what sites make for a home screen.
 const ENOUGH: usize = 180;
-/// Many sites say only to a phone what they want to look like on its home
-/// screen, and nothing at all to a client that they do not know.
-const PHONE: &str = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) \
-                     Version/18.6 Mobile/15E148 Safari/604.1";
 
 /// What is known of somebody's looks.
 #[derive(Debug, Default, PartialEq, Serialize)]
@@ -81,11 +77,12 @@ pub fn find_face(dir: impl Into<PathBuf>, address: &str, company: bool) -> Resul
         return Ok(known.picture);
     }
     let sender = Sender::new(&store, address, company);
+    // Many sites say only to a phone what they want to look like on its home screen.
     let client =
         net::outside()?.user_agent(PHONE).build().map_err(|e| Error::Insecure(address.into(), e.to_string()))?;
     let answered = Cell::new(false);
     let looking = look(sender.sources(store.settings()?.gravatar), async |url, page| {
-        let answer = ask(&client, url, page).await?;
+        let answer = ask(&client, url, page, LARGEST).await?;
         answered.set(true);
         Some(answer)
     });
@@ -176,24 +173,7 @@ fn keep(store: &Store, path: &Path, picture: &[u8]) -> lihua_core::Result<()> {
 
 /// A picture as the app can show it, if this is one.
 fn shown(picture: &[u8]) -> Option<String> {
-    let kind = match imagesize::image_type(picture) {
-        Ok(ImageType::Jpeg) => "jpeg",
-        Ok(ImageType::Png) => "png",
-        Ok(ImageType::Gif) => "gif",
-        Ok(ImageType::Webp) => "webp",
-        _ if is_drawing(picture) => "svg+xml",
-        _ => return None,
-    };
-    Some(format!("data:image/{kind};base64,{}", STANDARD.encode(picture)))
-}
-
-/// Whether this is an SVG, whatever is said before that begins.
-fn is_drawing(file: &[u8]) -> bool {
-    let mut rest = str::from_utf8(file).unwrap_or_default().trim_start_matches('\u{feff}').trim_start();
-    while rest.starts_with("<?") || rest.starts_with("<!") {
-        rest = rest.split_once('>').map_or("", |(_, rest)| rest.trim_start());
-    }
-    rest.starts_with("<svg")
+    Some(format!("data:image/{};base64,{}", kind(picture)?, STANDARD.encode(picture)))
 }
 
 /// The largest picture in an icon as Windows has them, as a PNG. Whatever is no
@@ -213,36 +193,6 @@ fn unpacked(picture: Vec<u8>) -> Vec<u8> {
 fn will_do(picture: &[u8]) -> bool {
     let large = |size: ImageSize| size.width.min(size.height) >= SMALLEST;
     picture.len() < LARGEST && imagesize::blob_size(picture).map_or_else(|_| is_drawing(picture), large)
-}
-
-/// What came from an address, or from where that led on to. `None` when there is
-/// nothing.
-struct Answer {
-    from: Url,
-    body: Option<Vec<u8>>,
-}
-
-/// Asks for a `page`, or for a picture that it names, which some hosts give only
-/// to who has seen the page. `None` when nobody answers.
-async fn ask(client: &Client, url: &str, page: Option<&Url>) -> Option<Answer> {
-    // No name is looked up for a bare address, so nobody would have checked it.
-    let url = Url::parse(url).ok().filter(|url| url.domain().is_some())?;
-    let mut question = client.get(url);
-    if let Some(page) = page {
-        question = question.header(REFERER, page.as_str());
-    }
-    let mut answer = question.send().await.ok()?;
-    let from = answer.url().clone();
-    if !answer.status().is_success() {
-        return Some(Answer { from, body: None });
-    }
-    let mut body = vec![];
-    while body.len() < LARGEST
-        && let Some(more) = answer.chunk().await.ok()?
-    {
-        body.extend(more);
-    }
-    Some(Answer { from, body: Some(body) })
 }
 
 /// The first picture that one of these has.
@@ -407,7 +357,10 @@ mod tests {
         for address in ["noreply@github.com", "news@email.apple.com", "notice@douban.com", "hello@stripe.com"] {
             let client = net::outside().unwrap().user_agent(PHONE).build().unwrap();
             let sources = Sender::new(&store, address, true).sources(false);
-            assert!(block_on(look(sources, async |url, page| ask(&client, url, page).await)).is_some(), "{address}");
+            assert!(
+                block_on(look(sources, async |url, page| ask(&client, url, page, LARGEST).await)).is_some(),
+                "{address}"
+            );
         }
     }
 

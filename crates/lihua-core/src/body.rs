@@ -17,6 +17,7 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering::Relaxed},
 };
 
+use cssparser::{Delimiter, ParseError, Parser, Token};
 use dom_query::{Document as Dom, NodeRef};
 use linkify::{LinkFinder, LinkKind};
 
@@ -1455,7 +1456,11 @@ fn wrap(out: &mut String, tag: &str, inside: impl FnOnce(&mut String)) {
 }
 
 fn inline_html(out: &mut String, line: &[Inline]) {
-    for inline in line {
+    for (at, inline) in line.iter().enumerate() {
+        // With nothing between them the view puts pictures under each other, such as the signs in a signature.
+        if is_image(inline) && at > 0 && is_image(&line[at - 1]) {
+            out.push(' ');
+        }
         match inline {
             Inline::Break => out.push_str("<br>"),
             Inline::Image { source, alt, link, size } => {
@@ -1650,8 +1655,12 @@ pub fn original(
     let page = page::read(html).unwrap_or_else(|| Dom::from(Document::from_words(html).html()));
     count_nobody(&page);
     let dark = is_made_for_the_dark(&page);
+    let mut elsewhere: Vec<String> =
+        page.select("link[rel=stylesheet]").iter().filter_map(|link| Some(link.attr("href")?.to_string())).collect();
     for sheet in page.select("style").nodes() {
-        let css = legible(&tamed(&sheet.text()));
+        let (css, imports) = alone(&sheet.text());
+        elsewhere.extend(imports);
+        let css = legible(&tamed(&css));
         sheet.set_text(if dark { css } else { in_the_light(&css) });
         if let Some(media) = sheet.attr("media").filter(|_| !dark) {
             sheet.set_attr("media", &in_the_light(&media));
@@ -1682,13 +1691,12 @@ pub fn original(
          :where(blockquote){margin-inline-end:0}img{max-width:100%;height:auto}"
     };
     head += "</style>";
-    for link in page.select("link[rel=stylesheet]").iter().filter(|_| pictures) {
-        let href = link.attr("href").unwrap_or_default();
-        if let Some((_, sheet)) = href.split_once(FONTS) {
-            // It would hold the page back until it is there. The web view asks for it once that is seen.
-            let swap = if sheet.contains("display=") { "" } else { "&amp;display=swap" };
-            let _ =
-                write!(head, "<link rel=\"stylesheet\" media=\"print\" href=\"https:{FONTS}{}{swap}\">", escape(sheet));
+    for (_, sheet) in elsewhere.iter().filter(|_| pictures).filter_map(|address| address.split_once(FONTS)) {
+        // It would hold the page back until it is there. The web view asks for it once that is seen.
+        let swap = if sheet.contains("display=") { "" } else { "&amp;display=swap" };
+        let link = format!("<link rel=\"stylesheet\" media=\"print\" href=\"https:{FONTS}{}{swap}\">", escape(sheet));
+        if !head.contains(&link) {
+            head += &link;
         }
     }
 
@@ -1852,6 +1860,30 @@ fn in_the_light(css: &str) -> String {
     light
 }
 
+/// A style sheet without those that it imports, none of which would count before all of them are there, and the addresses
+/// of those.
+fn alone(css: &str) -> (String, Vec<String>) {
+    let mut rules = Parser::new(css);
+    let (mut own, mut addresses, mut from) = (String::new(), Vec::new(), rules.position());
+    loop {
+        let before = rules.position();
+        match rules.next() {
+            Ok(Token::AtKeyword(name)) if name.eq_ignore_ascii_case("import") => {}
+            Ok(_) => continue,
+            Err(_) => break,
+        }
+        own += rules.slice(from..before);
+        addresses.extend(rules.parse_until_after(Delimiter::Semicolon, |rule| {
+            let address = rule.expect_url_or_string()?.to_string();
+            // Those for some windows only are taken for all.
+            while rule.next().is_ok() {}
+            Ok::<_, ParseError<()>>(address)
+        }));
+        from = rules.position();
+    }
+    (own + rules.slice_from(from), addresses)
+}
+
 /// Styles whose words can be read before their fonts are there.
 fn legible(css: &str) -> String {
     let mut parts = css.split("@font-face");
@@ -1951,6 +1983,12 @@ mod tests {
                 "<div>Hi,</div><div>it is in.</div><div><img src='cid:shot' width=505></div><div>Best,</div><div>Mei</div>"
             ),
             "<p>Hi,<br>it is in.</p><p><img src=\"cid:shot\" alt=\"\" width=\"505\"></p><p>Best,<br>Mei</p>"
+        );
+        assert_eq!(
+            html(
+                "<div>Mei</div><div><img src='cid:mail'>&nbsp;<a href='https://a.example'><img src='cid:shop'></a></div>"
+            ),
+            "<p>Mei</p><p><img src=\"cid:mail\" alt=\"\"> <a href=\"https://a.example\"><img src=\"cid:shop\" alt=\"\"></a></p>"
         );
     }
 
@@ -2350,11 +2388,16 @@ mod tests {
     #[test]
     fn no_word_of_the_original_waits_for_its_font() {
         let html = "<link rel=stylesheet href='https://fonts.googleapis.com/css?family=Lora'>\
-             <style>p{margin:0}@font-face {font-family:Inter;src:url(https://a.example/inter.woff2)}</style><p>Hi";
+             <style>@import url(https://fonts.googleapis.com/css?family=Lora);\
+             @import url('https://fonts.googleapis.com/css2?family=Karla:wght@400;700&display=swap') screen;\
+             @import 'https://a.example/gone.css';\
+             p{margin:0}@font-face {font-family:Inter;src:url(https://a.example/inter.woff2)}</style><p>Hi";
         let page = original(html, true, true, |_| None);
-        assert!(
-            page.contains("media=\"print\" href=\"https://fonts.googleapis.com/css?family=Lora&amp;display=swap\"")
-        );
+        for sheet in ["css?family=Lora&amp;display=swap", "css2?family=Karla:wght@400;700&amp;display=swap"] {
+            let link = format!("media=\"print\" href=\"https://fonts.googleapis.com/{sheet}\"");
+            assert_eq!(page.matches(&link).count(), 1, "{page}");
+        }
         assert!(page.contains("p{margin:0}@font-face {font-display:swap;font-family:Inter;"), "{page}");
+        assert!(!page.contains("@import") && !page.contains("gone"), "{page}");
     }
 }

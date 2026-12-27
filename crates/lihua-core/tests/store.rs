@@ -3,8 +3,8 @@
 use lihua_core::{
     Draft, DraftKind, DraftState, Held, Kind, Level, Person, Place, Problem, ProblemKind, Role, Store, Verb, mime,
     store::{
-        Actor, Arrived, Change, Command, Filter, Letter, Mailbox, Outcome, Part, Sending, ServerChange, Standing,
-        Sweep, ThreadRef, View, Want, Write,
+        Actor, Arrived, Change, Command, Filter, Flag, Flags, Letter, ListEntry, Mailbox, Outcome, Part, Sending,
+        ServerChange, Standing, Sweep, ThreadRef, View, Want, Write,
     },
 };
 use serde::de::DeserializeOwned;
@@ -17,6 +17,11 @@ struct Mail {
     account: String,
     clock: i64,
     _dir: tempfile::TempDir,
+}
+
+/// A mailbox that is called by what it is for.
+fn entry(role: Role) -> ListEntry {
+    ListEntry { name: role.to_string(), role, folder: None }
 }
 
 fn mail() -> Mail {
@@ -63,16 +68,42 @@ impl Mail {
     fn list_raw(&mut self, header: &str, at: (i64, u32), seen: bool, old: bool) -> Option<String> {
         let role = self.store.mailboxes(&self.account).unwrap().iter().find(|m| m.id == at.0).unwrap().role;
         let mail = mime::read(header.as_bytes(), self.clock, Held::Nothing).unwrap();
-        let letter = Letter { mail: &mail, role, at: Some(at), seen, old };
+        let letter = Letter { mail: &mail, role, at: Some(at), flags: Flags { seen, flagged: false }, old };
         let is_here = self.store.list(&self.account, &[letter]).unwrap()[0];
         is_here.then(|| self.store.message(&mail.id(&self.account)).unwrap().thread_id)
     }
 
     /// The server has these mailboxes, each with nothing older to be listed.
     fn mailboxes<const N: usize>(&mut self, roles: [Role; N]) -> [i64; N] {
-        let names = roles.map(|role| (role.to_string(), role));
-        let made = self.store.set_mailboxes(&self.account, &names).unwrap();
+        let made = self.store.set_mailboxes(&self.account, &roles.map(entry), false).unwrap();
         roles.map(|role| made.iter().find(|m| m.role == role).unwrap().id)
+    }
+
+    /// The same, and these folders of the user's: labels, or not.
+    fn folders<const N: usize, const F: usize>(
+        &mut self,
+        roles: [Role; N],
+        folders: [&str; F],
+        labels: bool,
+    ) -> ([i64; N], [i64; F]) {
+        let own = folders.map(|name| ListEntry { name: name.into(), role: Role::Other, folder: Some(name.into()) });
+        let entries = [&roles.map(entry)[..], &own].concat();
+        let made = self.store.set_mailboxes(&self.account, &entries, labels).unwrap();
+        let id = |name: &str| made.iter().find(|m| m.name == name).unwrap().id;
+        (roles.map(|role| id(role.as_str())), folders.map(id))
+    }
+
+    /// The conversations in a folder.
+    fn filed(&self, folder: &str) -> Vec<String> {
+        let filter = Filter { view: View::Folder(folder.into()), limit: 9, ..Filter::default() };
+        self.store.threads(&filter).unwrap().into_iter().map(|thread| thread.id).collect()
+    }
+
+    /// What the server has to do but for flags, each with the Message-ID of a letter.
+    fn to_move(&self) -> Vec<(String, ServerChange)> {
+        let wants = self.store.wants(&self.account).unwrap();
+        let moves = wants.iter().filter(|w| !matches!(w.change, ServerChange::Flag(..)));
+        moves.map(|w| (self.store.message(&w.message_id).unwrap().rfc_id, w.change)).collect()
     }
 
     /// So many messages in a mailbox are still to be listed.
@@ -138,6 +169,7 @@ impl Mail {
             subject: "Hello".into(),
             body: "Hi **there**".into(),
             files: vec![],
+            answer: None,
         }
     }
 
@@ -1116,7 +1148,7 @@ fn the_server_hears_only_what_still_needs_doing() {
     let wants = mail.store.wants(&mail.account).unwrap();
     assert_eq!(
         wants.iter().map(|w| w.change).collect::<Vec<_>>(),
-        [ServerChange::Move(Role::Archive), ServerChange::Seen(true)]
+        [ServerChange::Move(Role::Archive), ServerChange::Flag(Flag::Seen, true)]
     );
     // A server may say no in passing. What it says twice is for the user to know.
     let error = |mail: &Mail| mail.store.account(&mail.account).unwrap().error;
@@ -1128,7 +1160,7 @@ fn the_server_hears_only_what_still_needs_doing() {
     let again = mail.store.wants(&mail.account).unwrap().remove(0);
     mail.store.want_failed(&again, &refused).unwrap();
     assert_eq!(error(&mail), Some(refused));
-    mail.store.server_marked(&wants[1], &wants[1].locations[0], true).unwrap();
+    mail.store.server_marked(&wants[1], &wants[1].locations[0], Flag::Seen, true).unwrap();
     mail.store.server_moved(&wants[0], &wants[0].locations, Some((archive, 3))).unwrap();
     assert!(mail.store.wants(&mail.account).unwrap().is_empty());
     assert_eq!(error(&mail), None);
@@ -1147,6 +1179,140 @@ fn the_server_hears_only_what_still_needs_doing() {
     assert!(mail.list("1", "mei@pens.example", (inbox, 10), false));
     assert!(mail.store.thread(&thread).unwrap().unread);
     assert!(!mail.list("2", "mei@pens.example", (inbox, 11), false), "it has to be downloaded");
+}
+
+#[test]
+fn what_is_pinned_has_a_star_at_the_mail_service() {
+    let mut mail = mail();
+    mail.know("mei@pens.example");
+    let [inbox, archive] = mail.mailboxes([Role::Inbox, Role::Archive]);
+    let star = |on| Flags { seen: true, flagged: on };
+    let thread = mail.receive_in(Role::Archive, Some((archive, 1)), "1", "mei@pens.example", "", "one");
+    mail.receive_in(Role::Inbox, Some((inbox, 1)), "2", "mei@pens.example", "1", "two");
+    let pinned = |mail: &Mail| {
+        let listed = mail.store.threads(&Filter { view: View::Pinned, limit: 9, ..Filter::default() }).unwrap();
+        listed.iter().any(|one| one.pinned && one.id == thread)
+    };
+    let wanted = |mail: &Mail| -> Vec<(String, ServerChange)> {
+        let id = |want: &Want| mail.store.message(&want.message_id).unwrap().rfc_id;
+        let wants = mail.store.wants(&mail.account).unwrap();
+        wants.iter().filter(|w| !matches!(w.change, ServerChange::Move(_))).map(|w| (id(w), w.change)).collect()
+    };
+    mail.act(&Actor::User, Change::Done, &thread).unwrap();
+    mail.store.server_flags(inbox, &[(1, star(false))]).unwrap();
+    assert!(!pinned(&mail));
+
+    // A star that somebody gave to any of its letters elsewhere is a pin, wherever the conversation is.
+    mail.store.server_flags(archive, &[(1, star(true))]).unwrap();
+    assert!(pinned(&mail));
+    // Not to be pinned any more, it must not have any. One goes to the last letter, and comes back with Undo.
+    let gone = mail.act(&Actor::User, Change::Unpin, &thread).unwrap();
+    assert_eq!(wanted(&mail), [("1".to_owned(), ServerChange::Flag(Flag::Flagged, false))]);
+    mail.store.server_flags(archive, &[(1, star(true))]).unwrap();
+    assert!(!pinned(&mail), "what the user has just done holds");
+    mail.undo(&gone);
+    assert!(pinned(&mail) && wanted(&mail).is_empty());
+    mail.act(&Actor::User, Change::Unpin, &thread).unwrap();
+    mail.act(&Actor::User, Change::Pin, &thread).unwrap();
+    let both = [("1", false), ("2", true)].map(|(id, on)| (id.to_owned(), ServerChange::Flag(Flag::Flagged, on)));
+    assert_eq!(wanted(&mail), both);
+    for want in mail.store.wants(&mail.account).unwrap() {
+        if let ServerChange::Flag(flag, on) = want.change {
+            mail.store.server_marked(&want, &want.locations[0], flag, on).unwrap();
+        }
+    }
+    assert!(pinned(&mail) && wanted(&mail).is_empty());
+    mail.store.server_flags(inbox, &[(1, star(false))]).unwrap();
+    assert!(!pinned(&mail));
+}
+
+#[test]
+fn a_letter_is_in_one_folder_at_a_time() {
+    let mut mail = mail();
+    mail.know("mei@pens.example");
+    let roles = [Role::Inbox, Role::Sent, Role::Archive];
+    let ([inbox, sent, archive], [bills, notes]) = mail.folders(roles, ["Bills", "Notes"], false);
+    let thread = mail.receive_in(Role::Archive, Some((archive, 1)), "1", "mei@pens.example", "", "one");
+    mail.receive_in(Role::Sent, Some((sent, 1)), "2", "hua@lihua.example", "1", "two");
+    mail.receive_in(Role::Inbox, Some((inbox, 1)), "3", "mei@pens.example", "2", "three");
+    let to = |folder: &str| Change::File { folder: folder.into() };
+    let error = mail.act(&Actor::User, to("Taxes"), &thread).unwrap_err().to_string();
+    assert!(error.contains("no folder \"Taxes\""), "{error}");
+
+    // What came in goes there, wherever it is. What the user wrote stays in Sent.
+    let filed = mail.act(&Actor::User, to("Bills"), &thread).unwrap();
+    let shown = mail.store.thread(&thread).unwrap();
+    assert_eq!((shown.place, shown.unread, &shown.folders[..]), (Place::Done, false, &["Bills".to_owned()][..]));
+    assert_eq!((mail.filed("Bills"), mail.filed("Notes")), (vec![thread.clone()], vec![]));
+    let folder = |id: &str, folder, on| (id.to_owned(), ServerChange::Folder(folder, on));
+    let place = |id: &str, role| (id.to_owned(), ServerChange::Move(role));
+    let into_bills = [folder("1", bills, true), folder("3", bills, true), place("3", Role::Archive)];
+    assert_eq!(mail.to_move(), into_bills);
+    mail.undo(&filed);
+    assert!(mail.to_move().is_empty() && mail.filed("Bills").is_empty());
+    mail.act(&Actor::User, to("Bills"), &thread).unwrap();
+    for want in mail.store.wants(&mail.account).unwrap() {
+        if let ServerChange::Folder(bills, true) = want.change {
+            let at = want.locations[0].uid + want.locations[0].mailbox_id as u32;
+            mail.store.server_moved(&want, &want.locations, Some((bills, at))).unwrap();
+        }
+    }
+
+    // Another folder takes the place of the first, and so does the inbox. There the last letter is enough.
+    mail.act(&Actor::User, to("Notes"), &thread).unwrap();
+    assert_eq!((mail.filed("Bills"), mail.filed("Notes")), (vec![], vec![thread.clone()]));
+    mail.undo(&mail.store.last_batch(&Actor::User).unwrap().unwrap());
+    assert_eq!((mail.filed("Bills"), mail.filed("Notes")), (vec![thread.clone()], vec![]));
+    let back = mail.act(&Actor::User, Change::Inbox, &thread).unwrap();
+    assert!(mail.filed("Bills").is_empty());
+    let out = [folder("1", bills, false), folder("3", bills, false), place("3", Role::Inbox)];
+    assert_eq!(mail.to_move(), out);
+    mail.undo(&back);
+    assert_eq!((mail.place(&thread), mail.filed("Bills")), (Place::Done, vec![thread.clone()]));
+
+    // Put somewhere else on another device, it is there here too. An answer brings it to the inbox, and leaves the rest.
+    let bills_uids: Vec<u32> = mail.store.uids(bills).unwrap().into_iter().map(|(uid, _)| uid).collect();
+    mail.store.server_gone(bills, &bills_uids[..1]).unwrap();
+    assert!(mail.list("1", "mei@pens.example", (notes, 1), true));
+    mail.store.settle(&mail.account).unwrap();
+    assert_eq!(mail.store.thread(&thread).unwrap().folders, ["Bills", "Notes"]);
+    mail.receive_in(Role::Inbox, Some((inbox, 2)), "4", "mei@pens.example", "3", "four");
+    assert_eq!((mail.place(&thread), mail.filed("Notes")), (Place::Inbox, vec![thread.clone()]));
+
+    // A folder that is gone holds nothing.
+    mail.folders(roles, ["Bills"], false);
+    assert_eq!(mail.store.thread(&thread).unwrap().folders, ["Bills"]);
+    assert_eq!(mail.store.accounts().unwrap()[0].folders, ["Bills"]);
+}
+
+#[test]
+fn a_letter_can_have_several_labels() {
+    let mut mail = mail();
+    mail.know("mei@pens.example");
+    let ([inbox, archive], [bills, notes]) = mail.folders([Role::Inbox, Role::Archive], ["Bills", "Notes"], true);
+    let thread = mail.receive_in(Role::Inbox, Some((inbox, 1)), "1", "mei@pens.example", "", "one");
+    mail.list("1", "mei@pens.example", (archive, 1), true);
+    mail.list("1", "mei@pens.example", (bills, 1), true);
+    let folders = |mail: &Mail| mail.store.thread(&thread).unwrap().folders;
+    assert_eq!((mail.place(&thread), folders(&mail)), (Place::Inbox, vec!["Bills".to_owned()]));
+
+    mail.act(&Actor::User, Change::File { folder: "Notes".into() }, &thread).unwrap();
+    assert_eq!((mail.place(&thread), folders(&mail)), (Place::Done, vec!["Bills".to_owned(), "Notes".to_owned()]));
+    mail.act(&Actor::User, Change::Inbox, &thread).unwrap();
+    assert_eq!(folders(&mail), ["Bills", "Notes"], "the inbox is a label like any other");
+    let out = mail.act(&Actor::User, Change::Unfile { folder: "Bills".into() }, &thread).unwrap();
+    let change = |folder, on| ("1".to_owned(), ServerChange::Folder(folder, on));
+    assert_eq!(mail.to_move(), [change(bills, false), change(notes, true)]);
+
+    // What the server says of one does not touch what the user wants of the other.
+    mail.store.server_gone(bills, &[1]).unwrap();
+    assert_eq!((folders(&mail), mail.to_move()), (vec!["Notes".to_owned()], vec![change(notes, true)]));
+    mail.undo(&out);
+    assert_eq!(folders(&mail), ["Bills", "Notes"]);
+    assert_eq!(mail.to_move(), [change(bills, true), change(notes, true)]);
+    // Trash is a place of its own there too.
+    mail.act(&Actor::User, Change::Trash, &thread).unwrap();
+    assert!(folders(&mail).is_empty());
 }
 
 #[test]
@@ -1199,8 +1365,7 @@ fn old_mail_is_listed_first_and_says_more_later() {
     assert_eq!(mail.store.to_read(&mail.account, 0, false, 9).unwrap().len(), 2);
     // One mailbox has lost it, and nobody looks into the other any more.
     mail.store.server_gone(inbox, &[1]).unwrap();
-    let roles = [("inbox".into(), Role::Inbox), ("archive".into(), Role::Other)];
-    mail.store.set_mailboxes(&mail.account, &roles).unwrap();
+    mail.mailboxes([Role::Inbox, Role::Other]);
     mail.store.settle(&mail.account).unwrap();
     assert_eq!((mail.store.to_read(&mail.account, 0, false, 9).unwrap(), reaches(&mail)), (vec![], None));
 }
@@ -1370,8 +1535,7 @@ fn what_the_server_has_cleared_is_gone_here_too() {
     let last = mail.store.last_row().unwrap();
 
     // As long as the server says nothing of Trash, nothing is known of it.
-    let some = [("inbox".into(), Role::Inbox), ("sent".into(), Role::Sent)];
-    mail.store.set_mailboxes(&mail.account, &some).unwrap();
+    mail.mailboxes([Role::Inbox, Role::Sent]);
     mail.store.settle(&mail.account).unwrap();
     assert!(threads.iter().chain([&caught]).all(|thread| mail.place(thread) == Place::Trash));
     let [.., archive] = mail.mailboxes([Role::Inbox, Role::Sent, Role::Trash, Role::Archive]);
@@ -1638,7 +1802,8 @@ fn an_answer_leaves_from_the_address_its_letter_came_to() {
             (Role::Inbox, "came", "Tom <tom@pens.example>", "hua@lihua.example"),
         ] {
             let mail_of_old = raw(&format!("{id}{n}"), from, to);
-            let letter = Letter { seen: true, old: true, ..Letter::new(role, &mail_of_old) };
+            let flags = Flags { seen: true, flagged: false };
+            let letter = Letter { flags, old: true, ..Letter::new(role, &mail_of_old) };
             mail.store.arrive(&mail.account, &letter).unwrap();
         }
     }

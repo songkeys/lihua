@@ -32,13 +32,13 @@ pub use drafts::{Sending, Write};
 pub use feed::{Answer, Changed, Order, Page};
 pub use files::LARGEST_FILE;
 pub use people::{Contact, Standing};
-pub use server::{Location, Mailbox, ServerChange, Want};
+pub use server::{Flag, Flags, ListEntry, Location, Mailbox, ServerChange, Want};
 pub use threads::{Change, Filter, Part, Sweep, ThreadRef, View};
 pub use words::Words;
 
 use crate::{Account, Counts, Error, Level, Look, Result, Server, Settings, ids, now};
 
-const SCHEMA: i64 = 10;
+const SCHEMA: i64 = 11;
 
 /// Whose mail a store holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -208,20 +208,28 @@ impl Store {
 
     /// The numbers for one account, or for all of them.
     pub fn counts(&self, account_id: Option<&str>) -> Result<Counts> {
+        let folders = all(
+            &self.db,
+            "SELECT f.value, count(*) FROM threads t, json_each(t.folders) f
+             WHERE t.unread AND t.folders <> '[]' AND t.account_id = ifnull(?, t.account_id) GROUP BY f.value",
+            [account_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
         let at = now();
         let old = Sweep::Old.condition(at);
-        let [people, notices, newsletters] =
-            [Part::People, Part::Notices, Part::Newsletters].map(|part| part.condition(at));
+        let [people, invitations, notices, newsletters] =
+            [Part::People, Part::Invitations, Part::Notices, Part::Newsletters].map(|part| part.condition(at));
         Ok(self.db.query_row(
             &format!(
                 "SELECT
                    (SELECT ifnull(max(row), 0) FROM messages) AS row,
                    count(*) FILTER (WHERE place = 'inbox') AS inbox,
                    count(*) FILTER (WHERE place = 'inbox' AND {people}) AS people,
+                   count(*) FILTER (WHERE place = 'inbox' AND {invitations}) AS invitations,
                    count(*) FILTER (WHERE place = 'inbox' AND {notices}) AS notices,
                    count(*) FILTER (WHERE place = 'inbox' AND {newsletters}) AS newsletters,
                    count(*) FILTER (WHERE place = 'inbox' AND {old}) AS old,
-                   count(*) FILTER (WHERE place = 'inbox' AND unread AND {people}) AS unread,
+                   count(*) FILTER (WHERE place = 'inbox' AND unread AND ({people} OR {invitations})) AS unread,
                    count(*) FILTER (WHERE place = 'later') AS later,
                    (SELECT min(later_until) FROM threads WHERE place = 'later' AND account_id = ifnull(?1, account_id)) AS back,
                    count(*) FILTER (WHERE place = 'screener') AS screener,
@@ -239,6 +247,7 @@ impl Store {
                     look: Look { at, row: r.get("row")? },
                     inbox: r.get("inbox")?,
                     people: r.get("people")?,
+                    invitations: r.get("invitations")?,
                     notices: r.get("notices")?,
                     newsletters: r.get("newsletters")?,
                     old: r.get("old")?,
@@ -249,6 +258,7 @@ impl Store {
                     drafts: r.get("drafts")?,
                     waiting: r.get("waiting")?,
                     outbox: r.get("outbox")?,
+                    folders: folders.into_iter().collect(),
                 })
             },
         )?)
@@ -331,6 +341,8 @@ fn account(row: &Row) -> rusqlite::Result<Account> {
         reaches: row.get("reaches")?,
         older_spam: row.get("older_spam")?,
         older_trash: row.get("older_trash")?,
+        folders: json(row, "folders")?,
+        labels: row.get("labels")?,
     })
 }
 

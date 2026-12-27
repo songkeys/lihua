@@ -187,9 +187,7 @@ fn mail_goes_to_trash_and_spam_and_comes_back() {
     desk.until_told();
     assert_eq!((desk.other.count(&trash, "Friday"), desk.other.count("INBOX", "Friday")), (0, 1));
     // Looking at everything again changes nothing.
-    let synced = desk.account().synced_at;
-    desk.refresh();
-    desk.until("another round is over", |desk| desk.account().synced_at > synced);
+    desk.look_again();
     assert_eq!(desk.about("Friday"), Some((Place::Inbox, true, 1)));
     assert_eq!(desk.about("Sale").unwrap().0, Place::Spam);
 
@@ -275,6 +273,38 @@ fn what_is_read_is_read_everywhere() {
     desk.start_and_sync();
     desk.until_told();
     assert_eq!((desk.other.uids("INBOX", "UNSEEN").len(), desk.about("Friday").unwrap().1), (0, false));
+
+    // A pin goes both ways as well, and stays with a letter that moves.
+    desk.act(Change::Pin, "Friday");
+    desk.act(Change::Done, "Friday");
+    desk.until_told();
+    let archive = desk.other.mailbox("Archive").unwrap();
+    let uid = desk.other.uids(&archive, "FLAGGED")[0];
+    desk.other.run(&format!("UID STORE {uid} -FLAGS (\\Flagged)"));
+    desk.refresh();
+    desk.until("it is not pinned any more", |desk| !desk.thread("Friday").unwrap().pinned);
+}
+
+#[test]
+fn a_folder_is_the_same_everywhere() {
+    let Some(mut desk) = desk_with("folders", "Friday") else { return };
+    let bills = desk.other.mailbox_or_new("Bills");
+    desk.start_and_sync();
+    let is = |desk: &Desk| desk.thread("Friday").map(|it| (it.place, it.folders)).unwrap();
+    assert_eq!((desk.account().folders, is(&desk)), (vec!["Bills".to_owned()], (Place::Inbox, vec![])));
+    desk.act(Change::File { folder: "Bills".into() }, "Friday");
+    desk.until_told();
+    assert_eq!((desk.other.count("INBOX", "Friday"), desk.other.count(&bills, "Friday")), (0, 1));
+
+    // Another client makes a folder and takes the letter there.
+    let notes = desk.other.mailbox_or_new("Notes");
+    desk.other.relocate("Friday", &bills, &notes);
+    desk.refresh();
+    desk.until("it is there here too", |desk| is(desk) == (Place::Done, vec!["Notes".to_owned()]));
+    desk.act(Change::Inbox, "Friday");
+    desk.until_told();
+    assert_eq!((desk.other.count("INBOX", "Friday"), desk.other.count(&notes, "Friday")), (1, 0));
+    assert_eq!(is(&desk), (Place::Inbox, vec![]));
 }
 
 #[test]

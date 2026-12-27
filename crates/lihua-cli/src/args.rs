@@ -3,7 +3,7 @@
 use std::{net::SocketAddr, path::PathBuf};
 
 use clap::{Args, Parser, Subcommand};
-use lihua_core::{Kind, store::View};
+use lihua_core::{Answer, Kind, store::View};
 use tracing_subscriber::filter::Targets;
 
 /// Your mail, on the command line
@@ -39,11 +39,11 @@ pub enum Command {
     ///
     /// A letter has to have all the words, or longer ones that begin with
     /// them. Narrow it with from: to: subject: account:
-    /// is:unread|read|pinned|unanswered|person|newsletter|notice
+    /// is:unread|read|pinned|unanswered|person|invitation|newsletter|notice
     /// has:attachment|note|code in:inbox|later|done|sent|spam|trash|anywhere
-    /// before:2026-03-04 after:2026-03-04 newer_than:7d older_than:3m, and
-    /// turn any of them around with a minus sign. Then put the whole search in
-    /// quotes: lihua search "invoice -from:tom".
+    /// folder:NAME before:2026-03-04 after:2026-03-04 newer_than:7d
+    /// older_than:3m, and turn any of them around with a minus sign. Then put
+    /// the whole search in quotes: lihua search "invoice -from:tom".
     /// Spam and trash are left out unless you ask for in:spam, in:trash or
     /// in:anywhere.
     Search(Search),
@@ -69,6 +69,13 @@ pub enum Command {
     Done(Threads),
     /// Put conversations back in the inbox
     Inbox(Threads),
+    /// Put conversations into a folder of the user's and out of the inbox, or take them out of one
+    Move {
+        #[command(flatten)]
+        threads: Threads,
+        #[command(flatten)]
+        folder: Folder,
+    },
     /// Put conversations off until a time, or until someone answers if that is sooner
     Later {
         #[command(flatten)]
@@ -89,7 +96,7 @@ pub enum Command {
     Read(Threads),
     /// Mark conversations as unread
     Unread(Threads),
-    /// Keep conversations at the top of the inbox
+    /// Pin conversations: they stay at the top of the inbox, and in `list pinned` when they are done
     Pin(Threads),
     /// Let pinned conversations go
     Unpin(Threads),
@@ -171,6 +178,22 @@ pub enum Command {
         message: String,
         #[command(flatten)]
         letter: Letter,
+    },
+    /// Say to the organizer whether the user comes to a meeting they are invited to
+    ///
+    /// This sends the answer, after the same time and by the same rules as
+    /// `send` does.
+    Answer {
+        #[arg(value_name = "THREAD|MESSAGE")]
+        message: String,
+        /// yes, maybe or no
+        #[arg(value_parser = clap::builder::ValueParser::new(answer))]
+        answer: Answer,
+        /// What to write to the organizer with it. "-" reads it from standard input
+        #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
+        body: Option<String>,
+        #[command(flatten)]
+        leaving: Leaving,
     },
     /// Change a draft; what you leave out stays as it is
     Edit {
@@ -270,17 +293,23 @@ pub struct Serving {
 
 #[derive(Args)]
 pub struct List {
-    /// inbox, later, done, screener (new senders), sent, spam or trash
+    /// inbox, later, done, pinned, screener (new senders), sent, spam or trash
     #[arg(default_value = "inbox", value_parser = clap::builder::ValueParser::new(view), hide_default_value = true)]
     pub place: View,
+    /// Instead of a place, a folder of the user's: `status` names them
+    #[arg(long, value_name = "NAME", conflicts_with = "place")]
+    pub folder: Option<String>,
     /// Only what the user has not read
     #[arg(long)]
     pub unread: bool,
     /// Only letters from people
-    #[arg(long, conflicts_with = "machines")]
+    #[arg(long, group = "part")]
     pub people: bool,
+    /// Only invitations to meetings
+    #[arg(long, group = "part")]
+    pub invitations: bool,
     /// Only what machines send: codes, notices, newsletters
-    #[arg(long)]
+    #[arg(long, group = "part")]
     pub machines: bool,
     #[command(flatten)]
     pub show: Listing,
@@ -315,6 +344,17 @@ pub struct Threads {
     /// Why, for the user to read in the log
     #[arg(long, value_name = "WHY")]
     pub reason: Option<String>,
+}
+
+#[derive(Args)]
+#[group(required = true, multiple = false)]
+pub struct Folder {
+    /// The folder they go into. `status` names those there are
+    #[arg(long, value_name = "NAME")]
+    pub to: Option<String>,
+    /// The folder to take them out of. Otherwise they stay where they are
+    #[arg(long, value_name = "NAME")]
+    pub from: Option<String>,
 }
 
 #[derive(Args, Default)]
@@ -357,9 +397,18 @@ fn kind(text: &str) -> Result<Kind, String> {
     text.parse().map_err(|e: lihua_core::Error| e.to_string())
 }
 
+pub fn answer(text: &str) -> Result<Answer, String> {
+    match text {
+        "yes" => Ok(Answer::Accepted),
+        "maybe" => Ok(Answer::Tentative),
+        "no" => Ok(Answer::Declined),
+        _ => Err("it is yes, maybe or no".into()),
+    }
+}
+
 pub fn view(text: &str) -> Result<View, String> {
     serde_json::from_value(text.into())
-        .map_err(|_| "it is one of inbox, later, done, screener, sent, spam and trash".into())
+        .map_err(|_| "it is one of inbox, later, done, pinned, screener, sent, spam and trash".into())
 }
 
 #[cfg(test)]

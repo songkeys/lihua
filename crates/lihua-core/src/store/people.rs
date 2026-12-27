@@ -137,7 +137,7 @@ impl Store {
                AND standing <> 'blocked' AND (kind IS NULL OR kind = 'person')
                AND address NOT IN (SELECT address FROM own)
              ORDER BY sent DESC,
-               EXISTS (SELECT 1 FROM threads t WHERE t.address = people.address AND t.kind <> 'person'),
+               EXISTS (SELECT 1 FROM threads t WHERE t.address = people.address AND t.kind NOT IN ('person', 'invitation')),
                received DESC, last_at DESC
              LIMIT ?2",
             params![start, limit],

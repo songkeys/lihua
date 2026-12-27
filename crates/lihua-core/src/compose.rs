@@ -4,13 +4,17 @@
 use std::path::{Path, PathBuf};
 
 use jiff::{Timestamp, tz::TimeZone};
-use mail_builder::{MessageBuilder, headers::address::Address, mime::MimePart};
+use mail_builder::{
+    MessageBuilder,
+    headers::{address::Address, content_type::ContentType},
+    mime::MimePart,
+};
 use pulldown_cmark::{Event, Options, Parser, TagEnd};
 
 use crate::{
-    Account, Draft, DraftKind, Error, Message, Person, Result,
+    Account, Draft, DraftKind, Error, Guest, Meeting, Message, Method, Person, Result,
     body::{self, DOCTYPE, Document},
-    ids,
+    ids, meeting,
 };
 
 pub struct Outgoing {
@@ -33,14 +37,16 @@ pub fn compose(
     let mut text = body.text();
     let mut html =
         body.html().replace("<table>", "<table border=\"1\" cellpadding=\"6\" style=\"border-collapse:collapse\">");
+    // What answers an invitation is a form.
+    let answer = draft.answer.zip(original.and_then(|message| message.meeting.as_ref()));
     let signature = account.signature.trim();
-    if !signature.is_empty() {
+    if !signature.is_empty() && answer.is_none() {
         text.push_str(&format!("\n\n-- \n{signature}"));
         html.push_str(&format!("<p class=\"lihua_signature\" style=\"color:#777\">{}</p>", lines(signature)));
     }
     let mut pictures = vec![];
     let mut styles = None;
-    if let Some(message) = original {
+    if let Some(message) = original.filter(|_| answer.is_none()) {
         // With what it quotes itself, for whoever joins the conversation here.
         let mut document = Document::of(message);
         if draft.kind == DraftKind::Forward {
@@ -95,7 +101,15 @@ pub fn compose(
     if !pictures.is_empty() {
         html = MimePart::new("multipart/related", [vec![html], pictures].concat());
     }
-    let mut body = MimePart::new("multipart/alternative", vec![MimePart::new("text/plain", text), html]);
+    let mut ways = vec![MimePart::new("text/plain", text), html];
+    if let Some((answer, meeting)) = answer {
+        // The best of them comes last, and for the organizer's calendar that is this one.
+        let me = Guest { person: Person::new(&account.name, &draft.from), answer: Some(answer), optional: false };
+        let says = Meeting { method: Method::Reply, guests: vec![me], repeats: None, ..meeting.clone() };
+        let kind = ContentType::new("text/calendar").attribute("method", "REPLY").attribute("charset", "utf-8");
+        ways.push(MimePart::new(kind, meeting::write(&says, crate::now())));
+    }
+    let mut body = MimePart::new("multipart/alternative", ways);
     if !draft.files.is_empty() {
         let mut parts = vec![body];
         for (file, path) in draft.files.iter().zip(files) {

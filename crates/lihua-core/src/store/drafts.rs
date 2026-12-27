@@ -7,13 +7,15 @@ use super::{
     Actor, Arrived, By, Letter, Store,
     activity::Batch,
     agents::check,
-    all, arrive, find_account, json, json_or_none, one, settings,
+    all, arrive, find_account, json, json_or_none, one,
+    server::Flags,
+    settings,
     threads::{self, Recipients, State},
     to_json,
 };
 use crate::{
-    Draft, DraftFile, DraftKind, DraftState, Error, Level, Message, Person, Place, Problem, ProblemKind, Result, Role,
-    Verb, ids,
+    Answer, Draft, DraftFile, DraftKind, DraftState, Error, Level, Message, Method, Person, Place, Problem,
+    ProblemKind, Result, Role, Verb, ids,
     mime::Incoming,
     subject::{self, Prefix},
 };
@@ -60,6 +62,9 @@ pub struct Write {
     pub body: String,
     #[serde(default)]
     pub files: Vec<DraftFile>,
+    /// What it says to the meeting that the message asks the user to.
+    #[serde(default)]
+    pub answer: Option<Answer>,
 }
 
 impl Store {
@@ -93,12 +98,47 @@ impl Store {
             subject: prefixed("Re: ", Prefix::Answer, &message.subject),
             body: String::new(),
             files: vec![],
+            answer: None,
         })
     }
 
-    /// The start of passing `message` on, with its files.
+    /// The start of saying to the organizer whether the user comes to the
+    /// meeting that `message` asks them to. It goes out from the address that
+    /// was asked: a calendar knows nobody else by it.
+    pub fn answer(&self, message: &Message, answer: Answer) -> Result<Write> {
+        let meeting = message.meeting.as_ref().filter(|meeting| meeting.method == Method::Request);
+        let meeting = meeting.ok_or_else(|| Error::Refused("this letter asks nobody to a meeting".into()))?;
+        let account = self.account(&message.account_id)?;
+        let asked = |address: &&String| meeting.guests.iter().any(|guest| guest.person.address == **address);
+        let from = match account.addresses().find(asked) {
+            Some(address) => address.clone(),
+            None => self.met_at(message)?,
+        };
+        let me = Person::new(account.name, &from);
+        let (says, has) = match answer {
+            Answer::Accepted => ("Accepted", "has accepted"),
+            Answer::Tentative => ("Maybe", "has tentatively accepted"),
+            Answer::Declined => ("Declined", "has declined"),
+        };
+        Ok(Write {
+            account_id: message.account_id.clone(),
+            kind: DraftKind::Reply,
+            message_id: Some(message.id.clone()),
+            to: vec![meeting.organizer.clone()],
+            cc: vec![],
+            bcc: vec![],
+            subject: format!("{says}: {}", meeting.title),
+            body: format!("{} {has} this invitation.", me.display()),
+            from,
+            files: vec![],
+            answer: Some(answer),
+        })
+    }
+
+    /// The start of passing `message` on, with its files. Those that its words
+    /// show go along by themselves.
     pub fn forward(&self, message: &Message) -> Result<Write> {
-        let files = message.attachments.iter().filter(|a| !a.inline);
+        let files = message.attachments.iter().filter(|a| !a.inline || a.content_id.is_none());
         let files = files.map(|a| DraftFile { id: a.id.clone(), name: a.name.clone(), size: a.size });
         Ok(Write {
             account_id: message.account_id.clone(),
@@ -111,6 +151,7 @@ impl Store {
             subject: prefixed("Fwd: ", Prefix::Forward, &message.subject),
             body: String::new(),
             files: files.collect(),
+            answer: None,
         })
     }
 
@@ -156,6 +197,7 @@ fn read(row: &Row) -> rusqlite::Result<Draft> {
         subject: row.get("subject")?,
         body: row.get("body")?,
         files: json(row, "files")?,
+        answer: row.get("answer")?,
         state: row.get("state")?,
         send_at: row.get("send_at")?,
         agent: row.get("agent")?,
@@ -287,7 +329,8 @@ impl Store {
                 threads::set_state(&self.db, thread, &was, &State { place: Place::Done, ..was.clone() })?;
             }
         }
-        let arrived = self.arrive(&draft.account_id, &Letter { seen: true, ..Letter::new(Role::Sent, mail) })?;
+        let flags = Flags { seen: true, flagged: false };
+        let arrived = self.arrive(&draft.account_id, &Letter { flags, ..Letter::new(Role::Sent, mail) })?;
         self.db.execute(
             "UPDATE drafts SET rfc_id = ?2, thread_id = ?3 WHERE id = ?1",
             params![id, mail.rfc_id, arrived.thread_id],
@@ -385,10 +428,10 @@ pub(super) fn write(db: &Connection, by: &By, over: Option<&str>, write: &Write)
     let id = written_over.map_or_else(|| ids::derived("drf", &[&by.id]), |draft| draft.id);
     db.execute(
         "INSERT INTO drafts (id, version, account_id, kind, thread_id, message_id, from_address, recipients, subject, body,
-           files, state, agent, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'editing', ?12, ?13)
+           files, state, agent, updated_at, answer)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'editing', ?12, ?13, ?14)
          ON CONFLICT (id) DO UPDATE SET version = ?2, account_id = ?3, from_address = ?7, recipients = ?8, subject = ?9,
-           body = ?10, files = ?11, updated_at = ?13, error = NULL,
+           body = ?10, files = ?11, updated_at = ?13, answer = ?14, error = NULL,
            send_at = CASE state WHEN 'waiting' THEN send_at END,
            state = CASE state WHEN 'waiting' THEN 'waiting' ELSE 'editing' END",
         params![
@@ -405,6 +448,7 @@ pub(super) fn write(db: &Connection, by: &By, over: Option<&str>, write: &Write)
             to_json(&write.files)?,
             by.actor.agent(),
             by.at,
+            write.answer,
         ],
     )?;
     let draft = find(db, &id)?;

@@ -20,7 +20,11 @@ CREATE TABLE accounts (
   sealed BLOB,
   -- on a device: how much older spam and deleted mail there is, by its server
   older_spam INTEGER NOT NULL DEFAULT 0,
-  older_trash INTEGER NOT NULL DEFAULT 0
+  older_trash INTEGER NOT NULL DEFAULT 0,
+  -- the names of the folders the user has made at the mail service, and whether
+  -- a letter can be in several of them
+  folders TEXT NOT NULL DEFAULT '[]',
+  labels INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 
 -- Every address that is the user's own.
@@ -33,6 +37,8 @@ CREATE TABLE mailboxes (
   account_id TEXT NOT NULL REFERENCES accounts ON DELETE CASCADE,
   name TEXT NOT NULL,
   role TEXT NOT NULL,
+  -- what the user calls it, if it is a folder of theirs
+  folder TEXT,
   uid_validity INTEGER,
   uid_next INTEGER,
   mod_seq INTEGER,
@@ -54,10 +60,11 @@ CREATE TABLE threads (
   woken_at INTEGER,
   -- something in it was moved on the server and it has not been placed since
   unsettled INTEGER NOT NULL DEFAULT 0,
-  pinned INTEGER NOT NULL DEFAULT 0,
   muted INTEGER NOT NULL DEFAULT 0,
   note TEXT,
   -- worked out from its messages, for lists
+  pinned INTEGER NOT NULL DEFAULT 0,
+  folders TEXT NOT NULL DEFAULT '[]',
   kind TEXT NOT NULL DEFAULT 'person',
   senders TEXT NOT NULL DEFAULT '[]',
   recipients TEXT NOT NULL DEFAULT '[]',
@@ -70,13 +77,18 @@ CREATE TABLE threads (
   count INTEGER NOT NULL DEFAULT 0,
   unread INTEGER NOT NULL DEFAULT 0,
   has_attachments INTEGER NOT NULL DEFAULT 0,
-  code TEXT
+  code TEXT,
+  -- what the last letter about a meeting in it says, but for notes and guests
+  meeting TEXT
 ) STRICT;
 CREATE INDEX threads_by_place ON threads (place, sort_at DESC);
 -- The inbox in its order, and all it takes to count it.
 CREATE INDEX threads_to_count ON threads (place, pinned DESC, sort_at DESC, kind, unread, account_id);
 CREATE INDEX threads_by_date ON threads (date DESC);
 CREATE INDEX threads_sent ON threads (sent_at DESC) WHERE sent_at IS NOT NULL;
+CREATE INDEX threads_pinned ON threads (date DESC) WHERE pinned;
+CREATE INDEX threads_in_folders ON threads (date DESC) WHERE folders <> '[]';
+CREATE INDEX threads_unread_in_folders ON threads (folders, account_id) WHERE unread AND folders <> '[]';
 CREATE INDEX threads_by_address ON threads (address);
 CREATE INDEX threads_to_settle ON threads (account_id) WHERE unsettled;
 
@@ -98,7 +110,12 @@ CREATE TABLE messages (
   code TEXT,
   snippet TEXT NOT NULL,
   unsubscribe TEXT,
+  -- the meeting it asks the user to, calls off or answers
+  meeting TEXT,
   unread INTEGER NOT NULL,
+  pinned INTEGER NOT NULL DEFAULT 0,
+  -- the names of the user's folders it is in
+  folders TEXT NOT NULL DEFAULT '[]',
   outgoing INTEGER NOT NULL,
   -- 1 when it came while Lihua was there, 2 when that is worth telling the user
   news INTEGER NOT NULL DEFAULT 0,
@@ -124,8 +141,10 @@ CREATE TABLE bodies (
 ) STRICT;
 
 -- Every Message-ID a conversation contains or mentions, so a message finds
--- its conversation whichever of them arrives first. A message that was never
--- seen but in Spam or Trash has none here: nothing that comes may join it.
+-- its conversation whichever of them arrives first, and the UID of a meeting it
+-- is about after `uid `, since letters about that mention no others. A message
+-- that was never seen but in Spam or Trash has none here: nothing that comes may
+-- join it.
 CREATE TABLE refs (
   account_id TEXT NOT NULL,
   rfc_id TEXT NOT NULL,
@@ -134,12 +153,13 @@ CREATE TABLE refs (
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX refs_by_thread ON refs (thread_id);
 
--- Where the server keeps each message, and the read flag it has there.
+-- Where the server keeps each message, and the flags it has there.
 CREATE TABLE locations (
   mailbox_id INTEGER NOT NULL REFERENCES mailboxes ON DELETE CASCADE,
   uid INTEGER NOT NULL,
   message_id TEXT NOT NULL REFERENCES messages (id) ON DELETE CASCADE,
   seen INTEGER NOT NULL,
+  flagged INTEGER NOT NULL,
   PRIMARY KEY (mailbox_id, uid)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX locations_by_message ON locations (message_id);
@@ -174,7 +194,8 @@ CREATE VIEW accounts_now AS
     coalesce((SELECT sum(older) FROM mailboxes WHERE account_id = accounts.id AND role = 'spam'), older_spam)
       AS older_spam,
     coalesce((SELECT sum(older) FROM mailboxes WHERE account_id = accounts.id AND role = 'trash'), older_trash)
-      AS older_trash
+      AS older_trash,
+    folders, labels
   FROM accounts;
 
 CREATE TABLE attachments (
@@ -224,6 +245,8 @@ CREATE TABLE drafts (
   subject TEXT NOT NULL,
   body TEXT NOT NULL,
   files TEXT NOT NULL,
+  -- what it says to the meeting that the letter it answers asks the user to
+  answer TEXT,
   state TEXT NOT NULL,
   -- when the user wants it to leave, and, once there was no connection then,
   -- when to look for one again

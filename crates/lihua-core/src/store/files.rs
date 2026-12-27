@@ -1,10 +1,10 @@
-//! Files on this machine: `files` has what came with letters, and `drafts`
-//! what goes out with them. Everything outside the store names a file by its
-//! id.
+//! Files on this machine: `files` has what came with letters, `drafts` what goes
+//! out with them, and `pictures` what letters have from the web and somebody
+//! looked at. Everything outside the store names a file by its id.
 
 use std::{
     fs,
-    io::ErrorKind,
+    io::{ErrorKind, Write as _},
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -21,6 +21,8 @@ use crate::{DraftFile, Error, Result, ids, mime, now};
 pub const LARGEST_FILE: u64 = 50 << 20;
 /// How long a file that belongs to no draft may still be on its way into one.
 const ON_ITS_WAY: Duration = Duration::from_secs(3600);
+/// How long a picture from the web stays that somebody looked at.
+const LOOKED_AT: Duration = Duration::from_secs(24 * 3600);
 /// How long a device may be away and still hear what its commands were
 /// answered: 30 days, in milliseconds.
 const REMEMBERED: i64 = 30 * 24 * 3_600_000;
@@ -42,14 +44,14 @@ impl Store {
         Ok(DraftFile { id, name: name.to_string_lossy().into_owned(), size: Some(size) })
     }
 
-    /// Where a file is: one that came with a letter (`att_…`), or one that goes
-    /// out with a draft (`fil_…`).
+    /// Where a file is: one that came with a letter (`att_…`), one that goes out
+    /// with a draft (`fil_…`), or a picture from the web (`pic_…`).
     pub fn file(&self, id: &str) -> Result<PathBuf> {
-        let path = if id.starts_with("fil_") && ids::is_id(id) {
-            let kept = fs::read_dir(self.dir.join("drafts").join(id)).ok();
-            kept.and_then(|mut files| Some(files.next()?.ok()?.path()))
-        } else {
-            self.attachment(id)?.path.map(PathBuf::from)
+        let only = |folder: &str| Some(fs::read_dir(self.dir.join(folder).join(id)).ok()?.next()?.ok()?.path());
+        let path = match id.split_once('_') {
+            Some(("fil", _)) if ids::is_id(id) => only("drafts"),
+            Some(("pic", _)) if ids::is_id(id) => only("pictures"),
+            _ => self.attachment(id)?.path.map(PathBuf::from),
         };
         path.filter(|path| path.is_file())
             .ok_or_else(|| Error::Refused(format!("the file {id} is not on this machine")))
@@ -83,6 +85,28 @@ impl Store {
         Ok(path)
     }
 
+    /// The picture that a letter has from an address on the web, if somebody
+    /// looked at it lately.
+    pub fn picture(&self, address: &str) -> Option<DraftFile> {
+        let id = ids::derived("pic", &[address]);
+        let path = self.file(&id).ok()?;
+        Some(DraftFile { id, name: path.file_name()?.to_string_lossy().into_owned(), size: None })
+    }
+
+    /// Keeps such a picture for a while. It is called `name`.
+    pub fn keep_picture(&self, address: &str, name: &str, picture: &[u8]) -> Result<DraftFile> {
+        let id = ids::derived("pic", &[address]);
+        let name = mime::file_name(name);
+        let path = self.dir.join("pictures").join(&id).join(&name);
+        path.parent().map_or(Ok(()), fs::create_dir_all)?;
+        // Whole or not at all, since somebody may look for it meanwhile.
+        let mut file = self.blank_file()?;
+        file.write_all(picture)?;
+        file.persist(&path).map_err(|failed| failed.error)?;
+        mark_received(&path);
+        Ok(DraftFile { id, name, size: None })
+    }
+
     /// What a file is called that came with a letter or goes out with a draft.
     pub fn file_name(&self, id: &str) -> Result<String> {
         let sql = "SELECT name FROM attachments WHERE id = ?1
@@ -111,7 +135,7 @@ impl Store {
     pub fn erase(self) -> Result<()> {
         let dir = self.dir.clone();
         drop(self);
-        for name in ["lihua.db", "lihua.db-wal", "lihua.db-shm", "drafts", "faces", "files", "outbox"] {
+        for name in ["lihua.db", "lihua.db-wal", "lihua.db-shm", "drafts", "faces", "files", "outbox", "pictures"] {
             let path = dir.join(name);
             let gone = if path.is_dir() { fs::remove_dir_all(path) } else { fs::remove_file(path) };
             gone.or_else(|error| if error.kind() == ErrorKind::NotFound { Ok(()) } else { Err(error) })?;
@@ -158,6 +182,11 @@ impl Store {
                 continue;
             }
             if path.is_dir() { fs::remove_dir_all(path)? } else { fs::remove_file(path)? }
+        }
+        for folder in fs::read_dir(self.dir.join("pictures")).into_iter().flatten().flatten() {
+            if folder.metadata()?.modified()?.elapsed().is_ok_and(|age| age > LOOKED_AT) {
+                fs::remove_dir_all(folder.path())?;
+            }
         }
         Ok(())
     }

@@ -5,7 +5,8 @@ use std::fmt::{Display, Write};
 
 use jiff::{Timestamp, tz::TimeZone};
 use lihua_core::{
-    Account, Activity, Attachment, Draft, DraftState, Held, Kind, Message, Note, Person, Place, Thread,
+    Account, Activity, Answer, Attachment, Draft, DraftState, Guest, Held, Kind, Meeting, Message, Method, Note,
+    Person, Place, Thread,
     store::{Actor, Outcome},
 };
 
@@ -87,6 +88,63 @@ fn whereabouts(thread: &Thread, zone: &TimeZone) -> String {
     }
 }
 
+/// When a meeting is, in one line, and of a series when it is next.
+fn when(meeting: &Meeting, zone: &TimeZone) -> String {
+    let next = meeting.repeats.as_ref().and_then(|repeats| repeats.dates.first().copied());
+    let (start, length) = (next.unwrap_or(meeting.start), meeting.end - meeting.start);
+    let day = |at, zone: &TimeZone| written(at, zone, "%a %Y-%m-%d");
+    let (first, last) = match meeting.all_day {
+        // It ends as the day after begins.
+        true => (day(start, &TimeZone::UTC), day((start + length - 1).max(start), &TimeZone::UTC)),
+        false => (day(start, zone), day(start + length, zone)),
+    };
+    let clock = |at| written(at, zone, "%H:%M");
+    let at = match (meeting.all_day, first == last) {
+        (true, true) => format!("{first}, all day"),
+        (true, false) => format!("{first} to {last}, all day"),
+        (false, true) => format!("{first} {} to {}", clock(start), clock(start + length)),
+        (false, false) => format!("{first} {} to {last} {}", clock(start), clock(start + length)),
+    };
+    let Some(repeats) = &meeting.repeats else { return at };
+    let every = match repeats.interval {
+        0 | 1 => format!("every {}", repeats.every),
+        n => format!("every {n} {}s", repeats.every),
+    };
+    let until = repeats.until.map(|until| format!(" until {}", day(until, zone))).unwrap_or_default();
+    format!("{every}{until}, {} {at}", if next.is_some_and(|at| at > lihua_core::now()) { "next" } else { "last" })
+}
+
+fn said(answer: Option<Answer>) -> &'static str {
+    match answer {
+        Some(Answer::Accepted) => "yes",
+        Some(Answer::Tentative) => "maybe",
+        Some(Answer::Declined) => "no",
+        None => "no answer",
+    }
+}
+
+/// What a letter says of a meeting, a fact on each line.
+fn meeting(meeting: &Meeting, zone: &TimeZone) -> String {
+    let what = match meeting.method {
+        Method::Request => "Invitation",
+        Method::Cancel => "Canceled",
+        Method::Reply => "Answer",
+    };
+    let guest = |Guest { person, answer, optional }: &Guest| {
+        format!("{person} ({}{})", said(*answer), if *optional { ", optional" } else { "" })
+    };
+    let facts = [
+        (what, meeting.title.clone()),
+        ("When", when(meeting, zone)),
+        ("Where", meeting.place.clone()),
+        ("Join", meeting.link.clone().unwrap_or_default()),
+        ("Organizer", meeting.organizer.to_string()),
+        ("Guests", meeting.guests.iter().map(guest).collect::<Vec<_>>().join(", ")),
+    ];
+    let lines = facts.iter().filter(|(_, fact)| !fact.is_empty()).map(|(what, fact)| format!("{what}: {fact}"));
+    lines.collect::<Vec<_>>().join("\n")
+}
+
 /// One conversation in a list: who and what, then the facts, a glance at what
 /// it says, and what was noted about it.
 fn row(out: &mut String, thread: &Thread, accounts: &[Account], zone: &TimeZone, place: bool) {
@@ -110,6 +168,9 @@ fn row(out: &mut String, thread: &Thread, accounts: &[Account], zone: &TimeZone,
             facts.push(what.into());
         }
     }
+    if !thread.folders.is_empty() {
+        facts.push(format!("folder {}", thread.folders.join(", ")));
+    }
     if let Some(code) = &thread.code {
         facts.push(format!("code {code}"));
     }
@@ -118,8 +179,21 @@ fn row(out: &mut String, thread: &Thread, accounts: &[Account], zone: &TimeZone,
     }
     let _ = writeln!(out, "  {}", dim(facts.join("  ")));
     let found = thread.found.as_ref().map(|found| found.text.concat()).filter(|text| !text.is_empty());
-    let snippet = Some(&thread.snippet).filter(|text| thread.kind == Kind::Person && !text.is_empty());
-    if let Some(text) = found.as_ref().or(snippet) {
+    let snippet = match &thread.meeting {
+        Some(it) if thread.kind == Kind::Notice && it.method == Method::Reply => {
+            Some(format!("{}. Their answer: {}", when(it, zone), said(it.answer)))
+        }
+        Some(it) if thread.kind == Kind::Invitation && it.method == Method::Cancel => {
+            Some(format!("canceled: {}", when(it, zone)))
+        }
+        Some(it) if thread.kind == Kind::Invitation => Some(format!(
+            "{}. The user's answer: {}",
+            when(it, zone),
+            it.answer.map_or("none yet", |it| said(Some(it)))
+        )),
+        _ => Some(thread.snippet.clone()).filter(|text| thread.kind == Kind::Person && !text.is_empty()),
+    };
+    if let Some(text) = found.or(snippet).as_ref() {
         let _ = writeln!(out, "  {}", dim(line(text, 200)));
     }
     if let Some(about) = &thread.note {
@@ -213,7 +287,10 @@ pub fn conversation(shown: &Shown, accounts: &[Account], actor: &Actor, quotes: 
         let new = if message.unread { format!(" {}", blue("●")) } else { String::new() };
         let _ = writeln!(out, "\n{} to {to}{new}", bold(from));
         let _ = writeln!(out, "{}\n", dim(format!("{}  {}", message.id, date(message.date, zone))));
-        let _ = writeln!(out, "{}", fenced(message.text.trim(), actor, &fence));
+        let about = message.meeting.as_ref().map(|it| meeting(it, zone)).unwrap_or_default();
+        // What a calendar writes around its file tells the same once more.
+        let says = message.meeting.as_ref().filter(|it| it.form).map_or(&message.text, |it| &it.notes);
+        let _ = writeln!(out, "{}", fenced(format!("{about}\n\n{says}").trim(), actor, &fence));
         let missing = match message.held {
             Held::Whole => None,
             Held::Beginning => Some("only the beginning of this message is here"),

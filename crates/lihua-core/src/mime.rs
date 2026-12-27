@@ -6,10 +6,10 @@ use mail_parser::{AddressList, HeaderName, Message as Parsed, MessageParser, Mes
 use sanitize_filename::Options;
 
 use crate::{
-    Attachment, Held, Kind, Person, Unsubscribe,
+    Attachment, Held, Kind, Meeting, Method, Person, Unsubscribe,
     body::Document,
     classify::{self, Sorted},
-    ids,
+    ids, meeting,
 };
 
 /// The header fields that [`read`] goes by. A message is listed with these
@@ -47,6 +47,8 @@ pub struct Incoming {
     pub html: Option<String>,
     pub unsubscribe: Option<Unsubscribe>,
     pub files: Vec<File>,
+    /// What it asks the user to, calls off or answers.
+    pub meeting: Option<Meeting>,
     /// How much of the message this was read from. `Nothing` is its header.
     pub held: Held,
 }
@@ -82,7 +84,13 @@ pub fn read(raw: &[u8], received: i64, held: Held) -> Option<Incoming> {
         // The end of a cut message is missing, and so is the end of its last file.
         last.whole = false;
     }
-    let Sorted { kind, code, guessed } = classify::sort(&message, &from, &subject, &text);
+    let meeting = about(&mut files, date);
+    let Sorted { kind, code, guessed } = match meeting.as_ref().map(|meeting| meeting.method) {
+        // Whoever or whatever sent it makes no difference then.
+        Some(Method::Request | Method::Cancel) => Sorted { kind: Kind::Invitation, code: None, guessed: false },
+        Some(Method::Reply) => Sorted { kind: Kind::Notice, code: None, guessed: false },
+        None => classify::sort(&message, &from, &subject, &text),
+    };
 
     let [to, cc, bcc] = [message.to(), message.cc(), message.bcc()].map(people);
     // An id the sender left out is made up from the header, so the same message
@@ -125,6 +133,7 @@ pub fn read(raw: &[u8], received: i64, held: Held) -> Option<Incoming> {
         html,
         unsubscribe: unsubscribe(&message),
         files,
+        meeting,
         held,
     })
 }
@@ -202,6 +211,26 @@ fn files(message: &Parsed, html: Option<&str>) -> Vec<File> {
         .collect()
 }
 
+/// The meeting that a letter is about, by its calendar file. That is often in
+/// it twice, for programs and for people. One is enough, and what it says is
+/// shown, so it is not listed under the letter.
+fn about(files: &mut Vec<File>, date: i64) -> Option<Meeting> {
+    let read = |(i, file): (usize, &File)| {
+        let is_calendar = matches!(&*file.mime, "text/calendar" | "application/ics");
+        let text = (is_calendar && file.whole).then(|| String::from_utf8_lossy(&file.data));
+        Some((i, meeting::read(&text?, date)?))
+    };
+    let mut found: Vec<_> = files.iter().enumerate().filter_map(read).collect();
+    let (last, meeting) = found.pop()?;
+    files[last].inline = true;
+    for (i, other) in found.iter().rev() {
+        if other.uid == meeting.uid {
+            files.remove(*i);
+        }
+    }
+    Some(meeting)
+}
+
 fn named(part: &MessagePart, index: usize) -> (String, String) {
     let mime = match part.content_type() {
         Some(t) => format!("{}/{}", t.ctype(), t.subtype().unwrap_or("octet-stream")).to_lowercase(),
@@ -254,7 +283,7 @@ fn people(list: Option<AddressList>) -> Vec<Person> {
 
 /// A name without the address, which Outlook writes behind it. One with somebody
 /// else's address in it passes for them, and is none.
-fn name_of(name: &str, address: &str) -> String {
+pub(crate) fn name_of(name: &str, address: &str) -> String {
     let mut name = one_line(name);
     if let Some(at) = name.to_ascii_lowercase().find(address) {
         name.replace_range(at..at + address.len(), "");
@@ -274,7 +303,7 @@ fn unsubscribe(message: &Parsed) -> Option<Unsubscribe> {
     (url.is_some() || mailto.is_some()).then_some(Unsubscribe { url, mailto, one_click })
 }
 
-fn one_line(text: &str) -> String {
+pub(crate) fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 

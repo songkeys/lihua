@@ -12,11 +12,13 @@ use std::path::PathBuf;
 
 use jiff::{Timestamp, tz::TimeZone};
 use mail_builder::{MessageBuilder, headers::raw::Raw};
-use serde_json::Map;
+use rusqlite::params;
+use serde_json::{Map, json};
 
 use crate::{
-    Draft, DraftKind, Error, Held, Level, Message, Person, Result, Role, Store, compose, mime,
-    store::{self, Actor, Change, Command, Outcome, Sending, Write, data_dir},
+    Answer, Draft, DraftKind, Error, Every, Guest, Held, Level, Meeting, Message, Method, Person, Repeats, Result,
+    Role, Store, compose, meeting, mime,
+    store::{self, Actor, Change, Command, Flags, Outcome, Sending, Write, data_dir},
     when,
 };
 
@@ -77,6 +79,15 @@ pub fn fill(store: &mut Store, zh: bool, greeting: Option<(&str, &str)>) -> Resu
             store.order::<()>(&Actor::User, Command::UpdateAccount { id, change })?;
         }
     }
+    for (email, folders, labels) in [
+        (HOME, if zh { ["票据", "笔友", "出行"] } else { ["Pen pals", "Receipts", "Travel"] }, true),
+        (WORK, if zh { ["海港博物馆", "票据", "出行"] } else { ["Harbour Museum", "Receipts", "Travel"] }, false),
+    ] {
+        store.db.execute(
+            "UPDATE accounts SET folders = ?2, labels = ?3 WHERE email = ?1",
+            params![email, json!(folders).to_string(), labels],
+        )?;
+    }
     let mut sample = Sample { store, now: crate::now(), zh };
     if let Some((subject, body)) = greeting {
         let from = (sample.me(HOME).0, "desk@lihua.example");
@@ -88,6 +99,7 @@ pub fn fill(store: &mut Store, zh: bool, greeting: Option<(&str, &str)>) -> Resu
     }
     sample.done()?;
     sample.people()?;
+    sample.invitations()?;
     sample.machines()?;
     sample.strangers()?;
     sample.agents()
@@ -201,7 +213,8 @@ impl Sample<'_> {
             _ => (letter.to[0].1, if letter.done { Role::Archive } else { Role::Inbox }),
         };
         let account = self.store.account(account)?.id;
-        let letter = store::Letter { seen: letter.read, old: !letter.stranger, ..store::Letter::new(role, &mail) };
+        let flags = Flags { seen: letter.read, flagged: false };
+        let letter = store::Letter { flags, old: !letter.stranger, ..store::Letter::new(role, &mail) };
         Ok(self.store.arrive(&account, &letter)?.thread_id)
     }
 
@@ -216,6 +229,51 @@ impl Sample<'_> {
     /// The user, at one of their addresses.
     fn me(&self, address: &'static str) -> Name<'static> {
         (self.say("李华", "Li Hua"), address)
+    }
+
+    /// A letter that asks `guests` to something, the first of whom is the user.
+    /// It says what that is called, where it is and what to know about it.
+    fn invite(
+        &mut self,
+        id: &str,
+        organizer: Name,
+        guests: &[(Name, Option<Answer>)],
+        [title, place, notes]: [&str; 3],
+        (start, hours, every): (i64, i64, Option<Every>),
+        ago: i64,
+    ) -> Result<String> {
+        let person = |(name, address): Name| Person::new(name, address);
+        let coming = [(organizer, Some(Answer::Accepted))];
+        let file = meeting::write(
+            &Meeting {
+                method: Method::Request,
+                uid: format!("{id}@sample.example"),
+                sequence: 0,
+                one: None,
+                title: title.into(),
+                start,
+                end: start + hours * HOUR,
+                all_day: false,
+                repeats: every.map(|every| Repeats { every, interval: 1, until: None, dates: vec![] }),
+                place: place.into(),
+                link: None,
+                notes: notes.into(),
+                form: false,
+                organizer: person(organizer),
+                guests: coming
+                    .iter()
+                    .chain(guests)
+                    .map(|(who, answer)| Guest { person: person(*who), answer: *answer, optional: false })
+                    .collect(),
+                answer: None,
+            },
+            self.now - ago,
+        );
+        let subject = format!("{}{title}", self.say("邀请：", "Invitation: "));
+        self.put(Letter {
+            files: &[("invite.ics", file.as_bytes())],
+            ..Letter::new(id, organizer, guests[0].0, &subject, ago, notes)
+        })
     }
 
     /// A day from now, as a letter would call it.
@@ -379,6 +437,46 @@ impl Sample<'_> {
         };
         let reason = self.say("早上过一遍收件箱", "Going through the inbox this morning").to_owned();
         self.act(&Actor::Agent("claude-code".into()), Change::Note { text: note }, &[&mei], Some(&reason))
+    }
+
+    fn invitations(&mut self) -> Result<()> {
+        let at =
+            |days, hour| when::parse(&self.day(days, &format!("%Y-%m-%d {hour}:00")), self.now, &TimeZone::system());
+        // “A week on Sunday”, she wrote yesterday.
+        let yesterday: i64 = self.day(-1, "%u").parse().unwrap_or(1);
+        let (walk, dinner) = (at(1, 15)?, at(13 - yesterday % 7, 19)?);
+        self.invite(
+            "walk-1",
+            self.who(MEI),
+            &[(self.me(WORK), None), (self.who(PRINTER), Some(Answer::Tentative))],
+            [
+                self.say("带着纸样去码头", "The pier, with the paper signs"),
+                self.say("海港博物馆，2 号码头", "Harbour Museum, pier 2"),
+                self.say(
+                    "我带两块纸样，你带雨伞。15:20 有一班渡轮，我们坐到对岸再回头看。",
+                    "I bring both paper signs, you bring an umbrella. There is a ferry at 15:20: we cross, and look back from the other side.",
+                ),
+            ],
+            (walk, 1, None),
+            38 * MINUTE,
+        )?;
+        self.invite(
+            "club-5",
+            self.who(LESLIE),
+            &[
+                (self.me(HOME), None),
+                (self.who(PETER), Some(Answer::Accepted)),
+                (self.who(TOM), Some(Answer::Declined)),
+            ],
+            [
+                "Reading group: Lu Xun",
+                "Leslie’s kitchen",
+                "Read three stories, argue about one. Peter brings the dumplings.",
+            ],
+            (dinner, 3, Some(Every::Month)),
+            25 * HOUR,
+        )?;
+        Ok(())
     }
 
     fn machines(&mut self) -> Result<()> {
@@ -658,6 +756,24 @@ impl Sample<'_> {
             let letter = Letter::new(id, *from, self.me(to), subject, ago, body);
             self.put(Letter { read: true, done: true, ..letter })?;
         }
+        let kept: [(_, &[&str]); 4] = [
+            (
+                self.say("笔友", "Pen pals"),
+                &["old-amy-1", "old-peter-1", "old-tom-1", "old-leslie-1", "old-amy-2", "old-peter-2"],
+            ),
+            (self.say("票据", "Receipts"), &["old-gym-1", "old-shop-1"]),
+            (self.say("出行", "Travel"), &["old-hotel-1", "old-rail-1"]),
+            (self.say("海港博物馆", "Harbour Museum"), &["old-mei-2"]),
+        ];
+        for (folder, letters) in kept {
+            let ids = letters.iter().map(|id| Ok(self.message(id)?.thread_id)).collect::<Result<Vec<_>>>()?;
+            let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+            self.act(&Actor::User, Change::File { folder: folder.to_owned() }, &ids, None)?;
+        }
+        for id in ["old-aunt-1", "old-mei-2", "old-leslie-1"] {
+            let id = self.message(id)?.thread_id;
+            self.act(&Actor::User, Change::Pin, &[&id], None)?;
+        }
         Ok(())
     }
 
@@ -735,6 +851,11 @@ impl Sample<'_> {
             )?;
         }
 
+        let write = self.store.answer(&self.message("club-5")?, Answer::Accepted)?;
+        let why = self
+            .say("前四次你都去了，那几天也没有别的安排", "You went to the last four, and nothing else is on that day");
+        self.offer(&claude, write, why)?;
+
         // The user was halfway through a letter of their own.
         let account = self.store.account(HOME)?.id;
         let (name, address) = self.who(AMY);
@@ -749,6 +870,7 @@ impl Sample<'_> {
             subject: "Left-handed at the table".into(),
             body: "Dear Amy,\n\nTell your son he is right, and that ".into(),
             files: vec![],
+            answer: None,
         };
         self.store.order::<Draft>(&Actor::User, Command::Write { over: None, write })?;
 
@@ -764,10 +886,14 @@ impl Sample<'_> {
         Ok(())
     }
 
-    /// A reply an agent wrote, which waits for the user's word.
+    /// A reply an agent wrote.
     fn answer(&mut self, agent: &Actor, id: &str, body: &str, reason: &str) -> Result<()> {
         let message = self.message(id)?;
-        let write = Write { body: body.into(), ..self.store.reply(&message, false)? };
+        self.offer(agent, Write { body: body.into(), ..self.store.reply(&message, false)? }, reason)
+    }
+
+    /// A letter an agent wrote, which waits for the user's word.
+    fn offer(&mut self, agent: &Actor, write: Write, reason: &str) -> Result<()> {
         let draft = self.store.order::<Draft>(agent, Command::Write { over: None, write })?.version;
         let send = Command::Send { draft, at: None, reason: Some(reason.into()) };
         self.store.order::<Sending>(agent, send).map(drop)
@@ -800,11 +926,13 @@ mod tests {
             let list = |view, part| store.threads(&Filter { view, part, limit: 100, ..Filter::default() }).unwrap();
             let counts = store.counts(None).unwrap();
             assert_eq!((counts.later, counts.screener, counts.drafts), (2, 3, 1));
-            assert_eq!(counts.waiting, 2);
-            assert_eq!((counts.people, counts.notices, counts.newsletters), (8, 6, 3));
+            assert_eq!(counts.waiting, 3);
+            assert_eq!((counts.people, counts.invitations, counts.notices, counts.newsletters), (8, 2, 6, 3));
             assert_eq!(list(View::Inbox, Some(Part::People)).len(), 8);
             let done = list(View::Done, None);
             assert_eq!((done.len(), &*done[0].subject), (25, "Hello"));
+            assert_eq!(list(View::Pinned, None).len(), 4);
+            assert_eq!(list(View::Folder(if zh { "出行" } else { "Travel" }.into()), None).len(), 2);
             let codes = list(View::Inbox, Some(Part::Codes));
             assert_eq!((codes.len(), codes[0].kind, codes[0].code.as_deref()), (1, Kind::Code, Some("482913")));
             assert!(store.activity(&Actor::User, true, 50).unwrap().iter().all(|a| a.at < crate::now()));

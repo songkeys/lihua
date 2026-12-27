@@ -26,22 +26,22 @@ pub(super) const KINDS: [Kind; 9] = [
         table: "accounts",
         key: "id",
         columns: "id position email name label color signature aliases* agent_level server* synced_at error* \
-                  older_spam older_trash",
+                  older_spam older_trash folders* labels",
     },
     Kind { name: "agent", table: "agents", key: "name", columns: "name level first_seen last_seen" },
     Kind {
         name: "thread",
         table: "threads",
         key: "id",
-        columns: "id account_id place later_until woken_at pinned muted note* kind senders* recipients* address \
-                  subject snippet date sort_at sent_at count unread has_attachments code",
+        columns: "id account_id place later_until woken_at pinned folders* muted note* kind senders* recipients* \
+                  address subject snippet date sort_at sent_at count unread has_attachments code meeting*",
     },
     Kind {
         name: "message",
         table: "messages",
         key: "id",
         columns: "id thread_id account_id from_name from_address recipients* subject date kind code snippet \
-                  unsubscribe* unread outgoing news",
+                  unsubscribe* meeting* unread pinned folders* outgoing news",
     },
     Kind {
         name: "attachment",
@@ -53,8 +53,8 @@ pub(super) const KINDS: [Kind; 9] = [
         name: "draft",
         table: "drafts",
         key: "id",
-        columns: "id version account_id kind thread_id message_id from_address recipients* subject body files* state \
-                  send_at agent reason feedback error* updated_at",
+        columns: "id version account_id kind thread_id message_id from_address recipients* subject body files* \
+                  answer state send_at agent reason feedback error* updated_at",
     },
     Kind {
         name: "person",

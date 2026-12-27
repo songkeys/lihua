@@ -1,10 +1,21 @@
 //! What the store knows about the mail server, for sync: which mailboxes it
 //! has, where in them each message is, and what still has to change there.
 
+use std::borrow::Cow;
+
 use rusqlite::{Connection, Row, params};
 
 use super::{Store, all, drafts::passed_over, one, threads, to_json, words};
 use crate::{Place, Problem, Result, Role};
+
+/// A mailbox as the server's list has it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ListEntry {
+    pub name: String,
+    pub role: Role,
+    /// What the user calls it, if it is a folder of theirs.
+    pub folder: Option<String>,
+}
 
 /// A mailbox on the server, and how far it has been read (RFC 4549).
 #[derive(Clone, Debug, PartialEq)]
@@ -12,6 +23,7 @@ pub struct Mailbox {
     pub id: i64,
     pub name: String,
     pub role: Role,
+    pub folder: Option<String>,
     /// The uids known in it are good for as long as the server says the same.
     pub uid_validity: Option<u32>,
     /// New mail has this uid or a higher one. `None` before the first look.
@@ -26,12 +38,49 @@ pub struct Mailbox {
     pub listed_at: Option<i64>,
 }
 
+/// A flag of a message that means something here as well.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Flag {
+    Seen,
+    /// What is pinned here. Gmail shows a star.
+    Flagged,
+}
+
+impl Flag {
+    fn as_str(self) -> &'static str {
+        match self {
+            Flag::Seen => "seen",
+            Flag::Flagged => "flagged",
+        }
+    }
+}
+
+/// Which of them a message has.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Flags {
+    pub seen: bool,
+    pub flagged: bool,
+}
+
+impl Flags {
+    pub fn has(self, flag: Flag) -> bool {
+        match flag {
+            Flag::Seen => self.seen,
+            Flag::Flagged => self.flagged,
+        }
+    }
+
+    fn each(self) -> [(Flag, bool); 2] {
+        [Flag::Seen, Flag::Flagged].map(|flag| (flag, self.has(flag)))
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Location {
     pub mailbox_id: i64,
     pub role: Role,
     pub uid: u32,
-    pub seen: bool,
+    pub flags: Flags,
 }
 
 /// Something about a message that should be different on the server.
@@ -48,16 +97,29 @@ pub struct Want {
 pub enum ServerChange {
     /// Into the mailbox with this role: inbox, archive, spam or trash.
     Move(Role),
-    Seen(bool),
+    Flag(Flag, bool),
+    /// Into the folder of the user's that is this mailbox, or out of it.
+    Folder(i64, bool),
 }
 
 impl ServerChange {
-    fn columns(self) -> (&'static str, &'static str) {
+    fn columns(self) -> (Cow<'static, str>, &'static str) {
+        let yes_or_no = |on| if on { "1" } else { "0" };
         match self {
-            ServerChange::Move(role) => ("place", role.as_str()),
-            ServerChange::Seen(true) => ("seen", "1"),
-            ServerChange::Seen(false) => ("seen", "0"),
+            ServerChange::Move(role) => ("place".into(), role.as_str()),
+            ServerChange::Flag(flag, on) => (flag.as_str().into(), yes_or_no(on)),
+            ServerChange::Folder(mailbox, on) => (format!("folder {mailbox}").into(), yes_or_no(on)),
         }
+    }
+
+    fn read(what: &str, value: &str) -> Result<ServerChange> {
+        let on = value == "1";
+        Ok(match (what, what.strip_prefix("folder ").and_then(|mailbox| mailbox.parse().ok())) {
+            (_, Some(mailbox)) => ServerChange::Folder(mailbox, on),
+            ("seen", _) => ServerChange::Flag(Flag::Seen, on),
+            ("flagged", _) => ServerChange::Flag(Flag::Flagged, on),
+            _ => ServerChange::Move(value.parse()?),
+        })
     }
 }
 
@@ -66,6 +128,7 @@ fn mailbox(row: &Row) -> rusqlite::Result<Mailbox> {
         id: row.get("id")?,
         name: row.get("name")?,
         role: row.get("role")?,
+        folder: row.get("folder")?,
         uid_validity: row.get("uid_validity")?,
         uid_next: row.get("uid_next")?,
         mod_seq: row.get("mod_seq")?,
@@ -125,15 +188,15 @@ pub(super) fn want(db: &Connection, thread_id: &str, was: Place, place: Place, i
     }
     let messages = all(
         db,
-        "SELECT unread, id, outgoing, EXISTS (SELECT 1 FROM wants w WHERE w.message_id = m.id AND w.what = 'place')
+        "SELECT id, outgoing, EXISTS (SELECT 1 FROM wants w WHERE w.message_id = m.id AND w.what = 'place'), unread, pinned
          FROM messages m WHERE thread_id = ? ORDER BY date",
         [thread_id],
-        |r| Ok((r.get(0)?, Line { id: r.get(1)?, outgoing: r.get(2)?, moving: r.get(3)?, at: vec![] })),
+        |r| Ok((Line { id: r.get(0)?, outgoing: r.get(1)?, moving: r.get(2)?, at: vec![] }, wanted(r)?)),
     )?;
     let mut lines = vec![];
-    for (unread, line) in messages {
+    for (line, flags) in messages {
         let locations = locations(db, &line.id)?;
-        note_seen(db, &line.id, unread, &locations)?;
+        note_flags(db, &line.id, flags, &locations)?;
         let roles = locations.into_iter().map(|l| l.role);
         lines.push(Line { at: roles.filter(|r| !matches!(r, Role::Sent | Role::Drafts)).collect(), ..line });
     }
@@ -171,28 +234,73 @@ pub(super) fn want(db: &Connection, thread_id: &str, was: Place, place: Place, i
     Ok(())
 }
 
-/// Notes whether the server has to change a message's read flag.
-fn want_seen(db: &Connection, message_id: &str) -> Result<()> {
-    let unread: Option<bool> = one(db, "SELECT unread FROM messages WHERE id = ?", [message_id], |r| r.get(0))?;
-    unread.map_or(Ok(()), |unread| note_seen(db, message_id, unread, &locations(db, message_id)?))
+/// The flags a message should have by what is known of it here.
+fn wanted(row: &Row) -> rusqlite::Result<Flags> {
+    Ok(Flags { seen: !row.get("unread")?, flagged: row.get("pinned")? })
 }
 
-fn note_seen(db: &Connection, message_id: &str, unread: bool, at: &[Location]) -> Result<()> {
-    note(db, message_id, ServerChange::Seen(!unread), at.iter().all(|l| l.seen != unread))
+/// Notes which flags of a message the server has to change.
+fn want_flags(db: &Connection, message_id: &str) -> Result<()> {
+    let flags = one(db, "SELECT unread, pinned FROM messages WHERE id = ?", [message_id], wanted)?;
+    flags.map_or(Ok(()), |flags| note_flags(db, message_id, flags, &locations(db, message_id)?))
+}
+
+fn note_flags(db: &Connection, message_id: &str, flags: Flags, at: &[Location]) -> Result<()> {
+    for (flag, on) in flags.each() {
+        note(db, message_id, ServerChange::Flag(flag, on), at.iter().all(|l| l.flags.has(flag) == on))?;
+    }
+    Ok(())
 }
 
 fn note(db: &Connection, message_id: &str, change: ServerChange, settled: bool) -> Result<()> {
     let (what, value) = change.columns();
     if settled {
-        db.prepare_cached("DELETE FROM wants WHERE message_id = ? AND what = ?")?.execute([message_id, what])?;
+        db.prepare_cached("DELETE FROM wants WHERE message_id = ? AND what = ?")?.execute([message_id, &what])?;
     } else {
         db.prepare_cached(
             "INSERT INTO wants (message_id, what, value) VALUES (?1, ?2, ?3)
              ON CONFLICT DO UPDATE SET value = ?3, tries = 0, error = NULL WHERE value <> ?3",
         )?
-        .execute([message_id, what, value])?;
+        .execute([message_id, &what, value])?;
     }
     Ok(())
+}
+
+/// Notes which messages of a conversation the server has to put into a folder,
+/// or take out of one, for them to be where the user wants them.
+pub(super) fn want_folders(db: &Connection, thread_id: &str) -> Result<()> {
+    let sql = "SELECT m.id, b.id,
+          EXISTS (SELECT 1 FROM json_each(m.folders) WHERE value = b.folder) AS wanted,
+          EXISTS (SELECT 1 FROM locations l WHERE l.message_id = m.id AND l.mailbox_id = b.id) AS there
+        FROM messages m JOIN mailboxes b ON b.account_id = m.account_id AND b.folder IS NOT NULL
+        WHERE m.thread_id = ? AND (wanted <> there
+          OR EXISTS (SELECT 1 FROM wants WHERE message_id = m.id AND what = 'folder ' || b.id))";
+    let row = |r: &Row| Ok((r.get::<_, String>(0)?, r.get(1)?, r.get(2)?, r.get(3)?));
+    for (message, mailbox, wanted, there) in all(db, sql, [thread_id], row)? {
+        let there: bool = there;
+        note(db, &message, ServerChange::Folder(mailbox, wanted), wanted == there)?;
+    }
+    Ok(())
+}
+
+/// Follows a message into the folders that the server has it in, and out of the
+/// others. What the user wants and the server has not heard of yet stays as
+/// they want it.
+pub(super) fn refile(db: &Connection, message_id: &str) -> Result<()> {
+    db.prepare_cached(
+        "DELETE FROM wants WHERE message_id = ?1 AND what LIKE 'folder %'
+           AND value = EXISTS (SELECT 1 FROM locations WHERE message_id = ?1 AND 'folder ' || mailbox_id = what)",
+    )?
+    .execute([message_id])?;
+    let sql = "UPDATE messages SET folders = now.folders FROM
+          (SELECT json_group_array(b.folder ORDER BY b.folder) AS folders
+           FROM messages m JOIN mailboxes b ON b.account_id = m.account_id AND b.folder IS NOT NULL
+             LEFT JOIN wants w ON w.message_id = m.id AND w.what = 'folder ' || b.id
+           WHERE m.id = ?1 AND ifnull(w.value = '1',
+             EXISTS (SELECT 1 FROM locations l WHERE l.message_id = m.id AND l.mailbox_id = b.id))) AS now
+        WHERE id = ?1 AND messages.folders <> now.folders RETURNING thread_id";
+    let thread: Option<String> = one(db, sql, [message_id], |r| r.get(0))?;
+    thread.map_or(Ok(()), |thread| threads::refresh(db, &thread))
 }
 
 fn locations(db: &Connection, message_id: &str) -> Result<Vec<Location>> {
@@ -205,53 +313,75 @@ fn locations(db: &Connection, message_id: &str) -> Result<Vec<Location>> {
                 mailbox_id: r.get("mailbox_id")?,
                 role: r.get("role")?,
                 uid: r.get("uid")?,
-                seen: r.get("seen")?,
+                flags: Flags { seen: r.get("seen")?, flagged: r.get("flagged")? },
             })
         },
     )
 }
 
-pub(super) fn keep_location(db: &Connection, message_id: &str, (mailbox, uid): (i64, u32), seen: bool) -> Result<()> {
-    db.prepare_cached("INSERT OR REPLACE INTO locations (mailbox_id, uid, message_id, seen) VALUES (?1, ?2, ?3, ?4)")?
-        .execute(params![mailbox, uid, message_id, seen])?;
+pub(super) fn keep_location(
+    db: &Connection,
+    message_id: &str,
+    (mailbox, uid): (i64, u32),
+    Flags { seen, flagged }: Flags,
+) -> Result<()> {
+    db.prepare_cached(
+        "INSERT OR REPLACE INTO locations (mailbox_id, uid, message_id, seen, flagged) VALUES (?1, ?2, ?3, ?4, ?5)",
+    )?
+    .execute(params![mailbox, uid, message_id, seen, flagged])?;
     Ok(())
 }
 
+/// Notes a flag as the server has it for one copy of a message. Gives which
+/// message that is, if it is news.
+fn set_flag(db: &Connection, mailbox_id: i64, uid: u32, flag: Flag, on: bool) -> Result<Option<String>> {
+    let flag = flag.as_str();
+    let sql = format!(
+        "UPDATE locations SET {flag} = ?3 WHERE mailbox_id = ?1 AND uid = ?2 AND {flag} <> ?3 RETURNING message_id"
+    );
+    one(db, &sql, params![mailbox_id, uid, on], |r| r.get(0))
+}
+
 /// A message the store knew has turned up somewhere on the server.
-pub(super) fn found(db: &Connection, message_id: &str, at: (i64, u32), seen: bool) -> Result<()> {
-    keep_location(db, message_id, at, seen)?;
+pub(super) fn found(db: &Connection, message_id: &str, at: (i64, u32), flags: Flags) -> Result<()> {
+    keep_location(db, message_id, at, flags)?;
+    refile(db, message_id)?;
     words::look_again(db, message_id)?;
-    // Of two copies one may well be unread. Read anywhere is read.
-    if seen || locations(db, message_id)?.len() == 1 {
-        take_flag(db, message_id, seen)?;
+    // Of two copies one may well be unread. Read anywhere is read, and pinned
+    // anywhere is pinned.
+    let alone = locations(db, message_id)?.len() == 1;
+    for (flag, on) in flags.each().into_iter().filter(|(_, on)| *on || alone) {
+        take_flag(db, message_id, flag, on)?;
     }
     let role: Role = db.query_row("SELECT role FROM mailboxes WHERE id = ?", [at.0], |r| r.get(0))?;
     if role == Role::Inbox { back_in_inbox(db, message_id) } else { Ok(()) }
 }
 
-/// Takes a read flag as the server has it. One the user changed here and the
-/// server has not heard of yet stays as the user wants it.
-fn take_flag(db: &Connection, message_id: &str, seen: bool) -> Result<()> {
-    let thread: Option<String> = one(
-        db,
-        "UPDATE messages SET unread = NOT ?2 WHERE id = ?1 AND unread = ?2 AND NOT outgoing
-           AND NOT EXISTS (SELECT 1 FROM wants w WHERE w.message_id = messages.id AND w.what = 'seen')
-         RETURNING thread_id",
-        params![message_id, seen],
-        |r| r.get(0),
-    )?;
+/// Takes a flag as the server has it. One the user changed here and the server
+/// has not heard of yet stays as the user wants it.
+fn take_flag(db: &Connection, message_id: &str, flag: Flag, on: bool) -> Result<()> {
+    let changes = match flag {
+        Flag::Seen => "unread = NOT ?2 WHERE unread = ?2 AND NOT outgoing",
+        Flag::Flagged => "pinned = ?2 WHERE pinned <> ?2",
+    };
+    let sql = format!(
+        "UPDATE messages SET {changes} AND id = ?1
+           AND NOT EXISTS (SELECT 1 FROM wants w WHERE w.message_id = messages.id AND w.what = ?3)
+         RETURNING thread_id"
+    );
+    let thread: Option<String> = one(db, &sql, params![message_id, on, flag.as_str()], |r| r.get(0))?;
     thread.map_or(Ok(()), |thread| threads::refresh(db, &thread))
 }
 
-/// Nothing that is known of a mailbox will hold for much longer. Where that
-/// leaves its conversations is for [`Store::settle`].
-fn unsettle(db: &Connection, mailbox_id: i64) -> Result<()> {
+/// Forgets what is in a mailbox, and gives which messages that were. Where that
+/// leaves their conversations is for [`Store::settle`].
+fn clear(db: &Connection, mailbox_id: i64) -> Result<Vec<String>> {
     db.execute(
         "UPDATE threads SET unsettled = 1 WHERE id IN
            (SELECT m.thread_id FROM locations l JOIN messages m ON m.id = l.message_id WHERE l.mailbox_id = ?)",
         [mailbox_id],
     )?;
-    Ok(())
+    all(db, "DELETE FROM locations WHERE mailbox_id = ? RETURNING message_id", [mailbox_id], |r| r.get(0))
 }
 
 /// Somebody moved a message to the inbox on another device, unless Lihua is
@@ -269,20 +399,33 @@ fn back_in_inbox(db: &Connection, message_id: &str) -> Result<()> {
 impl Store {
     /// Takes the server's list of mailboxes, keeping what is known of those
     /// that are still there. One that is for something else now is a new one.
-    pub fn set_mailboxes(&mut self, account_id: &str, found: &[(String, Role)]) -> Result<Vec<Mailbox>> {
+    /// `labels` says that a message can be in several folders.
+    pub fn set_mailboxes(&mut self, account_id: &str, found: &[ListEntry], labels: bool) -> Result<Vec<Mailbox>> {
         self.write(|tx| {
-            for known in all(tx, "SELECT * FROM mailboxes WHERE account_id = ?", [account_id], mailbox)? {
-                if !found.iter().any(|(name, role)| *name == known.name && *role == known.role) {
-                    unsettle(tx, known.id)?;
-                    tx.execute("DELETE FROM mailboxes WHERE id = ?", [known.id])?;
+            let mut were_there = vec![];
+            for Mailbox { id, name, role, folder, .. } in
+                all(tx, "SELECT * FROM mailboxes WHERE account_id = ?", [account_id], mailbox)?
+            {
+                if !found.contains(&ListEntry { name, role, folder }) {
+                    were_there.extend(clear(tx, id)?);
+                    tx.execute("DELETE FROM wants WHERE what = ?", [ServerChange::Folder(id, true).columns().0])?;
+                    tx.execute("DELETE FROM mailboxes WHERE id = ?", [id])?;
                 }
             }
-            for (name, role) in found {
+            were_there.iter().try_for_each(|message| refile(tx, message))?;
+            for ListEntry { name, role, folder } in found {
                 tx.execute(
-                    "INSERT INTO mailboxes (account_id, name, role) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING",
-                    params![account_id, name, role],
+                    "INSERT INTO mailboxes (account_id, name, role, folder) VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO NOTHING",
+                    params![account_id, name, role, folder],
                 )?;
             }
+            tx.execute(
+                "UPDATE accounts SET labels = ?2, folders = now.folders
+                 FROM (SELECT json_group_array(folder ORDER BY folder) AS folders
+                   FROM mailboxes WHERE account_id = ?1 AND folder IS NOT NULL) AS now
+                 WHERE id = ?1 AND (labels <> ?2 OR accounts.folders <> now.folders)",
+                params![account_id, labels],
+            )?;
             all(tx, "SELECT * FROM mailboxes WHERE account_id = ? ORDER BY id", [account_id], mailbox)
         })
     }
@@ -306,8 +449,7 @@ impl Store {
     /// the mailbox as nobody has looked at it.
     pub fn mailbox_renumbered(&mut self, id: i64) -> Result<Mailbox> {
         self.write(|tx| {
-            unsettle(tx, id)?;
-            tx.execute("DELETE FROM locations WHERE mailbox_id = ?", [id])?;
+            clear(tx, id)?.iter().try_for_each(|message| refile(tx, message))?;
             let sql =
                 "UPDATE mailboxes SET uid_validity = NULL, uid_next = NULL, mod_seq = NULL, older = 0, count = NULL,
                 listed_at = NULL WHERE id = ? RETURNING *";
@@ -324,11 +466,10 @@ impl Store {
         one(&self.db, sql, params![mailbox_id, words], |r| r.get(0))
     }
 
-    /// The uids known in a mailbox with their read flags, lowest first.
-    pub fn uids(&self, mailbox_id: i64) -> Result<Vec<(u32, bool)>> {
-        all(&self.db, "SELECT uid, seen FROM locations WHERE mailbox_id = ? ORDER BY uid", [mailbox_id], |r| {
-            Ok((r.get(0)?, r.get(1)?))
-        })
+    /// The uids known in a mailbox with their flags, lowest first.
+    pub fn uids(&self, mailbox_id: i64) -> Result<Vec<(u32, Flags)>> {
+        let sql = "SELECT uid, seen, flagged FROM locations WHERE mailbox_id = ? ORDER BY uid";
+        all(&self.db, sql, [mailbox_id], |r| Ok((r.get(0)?, Flags { seen: r.get(1)?, flagged: r.get(2)? })))
     }
 
     /// Where on the server a message is.
@@ -364,18 +505,14 @@ impl Store {
         Ok(until.unwrap_or_default())
     }
 
-    /// Takes read flags as the server has them.
-    pub fn server_flags(&mut self, mailbox_id: i64, flags: &[(u32, bool)]) -> Result<()> {
+    /// Takes flags as the server has them.
+    pub fn server_flags(&mut self, mailbox_id: i64, flags: &[(u32, Flags)]) -> Result<()> {
         self.write(|tx| {
-            for (uid, seen) in flags {
-                let changed: Option<String> = one(
-                    tx,
-                    "UPDATE locations SET seen = ?3 WHERE mailbox_id = ?1 AND uid = ?2 AND seen <> ?3 RETURNING message_id",
-                    params![mailbox_id, uid, seen],
-                    |r| r.get(0),
-                )?;
-                if let Some(message) = changed {
-                    take_flag(tx, &message, *seen)?;
+            for (uid, flags) in flags {
+                for (flag, on) in flags.each() {
+                    if let Some(message) = set_flag(tx, mailbox_id, *uid, flag, on)? {
+                        take_flag(tx, &message, flag, on)?;
+                    }
                 }
             }
             Ok(())
@@ -413,8 +550,9 @@ impl Store {
                        JOIN messages m ON m.id = l.message_id WHERE l.mailbox_id = ?1 AND l.uid = ?2)",
                 )?
                 .execute(params![mailbox_id, uid])?;
-                tx.prepare_cached("DELETE FROM locations WHERE mailbox_id = ?1 AND uid = ?2")?
-                    .execute(params![mailbox_id, uid])?;
+                let sql = "DELETE FROM locations WHERE mailbox_id = ?1 AND uid = ?2 RETURNING message_id";
+                let message: Option<String> = one(tx, sql, params![mailbox_id, uid], |r| r.get(0))?;
+                message.map_or(Ok(()), |message| refile(tx, &message))?;
             }
             Ok(())
         })
@@ -445,24 +583,18 @@ impl Store {
         )?;
         rows.into_iter()
             .map(|(message_id, what, value, tries)| {
-                let change = match &*what {
-                    "seen" => ServerChange::Seen(value == "1"),
-                    _ => ServerChange::Move(value.parse()?),
-                };
+                let change = ServerChange::read(&what, &value)?;
                 Ok(Want { locations: locations(&self.db, &message_id)?, message_id, change, tries })
             })
             .collect()
     }
 
-    /// The server took a read flag for one copy of a message.
-    pub fn server_marked(&mut self, want: &Want, at: &Location, seen: bool) -> Result<()> {
+    /// The server took a flag for one copy of a message.
+    pub fn server_marked(&mut self, want: &Want, at: &Location, flag: Flag, on: bool) -> Result<()> {
         self.write(|tx| {
-            tx.execute(
-                "UPDATE locations SET seen = ?3 WHERE mailbox_id = ?1 AND uid = ?2",
-                params![at.mailbox_id, at.uid, seen],
-            )?;
+            set_flag(tx, at.mailbox_id, at.uid, flag, on)?;
             // The user may have thought again while the server was at it.
-            want_seen(tx, &want.message_id)
+            want_flags(tx, &want.message_id)
         })
     }
 
@@ -471,6 +603,7 @@ impl Store {
     /// wish stands until the message is seen there: the user may think again.
     pub fn server_moved(&mut self, want: &Want, left: &[Location], to: Option<(i64, u32)>) -> Result<()> {
         self.write(|tx| {
+            let wanted = is_wanted(tx, want)?;
             for from in left {
                 tx.execute(
                     "DELETE FROM locations WHERE mailbox_id = ?1 AND uid = ?2",
@@ -478,29 +611,34 @@ impl Store {
                 )?;
             }
             if let Some(to) = to {
-                keep_location(tx, &want.message_id, to, want.locations.iter().any(|l| l.seen))?;
+                let any = |flag| want.locations.iter().any(|l| l.flags.has(flag));
+                let flags = Flags { seen: any(Flag::Seen), flagged: any(Flag::Flagged) };
+                keep_location(tx, &want.message_id, to, flags)?;
             }
-            let wanted = if to.is_some() { done(tx, want)? } else { is_wanted(tx, want)? };
-            if !wanted {
-                // The user thought again while the server was at it.
-                let place = one(
-                    tx,
-                    "SELECT t.place FROM threads t JOIN messages m ON m.thread_id = t.id WHERE m.id = ?",
-                    [&want.message_id],
-                    |r| r.get(0),
-                )?;
-                if let Some(change) = place.map(|place| ServerChange::Move(role_of(place))) {
-                    note(tx, &want.message_id, change, change == want.change)?;
+            if wanted {
+                if to.is_some() {
+                    done(tx, want)?;
                 }
+                return refile(tx, &want.message_id);
             }
-            Ok(())
+            // The user thought again while the server was at it.
+            let sql = "SELECT t.id, t.place FROM threads t JOIN messages m ON m.thread_id = t.id WHERE m.id = ?";
+            let thread: Option<(String, Place)> = one(tx, sql, [&want.message_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            let Some((thread, place)) = thread else { return Ok(()) };
+            if let ServerChange::Move(_) = want.change {
+                let change = ServerChange::Move(role_of(place));
+                note(tx, &want.message_id, change, change == want.change)?;
+            }
+            want_folders(tx, &thread)
         })
     }
 
     /// Lets a wish go: the message is no longer there to change.
     pub fn drop_want(&mut self, want: &Want) -> Result<()> {
-        done(&self.db, want)?;
-        Ok(())
+        self.write(|tx| {
+            done(tx, want)?;
+            refile(tx, &want.message_id)
+        })
     }
 
     /// Notes that the server refused a change. What it refuses twice shows as
@@ -510,7 +648,7 @@ impl Store {
         // Two copies of a message are one try.
         self.db.execute(
             "UPDATE wants SET tries = ?4, error = ?5 WHERE message_id = ?1 AND what = ?2 AND value = ?3",
-            params![want.message_id, what, value, want.tries + 1, to_json(error)?],
+            params![want.message_id, &*what, value, want.tries + 1, to_json(error)?],
         )?;
         Ok(())
     }
@@ -627,15 +765,15 @@ const NOWHERE: &str = "m.thread_id = ? AND NOT EXISTS (SELECT 1 FROM locations l
 fn is_wanted(db: &Connection, want: &Want) -> Result<bool> {
     let (what, value) = want.change.columns();
     let sql = "SELECT 1 FROM wants WHERE message_id = ?1 AND what = ?2 AND value = ?3";
-    Ok(db.prepare_cached(sql)?.exists([&*want.message_id, what, value])?)
+    Ok(db.prepare_cached(sql)?.exists([&*want.message_id, &*what, value])?)
 }
 
-/// Removes a wish. False when it is no longer what the user wants.
-fn done(db: &Connection, want: &Want) -> Result<bool> {
+/// Removes a wish, unless the user wants something else by now.
+fn done(db: &Connection, want: &Want) -> Result<()> {
     let (what, value) = want.change.columns();
-    let removed = db.execute(
+    db.execute(
         "DELETE FROM wants WHERE message_id = ?1 AND what = ?2 AND value = ?3",
-        [&*want.message_id, what, value],
+        [&*want.message_id, &*what, value],
     )?;
-    Ok(removed == 1)
+    Ok(())
 }

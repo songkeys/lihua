@@ -1,3 +1,5 @@
+use std::collections::{BTreeSet, HashMap};
+
 use rusqlite::{Connection, Row, params};
 use serde::{Deserialize, Serialize};
 
@@ -6,7 +8,8 @@ use super::{
     people, server, to_json, words,
 };
 use crate::{
-    Attachment, DraftState, Error, Kind, Level, Look, Message, Note, Person, Place, Result, Thread, Verb, now,
+    Answer, Attachment, DraftState, Error, Kind, Level, Look, Meeting, Message, Method, Note, Person, Place, Result,
+    Thread, Verb, now,
 };
 
 /// The most conversations an agent may change with one command.
@@ -55,17 +58,20 @@ impl From<ThreadRef> for String {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum View {
     #[default]
     Inbox,
     Later,
     Done,
+    Pinned,
     Screener,
     Sent,
     Spam,
     Trash,
+    /// What is in a folder of the user's, by its name.
+    Folder(String),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -85,6 +91,8 @@ pub struct Filter {
 #[serde(rename_all = "lowercase")]
 pub enum Part {
     People,
+    /// What asks the user to a meeting, whoever sent it.
+    Invitations,
     /// The next three together.
     Machines,
     /// Those with a sign-in code that somebody may be waiting for.
@@ -98,7 +106,7 @@ pub enum Part {
 impl Part {
     /// Which of the threads `t` belong to it at a time.
     pub(super) fn condition(self, at: i64) -> String {
-        const MACHINES: &str = "NOT t.pinned AND t.kind NOT IN ('person', 'returned')";
+        const MACHINES: &str = "NOT t.pinned AND t.kind NOT IN ('person', 'returned', 'invitation')";
         // Those few are looked up by themselves, so that an index is still enough to count the others.
         let code = format!(
             "t.rowid IN (SELECT rowid FROM threads WHERE place = 'inbox' AND sort_at > {0} AND date > {0} AND code IS NOT NULL)",
@@ -106,6 +114,7 @@ impl Part {
         );
         match self {
             Part::People => "(t.pinned OR t.kind IN ('person', 'returned'))".to_owned(),
+            Part::Invitations => "(NOT t.pinned AND t.kind = 'invitation')".to_owned(),
             Part::Machines => format!("({MACHINES})"),
             Part::Codes => format!("({MACHINES} AND {code})"),
             Part::Notices => format!("(NOT t.pinned AND t.kind IN ('code', 'notice') AND NOT {code})"),
@@ -119,6 +128,7 @@ impl Part {
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Sweep {
+    Invitations,
     Notices,
     Newsletters,
     /// Everything nothing was added to for two weeks: how an old inbox starts
@@ -130,6 +140,7 @@ impl Sweep {
     /// Which of the threads `t` it takes at a time.
     pub(super) fn condition(self, at: i64) -> String {
         match self {
+            Sweep::Invitations => Part::Invitations.condition(at),
             Sweep::Notices => Part::Notices.condition(at),
             Sweep::Newsletters => Part::Newsletters.condition(at),
             Sweep::Old => format!("(t.sort_at < {} AND NOT t.pinned)", at - 14 * 24 * 3_600_000),
@@ -153,6 +164,14 @@ pub enum Change {
     Unread,
     Pin,
     Unpin,
+    /// Into a folder of the user's, by its name, and out of the inbox.
+    File {
+        folder: String,
+    },
+    /// Out of that folder. It stays done.
+    Unfile {
+        folder: String,
+    },
     /// New messages in it go straight to Done.
     Mute,
     /// It is back in the inbox, and so is what comes.
@@ -175,6 +194,8 @@ impl Change {
             Change::Unread => Verb::Unread,
             Change::Pin => Verb::Pin,
             Change::Unpin => Verb::Unpin,
+            Change::File { .. } => Verb::File,
+            Change::Unfile { .. } => Verb::Unfile,
             Change::Mute => Verb::Mute,
             Change::Unmute => Verb::Unmute,
             Change::Note { .. } => Verb::Note,
@@ -183,7 +204,10 @@ impl Change {
 
     /// Whether it takes the conversation out of the user's sight.
     fn puts_away(&self) -> bool {
-        matches!(self, Change::Done | Change::Later { .. } | Change::Spam | Change::Trash | Change::Mute)
+        matches!(
+            self,
+            Change::Done | Change::Later { .. } | Change::Spam | Change::Trash | Change::File { .. } | Change::Mute
+        )
     }
 }
 
@@ -196,9 +220,11 @@ pub(super) struct State {
     pub later_until: Option<i64>,
     /// The ids of its messages in the server's inbox, for Undo to put back.
     pub inbox: Vec<String>,
-    /// The ids of its unread messages.
+    /// The ids of its unread messages, and of those that it is pinned for.
     pub unread: Vec<String>,
-    pub pinned: bool,
+    pub pinned: Vec<String>,
+    /// Which of its messages are in which folders: the name of one, and an id.
+    pub folders: BTreeSet<(String, String)>,
     pub muted: bool,
     pub note: Option<Note>,
 }
@@ -211,14 +237,20 @@ pub(super) fn state(db: &Connection, id: &str) -> Result<State> {
         [id],
         |r| r.get(0),
     )?;
-    let unread = all(db, "SELECT id FROM messages WHERE thread_id = ? AND unread ORDER BY date", [id], |r| r.get(0))?;
+    let those = |which| {
+        all(db, &format!("SELECT id FROM messages WHERE thread_id = ? AND {which} ORDER BY date"), [id], |r| r.get(0))
+    };
+    let (unread, pinned) = (those("unread")?, those("pinned")?);
+    let filed = "SELECT f.value, m.id FROM messages m, json_each(m.folders) f WHERE m.thread_id = ?";
+    let filed = all(db, filed, [id], |r| Ok((r.get(0)?, r.get(1)?)))?;
     one(db, "SELECT * FROM threads WHERE id = ?", [id], |r| {
         Ok(State {
             place: r.get("place")?,
             later_until: r.get("later_until")?,
             inbox,
             unread,
-            pinned: r.get("pinned")?,
+            pinned,
+            folders: filed.into_iter().collect(),
             muted: r.get("muted")?,
             note: json_or_none(r, "note")?,
         })
@@ -241,7 +273,9 @@ pub(super) fn note_ids(db: &Connection, id: &str) -> Result<()> {
     .execute([id])?;
     db.prepare_cached(
         "INSERT OR IGNORE INTO refs (account_id, rfc_id, thread_id)
-         SELECT account_id, value, thread_id FROM messages, json_each(messages.refs) WHERE thread_id = ?",
+         SELECT account_id, value, thread_id FROM messages, json_each(messages.refs) WHERE thread_id = ?1
+         UNION ALL SELECT account_id, 'uid ' || (meeting ->> 'uid'), thread_id FROM messages
+           WHERE thread_id = ?1 AND meeting IS NOT NULL",
     )?
     .execute([id])?;
     Ok(())
@@ -260,21 +294,32 @@ pub(super) fn set_state(db: &Connection, id: &str, was: &State, state: &State) -
     if was.place.is_thrown() && !state.place.is_thrown() {
         note_ids(db, id)?;
     }
-    if state.unread != was.unread {
-        db.prepare_cached("UPDATE messages SET unread = id IN (SELECT value FROM json_each(?2)) WHERE thread_id = ?1")?
-            .execute(params![id, to_json(&state.unread)?])?;
+    for (column, now, before) in [("unread", &state.unread, &was.unread), ("pinned", &state.pinned, &was.pinned)] {
+        if now != before {
+            let sql =
+                format!("UPDATE messages SET {column} = id IN (SELECT value FROM json_each(?2)) WHERE thread_id = ?1");
+            db.prepare_cached(&sql)?.execute(params![id, to_json(now)?])?;
+        }
     }
-    db.prepare_cached(
+    if state.folders != was.folders {
+        db.prepare_cached(
+            "UPDATE messages SET folders = (SELECT json_group_array(value ->> 0 ORDER BY value ->> 0)
+               FROM json_each(?2) WHERE value ->> 1 = messages.id) WHERE thread_id = ?1",
+        )?
+        .execute(params![id, to_json(&state.folders)?])?;
+        server::want_folders(db, id)?;
+    }
+    db.prepare_cached(&format!(
         "UPDATE threads SET woken_at = CASE WHEN place = ?2 THEN woken_at END,
            sort_at = CASE WHEN place = ?2 THEN sort_at ELSE date END,
            unread = EXISTS (SELECT 1 FROM messages WHERE thread_id = ?1 AND unread),
-           place = ?2, later_until = ?3, pinned = ?4, muted = ?5, note = ?6 WHERE id = ?1",
-    )?
+           pinned = EXISTS (SELECT 1 FROM messages WHERE thread_id = ?1 AND pinned),
+           folders = {FOLDERS}, place = ?2, later_until = ?3, muted = ?4, note = ?5 WHERE id = ?1"
+    ))?
     .execute(params![
         id,
         state.place,
         state.later_until,
-        state.pinned,
         state.muted,
         state.note.as_ref().map(to_json).transpose()?
     ])?;
@@ -292,6 +337,12 @@ pub(super) fn change(
     let before = state(db, id)?;
     let mut after = before.clone();
     edit(&mut after);
+    // A folder that is no label is a place like any other: whoever takes a
+    // conversation somewhere else takes it out of there.
+    let leaves = after.place.is_thrown() || before.place == Place::Done && !has_labels(db, id)?;
+    if after.place != before.place && leaves {
+        after.folders.clear();
+    }
     if after != before {
         set_state(db, id, &before, &after)?;
         batch.log_thread(db, verb, id, &before, &after)?;
@@ -299,26 +350,66 @@ pub(super) fn change(
     Ok(())
 }
 
+/// The folders that the messages of a conversation, `?1`, are in.
+const FOLDERS: &str = "(SELECT json_group_array(DISTINCT f.value ORDER BY f.value)
+    FROM messages m, json_each(m.folders) f WHERE m.thread_id = ?1)";
+
+/// A message as the list of conversations needs to know it.
+struct Line {
+    id: String,
+    from: Person,
+    recipients: Recipients,
+    date: i64,
+    kind: Kind,
+    code: Option<String>,
+    subject: String,
+    snippet: String,
+    meeting: Option<Meeting>,
+    unread: bool,
+    pinned: bool,
+    outgoing: bool,
+}
+
+/// Works out what the user has said to the meetings in a conversation: by the
+/// last answer they sent, or else by the list that the organizer keeps.
+fn note_answers(db: &Connection, lines: &mut [Line]) -> Result<()> {
+    if lines.iter().all(|line| line.meeting.is_none()) {
+        return Ok(());
+    }
+    let own: Vec<String> = all(db, "SELECT address FROM own", [], |r| r.get(0))?;
+    let mut said: HashMap<(String, Option<i64>), Option<Answer>> = HashMap::new();
+    // From the newest on: an answer is one to what came before it.
+    for line in lines.iter_mut().rev() {
+        let Some(meeting) = &mut line.meeting else { continue };
+        let which = (meeting.uid.clone(), meeting.one);
+        if meeting.method == Method::Reply {
+            if line.outgoing {
+                said.entry(which).or_insert(meeting.answer);
+            }
+            continue;
+        }
+        let listed = meeting.guests.iter().find(|guest| own.contains(&guest.person.address));
+        let answer = said.get(&which).copied().flatten().or(listed.and_then(|guest| guest.answer));
+        if meeting.answer != answer {
+            meeting.answer = answer;
+            db.prepare_cached("UPDATE messages SET meeting = ?2 WHERE id = ?1")?
+                .execute(params![line.id, to_json(meeting)?])?;
+        }
+    }
+    Ok(())
+}
+
 /// Works out what lists show about a conversation from its messages.
 pub(super) fn refresh(db: &Connection, id: &str) -> Result<()> {
-    struct Line {
-        from: Person,
-        recipients: Recipients,
-        date: i64,
-        kind: Kind,
-        code: Option<String>,
-        subject: String,
-        snippet: String,
-        unread: bool,
-        outgoing: bool,
-    }
-    let lines = all(
+    let mut lines = all(
         db,
-        "SELECT m.*, coalesce(p.kind, m.kind) AS sorted, coalesce(nullif(m.from_name, ''), p.name, '') AS called
+        "SELECT m.*, CASE m.kind WHEN 'invitation' THEN m.kind ELSE coalesce(p.kind, m.kind) END AS sorted,
+           coalesce(nullif(m.from_name, ''), p.name, '') AS called
          FROM messages m LEFT JOIN people p ON p.address = m.from_address WHERE thread_id = ? ORDER BY date",
         [id],
         |r| {
             Ok(Line {
+                id: r.get("id")?,
                 from: Person::new(r.get::<_, String>("called")?, r.get::<_, String>("from_address")?),
                 recipients: json(r, "recipients")?,
                 date: r.get("date")?,
@@ -326,11 +417,14 @@ pub(super) fn refresh(db: &Connection, id: &str) -> Result<()> {
                 code: r.get("code")?,
                 subject: r.get("subject")?,
                 snippet: r.get("snippet")?,
+                meeting: json_or_none(r, "meeting")?,
                 unread: r.get("unread")?,
+                pinned: r.get("pinned")?,
                 outgoing: r.get("outgoing")?,
             })
         },
     )?;
+    note_answers(db, &mut lines)?;
     let Some(last) = lines.last() else {
         db.execute("DELETE FROM threads WHERE id = ?", [id])?;
         return Ok(());
@@ -345,29 +439,45 @@ pub(super) fn refresh(db: &Connection, id: &str) -> Result<()> {
     let recipients = if received.is_some() { vec![] } else { last.recipients.names() };
     let kind = if lines.iter().any(|l| l.kind == Kind::Person) { Kind::Person } else { received.unwrap_or(last).kind };
     let attachments: bool = db.query_row(
-        "SELECT EXISTS (SELECT 1 FROM attachments a JOIN messages m ON m.id = a.message_id WHERE m.thread_id = ? AND NOT a.inline)",
+        // The calendar file of an invitation is nothing to open.
+        "SELECT EXISTS (SELECT 1 FROM attachments a JOIN messages m ON m.id = a.message_id WHERE m.thread_id = ? AND NOT a.inline
+           AND (m.meeting IS NULL OR a.mime NOT IN ('text/calendar', 'application/ics')))",
         [id],
         |r| r.get(0),
     )?;
-    db.prepare_cached(
+    let about = |reply: fn(&Line) -> bool| {
+        lines
+            .iter()
+            .rfind(|l| l.meeting.as_ref().is_some_and(|it| it.method != Method::Reply || reply(l)))?
+            .meeting
+            .as_ref()
+    };
+    // What a guest says is news of it, and what the user said is not.
+    let meeting = about(|l| !l.outgoing).map(|it| Meeting { notes: String::new(), guests: vec![], ..it.clone() });
+    // A meeting may be called something else by now, and letters about one put more than that over them.
+    let title = lines[0].meeting.as_ref().map(|first| &about(|_| false).unwrap_or(first).title);
+    db.prepare_cached(&format!(
         "UPDATE threads SET kind = ?2, senders = ?3, recipients = ?4, address = ?5, subject = ?6, snippet = ?7, date = ?8,
-           sort_at = max(?8, ifnull(woken_at, 0)), sent_at = ?9, count = ?10, unread = ?11, has_attachments = ?12, code = ?13
-         WHERE id = ?1",
-    )?
+           sort_at = max(?8, ifnull(woken_at, 0)), sent_at = ?9, count = ?10, unread = ?11, pinned = ?12,
+           has_attachments = ?13, code = ?14, meeting = ?15, folders = {FOLDERS}
+         WHERE id = ?1"
+    ))?
     .execute(params![
         id,
         kind,
         to_json(&senders)?,
         to_json(&recipients)?,
         received.map_or("", |l| &l.from.address),
-        lines[0].subject,
+        title.filter(|title| !title.is_empty()).unwrap_or(&lines[0].subject),
         last.snippet,
         last.date,
         lines.iter().rfind(|l| l.outgoing).map(|l| l.date),
         lines.len(),
         lines.iter().any(|l| l.unread),
+        lines.iter().any(|l| l.pinned),
         attachments,
         received.and_then(|l| l.code.as_ref()),
+        meeting.as_ref().map(to_json).transpose()?,
     ])?;
     Ok(())
 }
@@ -424,12 +534,14 @@ pub(super) fn read(row: &Row) -> rusqlite::Result<Thread> {
         date: row.get("date")?,
         unread: row.get("unread")?,
         pinned: row.get("pinned")?,
+        folders: json(row, "folders")?,
         muted: row.get("muted")?,
         count: row.get("count")?,
         has_attachments: row.get("has_attachments")?,
         later_until: row.get("later_until")?,
         woken: row.get::<_, Option<i64>>("woken_at")?.is_some(),
         code: row.get("code")?,
+        meeting: json_or_none(row, "meeting")?.map(Meeting::now),
         note: json_or_none(row, "note")?,
         draft: row.get::<_, Option<DraftState>>("draft")?,
         done_at: row.get("done_at")?,
@@ -443,14 +555,20 @@ pub(super) const OPEN_TO_AGENTS: &str = "t.account_id NOT IN (SELECT id FROM acc
 impl Store {
     pub fn threads(&self, filter: &Filter) -> Result<Vec<Thread>> {
         self.check(&filter.actor, Level::Read, filter.account_id.as_deref())?;
-        let (condition, order) = match filter.view {
+        let mut folder = None;
+        let (condition, order) = match &filter.view {
             View::Inbox => ("t.place = 'inbox'", "t.pinned DESC, t.sort_at DESC"),
             View::Later => ("t.place = 'later'", "t.later_until IS NULL, t.later_until, t.sort_at DESC"),
             View::Done => ("t.place = 'done'", "t.sort_at DESC"),
+            View::Pinned => ("t.pinned AND t.place NOT IN ('spam', 'trash')", "t.date DESC"),
             View::Screener => ("t.place = 'screener'", "t.sort_at DESC"),
             View::Sent => ("t.sent_at IS NOT NULL AND t.place NOT IN ('spam', 'trash')", "t.sent_at DESC"),
             View::Spam => ("t.place = 'spam'", "t.sort_at DESC"),
             View::Trash => ("t.place = 'trash'", "t.sort_at DESC"),
+            View::Folder(name) => {
+                folder = Some(name);
+                ("t.folders <> '[]'", "t.date DESC")
+            }
         };
         // What the user sent is listed with their own words, whom those went to and when, whatever came back since.
         let sent = filter.view == View::Sent;
@@ -469,9 +587,17 @@ impl Store {
                 "SELECT {COLUMNS}{own} FROM threads t {letter}
                  WHERE {condition} AND {part} AND t.account_id = ifnull(?1, t.account_id)
                    AND (NOT ?2 OR t.unread) AND (NOT ?5 OR {OPEN_TO_AGENTS})
+                   AND (?6 IS NULL OR EXISTS (SELECT 1 FROM json_each(t.folders) WHERE value = ?6))
                  ORDER BY {order} LIMIT ?3 OFFSET ?4",
             ),
-            params![filter.account_id, filter.unread, filter.limit, filter.offset, filter.actor.agent().is_some()],
+            params![
+                filter.account_id,
+                filter.unread,
+                filter.limit,
+                filter.offset,
+                filter.actor.agent().is_some(),
+                folder
+            ],
             |row| {
                 let thread = read(row)?;
                 if !sent {
@@ -531,6 +657,7 @@ impl Store {
                 held: words.held,
                 attachments: vec![],
                 unsubscribe: json_or_none(r, "unsubscribe")?,
+                meeting: json_or_none(r, "meeting")?.map(Meeting::now),
                 rfc_id: r.get("rfc_id")?,
                 references: json(r, "refs")?,
             })
@@ -649,13 +776,19 @@ pub(super) fn act(
         let allowed = match &subject {
             None => Err(Error::Refused("no such conversation".into())),
             Some((_, count, account)) => check(db, &by.actor, Level::Triage, Some(account))
-                .and_then(|()| if change.puts_away() { wanted.check(*count) } else { Ok(()) }),
+                .and_then(|()| if change.puts_away() { wanted.check(*count) } else { Ok(()) })
+                .and_then(|()| match change {
+                    Change::File { folder } | Change::Unfile { folder } => expect_folder(db, account, folder),
+                    _ => Ok(()),
+                }),
         };
         let error = allowed.err().map(|error| error.to_string());
         match change {
             _ if error.is_some() => {}
             Change::Read => mark_read(db, &batch, wanted)?,
             Change::Unread => mark_unread(db, &batch, &wanted.id)?,
+            Change::Pin => pin(db, &batch, &wanted.id)?,
+            Change::File { folder } => file(db, &batch, &wanted.id, folder)?,
             _ => {
                 if matches!(change, Change::Inbox) {
                     people::pardon(db, &batch, &wanted.id)?;
@@ -676,8 +809,8 @@ fn apply(change: &Change, state: &mut State, by: &By) {
         Change::Later { until } => go(Place::Later, *until),
         Change::Spam => go(Place::Spam, None),
         Change::Trash => go(Place::Trash, None),
-        Change::Pin => state.pinned = true,
-        Change::Unpin => state.pinned = false,
+        Change::Unpin => state.pinned.clear(),
+        Change::Unfile { folder } => state.folders.retain(|(name, _)| name != folder),
         Change::Mute => {
             state.muted = true;
             go(Place::Done, None);
@@ -696,7 +829,7 @@ fn apply(change: &Change, state: &mut State, by: &By) {
                 at: by.at,
             });
         }
-        Change::Read | Change::Unread => {}
+        Change::Read | Change::Unread | Change::Pin | Change::File { .. } => {}
     }
     if matches!(change, Change::Done | Change::Mute | Change::Spam | Change::Trash) {
         state.unread.clear();
@@ -716,15 +849,63 @@ fn mark_read(db: &Connection, batch: &Batch, wanted: &ThreadRef) -> Result<()> {
 
 /// Marks its last received message unread, as if it had just come.
 fn mark_unread(db: &Connection, batch: &Batch, id: &str) -> Result<()> {
-    let last: Option<String> = one(
-        db,
-        "SELECT id FROM messages WHERE thread_id = ? AND NOT outgoing ORDER BY date DESC LIMIT 1",
-        [id],
-        |r| r.get(0),
-    )?;
+    let last = last(db, id, "NOT outgoing")?;
     change(db, batch, Verb::Unread, id, |state| {
         if state.unread.is_empty() {
             state.unread.extend(last);
         }
     })
+}
+
+/// Pins a conversation for its last message. Mail services know of nothing but
+/// messages with a flag, and do the same.
+fn pin(db: &Connection, batch: &Batch, id: &str) -> Result<()> {
+    let last = last(db, id, "TRUE")?;
+    change(db, batch, Verb::Pin, id, |state| {
+        if state.pinned.is_empty() {
+            state.pinned.extend(last);
+        }
+    })
+}
+
+/// Puts a conversation into a folder. What the user wrote themselves stays in
+/// Sent, unless folders are labels, or it is all there is.
+fn file(db: &Connection, batch: &Batch, id: &str, folder: &str) -> Result<()> {
+    let labels = has_labels(db, id)?;
+    let messages: Vec<String> = all(
+        db,
+        "SELECT id FROM messages WHERE thread_id = ?1 AND (?2 OR NOT outgoing
+           OR NOT EXISTS (SELECT 1 FROM messages WHERE thread_id = ?1 AND NOT outgoing))",
+        params![id, labels],
+        |r| r.get(0),
+    )?;
+    change(db, batch, Verb::File, id, |state| {
+        if !labels {
+            state.folders.clear();
+        }
+        state.folders.extend(messages.into_iter().map(|id| (folder.to_owned(), id)));
+        (state.place, state.later_until) = (Place::Done, None);
+        state.unread.clear();
+    })
+}
+
+/// Whether a letter in this conversation can be in several folders, and in the
+/// inbox as well.
+fn has_labels(db: &Connection, id: &str) -> Result<bool> {
+    let sql = "SELECT labels FROM accounts WHERE id = (SELECT account_id FROM threads WHERE id = ?)";
+    Ok(one(db, sql, [id], |r| r.get(0))?.unwrap_or_default())
+}
+
+fn expect_folder(db: &Connection, account_id: &str, folder: &str) -> Result<()> {
+    let sql = "SELECT 1 FROM accounts a, json_each(a.folders) f WHERE a.id = ? AND f.value = ?";
+    if db.prepare_cached(sql)?.exists([account_id, folder])? {
+        return Ok(());
+    }
+    Err(Error::Refused(format!("its account has no folder {folder:?}")))
+}
+
+/// The last message of a conversation of those that are so.
+fn last(db: &Connection, id: &str, so: &str) -> Result<Option<String>> {
+    let sql = format!("SELECT id FROM messages WHERE thread_id = ? AND {so} ORDER BY date DESC LIMIT 1");
+    one(db, &sql, [id], |r| r.get(0))
 }

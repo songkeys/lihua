@@ -24,7 +24,7 @@ use rmcp::{
 use serde::Deserialize;
 
 use crate::{
-    args::{self, Leaving, Letter, List, Listing, Search, Threads},
+    args::{self, Folder, Leaving, Letter, List, Listing, Search, Threads},
     run::{self, Reply},
     session::Session,
 };
@@ -77,13 +77,17 @@ fn called(name: &str) -> String {
 #[derive(Deserialize, JsonSchema)]
 struct ListMail {
     /// Where to look: the inbox if left out. "screener" holds new senders,
-    /// people and newsletters, until they are let in
-    #[schemars(extend("enum" = ["inbox", "later", "done", "screener", "sent", "spam", "trash"]))]
+    /// people and newsletters, until they are let in; "pinned" is what the user
+    /// pinned, wherever it is
+    #[schemars(extend("enum" = ["inbox", "later", "done", "pinned", "screener", "sent", "spam", "trash"]))]
     place: Option<String>,
+    /// Instead of a place, a folder of the user's: `status` names them
+    folder: Option<String>,
     /// Only this account: its address or name
     account: Option<String>,
-    /// Only letters from "people", or only what "machines" send: codes, notices, newsletters
-    #[schemars(extend("enum" = ["people", "machines"]))]
+    /// Only letters from "people", only "invitations" to meetings, or only what
+    /// "machines" send: codes, notices, newsletters
+    #[schemars(extend("enum" = ["people", "invitations", "machines"]))]
     from: Option<String>,
     /// Only what the user has not read
     #[serde(default)]
@@ -95,9 +99,9 @@ struct ListMail {
 #[derive(Deserialize, JsonSchema)]
 struct SearchMail {
     /// Words, and any of from: to: subject: account:
-    /// is:unread|read|pinned|unanswered|person|newsletter|notice has:attachment|note|code
-    /// in:inbox|later|done|sent|spam|trash|anywhere before:2026-03-04 after:2026-03-04
-    /// newer_than:7d older_than:3m. A minus sign turns one around: -from:tom
+    /// is:unread|read|pinned|unanswered|person|invitation|newsletter|notice has:attachment|note|code
+    /// in:inbox|later|done|sent|spam|trash|anywhere folder:NAME before:2026-03-04
+    /// after:2026-03-04 newer_than:7d older_than:3m. A minus sign turns one around: -from:tom
     query: String,
     /// Only this account: its address or name
     account: Option<String>,
@@ -118,12 +122,15 @@ struct ReadThread {
 struct FileThreads {
     /// Conversations, by the ids you were given
     ids: Vec<String>,
-    /// Where they go, or what to mark them as. "mute" puts them in done, with
-    /// all that still comes in them; "unmute" brings them back to the inbox
+    /// Where they go, or what to mark them as. "folder" puts them into one of the
+    /// user's and out of the inbox, "unfile" takes them out of it. "mute" puts them
+    /// in done, with all that still comes in them; "unmute" brings them back to the inbox
     #[schemars(extend("enum" = [
-        "done", "inbox", "later", "spam", "trash", "read", "unread", "pin", "unpin", "mute", "unmute"
+        "done", "inbox", "later", "folder", "unfile", "spam", "trash", "read", "unread", "pin", "unpin", "mute", "unmute"
     ]))]
     to: String,
+    /// For "folder" and "unfile", which one, as `status` names it
+    folder: Option<String>,
     /// For "later", when they come back: "tomorrow", "fri 15:00", "3d", "2026-03-04 09:00".
     /// They come back sooner if someone answers, and only then if this is left out
     until: Option<String>,
@@ -172,6 +179,19 @@ struct SendDraft {
     draft: String,
     /// When it should leave, if not now: "mon 9:00", "2h", "2026-03-04 14:30"
     at: Option<String>,
+    /// Why, for the user who decides about it
+    reason: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct AnswerInvitation {
+    /// The conversation with the invitation, or one message of it
+    id: String,
+    /// Whether the user comes
+    #[schemars(extend("enum" = ["yes", "maybe", "no"]))]
+    answer: String,
+    /// What to write to the organizer with it, if anything
+    body: Option<String>,
     /// Why, for the user who decides about it
     reason: Option<String>,
 }
@@ -234,8 +254,10 @@ impl Lihua {
     ) -> Result<String, String> {
         let list = List {
             place: args::view(p.place.as_deref().unwrap_or("inbox"))?,
+            folder: p.folder,
             unread: p.unread,
             people: p.from.as_deref() == Some("people"),
+            invitations: p.from.as_deref() == Some("invitations"),
             machines: p.from.as_deref() == Some("machines"),
             show: Listing { account: p.account, limit: p.limit.unwrap_or(25), ids: false },
         };
@@ -277,7 +299,12 @@ impl Lihua {
         context: RequestContext<RoleServer>,
     ) -> Result<String, String> {
         self.run(context, move |session| {
+            let threads = Threads { ids: p.ids, reason: p.reason };
             let change = match &*p.to {
+                "folder" => {
+                    return run::file(session, Folder { to: Some(p.folder.unwrap_or_default()), from: None }, threads);
+                }
+                "unfile" => return run::file(session, Folder { to: None, from: p.folder }, threads),
                 "done" => Change::Done,
                 "inbox" => Change::Inbox,
                 "later" => Change::Later { until: run::time(session, p.until.as_deref())? },
@@ -291,7 +318,7 @@ impl Lihua {
                 "unmute" => Change::Unmute,
                 other => return run::refuse(format!("conversations cannot go to {other:?}")),
             };
-            run::change(session, change, Threads { ids: p.ids, reason: p.reason })
+            run::change(session, change, threads)
         })
         .await
     }
@@ -347,6 +374,21 @@ impl Lihua {
     ) -> Result<String, String> {
         let leaving = Leaving { at: p.at, reason: p.reason };
         self.run(context, move |session| run::send(session, &p.draft, &leaving)).await
+    }
+
+    #[tool(
+        description = "Say to the organizer whether the user comes to a meeting they are invited to. It is sent as `send_draft` sends a letter, by the same rules",
+        annotations(title = "Answer an invitation", destructive_hint = true, open_world_hint = true)
+    )]
+    async fn answer_invitation(
+        &self,
+        Parameters(p): Parameters<AnswerInvitation>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<String, String> {
+        let answer = args::answer(&p.answer)?;
+        let leaving = Leaving { at: None, reason: p.reason };
+        let letter = Letter { body: p.body, leaving, ..Letter::default() };
+        self.run(context, move |session| run::respond(session, &p.id, answer, letter)).await
     }
 
     #[tool(

@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use rusqlite::types::{Assign, FromSql, FromSqlError, FromSqlResult, ToSql, ValueRef};
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -107,6 +109,38 @@ named! {
         /// A letter of the user's that could not be delivered. That is as much
         /// their own affair as what people write.
         Returned = "returned",
+        /// Asks the user to a meeting, moves it or calls it off, whoever or
+        /// whatever sent it.
+        Invitation = "invitation",
+    }
+}
+
+named! {
+    /// What a letter about a meeting is for (RFC 5546).
+    Method {
+        /// It asks the user to come, or tells them what has changed.
+        Request = "request",
+        Cancel = "cancel",
+        /// It tells the organizer who comes.
+        Reply = "reply",
+    }
+}
+
+named! {
+    /// Whether somebody comes to a meeting.
+    Answer {
+        Accepted = "accepted",
+        Tentative = "tentative",
+        Declined = "declined",
+    }
+}
+
+named! {
+    Every {
+        Day = "day",
+        Week = "week",
+        Month = "month",
+        Year = "year",
     }
 }
 
@@ -116,7 +150,7 @@ named! {
         Off = "off",
         /// List, search and read.
         Read = "read",
-        /// Done, Later, pin, mute, note.
+        /// Done, Later, folders, pin, mute, note.
         Triage = "triage",
         /// Write drafts and ask for them to be sent.
         Draft = "draft",
@@ -176,6 +210,10 @@ named! {
         Unread = "unread",
         Pin = "pin",
         Unpin = "unpin",
+        /// Put into a folder of the user's.
+        File = "file",
+        /// Taken out of one.
+        Unfile = "unfile",
         Mute = "mute",
         Unmute = "unmute",
         Note = "note",
@@ -226,7 +264,7 @@ impl Person {
     /// its domain, for `no-reply` says nothing.
     pub fn sender(&self, kind: Kind) -> &str {
         match self.address.rsplit_once('@') {
-            Some((_, domain)) if self.name.is_empty() && kind != Kind::Person => domain,
+            Some((_, domain)) if self.name.is_empty() && !matches!(kind, Kind::Person | Kind::Invitation) => domain,
             _ => self.display(),
         }
     }
@@ -393,6 +431,10 @@ pub struct Account {
     /// How much older spam and deleted mail only the mail server has.
     pub older_spam: u32,
     pub older_trash: u32,
+    /// The folders the user has made at the mail service, by name.
+    pub folders: Vec<String>,
+    /// They are labels, as on Gmail: a letter can have several.
+    pub labels: bool,
 }
 
 impl Account {
@@ -434,6 +476,8 @@ pub struct Thread {
     pub date: i64,
     pub unread: bool,
     pub pinned: bool,
+    /// The user's folders that some of it is in, by name.
+    pub folders: Vec<String>,
     pub muted: bool,
     /// How many messages it holds.
     pub count: u32,
@@ -442,6 +486,9 @@ pub struct Thread {
     /// Back from Later, and not touched since.
     pub woken: bool,
     pub code: Option<String>,
+    /// What the last letter about a meeting says of it, without its notes and
+    /// guests. The user's own answers are no such letters.
+    pub meeting: Option<Meeting>,
     pub note: Option<Note>,
     /// The state of the newest draft that has not gone out.
     pub draft: Option<DraftState>,
@@ -521,11 +568,65 @@ pub struct Message {
     pub held: Held,
     pub attachments: Vec<Attachment>,
     pub unsubscribe: Option<Unsubscribe>,
+    /// The meeting it asks the user to, calls off or answers.
+    pub meeting: Option<Meeting>,
     /// Its Message-ID and the ids it refers to, oldest first.
     #[serde(skip)]
     pub rfc_id: String,
     #[serde(skip)]
     pub references: Vec<String>,
+}
+
+/// Something that takes place, as the calendar file in a letter has it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Meeting {
+    pub method: Method,
+    /// What it goes by in every letter about it, and which version this is.
+    pub uid: String,
+    pub sequence: i64,
+    /// The one of a series that the letter is about, by when it was to begin
+    /// at first.
+    pub one: Option<i64>,
+    pub title: String,
+    /// One that takes whole days begins and ends at midnight in UTC.
+    pub start: i64,
+    pub end: i64,
+    pub all_day: bool,
+    /// How it goes on after `start`, if it is a series.
+    pub repeats: Option<Repeats>,
+    pub place: String,
+    /// Where to join it from afar.
+    pub link: Option<String>,
+    pub notes: String,
+    /// The calendar wrote the letter as well, which says no more than this.
+    pub form: bool,
+    pub organizer: Person,
+    pub guests: Vec<Guest>,
+    /// What the user has said to it, by their last answer or by the
+    /// organizer's list. In a reply, what whoever sent it says.
+    pub answer: Option<Answer>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Repeats {
+    pub every: Every,
+    /// 2 for every other day, week, month or year.
+    pub interval: u16,
+    /// When the last one begins, if there is to be one.
+    pub until: Option<i64>,
+    /// When the next ones begin, or the last one once it is over.
+    pub dates: Vec<i64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Guest {
+    #[serde(flatten)]
+    pub person: Person,
+    pub answer: Option<Answer>,
+    /// They may stay away.
+    pub optional: bool,
 }
 
 /// A file a draft takes along: one that was attached to it (`fil_…`), or one
@@ -559,6 +660,8 @@ pub struct Draft {
     /// Markdown. It goes out as HTML and as plain text.
     pub body: String,
     pub files: Vec<DraftFile>,
+    /// What it says to the meeting that the message asks the user to.
+    pub answer: Option<Answer>,
     pub state: DraftState,
     /// When it goes out, once queued.
     pub send_at: Option<i64>,
@@ -618,12 +721,14 @@ pub struct Counts {
     pub inbox: u32,
     /// How much of it people wrote, or is pinned.
     pub people: u32,
+    pub invitations: u32,
     /// These two are without the codes somebody may be waiting for.
     pub notices: u32,
     pub newsletters: u32,
     /// How much of it nothing was added to for two weeks and is not pinned.
     pub old: u32,
-    /// Letters from people not read yet; what machines send does not count.
+    /// Letters from people and invitations not read yet; what machines send does
+    /// not count.
     pub unread: u32,
     pub later: u32,
     /// When the next of those comes back, in milliseconds.
@@ -634,6 +739,9 @@ pub struct Counts {
     pub waiting: u32,
     /// Queued, sending, failed and unsure drafts.
     pub outbox: u32,
+    /// How many conversations in each of the user's folders are not read yet,
+    /// for those where there are any.
+    pub folders: BTreeMap<String, u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

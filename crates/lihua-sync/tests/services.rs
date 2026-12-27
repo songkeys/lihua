@@ -47,9 +47,7 @@ fn gmail_has_every_message_once() {
     assert_eq!((gmail.subjects(TRASH).len(), gmail.subjects(ALL_MAIL).len()), (0, 3));
 
     // Looking at everything again finds it as it is here.
-    let synced = desk.account().synced_at;
-    desk.refresh();
-    desk.until("another round is over", |desk| desk.account().synced_at > synced);
+    desk.look_again();
     assert_eq!(desk.about("Friday"), Some((Place::Inbox, true, 2)));
     assert_eq!(desk.threads().len(), 2);
 }
@@ -59,7 +57,7 @@ fn gmail_may_show_new_mail_in_all_mail_first() {
     let (mut desk, gmail) = desk("label", Service::Gmail);
     gmail.put(&["INBOX"], &letter("1@pens.example", MEI, "Friday", "Hello"));
     desk.start_and_sync();
-    gmail.deliver_when_all_mail_is_opened(&letter("2@pens.example", MEI, "Saturday", "Or Saturday?"));
+    gmail.deliver_after_the_inbox(&letter("2@pens.example", MEI, "Saturday", "Or Saturday?"));
     desk.refresh();
     desk.until("the user hears of it", |desk| desk.told() == 1);
     assert_eq!(desk.about("Saturday"), Some((Place::Inbox, true, 1)));
@@ -76,6 +74,69 @@ fn gmail_may_show_new_mail_in_all_mail_first() {
     });
     assert_eq!(desk.about("Sunday"), Some((Place::Done, false, 1)));
     assert_eq!(gmail.commands("APPEND"), Vec::<String>::new());
+}
+
+#[test]
+fn a_star_is_a_pin() {
+    let (mut desk, gmail) = desk("star", Service::Gmail);
+    let starred = "\\Flagged";
+    gmail.put(&["INBOX"], &letter("1@pens.example", MEI, "Friday", "Hello"));
+    gmail.put(&[], &letter("2@pens.example", MEI, "Put away", "Hi"));
+    gmail.mark("Put away", starred, true);
+    desk.start_and_sync();
+    let pinned = |desk: &Desk| ["Friday", "Put away"].map(|it| desk.thread(it).unwrap().pinned);
+    assert_eq!(pinned(&desk), [false, true]);
+
+    desk.act(Change::Pin, "Friday");
+    desk.act(Change::Unpin, "Put away");
+    desk.until_told();
+    assert_eq!((gmail.flags("Friday"), gmail.flags("Put away")), (vec![starred.to_owned()], vec![]));
+    gmail.mark("Friday", starred, false);
+    desk.refresh();
+    desk.until("the star is gone here too", |desk| pinned(desk) == [false, false]);
+}
+
+#[test]
+fn a_folder_of_gmails_is_a_label() {
+    let (mut desk, gmail) = desk("labels", Service::Gmail);
+    let (bills, pens) = ("Bills", "Clients/Pens");
+    [bills, pens].iter().for_each(|name| gmail.make(name));
+    gmail.put(&["INBOX", bills], &letter("1@pens.example", MEI, "Friday", "Hello"));
+    gmail.put(&[bills], &letter("2@pens.example", MEI, "Put away", "Hi"));
+    desk.start_and_sync();
+    let is = |desk: &Desk, subject: &str| desk.thread(subject).map(|it| (it.place, it.folders)).unwrap();
+    assert_eq!(desk.account().folders, [bills, pens]);
+    assert_eq!(is(&desk, "Friday"), (Place::Inbox, vec![bills.to_owned()]));
+    assert_eq!(is(&desk, "Put away"), (Place::Done, vec![bills.to_owned()]));
+
+    // One more is added, while the inbox's is taken off. Nothing leaves All Mail.
+    let has = || ["INBOX", bills, pens, ALL_MAIL].map(|name| gmail.subjects(name).join(", "));
+    let filed = desk.act(Change::File { folder: pens.into() }, "Friday");
+    desk.until_told();
+    assert_eq!(has(), ["", "Friday, Put away", "Friday", "Friday, Put away"]);
+    desk.undo(&filed);
+    desk.until_told();
+    assert_eq!(has(), ["Friday", "Friday, Put away", "", "Friday, Put away"]);
+    desk.act(Change::Unfile { folder: bills.into() }, "Friday");
+    desk.until_told();
+    assert_eq!(has(), ["Friday", "Put away", "", "Friday, Put away"]);
+
+    // From Trash it goes where it was, and to its label.
+    let thrown = desk.act(Change::Trash, "Put away");
+    desk.until_told();
+    assert_eq!(is(&desk, "Put away"), (Place::Trash, vec![]));
+    desk.undo(&thrown);
+    desk.until_told();
+    assert_eq!((is(&desk, "Put away"), has()[1].as_str()), ((Place::Done, vec![bills.to_owned()]), "Put away"));
+
+    // Another client does the same. What has not changed is not opened again.
+    desk.other.run("SELECT \"INBOX\"");
+    desk.other.run("UID COPY 1:* \"Clients/Pens\"");
+    desk.refresh();
+    desk.until("the label is here too", |desk| is(desk, "Friday") == (Place::Inbox, vec![pens.to_owned()]));
+    let opened = gmail.commands("SELECT \"Bills\"").len();
+    desk.look_again();
+    assert_eq!(gmail.commands("SELECT \"Bills\"").len(), opened);
 }
 
 #[test]
@@ -110,6 +171,7 @@ fn what_gmail_keeps_in_spam_and_trash_is_here_too() {
     // What the service has cleared is gone here too, whoever threw it away.
     desk.act(Change::Trash, "Friday");
     desk.until_told();
+    desk.look_again();
     gmail.leave_out(&["Friday", "Another sale", "Old news"]);
     desk.refresh();
     desk.until("it is cleared", |desk| desk.threads().len() == 2);
@@ -239,6 +301,25 @@ fn qq_mail_gets_only_what_it_understands() {
 }
 
 #[test]
+fn a_folder_of_qq_mails_is_a_place() {
+    let (mut desk, qq) = desk("folder", Service::QqMail);
+    let bills = "&UXZO1mWHTvZZOQ-/&U9F5aA-";
+    qq.make(bills);
+    put(&qq, &["One", "Two", "Three"]);
+    desk.start_and_sync();
+    assert_eq!(desk.account().folders, ["发票"]);
+    desk.act_on(Change::File { folder: "发票".into() }, &["One", "Three"]);
+    desk.until_told();
+    assert_eq!((qq.subjects("INBOX"), qq.subjects(bills)), (vec!["Two".into()], vec!["One".into(), "Three".into()]));
+    assert_eq!(qq.commands("CREATE"), Vec::<String>::new(), "which takes no archive");
+    desk.act(Change::Inbox, "One");
+    desk.until_told();
+    assert_eq!(qq.subjects(bills), ["Three"]);
+    let one = desk.thread("One").unwrap();
+    assert_eq!((one.place, one.folders.len()), (Place::Inbox, 0));
+}
+
+#[test]
 fn qq_mail_may_hide_the_archive() {
     let (mut desk, qq) = desk("hidden", Service::QqMail);
     qq.hides_some(true);
@@ -267,9 +348,7 @@ fn qq_mail_counts_new_mail_before_it_hands_it_over() {
     qq.put(&["INBOX"], &letter("2@pens.example", MEI, "Saturday", "Hello"));
     desk.start_and_sync();
     qq.put_hidden("INBOX", &letter("3@pens.example", MEI, "Sunday", "Hello"));
-    let synced = desk.account().synced_at;
-    desk.refresh();
-    desk.until("another round is over", |desk| desk.account().synced_at > synced);
+    desk.look_again();
     assert_eq!((desk.threads().len(), desk.told()), (2, 0));
     // What the user does meanwhile does not wait for it.
     desk.act(Change::Done, "Friday");
@@ -283,9 +362,7 @@ fn qq_mail_counts_new_mail_before_it_hands_it_over() {
 
     // Nor is anything gone that it only counts.
     qq.hide();
-    let synced = desk.account().synced_at;
-    desk.refresh();
-    desk.until("another round is over", |desk| desk.account().synced_at > synced);
+    desk.look_again();
     assert_eq!(desk.about("Sunday"), Some((Place::Inbox, true, 1)));
 }
 
@@ -360,9 +437,7 @@ fn what_qq_mail_has_cleared_is_gone_once_it_is_old() {
     desk.act(Change::Trash, "New");
     desk.until_told();
     let look = |desk: &mut Desk| {
-        let synced = desk.account().synced_at;
-        desk.refresh();
-        desk.until("another round is over", |desk| desk.account().synced_at > synced);
+        desk.look_again();
         ["Old", "New"].map(|it| desk.about(it).map(|(place, ..)| place))
     };
 

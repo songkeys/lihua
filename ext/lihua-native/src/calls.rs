@@ -5,7 +5,7 @@ use std::{
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use lihua_core::{
-    Attachment, Held, Look, Message, Person, Place, Problem, ProblemKind, Store,
+    self as core, Attachment, Held, Look, Message, Person, Place, Problem, ProblemKind, Store,
     body::{self, Document},
     compose, sample,
     store::{self, Actor, Change, Command, Filter, Part, Sweep, View, Whose},
@@ -63,6 +63,10 @@ enum Call {
     Contacts {
         text: String,
     },
+    /// What is known about whoever goes by an address.
+    Contact {
+        address: String,
+    },
     /// The senders the user has turned away.
     Blocked,
     /// What is here of the looks of whoever writes from an address.
@@ -95,6 +99,11 @@ enum Call {
     },
     Forward {
         message: String,
+    },
+    /// Says to the organizer of a meeting whether the user comes.
+    Answer {
+        message: String,
+        answer: core::Answer,
     },
     Activity {
         agents: bool,
@@ -178,6 +187,10 @@ enum Request {
     /// here.
     File {
         id: String,
+    },
+    /// Has a picture as such a file that a letter shows from an address.
+    FetchPicture {
+        address: String,
     },
     /// Copies such a file to where the user wants it.
     SaveFile {
@@ -282,6 +295,7 @@ pub fn request(request: &str) -> Result<String, String> {
         Request::FindFace { address, company } => told(lihua_sync::find_face(here()?, &address, company)),
         Request::FetchFiles { ids } => told(lihua_sync::fetch_files(here()?, me, &ids)),
         Request::File { id } => told(lihua_sync::file(here()?, me, &id)),
+        Request::FetchPicture { address } => told(lihua_sync::fetch_picture(here()?, &address)),
         Request::SaveFile { id, to } => told(save_file(here()?, &id, &to)),
         Request::Attach { path } => told(Store::open(here()?).and_then(|store| store.attach(&path))),
         Request::Download { messages } => told(lihua_sync::download(here()?, me, &messages)),
@@ -412,6 +426,7 @@ fn answer(store: &mut Store, call: Call) -> Answer {
             json(store.order::<Value>(me, Command::Act { change: Change::Done, threads, reason: None }))
         }
         Call::Contacts { text } => json(store.contacts(&text, 6)),
+        Call::Contact { address } => json(store.contact(&address)),
         Call::Blocked => json(store.blocked()),
         Call::Face { address, company } => json(lihua_sync::face(store, &address, company)),
         Call::ChooseFace { address, picture } => {
@@ -424,6 +439,9 @@ fn answer(store: &mut Store, call: Call) -> Answer {
         Call::Opening { body, to } => Ok(json!(compose::markdown(&body).snippet(&to))),
         Call::Reply { message, all } => json(store.message(&message).and_then(|message| store.reply(&message, all))),
         Call::Forward { message } => json(store.message(&message).and_then(|message| store.forward(&message))),
+        Call::Answer { message, answer } => {
+            json(store.message(&message).and_then(|message| store.answer(&message, answer)))
+        }
         Call::Activity { agents, limit } => json(store.activity(me, agents, limit)),
         Call::Agents => json(store.agents()),
         Call::Settings => json(store.settings()),
@@ -453,7 +471,10 @@ fn thread(store: &Store, id: &str) -> Answer {
 /// How the text of a letter mentions a picture that came with it.
 const PICTURE: &str = "src=\"cid:";
 
-fn show(message: Message, doubtful: bool) -> Shown {
+fn show(mut message: Message, doubtful: bool) -> Shown {
+    if let Some(meeting) = &mut message.meeting {
+        meeting.notes = Document::from_text(&meeting.notes).html();
+    }
     let document = Document::of(&message).without_title(&message.subject);
     let files: HashMap<_, _> = pictures(&message.attachments).collect();
     let local = |html: String| {
@@ -503,7 +524,8 @@ fn original(store: &Store, id: &str, images: bool) -> Answer {
     Ok(json!(body::original(&html, laid_out, images, move |cid| {
         let file = attachments.iter().find(|a| a.content_id.as_deref() == Some(cid))?;
         let data = STANDARD.encode(std::fs::read(file.path.as_ref()?).ok()?);
-        Some(format!("data:{};base64,{data}", file.mime))
+        // With its id, for the page to say which one the user presses.
+        Some(format!("data:{};file={};base64,{data}", file.mime, file.id))
     })))
 }
 

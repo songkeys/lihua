@@ -114,6 +114,15 @@ impl Desk {
         self.engine.as_ref().unwrap().refresh();
     }
 
+    /// Everything has been looked at again. It takes two rounds: one that is under way may be past what has changed.
+    pub fn look_again(&mut self) {
+        for _ in 0..2 {
+            let synced = self.account().synced_at;
+            self.refresh();
+            self.until("another round is over", |desk| desk.account().synced_at > synced);
+        }
+    }
+
     /// Everything that is there has been read.
     pub fn start_and_sync(&mut self) {
         let before = self.account().synced_at;
@@ -282,6 +291,7 @@ pub fn send(store: &mut Store, account_id: &str, to: &str, subject: &str, body: 
         subject: subject.into(),
         body: body.into(),
         files,
+        answer: None,
     };
     let draft = order::<Draft>(store, Command::Write { over: None, write: letter }).id;
     undo_send(store, 0);

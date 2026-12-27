@@ -162,6 +162,7 @@ async fn a_device_hears_of_mail_and_answers_it() {
         subject: "Re: Friday".into(),
         body: "It does.".into(),
         files: vec![file],
+        answer: None,
     };
     let write = || Command::Write { over: None, write: write.clone() };
     let (answers, _) = phone.order("cmd_write", write()).await;

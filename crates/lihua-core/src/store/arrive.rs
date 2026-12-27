@@ -10,10 +10,12 @@ use super::{
     files::mark_received,
     json, one,
     people::{self, Standing},
-    search, server, settings, threads, to_json,
+    search,
+    server::{self, Flags},
+    settings, threads, to_json,
     words::{self, Words},
 };
-use crate::{Attachment, Held, Kind, Level, Person, Place, Result, Role, ids, mime::Incoming};
+use crate::{Attachment, Held, Kind, Level, Meeting, Person, Place, Result, Role, ids, mime::Incoming};
 
 /// A message as a mailbox has it.
 #[derive(Clone, Copy, Debug)]
@@ -23,7 +25,7 @@ pub struct Letter<'a> {
     pub role: Role,
     /// Where the server keeps it: the mailbox, and its uid there.
     pub at: Option<(i64, u32)>,
-    pub seen: bool,
+    pub flags: Flags,
     /// It was there before Lihua, or was thrown away. Nothing announces it, and
     /// its sender is no stranger unless it was thrown away.
     pub old: bool,
@@ -32,7 +34,7 @@ pub struct Letter<'a> {
 impl<'a> Letter<'a> {
     /// One that has just come.
     pub fn new(role: Role, mail: &'a Incoming) -> Letter<'a> {
-        Letter { mail, role, at: None, seen: false, old: false }
+        Letter { mail, role, at: None, flags: Flags::default(), old: false }
     }
 }
 
@@ -102,11 +104,17 @@ impl Store {
             let mut changed = BTreeSet::new();
             for ((id, mail), files) in letters.iter().zip(&files) {
                 // It may be gone meanwhile, or somebody has fetched more of it.
-                let Some(Known { row, thread_id, held, .. }) = known(tx, id)? else { continue };
+                let Some(Known { row, thread_id, account_id, rfc_id, held }) = known(tx, id)? else { continue };
                 match mail {
                     Some(mail) if held < mail.held || with_files => {
                         write_words(tx, row, id, mail, files)?;
-                        changed.insert(thread_id);
+                        // Only now it is known to be about a meeting, and there may be more about that.
+                        let uid = mail.meeting.as_ref().map(uid);
+                        let tied = match uid {
+                            Some(uid) if only_thrown(tx, id)?.is_none() => tie(tx, &account_id, &[&rfc_id, &uid])?,
+                            _ => None,
+                        };
+                        changed.insert(tied.unwrap_or(thread_id));
                     }
                     Some(_) => {}
                     None => words::keep(tx, row, &Words::default())?,
@@ -134,6 +142,7 @@ impl Store {
 struct Known {
     row: i64,
     thread_id: String,
+    account_id: String,
     rfc_id: String,
     held: Held,
 }
@@ -150,10 +159,15 @@ fn only_thrown(db: &Connection, id: &str) -> Result<Option<String>> {
 }
 
 fn known(db: &Connection, id: &str) -> Result<Option<Known>> {
-    let sql = "SELECT m.row, m.thread_id, m.rfc_id, b.held FROM messages m LEFT JOIN bodies b ON b.row = m.row WHERE m.id = ?";
+    let sql = "SELECT m.*, b.held FROM messages m LEFT JOIN bodies b ON b.row = m.row WHERE m.id = ?";
     one(db, sql, [id], |r| {
-        let held = r.get::<_, Option<Held>>(3)?.unwrap_or_default();
-        Ok(Known { row: r.get(0)?, thread_id: r.get(1)?, rfc_id: r.get(2)?, held })
+        Ok(Known {
+            row: r.get("row")?,
+            thread_id: r.get("thread_id")?,
+            account_id: r.get("account_id")?,
+            rfc_id: r.get("rfc_id")?,
+            held: r.get::<_, Option<Held>>("held")?.unwrap_or_default(),
+        })
     })
 }
 
@@ -166,9 +180,9 @@ fn file(
     files: &[Attachment],
     changed: &mut BTreeSet<String>,
 ) -> Result<Arrived> {
-    let Letter { mail, role, at, seen, old } = *letter;
+    let Letter { mail, role, at, flags, old } = *letter;
     let id = mail.id(account_id);
-    if let Some(Known { row, thread_id, rfc_id, held }) = known(db, &id)? {
+    if let Some(Known { row, thread_id, rfc_id, held, .. }) = known(db, &id)? {
         if held < mail.held {
             write_words(db, row, &id, mail, files)?;
             changed.insert(thread_id.clone());
@@ -181,7 +195,7 @@ fn file(
         if role == Role::Sent && sent(db, &id)? {
             changed.insert(thread_id.clone());
         }
-        at.map_or(Ok(()), |at| server::found(db, &id, at, seen))?;
+        at.map_or(Ok(()), |at| server::found(db, &id, at, flags))?;
         return Ok(Arrived { message_id: id, thread_id, fresh: false, notify: false });
     }
 
@@ -202,13 +216,17 @@ fn file(
     } else if !own && !role.is_thrown() {
         people::heard_from(db, &mail.from, mail.date, old)?;
     }
-    at.map_or(Ok(()), |at| server::keep_location(db, &id, at, seen))?;
+    if let Some(at) = at {
+        server::keep_location(db, &id, at, flags)?;
+        server::refile(db, &id)?;
+    }
     let person = people::find(db, &mail.from.address)?;
-    let sender = Sender {
-        own,
-        standing: person.as_ref().map_or(Standing::New, |person| person.standing),
-        kind: person.and_then(|person| person.kind).unwrap_or(kind(db, mail)?),
+    let standing = person.as_ref().map_or(Standing::New, |person| person.standing);
+    let kind = match kind(db, mail)? {
+        Kind::Invitation => Kind::Invitation,
+        kind => person.and_then(|person| person.kind).unwrap_or(kind),
     };
+    let sender = Sender { own, standing, kind };
     let place = place(db, account_id, &thread_id, letter, &sender)?;
     if role == Role::Inbox && !is_open(place) {
         // Muted, blocked or put away: it leaves the server's inbox as well.
@@ -218,12 +236,16 @@ fn file(
     let knocks = match place {
         _ if sender.standing == Standing::Blocked => false,
         // A code is waited for, whoever sends it.
-        Place::Inbox => matches!(sender.kind, Kind::Person | Kind::Returned) || mail.kind == Kind::Code,
+        Place::Inbox => {
+            matches!(sender.kind, Kind::Person | Kind::Returned | Kind::Invitation) || mail.kind == Kind::Code
+        }
         // Somebody new knocks once, and then waits.
-        Place::Screener => sender.kind == Kind::Person && !wrote_before(db, &mail.from.address, &id)?,
+        Place::Screener => {
+            matches!(sender.kind, Kind::Person | Kind::Invitation) && !wrote_before(db, &mail.from.address, &id)?
+        }
         _ => false,
     };
-    let notify = knocks && !old && !seen && !outgoing && !own;
+    let notify = knocks && !old && !flags.seen && !outgoing && !own;
     if notify {
         db.execute("UPDATE messages SET news = 2 WHERE id = ?", [&id])?;
     }
@@ -243,7 +265,7 @@ fn kind(db: &Connection, mail: &Incoming) -> Result<Kind> {
 fn wrote_before(db: &Connection, address: &str, id: &str) -> Result<bool> {
     let sql = format!(
         "SELECT EXISTS (SELECT 1 FROM threads t JOIN messages m ON m.thread_id = t.id
-           WHERE t.address = ?1 AND m.from_address = ?1 AND m.kind = 'person' AND m.id <> ?2 AND NOT {})",
+           WHERE t.address = ?1 AND m.from_address = ?1 AND m.kind IN ('person', 'invitation') AND m.id <> ?2 AND NOT {})",
         threads::ONLY_THROWN
     );
     Ok(db.query_row(&sql, [address, id], |r| r.get(0))?)
@@ -258,7 +280,7 @@ fn write_message(
     thread_id: &str,
     outgoing: bool,
 ) -> Result<i64> {
-    let Letter { mail, seen, old, .. } = *letter;
+    let Letter { mail, flags, old, .. } = *letter;
     let recipients = threads::Recipients {
         to: mail.to.clone(),
         cc: mail.cc.clone(),
@@ -267,8 +289,8 @@ fn write_message(
     };
     db.prepare_cached(
         "INSERT INTO messages (id, thread_id, account_id, rfc_id, refs, from_name, from_address, recipients, subject, date,
-           kind, code, snippet, unsubscribe, unread, outgoing, news)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+           kind, code, snippet, unsubscribe, unread, pinned, outgoing, news)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
     )?
     .execute(params![
         id,
@@ -285,7 +307,8 @@ fn write_message(
         mail.code,
         mail.snippet,
         mail.unsubscribe.as_ref().map(to_json).transpose()?,
-        !seen && !outgoing,
+        !flags.seen && !outgoing,
+        flags.flagged,
         outgoing,
         !old,
     ])?;
@@ -294,11 +317,13 @@ fn write_message(
 
 /// Writes down what a message says, and what follows from that.
 fn write_words(db: &Connection, row: i64, id: &str, mail: &Incoming, files: &[Attachment]) -> Result<()> {
-    db.prepare_cached("UPDATE messages SET kind = ?2, code = ?3, snippet = ?4 WHERE row = ?1")?.execute(params![
+    let sql = "UPDATE messages SET kind = ?2, code = ?3, snippet = ?4, meeting = ?5 WHERE row = ?1";
+    db.prepare_cached(sql)?.execute(params![
         row,
         kind(db, mail)?,
         mail.code,
-        mail.snippet
+        mail.snippet,
+        mail.meeting.as_ref().map(to_json).transpose()?
     ])?;
     let words =
         Words { held: mail.held, text: mail.text.clone(), history: mail.history.clone(), html: mail.html.clone() };
@@ -343,33 +368,41 @@ fn thread_for(
     message_id: &str,
     Letter { mail, role, .. }: &Letter,
 ) -> Result<String> {
+    let uid = mail.meeting.as_ref().map(uid);
     let mentions: Vec<&String> =
-        if role.is_thrown() { vec![] } else { mail.references.iter().chain([&mail.rfc_id]).collect() };
+        if role.is_thrown() { vec![] } else { mail.references.iter().chain([&mail.rfc_id]).chain(&uid).collect() };
+    if let Some(id) = tie(db, account_id, &mentions)? {
+        return Ok(id);
+    }
+    let id = ids::derived("thr", &[message_id]);
+    // It may be back, and what it once began still here.
+    let sql = "INSERT INTO threads (id, account_id, place) VALUES (?1, ?2, 'done') ON CONFLICT DO NOTHING";
+    db.execute(sql, [&id, account_id])?;
+    mention(db, account_id, &id, mentions)?;
+    Ok(id)
+}
+
+/// The conversation that has or mentions one of these ids. Several are one
+/// from now on, though they did not look like it.
+fn tie(db: &Connection, account_id: &str, rfc_ids: &[&String]) -> Result<Option<String>> {
     let found: Vec<String> = all(
         db,
         "SELECT DISTINCT t.id FROM refs r JOIN threads t ON t.id = r.thread_id
          WHERE r.account_id = ?1 AND r.rfc_id IN (SELECT value FROM json_each(?2)) ORDER BY t.date",
-        params![account_id, to_json(&mentions)?],
+        params![account_id, to_json(&rfc_ids)?],
         |r| r.get(0),
     )?;
-    let id = match found.split_first() {
-        None => {
-            let id = ids::derived("thr", &[message_id]);
-            // It may be back, and what it once began still here.
-            let sql = "INSERT INTO threads (id, account_id, place) VALUES (?1, ?2, 'done') ON CONFLICT DO NOTHING";
-            db.execute(sql, [&id, account_id])?;
-            id
-        }
-        Some((first, others)) => {
-            // This message ties together what looked like several conversations.
-            for other in others {
-                merge(db, first, other)?;
-            }
-            first.clone()
-        }
-    };
-    mention(db, account_id, &id, mentions)?;
-    Ok(id)
+    let Some((first, others)) = found.split_first() else { return Ok(None) };
+    for other in others {
+        merge(db, first, other)?;
+    }
+    mention(db, account_id, first, rfc_ids.iter().copied())?;
+    Ok(Some(first.clone()))
+}
+
+/// What a meeting goes by among the ids that messages mention.
+fn uid(meeting: &Meeting) -> String {
+    format!("uid {}", meeting.uid)
 }
 
 /// Notes that a conversation has or mentions messages with these Message-IDs.
@@ -395,14 +428,8 @@ fn merge(db: &Connection, into: &str, from: &str) -> Result<()> {
     // Whichever is closer to the user's eyes wins.
     let place = if gone.place < kept.place { gone.place } else { kept.place };
     db.execute(
-        "UPDATE threads SET place = ?2, pinned = ?3, muted = ?4, note = ifnull(note, ?5) WHERE id = ?1",
-        params![
-            into,
-            place,
-            kept.pinned || gone.pinned,
-            kept.muted && gone.muted,
-            gone.note.as_ref().map(to_json).transpose()?
-        ],
+        "UPDATE threads SET place = ?2, muted = ?3, note = ifnull(note, ?4) WHERE id = ?1",
+        params![into, place, kept.muted && gone.muted, gone.note.as_ref().map(to_json).transpose()?],
     )?;
     db.execute("DELETE FROM threads WHERE id = ?", [from])?;
     Ok(())
@@ -450,10 +477,11 @@ fn place(db: &Connection, account_id: &str, thread_id: &str, letter: &Letter, se
         return Ok(place);
     }
     let blocked = sender.standing == Standing::Blocked;
-    // Codes and notices follow something the user did a moment ago; only
-    // people and newsletters can be strangers.
-    let stranger =
-        !sender.own && sender.standing == Standing::New && matches!(sender.kind, Kind::Person | Kind::Newsletter);
+    // Codes and notices follow something the user did a moment ago; whoever
+    // sends the rest can be a stranger.
+    let stranger = !sender.own
+        && sender.standing == Standing::New
+        && matches!(sender.kind, Kind::Person | Kind::Newsletter | Kind::Invitation);
 
     let next = match role {
         // What others wrote in as well is not theirs to take along.

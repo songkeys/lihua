@@ -59,6 +59,19 @@ fn what_an_agent_files_is_logged_and_can_be_taken_back() {
 }
 
 #[test]
+fn a_folder_is_known_by_its_name() {
+    let home = Home::new();
+    let ids = home.text(&["search", "from:cornerbakery", "--ids"]);
+    let id = ids.trim();
+    assert!(home.text(&["move", id, "--to", "receipts"]).starts_with("Moved to Receipts: "));
+    assert!(home.text(&["list", "--folder", "RECEIPTS"]).contains("Corner Bakery"));
+    let output = home.run(&["move", id, "--to", "Taxes"]);
+    assert!(String::from_utf8(output.stderr).unwrap().contains("Pen pals, Receipts, Travel"));
+    home.text(&["move", id, "--from", "Receipts"]);
+    assert_eq!(home.json(&["show", id])[0]["thread"]["folders"], json!([]));
+}
+
+#[test]
 fn mail_nobody_has_read_yet_is_not_put_away() {
     let home = Home::new();
     let ids = home.text(&["search", "from:tom subject:beijing", "--ids"]);
@@ -83,6 +96,26 @@ fn an_agents_letter_waits_for_the_user() {
     let drafts = home.json(&["drafts"]);
     assert_eq!(drafts.as_array().unwrap().len(), 1, "an agent sees its own drafts only");
     assert_eq!(drafts[0]["to"][0]["address"], "leslie@grant.example");
+}
+
+#[test]
+fn an_agent_answers_an_invitation_for_the_user() {
+    let home = Home::new();
+    let listed = home.text(&["list", "--invitations"]);
+    assert!(listed.contains("Reading group: Lu Xun") && listed.contains("every month, next Sun"), "{listed}");
+    assert!(listed.contains("The user's answer: none yet"), "{listed}");
+    let id = home.text(&["search", "is:invitation from:mei", "--ids"]);
+    let shown = home.text(&["show", id.trim()]);
+    assert!(shown.contains("Invitation: The pier, with the paper signs\nWhen: "), "{shown}");
+
+    let sent = home.json(&["answer", id.trim(), "maybe", "--body", "Only if it stays dry."]);
+    assert_eq!(sent["state"], "waiting", "an agent's answer waits for the user too");
+    let draft = &home.json(&["drafts"])[0];
+    assert_eq!((&draft["answer"], &draft["body"]), (&json!("tentative"), &json!("Only if it stays dry.")));
+    assert_eq!(draft["subject"], "Maybe: The pier, with the paper signs");
+    let about_no_meeting = home.text(&["search", "from:cornerbakery", "--ids"]);
+    let output = home.run(&["answer", about_no_meeting.trim(), "yes"]);
+    assert!(String::from_utf8(output.stderr).unwrap().contains("about no meeting"));
 }
 
 #[test]

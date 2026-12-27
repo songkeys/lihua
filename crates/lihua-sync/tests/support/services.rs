@@ -38,7 +38,7 @@ struct State {
     mails: Vec<Mail>,
     /// Goes up with every change.
     mod_seq: u32,
-    /// Comes to the inbox when All Mail is opened the next time.
+    /// Comes to the inbox when the mailboxes are listed the next time.
     late: Option<String>,
     /// Hands over no message at all.
     down: bool,
@@ -59,7 +59,7 @@ struct Mailbox {
 
 struct Mail {
     raw: String,
-    seen: bool,
+    flags: Vec<String>,
     mod_seq: u32,
     shown: Shown,
 }
@@ -124,6 +124,11 @@ impl Imap {
         work(&mut self.state.lock().unwrap())
     }
 
+    /// Makes a folder of the user's, by its name on the wire.
+    pub fn make(&self, name: &str) {
+        self.with(|state| state.make(name));
+    }
+
     /// Puts a message into mailboxes. On Gmail it is in All Mail as well, unless
     /// it is thrown away.
     pub fn put(&self, mailboxes: &[&str], raw: &str) {
@@ -173,13 +178,30 @@ impl Imap {
         self.with(|state| state.down = down);
     }
 
-    pub fn deliver_when_all_mail_is_opened(&self, raw: &str) {
+    /// Has a letter come between a look at the inbox and one at the others.
+    pub fn deliver_after_the_inbox(&self, raw: &str) {
         self.with(|state| state.late = Some(raw.to_owned()));
     }
 
     /// Leaves a gap in the uids of a mailbox.
     pub fn skip_uid(&self, mailbox: &str) {
         self.with(|state| state.mailbox(mailbox).next += 1);
+    }
+
+    /// Gives the letter about this a flag, or takes it away, as another client does.
+    pub fn mark(&self, subject: &str, flag: &str, on: bool) {
+        self.with(|state| {
+            let mail = state.mails.iter().position(|mail| field(&mail.raw, "Subject") == subject).unwrap();
+            state.mark(mail, flag, on);
+        });
+    }
+
+    /// The flags of the letter about this.
+    pub fn flags(&self, subject: &str) -> Vec<String> {
+        self.with(|state| {
+            let mut mails = state.mails.iter();
+            mails.find(|mail| field(&mail.raw, "Subject") == subject).unwrap().flags.clone()
+        })
     }
 
     /// The subjects of the messages in a mailbox.
@@ -201,13 +223,17 @@ fn field<'a>(raw: &'a str, name: &str) -> &'a str {
 }
 
 impl State {
+    fn make(&mut self, name: &str) {
+        self.mailboxes.push(Mailbox { name: name.to_owned(), attributes: "", holds: vec![], next: 1 });
+    }
+
     fn mailbox(&mut self, name: &str) -> &mut Mailbox {
         self.mailboxes.iter_mut().find(|m| m.name == name).unwrap_or_else(|| panic!("no mailbox {name}"))
     }
 
     fn put(&mut self, mailboxes: &[&str], raw: &str, shown: Shown) {
         self.mod_seq += 1;
-        self.mails.push(Mail { raw: raw.to_owned(), seen: false, mod_seq: self.mod_seq, shown });
+        self.mails.push(Mail { raw: raw.to_owned(), flags: vec![], mod_seq: self.mod_seq, shown });
         let mail = self.mails.len() - 1;
         for name in mailboxes {
             self.add(name, mail);
@@ -226,6 +252,14 @@ impl State {
         mailbox.holds.push((mailbox.next, mail));
         mailbox.next += 1;
         mailbox.next - 1
+    }
+
+    fn mark(&mut self, mail: usize, flag: &str, on: bool) {
+        self.mod_seq += 1;
+        let mail = &mut self.mails[mail];
+        mail.mod_seq = self.mod_seq;
+        mail.flags.retain(|had| had != flag);
+        mail.flags.extend(on.then(|| flag.to_owned()));
     }
 
     fn labels(&self, mail: usize) -> String {
@@ -300,7 +334,7 @@ impl Connection {
         match verb {
             "CAPABILITY" => self.say(match service {
                 Service::Gmail => {
-                    "* CAPABILITY IMAP4rev1 IDLE NAMESPACE ID X-GM-EXT-1 UIDPLUS MOVE CONDSTORE LIST-EXTENDED SPECIAL-USE"
+                    "* CAPABILITY IMAP4rev1 IDLE NAMESPACE ID X-GM-EXT-1 UIDPLUS MOVE CONDSTORE LIST-EXTENDED LIST-STATUS SPECIAL-USE"
                 }
                 Service::Yahoo => {
                     "* CAPABILITY IMAP4rev1 ID MOVE XYMHIGHESTMODSEQ UIDPLUS IDLE LIST-EXTENDED SPECIAL-USE MESSAGELIMIT=4"
@@ -310,7 +344,19 @@ impl Connection {
             "LIST" => {
                 let listed = |m: &Mailbox| format!("* LIST ({}) \"/\" \"{}\"", m.attributes, m.name);
                 let shows = |m: &&Mailbox| !(self.hides && m.name.starts_with(OWN));
-                let lines: Vec<_> = state.lock().unwrap().mailboxes.iter().filter(shows).map(listed).collect();
+                let mut state = state.lock().unwrap();
+                if let Some(late) = state.late.take() {
+                    state.put(&["INBOX"], &late, Shown::Whole);
+                }
+                let mut lines: Vec<_> = state.mailboxes.iter().filter(shows).map(listed).collect();
+                if command.contains("STATUS") {
+                    let status = |Mailbox { name, holds, next, .. }: &Mailbox| {
+                        let is_there = |(_, mail): &&(u32, usize)| state.mails[*mail].shown != Shown::LeftOut;
+                        let (count, mod_seq) = (holds.iter().filter(is_there).count(), state.mod_seq);
+                        format!("* STATUS \"{name}\" (MESSAGES {count} UIDNEXT {next} UIDVALIDITY 1 HIGHESTMODSEQ {mod_seq})")
+                    };
+                    lines.extend(state.mailboxes.iter().filter(|m| m.attributes != "\\Noselect").map(status));
+                }
                 lines.iter().try_for_each(|line| self.say(line))?;
             }
             "CREATE" => {
@@ -319,13 +365,10 @@ impl Connection {
                 if state.mailboxes.iter().any(|m| m.name == name) {
                     return Some("NO there is one".into());
                 }
-                state.mailboxes.push(Mailbox { name, attributes: "", holds: vec![], next: 1 });
+                state.make(&name);
             }
             "SELECT" => {
                 let mut state = state.lock().unwrap();
-                if let Some(late) = state.late.take_if(|_| quoted[0] == ALL_MAIL) {
-                    state.put(&["INBOX"], &late, Shown::Whole);
-                }
                 self.open = Some(quoted[0].to_owned());
                 self.told = state.mailbox(quoted[0]).holds.len();
                 let exists = self.holds(&mut state)?.len();
@@ -383,10 +426,9 @@ impl Connection {
                         self.stream.get_mut().write_all(said.as_bytes()).ok()?;
                     }
                     "STORE" => {
-                        state.mod_seq += 1;
+                        let flag = command.rsplit_once('(')?.1.trim_end_matches(')');
                         for (_, _, mail) in named {
-                            state.mails[mail].seen = command.contains("+FLAGS");
-                            state.mails[mail].mod_seq = state.mod_seq;
+                            state.mark(mail, flag, command.contains("+FLAGS"));
                         }
                     }
                     "COPY" | "MOVE" => {
@@ -469,7 +511,7 @@ impl State {
 fn fetched(command: &str, mail: &Mail) -> String {
     let mut said = String::new();
     if command.contains("FLAGS") {
-        said.push_str(if mail.seen { " FLAGS (\\Seen)" } else { " FLAGS ()" });
+        said.push_str(&format!(" FLAGS ({})", mail.flags.join(" ")));
     }
     if command.contains("INTERNALDATE") {
         let written = jiff::fmt::rfc2822::parse(field(&mail.raw, "Date")).unwrap();
