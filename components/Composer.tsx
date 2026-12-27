@@ -25,6 +25,7 @@ import {
   answered,
   complete,
   discard,
+  isAnswer,
   type Letter,
   newcomers,
   optional,
@@ -215,7 +216,7 @@ export function Composer(props: {
   const [icon, kind] = kinds[letter.kind];
   const margin = () => props.margin ?? desk().letter.margin;
   /** An answer has its people already. They can be changed once somebody wants to, or has to. */
-  const wanted = signal(letter.kind !== "reply" || letter.bcc().length > 0);
+  const wanted = signal(!isAnswer(letter) || letter.bcc().length > 0);
   const people = computed<boolean>(
     (before = false) => before || wanted() || letter.lacks() === "people" || letter.lacks() === "address",
   );
@@ -262,7 +263,7 @@ export function Composer(props: {
           />
         </If>
         <Writing letter={letter} autoFocus={!blank} class={people() ? "mt-4" : props.crown ? "mt-2.5" : "mt-1"} />
-        <Signature of={letter.accountId()} />
+        <Signature of={letter.accountId()} under={letter.body()} />
         <If when={letter.kind === "forward"}>
           <Text class="pt-5 text-sm text-blue-ink/80">{t("compose.forwarded")}</Text>
         </If>
@@ -358,7 +359,7 @@ function Fields(props: { letter: Letter; autoFocus: boolean; short: number }) {
           <Address letter={letter} />
         </Line>
       </If>
-      <If when={letter.kind !== "reply"}>
+      <If when={!isAnswer(letter)}>
         <Line label={t("compose.subject")}>
           <Subject ref={(input) => (subject = input)} letter={letter} />
         </Line>
@@ -554,7 +555,7 @@ function Actions(props: { letter: Letter; asking?: Signal<Asking | null>; gone: 
         </View>
       </If>
       <SendRow
-        answers={letter.kind === "reply" && !props.asking}
+        answers={isAnswer(letter) && !props.asking}
         asking={props.asking}
         gone={props.gone}
         idle={!props.asking && writing() !== letter}
@@ -587,9 +588,12 @@ function Actions(props: { letter: Letter; asking?: Signal<Asking | null>; gone: 
   );
 }
 
-/** The ending an account puts under its letters, shown where it will be. */
-export function Signature(props: { of: string }) {
-  const signature = () => accountOf(props.of)?.signature.trim();
+/**
+ * The ending an account puts under its letters, shown where it will be. A letter that was begun in another mail program
+ * may have one already.
+ */
+export function Signature(props: { of: string; under: string }) {
+  const signature = () => !/^(\\?-){2}\s*$/m.test(props.under) && accountOf(props.of)?.signature.trim();
   return (
     <If when={signature()}>
       <Text class={`pt-3.5 ${serif} text-base text-blue-ink/80`}>{signature()}</Text>

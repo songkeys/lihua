@@ -16,7 +16,7 @@ Lihua is a desk at a window, with a letter on it and a cat asleep under it. One 
 
 **What to do is always there.** What is done with letters most often is a row of icons over them, the same ones in the same place, Done first. They are few and never move, as the places on the rail, so nobody reads their names for long, and a tip has them. What is seldom needed stands in a menu at their end, which does not repeat them. Keys, two fingers and the palette are faster and never the only way.
 
-**Undo, don't ask.** Everything that can be taken back happens at once and offers the way back for a few seconds. A sheet that is closed keeps what was written on it, and leaves nothing behind if that was nothing. A dialog is only for what cannot be undone, such as removing an account.
+**Undo, don't ask.** Everything that can be taken back happens at once and offers the way back for a few seconds. A sheet that is closed keeps what was written on it, and leaves nothing behind if that was nothing. While it lies open and nobody writes on it, it says what its draft says, which may be changed on a phone meanwhile. A dialog is only for what cannot be undone, such as removing an account.
 
 **Agents are colleagues.** What an agent wrote is a letter on blue paper that waits under the one it answers. It carries the agent's name and its reason, and goes nowhere until the user sends it, unless they allowed the agent to. Whoever presses Reply sees it first, and a tab beside it leads to a sheet of their own. If it is not right it goes back with a word on what to change, or is thrown away. Before an agent is connected, only the letter that greets and the settings speak of one.
 
@@ -32,7 +32,7 @@ Where things lie is worked out in one place, [`src/desk.ts`](../src/desk.ts), fr
 
 | | |
 | --- | --- |
-| At the left, 72 wide | the rail: every place a letter can be in, the assistants, the settings, and the cat, behind which are the mailboxes. It is always the same, and counts what is new in the inbox and what lies in Drafts |
+| At the left, 72 wide | the rail: every place a letter can be in, the assistants, the settings, and the cat, behind which are the mailboxes. It is always the same, and counts what is new in the inbox and what lies in Drafts, or only what waits there for the user's word if anything does |
 | Beside it, 284 to 392 | the list, on the desk itself: a stamp and two lines for each letter. At its head stand the name of the page, a glass to search with and blue paper to write on. The glass opens into a field over the name. What is found takes the place of the list, and the open letter stays |
 | Then | the open letter. It is as high as what it says, and at most 860 wide |
 | Under it | the edge of the blue sheet it is answered on, along a line of holes. It opens there, and a long letter keeps two fifths of the room to be read by |

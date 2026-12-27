@@ -24,7 +24,7 @@ import { alerts } from "./src/alerts";
 import { desk, TOP } from "./src/desk";
 import { bindKeys } from "./src/keys";
 import { asking } from "./src/later";
-import { alone, leave, onDesk } from "./src/letters";
+import { alone, followDrafts, leave, onDesk } from "./src/letters";
 import { greeting, mailbox, page, picks, query, start } from "./src/mail";
 import { menuBar } from "./src/menus";
 import { loadPrefs } from "./src/prefs";
@@ -135,6 +135,7 @@ start();
 mount(() => {
   menuBar();
   alerts();
+  followDrafts();
   return (
     <>
       <Window

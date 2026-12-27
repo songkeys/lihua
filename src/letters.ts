@@ -1,6 +1,6 @@
 // Letters being written: beside the letter they go with, by themselves on the desk, or in a window of their own.
 // A letter is saved as a draft while it is written.
-import { batch, Keyboard, type Signal, signal } from "nsh";
+import { batch, effect, Keyboard, type Signal, signal, untracked } from "nsh";
 import {
   Bold,
   command,
@@ -49,6 +49,7 @@ import {
   goingOn,
   goingThrough,
   inList,
+  isOn,
   type Leaving,
   leaving,
   load,
@@ -64,6 +65,7 @@ import {
   select,
   selected,
   settings,
+  type Stop,
   strange,
   stuck,
   thrown,
@@ -89,6 +91,8 @@ export type Letter = Record<Field, Signal<Person[]>> & {
   threadId: string | null;
   /** The draft it is kept as, once there is one. */
   kept: Signal<Seen | null>;
+  /** The version of that it was taken out as. */
+  found: string | null;
   /** The agent that wrote it first. */
   agent: string | null;
   accountId: Signal<string>;
@@ -132,6 +136,13 @@ export const alone = () => [
   ...leaving().flatMap(({ letter, sheet }) => (letter && !sheet ? [letter] : [])),
   ...(onDesk() ? [onDesk()!] : []),
 ];
+/** Whether it lies beside what it answers. One that was begun in another mail program may answer what is not here. */
+export const isAnswer = ({ kind, threadId }: Letter) => kind === "reply" && threadId !== null;
+/** Whether a row is the one that lies on top. Among the drafts that may be one that is written on the desk. */
+export function isUp(row: Stop) {
+  const written = amongDrafts() && onDesk()?.kept()?.id;
+  return written ? row.id === written : isOn(row);
+}
 /** The one in the main window that the keys are for. */
 export const writing = () => onDesk() ?? (conversation() ? beside(conversation()!.thread.id) : null);
 
@@ -183,6 +194,7 @@ function letter(from: Write | Draft, threadId: string | null = null, planned: nu
     messageId: from.messageId,
     threadId,
     kept: signal("id" in from ? from : null),
+    found: "version" in from ? from.version : null,
     agent: "agent" in from ? from.agent : null,
     accountId: signal(from.accountId),
     from: signal(from.from),
@@ -277,6 +289,53 @@ export function save(letter: Letter) {
 /** Reads all of a letter, so an effect that calls it runs again at every change. */
 save.watch = (letter: Letter) => void words(letter);
 
+/** Whether nothing was written on it since it was kept. */
+const untouched = (letter: Letter) =>
+  !letter.coming() &&
+  !fields.some((field) => letter.typed[field]().trim()) &&
+  JSON.stringify(words(letter)) === letter.saved;
+
+/** Has it say what its draft says by now. */
+function renew(letter: Letter, draft: Draft) {
+  const { editor } = letter;
+  batch(() => {
+    letter.accountId.set(draft.accountId);
+    letter.from.set(draft.from);
+    for (const field of fields) letter[field].set(draft[field]);
+    letter.subject.set(draft.subject);
+    letter.files.set(draft.files);
+    editor.setContent(draft.body, "markdown");
+    // To the end again, but the keyboard stays with whatever has it.
+    editor.run(command("setTextSelection", { position: editor.characters("nodeSize") }));
+    letter.body.set(editor.getMarkdown().trimEnd());
+    letter.kept.set(draft);
+  });
+  letter.found = draft.version;
+  letter.saved = JSON.stringify(words(letter));
+}
+
+/**
+ * Has what lies open follow its draft, which the user may change or send in another mail program or on another device.
+ * What was written on it here since then stays, and becomes a draft of its own.
+ */
+export const followDrafts = () =>
+  effect(() => {
+    const now = drafts();
+    untracked(() => {
+      for (const letter of begun()) {
+        const kept = letter.kept();
+        const draft = now.find(({ id }) => id === kept?.id);
+        if (!kept || draft?.version === kept.version || !untouched(letter)) continue;
+        if (draft && !sentOff(draft)) renew(letter, draft);
+        else {
+          glide();
+          drop(letter);
+          toast(t("said.elsewhere"));
+        }
+      }
+    });
+  });
+
 /** Letters that files are still on their way into. Put away meanwhile and taken out again, each is still the same one. */
 const filling = new Set<Letter>();
 
@@ -322,7 +381,9 @@ const unsaid = (letter: Letter) =>
 
 /** Puts it away; what was written stays in Drafts. Gives whether it is: one that cannot be kept stays where it lies. */
 export function close(letter: Letter) {
-  if (unsaid(letter)) return leaveUnsaid(letter);
+  // One that was only looked at stays as it was: another mail program may have begun it.
+  const asFound = letter.kept()?.version === letter.found && untouched(letter);
+  if (unsaid(letter) && !asFound) return leaveUnsaid(letter);
   settle(letter);
   if (!save(letter)) return false;
   const leaves = replan(letter);
@@ -643,7 +704,10 @@ export async function leave() {
   tidy();
   // A server sends by itself, once it has heard of the letter.
   const word = following() ? "said.handing" : drafts().some(sending) ? "said.leaving" : null;
-  await (word ? meanwhile(t(word), engine.finish()) : engine.finish());
+  if (word) return void (await meanwhile(t(word), engine.finish()));
+  // What it still does then is nothing to wait for.
+  for (const id of ["main", "settings", ...inWindows().map(({ id }) => id)]) Window.get(id)?.hide();
+  await engine.finish();
 }
 
 /** Sends what was to leave later. */
@@ -845,7 +909,7 @@ export function answer(all: boolean, message?: Message) {
   const to = message ?? newest ?? main;
   const letter = there ?? (kept ? add(again(kept, thread.id)) : begin(thread.id, engine.reply(to.id, all)));
   attend();
-  if (all) toAll(letter);
+  if (all) toAll(letter, to);
   if (there) goBack(there);
 }
 
@@ -889,9 +953,9 @@ export function throwLit() {
 /** Folds the blue sheet under the open letter again. What the user wrote on it stays there. */
 export const foldUp = () => batch(() => void (aside() && pulled.set(false)));
 
-/** Has an answer go to everybody who got the letter. */
-function toAll(letter: Letter) {
-  const all = engine.reply(letter.messageId!, true);
+/** Has an answer go to everybody who got the letter: the `open` one, if it does not say which. */
+function toAll(letter: Letter, open: Message) {
+  const all = engine.reply(letter.messageId ?? open.id, true);
   const on = new Set(fields.flatMap((field) => letter[field]().map(({ address }) => address)));
   for (const field of ["to", "cc"] as const)
     for (const who of all[field]) if (!on.has(who.address)) enter(letter, field, who);

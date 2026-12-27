@@ -24,14 +24,14 @@ The name: for decades every Chinese student has written letters for a boy called
 - **Later** brings a letter back on the day you choose, or sooner if someone writes.
 - **Pins and folders** are those of your mail service. What has a star in Gmail is pinned here, and the other way round. Make, rename or delete a folder here, and it is so there.
 - **Letters that read well.** What people write is set in the same type at a comfortable width, and newsletters, tickets and receipts look the way their sender made them. Any letter can be seen the other way too. No scripts run. Pictures from the internet show by themselves unless you switch that off. In spam, in deleted mail and in what still waits to be let in, they show only when you ask. A press on a picture opens it in the same window.
-- **Writing** with formatting and attachments, now or on Friday at three, and a few seconds to take a sent letter back. An answer leaves from the address its letter came to.
+- **Writing** with formatting and attachments, now or on Friday at three, and a few seconds to take a sent letter back. An answer leaves from the address its letter came to. Drafts are those of your mail service, so a letter you began on your phone can be finished here, and the other way round.
 - **Search** through everything: `from:lin has:file newer_than:30d`. The mail you already have comes in the background, the newest first.
 - **Keys** for what you do often, single letters too once you switch them on, and ⌘K for the rest. All of these can be changed. On a touchpad, two fingers push a letter in the list aside: to the right and it's done, to the left and it's pinned. Push it further to mark it read or unread, or to delete it. Take it back before you let go, and nothing happens. Each of the four can do something else if you like, such as Later.
 - English and Chinese, light and dark, and a desk in six colours.
 
 ## Status
 
-It is young, and runs on macOS. It signs in with IMAP and SMTP, which covers Gmail, iCloud, Fastmail, Yahoo, QQ Mail, 163 and most others, with a password you make for it on the service's website. Sync and sending are tested against real server software and against stand-ins for Gmail and QQ Mail. Of the services themselves only Gmail has been tried so far, and of the calendars that get your answers to invitations only Google's. So keep your other client around.
+It is young, and runs on macOS. It signs in with IMAP and SMTP, which covers Gmail, iCloud, Fastmail, Yahoo, QQ Mail, 163 and most others, with a password you make for it on the service's website. Sync and sending are tested against real server software and against stand-ins for Gmail and QQ Mail. Of the services themselves only Gmail has been tried so far, and there not yet with drafts. Of the calendars that get your answers to invitations it is only Google's. So keep your other client around.
 
 What is missing:
 
@@ -40,7 +40,7 @@ What is missing:
 - a download; for now you build it yourself
 - phones
 - older spam and deleted mail. The newest 500 of each come along, and whatever is caught or deleted from then on. For those before, go to your mail service's website
-- drafts from your other mail apps. They don't show in Lihua, and Lihua's don't show there
+- colours, fonts and pictures from the web in what you write. A draft from another mail app that has any loses them once you change it here
 - an official server that is open to all. There is one at lihua.app, for now by invitation only
 - the way back from a server. To keep your mail on one computer only again, you unlink that and add your accounts anew
 - opening `mailto:` links from other apps, which [Native Shell](https://nsh.dev), the framework it is built with, does not offer yet

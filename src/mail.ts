@@ -291,7 +291,7 @@ export const picks = computed<Thread[]>(() =>
 );
 
 /** What can be opened, in the order of the list, and also what is folded away in it. */
-type Stop = Extract<Row, { type: "thread" | "draft" }>;
+export type Stop = Extract<Row, { type: "thread" | "draft" }>;
 const stops = () =>
   rows().flatMap((row): Stop[] => (row.type === "more" ? row.first : row.type === "label" ? [] : [row]));
 
@@ -630,6 +630,8 @@ export function go(to: Page, name: string | null = null) {
     select(null);
     load();
   });
+  // The user may have written in another mail program just now.
+  if (to === "drafts") engine.refresh();
 }
 
 /** Opens a thread on the page it is on, `at` one of its letters if not at the newest. */

@@ -592,7 +592,7 @@ function Version(props: Reads) {
         {/* As it goes out, to the letter. */}
         <TextView html={engine.written(draft().body)} extensions={asides} classes={lettering.mine} selectable />
       </View>
-      <Signature of={draft().accountId} />
+      <Signature of={draft().accountId} under={draft().body} />
     </Page>
   );
 }

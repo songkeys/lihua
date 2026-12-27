@@ -1,13 +1,13 @@
 import { announce, computed, effect, List, type ListRef, signal, Text, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
 import { desk, TOP } from "../src/desk";
+import { isUp } from "../src/letters";
 import {
   amongDeleted,
   beyond,
   counts,
   elsewhere,
   home,
-  isOn,
   known,
   lookElsewhere,
   more,
@@ -37,7 +37,7 @@ export function ThreadList() {
   let first = 0;
   const last = signal(Infinity);
   /** The one that is lit. Its row is another one after every change, and then the list has to stay where it is. */
-  const lit = computed(() => rows().find((row) => ("at" in row || "draft" in row ? isOn(row) : false))?.id);
+  const lit = computed(() => rows().find((row) => ("at" in row || "draft" in row ? isUp(row) : false))?.id);
   // The keys walk past the edge of what is in full view, and the list follows.
   effect(() => {
     const id = lit();

@@ -2,7 +2,7 @@ import { computed, effect, fontScale, type JSX, linkedSignal, type PressEvent, T
 import { t } from "nsh/i18n";
 import { copyCode } from "../src/files";
 import { askLater, stand } from "../src/later";
-import { foremost, goesTo, openDraft, sending, standing } from "../src/letters";
+import { foremost, goesTo, isUp, openDraft, sending, standing } from "../src/letters";
 import {
   account,
   accountOf,
@@ -431,7 +431,7 @@ export function DraftRow(props: { row: Extract<Row, { type: "draft" }> }) {
   /** One that came back lies among what came, so it says whose it is. */
   const back = () => stuck(draft());
   const waits = () => draft().state === "waiting";
-  const on = () => isOn(props.row);
+  const on = () => isUp(props.row);
   const at = () => {
     if (sending(draft())) return t("draft.sending");
     return draft().state === "declined" ? t("draft.rewriting") : when(draft().sendAt ?? draft().updatedAt);

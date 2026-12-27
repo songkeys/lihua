@@ -144,13 +144,16 @@ const box = `h-10 w-12 items-center justify-center rounded-[12px] transition-col
 /** What is not where one is. */
 const other = "hover:bg-glass-hover active:bg-glass";
 
-/** A place letters can be in. How many wait there for the user is told, and nothing else is counted. */
+/**
+ * A place letters can be in. How many wait there for the user is told, and nothing else is counted: drafts that were only
+ * begun, as long as none of an assistant's waits.
+ */
 function Tab(props: { page: Page; icon: IconName; shortcut?: Shortcut; open?: boolean }) {
   const { page: name, icon, shortcut } = props;
   let place!: ViewRef;
   if (name === "folder") effect(() => stand(FOLDERS, place));
   const on = () => page() === name && query() === null;
-  const count = () => (name === "inbox" ? news() : name === "drafts" ? kept().length : 0);
+  const count = () => (name === "inbox" ? news() : name === "drafts" ? waiting().length || kept().length : 0);
   const said = () => {
     if (name === "folder") return on() && folder();
     return count() > 0 && t(name === "inbox" ? "tab.unread" : "count.drafts", { count: count() });

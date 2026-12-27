@@ -182,3 +182,70 @@ test("a picture that goes along is looked at, and put away again whether it is t
   await app.keyboard.press("escape");
   await app.waitUntil(() => !app.shows("role:dialog[Picture]"));
 });
+
+/** Writes a letter as another mail program would. */
+function writeElsewhere(subject: string, body: string) {
+  const [{ id: accountId, email: from }] = engine.accounts();
+  const nobody = { to: [], cc: [], bcc: [] };
+  return engine.write(null, {
+    accountId,
+    from,
+    ...nobody,
+    kind: "new",
+    messageId: null,
+    subject,
+    body,
+    files: [],
+    answer: null,
+  });
+}
+
+test("a letter that lies open follows its draft, which may be changed or sent in another mail program", async () => {
+  const app = await start();
+  const boats = () => engine.drafts().filter(({ subject }) => subject === "Boats");
+  const change = (body: string) => engine.write(boats()[0].version, { ...boats()[0], body });
+  const says = (words: string) => app.waitUntil(() => app.value("label:Write…") === words);
+  writeElsewhere("Boats", "Shall we row?");
+  await app.press("role:tab[/^Drafts/]");
+  await app.press("label:/Boats/ >> nth=0");
+  await says("Shall we row?");
+  expect(app.accessibility("label:/Boats/ >> nth=0")?.selected).toBe(true);
+  change("Shall we sail?");
+  await says("Shall we sail?");
+  // What is written on it here at the same time is a draft of its own.
+  change("Shall we stay?");
+  await app.type("label:Write…", " Or swim?");
+  await app.waitUntil(() => boats().length === 2);
+  expect(app.value("label:Write…")).toBe("Shall we sail? Or swim?");
+  expect(boats().map(({ body }) => body)).toContain("Shall we stay?");
+  engine.discard(boats().find(({ body }) => body.endsWith("swim?"))!);
+  await app.waitFor("text:This draft was sent or deleted somewhere else");
+  expect(app.shows("label:Write…")).toBe(false);
+});
+
+test("a draft that is only looked at stays as it is, also an answer that says nothing yet", async () => {
+  const app = await start();
+  const inbox = engine.threads({ view: "inbox", account: null, limit: 100 });
+  const { id, subject } = inbox.find((thread) => thread.subject === "Table manners (urgent)")!;
+  const { version } = engine.write(null, engine.reply(engine.thread(id).messages[0].id, false));
+  await app.press("role:tab[/^Drafts/]");
+  await app.press("label:/Table manners/ >> nth=0");
+  await app.waitFor("label:Write…");
+  await app.press("label:Close");
+  expect(draftTo(subject).version).toBe(version);
+});
+
+test("a letter that is signed already is not signed again", async () => {
+  const app = await start();
+  engine.updateAccount(engine.accounts()[0].id, { signature: "Yours by pigeon" });
+  writeElsewhere("Boats", "Shall we row?");
+  writeElsewhere("Kites", "Shall we fly?\n\n--\n\nYour friend");
+  await app.press("role:tab[/^Drafts/]");
+  /** What an assistant wrote lies under the sheet on the desk, and is signed. */
+  const signed = (times: number) =>
+    app.waitUntil(() => app.texts().filter((text) => text === "Yours by pigeon").length === times);
+  await app.press("label:/Boats/ >> nth=0");
+  await signed(2);
+  await app.press("label:/Kites/ >> nth=0");
+  await signed(1);
+});
