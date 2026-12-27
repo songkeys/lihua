@@ -26,6 +26,9 @@ const over = (meeting: Meeting) => next(meeting).to + (meeting.allDay ? DAY : 0)
 export const asks = (meeting: Meeting | null): meeting is Meeting =>
   meeting?.method === "request" && !isUser(meeting.organizer.address) && !over(meeting);
 
+/** Whether a letter only tells somebody if the user comes. That shows where they were asked. */
+export const isAnswer = ({ outgoing, meeting }: Message) => outgoing && meeting?.method === "reply";
+
 /** The day of a meeting. “Friday” is one to come, so last Friday goes by its date. */
 const on = (at: number) => (daysAgo(at) > 1 ? date(at) : day(at));
 

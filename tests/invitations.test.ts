@@ -8,22 +8,30 @@ import { placeOf, row, start } from "./start";
 
 const answers = () => engine.drafts().filter((draft) => draft.answer);
 
-test("an invitation is answered with one press, to whoever asks, and the answer can be taken back", async () => {
+test("an invitation stays where it is once it is answered, and may be answered differently", async () => {
   const app = await start();
   const walk = "The pier, with the paper signs";
-  const mine = () => answers().find(({ agent }) => !agent);
+  const mine = () =>
+    answers()
+      .filter(({ agent, state }) => !agent && state !== "sent")
+      .map(({ answer, state, to }) => [answer, state, to[0].address]);
+  const [maybe, no] = ["tentative", "declined"].map((answer) => [[answer, "queued", "mei@northlane.example"]]);
   await app.press(row(walk));
   await app.press("label:Maybe");
-  expect([mine()!.answer, mine()!.state, mine()!.to[0].address]).toEqual([
-    "tentative",
-    "queued",
-    "mei@northlane.example",
-  ]);
-  expect(placeOf(walk)).toBe("done");
+  expect(mine()).toEqual(maybe);
+  expect([placeOf(walk), app.shows("text:Answering…")]).toEqual(["inbox", true]);
+  // Of what has not left yet only the last counts, and each can be taken back.
+  await app.press("label:Decline");
+  expect(mine()).toEqual(no);
   await app.press("text:Undo");
-  expect(mine()).toBe(undefined);
-  expect(placeOf(walk)).toBe("inbox");
-  expect(app.shows("label:Maybe")).toBe(true);
+  expect(mine()).toEqual(maybe);
+  await app.keyboard.press("mod+z");
+  expect([mine(), app.shows("text:Will you be there?")]).toEqual([[], true]);
+
+  engine.setSettings({ undoSendSeconds: 0 });
+  await app.press("label:Accept");
+  await app.waitFor("text:You answered");
+  expect([placeOf(walk), app.shows("text:/accepts this invitation/")]).toEqual(["inbox", false]);
 });
 
 test("what an agent would answer is on the slip, and goes only if the user says the same", async () => {

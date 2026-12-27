@@ -14,6 +14,7 @@ import {
   foldUp,
   foremost,
   forward,
+  heard,
   type Letter,
   newcomers,
   onDesk,
@@ -51,6 +52,7 @@ import { Tip } from "../ui/Tip";
 import { BLANK, Composer, Crown, Kind, LAIN, Page, Sender, SendRow, Signature } from "./Composer";
 import { ownSubject } from "./Head";
 import { DraftFiles } from "./LetterFiles";
+import { Comes } from "./Invitation";
 import { asides, lettering } from "./MessageView";
 import { unfold } from "./motion";
 import { lying as shadow, paper, serif } from "./Paper";
@@ -290,18 +292,20 @@ const Before = (props: { icon: IconName; bad?: boolean }) => (
   </View>
 );
 
-/** The slip that comes with an invitation, to be torn off and sent back: whether the user will be there. */
+/**
+ * The card that comes with an invitation, to tick whether the user will be there. It stays there with what they ticked, and
+ * they may tick something else at any time.
+ */
 function Coming(props: { open: Open }) {
   const now = () => said(props.open);
   const advice = () => (now() ? undefined : advised(props.open));
   const says = () => {
     const by = advice();
-    return by ? spaced(t(`meeting.advice.${by.answer!}`, { agent: assistant(by.agent) })) : t("meeting.question");
+    if (by) return t(`meeting.advice.${by.answer!}`, { agent: assistant(by.agent) });
+    return t(now() ? `meeting.${heard(props.open)}` : "meeting.question");
   };
   const begun = () => unsent(props.open.thread.id);
   const over = () => overButtons(props.open);
-  const first = () => advice()?.answer ?? (now() ? null : "accepted");
-  const keys: Partial<Record<Answers, "welcome" | "block">> = { accepted: "welcome", declined: "block" };
   return (
     <View
       class={`absolute inset-0 ${over() ? "justify-center gap-2" : "flex-row items-center gap-1"}`}
@@ -309,26 +313,17 @@ function Coming(props: { open: Open }) {
     >
       <View class={over() ? "" : "min-w-0 flex-1"}>
         <Before icon={advice() ? "bot" : now() ? "check" : "calendar"} />
-        <Text class={`${serif} text-base text-blue-ink ${oneLine}`}>
-          {now() ? t(`meeting.said.${now()!}`) : says()}
-        </Text>
+        <Text class={`${serif} text-base text-blue-ink ${oneLine}`}>{spaced(says())}</Text>
         <If when={advice()?.reason}>
           {(reason) => <Text class={`mt-0.5 text-sm text-blue-ink/85 ${oneLine}`}>{reason()}</Text>}
         </If>
       </View>
       <View class="flex-row items-center gap-1">
-        <Each of={(["accepted", "tentative", "declined"] as const).filter((one) => one !== now())} key={(one) => one}>
-          {(one) => (
-            <Button
-              kind={first() === one() ? "primary" : "clear"}
-              icon={first() === one() ? "check" : undefined}
-              label={t(`meeting.${one()}`)}
-              shortcut={keys[one()] && letterKeys() ? keyOf(keys[one()]!) : undefined}
-              onPress={() => respond(one())}
-              class={first() === one() ? "h-8 px-4" : "h-8 px-3"}
-            />
-          )}
-        </Each>
+        <View role="group" accessibilityLabel={t("meeting.question")} class={`flex-row ${capsule}`}>
+          <Each of={["accepted", "tentative", "declined"] as const} key={(one) => one}>
+            {(one) => <Box answer={one()} ticked={now() === one()} advised={advice()?.answer === one()} />}
+          </Each>
+        </View>
         <View class="mx-1 h-4 w-px bg-blue-ink/20" />
         <If
           when={begun()}
@@ -345,6 +340,38 @@ function Coming(props: { open: Open }) {
           <Button kind="clear" icon="file-pen" label={t("draft")} onPress={() => answer(false)} class="h-8 px-3" />
         </If>
       </View>
+    </View>
+  );
+}
+
+const keys: Partial<Record<Answers, "welcome" | "block">> = { accepted: "welcome", declined: "block" };
+
+/** One of the boxes on that card. What stands in it takes the same room as an empty one, so that nothing moves. */
+function Box(props: { answer: Answers; ticked: boolean; advised: boolean }) {
+  const label = () => t(`meeting.${props.answer}`);
+  const key = () => (keys[props.answer] && letterKeys() ? keyOf(keys[props.answer]!) : undefined);
+  return (
+    <View
+      role="button"
+      accessibilityLabel={label()}
+      accessibilityState={{ selected: props.ticked }}
+      tooltip={key() && <Tip label={label()} shortcut={key()} />}
+      onPress={() => respond(props.answer)}
+      class={part(props.ticked)}
+    >
+      <If
+        when={props.ticked}
+        else={
+          <If when={props.advised} else={<View class="size-3.5 rounded-full border-[1.5px] border-blue-ink/40" />}>
+            <Icon name="bot" class="size-3.5 tint-blue-ink" />
+          </If>
+        }
+      >
+        <Comes answer={props.answer} />
+      </If>
+      <Text class={`text-[13px]/[18px] font-medium ${props.ticked ? "text-blue-ink" : "text-blue-ink/85"}`}>
+        {label()}
+      </Text>
     </View>
   );
 }
@@ -372,9 +399,14 @@ function Question(props: { thread: Thread }) {
   );
 }
 
+/** Where one of several is picked on the blue sheet: what holds them, and each of them. */
+const capsule = "rounded-full bg-blue-ink/10 p-[3px]";
+const part = (on: boolean) =>
+  `h-7 flex-row items-center gap-1.5 rounded-full px-3 transition-colors duration-120 ${focus} ${on ? "bg-glass-press shadow-xs" : "hover:bg-blue-line"}`;
+
 /** What an assistant wrote lies there beside a sheet of the user's own, and neither gets in the way of the other. */
 const Choice = (props: { own?: boolean }) => (
-  <View role="tablist" class="flex-row rounded-full bg-blue-ink/10 p-[3px]">
+  <View role="tablist" class={`flex-row ${capsule}`}>
     <Pick icon="bot" label={t("draft.theirs")} on={!props.own} onPress={takeOut} />
     <Pick icon="square-pen" label={t("draft.own")} on={props.own ?? false} onPress={() => answer(false)} />
   </View>
@@ -386,7 +418,7 @@ const Pick = (props: { icon: IconName; label: string; on: boolean; onPress: () =
     accessibilityLabel={props.label}
     accessibilityState={{ selected: props.on }}
     onPress={() => !props.on && props.onPress()}
-    class={`h-7 flex-row items-center gap-1.5 rounded-full px-3 transition-colors duration-120 ${focus} ${props.on ? "bg-blue-ink/20 shadow-xs" : "hover:bg-blue-line"}`}
+    class={part(props.on)}
   >
     <Icon name={props.icon} class={`size-3.5 ${props.on ? "tint-blue-ink" : "tint-blue-ink/75"}`} />
     <Text class={`text-[13px]/[18px] font-medium ${props.on ? "text-blue-ink" : "text-blue-ink/85"}`}>

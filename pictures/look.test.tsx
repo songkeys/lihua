@@ -150,11 +150,8 @@ const scenes: Record<string, Scene> = {
     await app.press("label:/Reading group: Lu Xun/");
     await take("invitation-series");
     await app.press(say("参加"));
-    await take("invitation-sent", 200);
-    await take("invitation-after", 1200);
-    await press(app, "mod+3");
-    await app.press("label:/Reading group: Lu Xun/");
-    await take("invitation-answered");
+    await take("invitation-answering");
+    await take("invitation-answered", 12_000);
   },
   /** Whoever a letter names, on their cards. */
   async people(app, take) {

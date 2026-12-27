@@ -142,6 +142,9 @@ meeting.advice.declined: { en: "%{agent} would decline", zh: "%{agent} 建议不
 meeting.accepted: { en: Accept, zh: 参加 }
 meeting.tentative: { en: Maybe, zh: 待定 }
 meeting.declined: { en: Decline, zh: 不参加 }
+meeting.answering: { en: Answering…, zh: 正在答复… }
+meeting.answered: { en: You answered, zh: 已答复 }
+meeting.held: { en: Sent once online, zh: 联网后发出 }
 meeting.said.accepted: { en: You accepted, zh: 你答复了：参加 }
 meeting.said.tentative: { en: You said maybe, zh: 你答复了：待定 }
 meeting.said.declined: { en: You declined, zh: 你答复了：不参加 }

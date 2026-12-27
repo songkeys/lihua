@@ -2,7 +2,7 @@ import { computed, effect, fontScale, type JSX, linkedSignal, type PressEvent, T
 import { t } from "nsh/i18n";
 import { copyCode } from "../src/files";
 import { askLater, stand } from "../src/later";
-import { foremost, goesTo, openDraft, sending, standing } from "../src/letters";
+import { foremost, goesTo, openDraft, sending, standing, telling } from "../src/letters";
 import {
   account,
   accountOf,
@@ -182,7 +182,8 @@ const meets = ({ kind, meeting }: Thread) =>
   kind === "invitation" && meeting && !isUser(meeting.organizer.address) ? meeting : null;
 
 /** What the user said to it. Once it is called off that makes no difference. */
-const goes = (thread: Thread) => (meets(thread)?.method === "request" ? meets(thread)!.answer : null);
+const goes = (thread: Thread) =>
+  meets(thread)?.method === "request" ? (telling(thread.id)?.answer ?? meets(thread)!.answer) : null;
 
 /** What a guest says to a meeting of the user's. */
 const guestSays = ({ kind, meeting }: Thread) =>

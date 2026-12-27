@@ -17,8 +17,11 @@ import { Ways } from "./Original";
 import { Stamp } from "./Stamp";
 import { named, Who } from "./Who";
 
-/** What a letter asks the user to: when, how often and where, who else is asked, and then what it says. */
-export function Invitation(props: { message: Message; among: Message[] }) {
+/**
+ * What a letter asks the user to: when, how often and where, who else is asked, and then what it says. `said` is what the
+ * user says to it.
+ */
+export function Invitation(props: { message: Message; among: Message[]; said: Answer | null }) {
   const message = () => props.message;
   const meeting = () => message().meeting!;
   const off = () => meeting().method === "cancel";
@@ -93,7 +96,7 @@ export function Invitation(props: { message: Message; among: Message[] }) {
         </View>
       </If>
       <If when={meeting().guests.length > 1}>
-        <Guests of={meeting()} />
+        <Guests of={meeting()} said={props.said} />
       </If>
       <If when={meeting().form && message().page}>
         <Form message={message()} />
@@ -187,11 +190,15 @@ export function Comes(props: { answer: Answer; class?: string }) {
 /** How many of those who are asked show before one wants to see all. */
 const FEW = 8;
 
-/** Everybody who is asked, whoever asks them first, and whether they come. */
-function Guests(props: { of: Meeting }) {
+/** Everybody who is asked, whoever asks them first, and whether they come. The letter may not know that of the user yet. */
+function Guests(props: { of: Meeting; said: Answer | null }) {
   const all = signal(false);
   const leads = ({ address }: Guest) => address === props.of.organizer.address;
-  const guests = computed(() => props.of.guests.toSorted((a, b) => Number(leads(b)) - Number(leads(a))));
+  const guests = computed(() =>
+    props.of.guests
+      .map((guest) => (isUser(guest.address) && props.said ? { ...guest, answer: props.said } : guest))
+      .sort((a, b) => Number(leads(b)) - Number(leads(a))),
+  );
   const shown = () => (all() || guests().length <= FEW + 1 ? guests() : guests().slice(0, FEW));
   const yes = () => guests().filter(({ answer }) => answer === "accepted").length;
   return (

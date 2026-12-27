@@ -70,7 +70,6 @@ import {
   waiting,
 } from "./mail";
 import { asks } from "./meetings";
-import { settles } from "./prefs";
 import { assistant, coming, explain, human, moment, nameOf, offline, people, spaced } from "./text";
 import { showMain } from "./windows";
 
@@ -480,9 +479,9 @@ export function complete(letter: Letter) {
 
 /**
  * When a letter leaves, and when it was to; whether that settles the conversation it is in; how it lies there to be
- * written, or that it only says whether the user comes to a meeting, so that nothing of it is kept if it is taken back.
+ * written.
  */
-type Sending = { at?: number; was?: number | null; done?: boolean; letter?: Letter; form?: boolean };
+type Sending = { at?: number; was?: number | null; done?: boolean; letter?: Letter };
 
 export function send(letter: Letter, { at = Date.now(), done }: Sending = {}) {
   settle(letter);
@@ -558,7 +557,7 @@ const scheduled = (draft: Draft) =>
   spaced(t("said.scheduled", { name: goesTo(draft), time: moment(draft.sendAt!, true) }));
 
 /** Sends a stored draft as it was shown, at the time it was written for if there is one, with a moment to take it back. */
-export function post(draft: Draft, { at, was, done, letter, form }: Sending = {}) {
+export function post(draft: Draft, { at, was, done, letter }: Sending = {}) {
   let sent: Draft;
   try {
     sent = engine.send(draft, at ?? null).draft;
@@ -594,10 +593,8 @@ export function post(draft: Draft, { at, was, done, letter, form }: Sending = {}
         home();
         leaving.set([]);
         if (was) engine.send(taken, was);
-        if (form) engine.discard(taken);
         load();
-        if (form) select(draft.threadId);
-        else if (was) show(draft);
+        if (was) show(draft);
         else write(taken);
       });
     });
@@ -762,14 +759,21 @@ export function foremost(threadId: string) {
 /** Whether a letter that goes out tells somebody if the user comes to their meeting. That is seen where they were asked. */
 const says = (draft: Draft) => draft.answer !== null && sentOff(draft) && !stuck(draft);
 
+/** What is on its way to say whether the user comes to the meeting of a conversation, or of one letter in it. */
+export const telling = (threadId: string, messageId?: string) =>
+  written(threadId).find((draft) => says(draft) && (!messageId || draft.messageId === messageId));
+
 /**
  * What the user says to the meeting that a letter asks them to: with what is on its way to that, or as it stands. A
  * conversation may ask them to more than one date of a series.
  */
-export const said = ({ thread, main }: Open) =>
-  written(thread.id).find((draft) => says(draft) && draft.messageId === main.id)?.answer ??
-  main.meeting?.answer ??
-  null;
+export const said = ({ thread, main }: Open) => telling(thread.id, main.id)?.answer ?? main.meeting?.answer ?? null;
+
+/** Whether whoever asks has heard what the user says to that. */
+export function heard({ thread, main }: Open) {
+  const draft = telling(thread.id, main.id);
+  return !draft ? "answered" : held(draft) ? "held" : "answering";
+}
 
 /** What an assistant would say to it, if it only wrote whether the user comes. */
 export function advised({ thread, main }: Open) {
@@ -782,22 +786,35 @@ export function advised({ thread, main }: Open) {
 export const asked = (open = conversation()) =>
   open !== null && !open.main.outgoing && !strange(open.thread) && asks(open.main.meeting) ? open : null;
 
-/** Tells whoever asks the user to a meeting whether they come. */
+/** Has whoever asks the user to a meeting told whether they come, in the place of what has not left yet. */
+function tell(open: Open, answer: Answer | null) {
+  const { id, meeting } = open.main;
+  const before = telling(open.thread.id, id);
+  if (before?.state === "queued") engine.discard(before);
+  if (!answer || answer === meeting!.answer) return;
+  const advice = advised(open);
+  if (advice?.answer === answer) return void engine.send(advice, Date.now());
+  if (advice) engine.decline(advice, "");
+  const write = engine.answer(id, answer);
+  const name = accountOf(write.accountId)?.name || write.from;
+  const subject = t(`meeting.subject.${answer}`, { title: meeting!.title });
+  const body = spaced(t(`meeting.letter.${answer}`, { name }));
+  engine.send(engine.write(null, { ...write, subject, body }), Date.now());
+}
+
+/**
+ * Says whether the user comes to the meeting that the open letter asks them to. The letter stays where it is and shows
+ * that, and the user may say something else at any time.
+ */
 export function respond(answer: Answer) {
   const open = asked();
-  if (!open || said(open) === answer) return;
+  const before = open && said(open);
+  if (!open || before === answer) return;
   attend();
-  const how = { at: Date.now(), done: settles(), form: true };
-  const advice = advised(open);
-  if (advice?.answer === answer) return post(advice, how);
-  attempt(() => {
-    if (advice) engine.decline(advice, "");
-    const { id, meeting } = open.main;
-    const write = engine.answer(id, answer);
-    const name = accountOf(write.accountId)?.name || write.from;
-    const subject = t(`meeting.subject.${answer}`, { title: meeting!.title });
-    post(engine.write(null, { ...write, subject, body: spaced(t(`meeting.letter.${answer}`, { name })) }), how);
-  });
+  if (!attempt(() => tell(open, answer))) return;
+  const lasts = settings().undoSendSeconds * 1000 - 300;
+  if (lasts > 0) offer(t(`meeting.said.${answer}`), () => attempt(() => tell(open, before)), { lasts });
+  if (goingThrough()) goThrough();
 }
 
 /**

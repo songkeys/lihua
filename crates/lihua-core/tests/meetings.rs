@@ -226,9 +226,12 @@ fn an_answer_goes_to_the_organizers_calendar() {
 
     mail.store.draft_sent(&draft.id).unwrap();
     mail.store.file_draft(&draft.id, &sent).unwrap();
+    // The invitation says so, and is otherwise as it was and where it was.
     let answered = mail.store.thread(&thread.id).unwrap();
-    assert_eq!((answered.count, answered.kind), (2, Kind::Invitation));
+    assert_eq!((answered.place, answered.count, answered.date), (Place::Inbox, 1, thread.date));
+    assert_eq!((answered.kind, &*answered.senders), (Kind::Invitation, &["Mei Lin".to_owned()][..]));
     assert_eq!(answered.meeting.unwrap().answer, Some(Answer::Accepted));
+    assert_eq!(mail.all(View::Sent, None)[0].id, thread.id);
     assert_eq!(mail.store.messages(&thread.id).unwrap()[0].meeting.as_ref().unwrap().answer, Some(Answer::Accepted));
 
     // Once it is moved, nobody knows whether they come then, also if they had only not seen that when they answered.

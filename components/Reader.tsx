@@ -18,9 +18,9 @@ import {
 import { t } from "nsh/i18n";
 import { desk, doorstep, TOP } from "../src/desk";
 import { OWN } from "../src/faces";
-import { beside, onDesk, openDraft } from "../src/letters";
+import { beside, onDesk, openDraft, said } from "../src/letters";
 import { catchUp, caught, mailbox, next, type Open, outgoing, page, query, type Row, select } from "../src/mail";
-import { deed } from "../src/meetings";
+import { deed, isAnswer } from "../src/meetings";
 import type { Message, Thread } from "../src/native";
 import { laidOut } from "../src/reader";
 import { sheet, signingIn } from "../src/signin";
@@ -261,7 +261,7 @@ function Words(props: { open: Open; turned?: boolean; ahead?: boolean }) {
   const thread = () => props.open.thread;
   const main = () => props.open.main;
   // What is older, or written since, is under it.
-  const others = () => props.open.messages.filter(({ id }) => id !== main().id).reverse();
+  const others = () => props.open.messages.filter((one) => one.id !== main().id && !isAnswer(one)).reverse();
   const id = computed(() => thread().id);
   /** The letter as long as it is seen. */
   const seen = computed(() => (props.ahead ? undefined : id()));
@@ -315,7 +315,7 @@ function Words(props: { open: Open; turned?: boolean; ahead?: boolean }) {
           </Each>
           <View class="mt-4">
             <If when={main().meeting && !main().outgoing} else={<MessageBody message={main()} />}>
-              <Invitation message={main()} among={props.open.messages} />
+              <Invitation message={main()} among={props.open.messages} said={said(props.open)} />
             </If>
           </View>
           <If when={others().length}>

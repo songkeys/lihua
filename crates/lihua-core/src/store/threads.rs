@@ -374,6 +374,13 @@ struct Line {
     outgoing: bool,
 }
 
+impl Line {
+    /// Whether it only tells somebody if the user comes to a meeting.
+    fn is_answer(&self) -> bool {
+        self.outgoing && self.meeting.as_ref().is_some_and(|it| it.method == Method::Reply)
+    }
+}
+
 /// Works out what the user has said to the meetings in a conversation: by the
 /// last answer they sent, or else by the list that the organizer keeps.
 fn note_answers(db: &Connection, lines: &mut [Line]) -> Result<()> {
@@ -430,6 +437,12 @@ pub(super) fn refresh(db: &Connection, id: &str) -> Result<()> {
         },
     )?;
     note_answers(db, &mut lines)?;
+    let sent_at = lines.iter().rfind(|l| l.outgoing).map(|l| l.date);
+    // What the user says to a meeting shows where they were asked. It is no
+    // letter more, and leaves the conversation where it was.
+    if !lines.iter().all(Line::is_answer) {
+        lines.retain(|l| !l.is_answer());
+    }
     let Some(last) = lines.last() else {
         db.execute("DELETE FROM threads WHERE id = ?", [id])?;
         return Ok(());
@@ -476,7 +489,7 @@ pub(super) fn refresh(db: &Connection, id: &str) -> Result<()> {
         title.filter(|title| !title.is_empty()).unwrap_or(&lines[0].subject),
         last.snippet,
         last.date,
-        lines.iter().rfind(|l| l.outgoing).map(|l| l.date),
+        sent_at,
         lines.len(),
         lines.iter().any(|l| l.unread),
         lines.iter().any(|l| l.pinned),
