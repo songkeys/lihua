@@ -4,8 +4,9 @@ import { Popover } from "nsh/base";
 import { t } from "nsh/i18n";
 import { choosePicture, OWN, onStamp, removePicture } from "../src/faces";
 import { writeTo } from "../src/letters";
-import { attempt, block, caught, conversation, isUser, search, welcome } from "../src/mail";
+import { attempt, block, caught, conversation, isUser, take, welcome } from "../src/mail";
 import { engine, type Message, type Person } from "../src/native";
+import { lettersOf } from "../src/search";
 import { aloud, human, nameOf, people, spaced } from "../src/text";
 import { Button, IconButton } from "../ui/Button";
 import { focus } from "../ui/focus";
@@ -75,7 +76,7 @@ function Card(props: { of: Person; onDone: () => void }) {
           {
             label: t("who.mail"),
             icon: "search",
-            run: () => search(`${received ? "from" : "to"}:${address}`),
+            run: () => take({ words: "", filters: [lettersOf(props.of, received ? "from" : "to")] }),
           } as const,
         ]
       : []),

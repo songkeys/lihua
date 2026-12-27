@@ -1,10 +1,11 @@
 //! What the store promises, tried the way the app, an agent and sync use it.
 
 use lihua_core::{
-    Draft, DraftKind, DraftState, Held, Kind, Level, Person, Place, Problem, ProblemKind, Role, Store, Verb, mime,
+    Draft, DraftKind, DraftState, Held, Kind, Level, Person, Place, Problem, ProblemKind, Role, Store, Thread, Verb,
+    mime,
     store::{
         Actor, Arrived, Change, Command, DraftCopy, Filter, Flag, Flags, Letter, ListEntry, Mailbox, Outcome, Part,
-        Sending, ServerChange, Standing, Sweep, ThreadRef, View, Want, Write,
+        Search, Sending, ServerChange, Standing, Sweep, ThreadRef, View, Want, Write,
     },
 };
 use serde::de::DeserializeOwned;
@@ -17,6 +18,10 @@ struct Mail {
     account: String,
     clock: i64,
     _dir: tempfile::TempDir,
+}
+
+fn search(store: &Store, actor: &Actor, text: &str) -> Vec<Thread> {
+    store.search(actor, Search { text, limit: 10, ..Search::default() }).unwrap().threads
 }
 
 /// A mailbox that is called by what it is for.
@@ -523,7 +528,7 @@ fn a_long_letter_is_there_as_far_as_it_was_fetched() {
         let letter = mime::read(raw.as_bytes(), mail.clock, held).unwrap();
         let id = mail.store.arrive(&mail.account, &Letter::new(Role::Inbox, &letter)).unwrap().message_id;
         let message = mail.store.message(&id).unwrap();
-        let found = mail.store.search(&Actor::User, "ink", None, 10).unwrap().len();
+        let found = search(&mail.store, &Actor::User, "ink").len();
         (message.held, message.html.unwrap(), found)
     };
     assert_eq!(fetch("Nibs", Held::Beginning), (Held::Beginning, "<p>Nibs".into(), 0));
@@ -555,7 +560,7 @@ fn a_server_forgets_what_old_letters_say() {
     let dear = "Dear Hua, this is long enough to fill what lists show of a letter. ".repeat(4);
     let old = arrive("ink", &format!("{dear}Zinnober"), 40, 1);
     let new = arrive("nibs", &format!("{dear}Kobalt"), 29, 2);
-    let found = |store: &Store, words: &str| store.search(&Actor::User, words, None, 9).unwrap().len();
+    let found = |store: &Store, words: &str| search(store, &Actor::User, words).len();
     let names = |store: &Store, id: &str| -> Vec<_> {
         let files = store.message(id).unwrap().attachments;
         files.into_iter().map(|file| (file.name, file.size, file.path.is_some())).collect()
@@ -725,7 +730,7 @@ fn an_account_closed_to_agents_is_not_there_for_them() {
     let seen = |mail: &Mail, actor: &Actor| {
         let listed =
             mail.store.threads(&Filter { actor: actor.clone(), limit: 10, ..Filter::default() }).unwrap().len();
-        let found = mail.store.search(actor, "march", None, 10).unwrap().len();
+        let found = search(&mail.store, actor, "march").len();
         (listed, found, mail.store.arrived_after(actor, row).unwrap().len())
     };
     assert_eq!(seen(&mail, &agent), (2, 1, 1));
@@ -1042,8 +1047,26 @@ fn people_are_offered_before_machines() {
     mail.receive("1", "Pens Online <no-reply@pens.example>", "", "Your order");
     mail.receive("2", "Pens Online <no-reply@pens.example>", "", "On its way");
     mail.receive("3", "Penny <penny@ink.example>", "", "Lunch?");
-    let offered: Vec<_> = mail.store.contacts("pen", 5).unwrap().into_iter().map(|c| c.name).collect();
-    assert_eq!(offered, ["Penny", "Pens Online"]);
+    mail.receive("4", "林晓明 <lin@ink.example>", "", "吃饭吗？");
+    let offered = |text| -> Vec<_> { mail.store.contacts(text, 5).unwrap().into_iter().map(|c| c.name).collect() };
+    assert_eq!(offered("pen"), ["Penny", "Pens Online"]);
+    assert_eq!(offered("晓明"), ["林晓明"], "by their given name");
+}
+
+#[test]
+fn a_company_is_looked_for_by_its_domain() {
+    let mut mail = mail();
+    for (i, from) in ["alerts@post.bank.example", "news@bank.example", "banker@pens.example"].iter().enumerate() {
+        mail.receive(&i.to_string(), from, "", "hi");
+    }
+    let found = |text: &str| -> Vec<String> {
+        let found = mail.store.correspondents(text, 3).unwrap().into_iter();
+        found.map(|one| one.domain.unwrap_or(one.contact.address)).collect()
+    };
+    assert_eq!(found("bank")[0], "bank.example");
+    assert_eq!(found("bank").len(), 3);
+    assert_eq!(found("pens"), ["banker@pens.example"], "it has a single address");
+    assert_eq!(search(&mail.store, &Actor::User, "from:bank.example").len(), 2);
 }
 
 #[test]
@@ -1279,16 +1302,81 @@ fn search_reads_operators_and_chinese() {
     mail.know("tom@pens.example");
     let trip = mail.receive("1", "林梅 <mei@pens.example>", "", "我们明天去看胡同里的猫");
     let news = mail.receive("2", "Tom <tom@pens.example>", "", "The harbour museum opens on Friday");
-    let found = |query: &str| {
-        mail.store.search(&Actor::User, query, None, 10).unwrap().into_iter().map(|t| t.id).collect::<Vec<_>>()
-    };
+    let found = |query: &str| search(&mail.store, &Actor::User, query).into_iter().map(|t| t.id).collect::<Vec<_>>();
     assert_eq!(found("胡同"), std::slice::from_ref(&trip));
     assert_eq!(found("明天看"), Vec::<String>::new());
+    assert_eq!(found("明天看胡同"), std::slice::from_ref(&trip));
     assert_eq!(found("harb fri"), std::slice::from_ref(&news));
     assert_eq!(found("from:tom museum newer_than:3d in:inbox"), std::slice::from_ref(&news));
+    assert_eq!(found("from:tom museum -on:2020 after:2020-02 from:"), std::slice::from_ref(&news));
     assert_eq!(found("subject:about -museum from:mei -hi"), std::slice::from_ref(&trip));
-    assert_eq!(found("\"museum opens\""), [news]);
+    assert_eq!(found("\"museum opens\""), std::slice::from_ref(&news));
     assert!(found("in:done museum").is_empty());
+    assert_eq!(found("museum OR 胡同"), [news.clone(), trip]);
+    assert_eq!(found("with:pens from:tom -hi"), [news]);
+}
+
+#[test]
+fn a_letter_is_found_by_what_one_sees_of_it() {
+    let mut mail = mail();
+    mail.know("mei@pens.example");
+    let body = "Your ticket <https://pens.example/open?zeppelin=1> is ready,\r\nand so is the ＩＮＶＯＩＣＥ 電子發票";
+    let thread = mail.receive("1", "Mei <mei@pens.example>", "", body);
+    let found = |query: &str| search(&mail.store, &Actor::User, query).iter().any(|found| found.id == thread);
+    assert!(found("ticket ready") && found("invoice") && found("发票") && found("發票"));
+    assert!(!found("zeppelin"), "nobody sees where a link leads");
+    // Each letter is to the user, which says nothing about any of them.
+    assert!(!found("hua") && found("ticket to:hua@lihua.example") && !found("ticket from:hua"));
+}
+
+#[test]
+fn a_file_is_found_by_its_name_and_its_kind() {
+    let mut mail = mail();
+    let raw = "From: mei@pens.example\r\nTo: hua@lihua.example\r\nMessage-ID: <1>\r\nSubject: Map\r\n\
+        Content-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\n\r\nHere\r\n--b\r\nContent-Type: application/pdf\r\n\
+        Content-Disposition: attachment; filename=\"The way.pdf\"\r\n\r\n%PDF\r\n--b--\r\n";
+    let read = mime::read(raw.as_bytes(), mail.clock, Held::Whole).unwrap();
+    mail.store.arrive(&mail.account, &Letter::new(Role::Inbox, &read)).unwrap();
+    let found = |query: &str| search(&mail.store, &Actor::User, &format!("{query} in:anywhere")).len();
+    for query in ["way", "filename:way", "has:pdf", "has:attachment", "-has:image"] {
+        assert_eq!(found(query), 1, "{query}");
+    }
+    assert_eq!((found("filename:map"), found("has:image"), found("-has:pdf")), (0, 0, 0));
+}
+
+#[test]
+fn a_search_that_finds_nothing_is_tried_another_way() {
+    let mut mail = mail();
+    mail.know("mei@pens.example");
+    let far = "，然后我们再慢慢商量到了那里以后住在哪里";
+    mail.receive("1", "mei@pens.example", "", &format!("去新加坡的时间定好了{far}，机票买了，zeppelin 也订好了"));
+    let look = |actor: &Actor, text| mail.store.search(actor, Search { text, limit: 10, ..Search::default() }).unwrap();
+    // Words that were written as one are looked for near each other first.
+    let found = look(&Actor::User, "新加坡机票");
+    assert_eq!(found.threads[0].found.as_ref().unwrap().text[..2], ["去", "新加坡"]);
+    let found = look(&Actor::User, "zepelin 机票");
+    assert_eq!((found.threads.len(), found.instead.as_deref()), (1, Some("zeppelin 机票")));
+    // An agent would learn from this which words are in mail that is closed to it.
+    let found = look(&agent(), "zepelin");
+    assert_eq!((found.threads.len(), found.instead), (0, None));
+}
+
+#[test]
+fn what_is_most_likely_meant_comes_first() {
+    let mut mail = mail();
+    mail.know("mei@pens.example");
+    let meant = mail.receive("harbour", "mei@pens.example", "", "Let us go there");
+    for i in 0..12 {
+        mail.receive(&i.to_string(), "mei@pens.example", "", "They mention the harbour");
+    }
+    let gone = mail.receive("gone", "mei@pens.example", "", "harbour");
+    mail.act(&Actor::User, Change::Trash, &gone).unwrap();
+    let look = |text| mail.store.search(&Actor::User, Search { text, limit: 50, ..Search::default() }).unwrap();
+    let found = look("harbour");
+    assert_eq!(found.best.iter().map(|thread| &thread.id).collect::<Vec<_>>(), [&meant]);
+    assert_eq!((found.threads.len(), found.elsewhere), (12, 1));
+    assert!(found.threads.iter().all(|thread| thread.id != meant), "it is not there twice");
+    assert_eq!(look("mention").best.len(), 0, "nothing is about it");
 }
 
 #[test]
@@ -1297,9 +1385,9 @@ fn search_shows_the_newest_place_it_found() {
     mail.know("mei@pens.example");
     let thread = mail.receive("1", "mei@pens.example", "", "The Museum closes. Bring the drawings.");
     let last = mail.receive("2", "mei@pens.example", "1", "The museum opens again on Friday, they say.");
-    mail.receive("3", "mei@pens.example", "1", "Good night");
+    mail.receive("3", "mei@pens.example", "1", "Good night\n\nMei");
     assert_eq!(thread, last);
-    let look = |query: &str| mail.store.search(&Actor::User, query, None, 10).unwrap().remove(0).found.unwrap();
+    let look = |query: &str| search(&mail.store, &Actor::User, query).remove(0).found.unwrap();
     let found = look("museum about");
     assert_eq!(found.subject, ["", "About", " 1"]);
     assert_eq!(found.text, ["The ", "museum", " opens again on Friday, they say."]);
@@ -1664,7 +1752,7 @@ fn old_mail_is_listed_first_and_says_more_later() {
     mail.clock -= 400 * DAY;
     let quote = mail.list_old("quote", "", (archive, 1)).unwrap();
     let ink = mail.list_old("ink", "", (inbox, 1)).unwrap();
-    let found = |mail: &Mail, words: &str| mail.store.search(&Actor::User, words, None, 9).unwrap().len();
+    let found = |mail: &Mail, words: &str| search(&mail.store, &Actor::User, words).len();
     let reaches = |mail: &Mail| mail.store.account(&mail.account).unwrap().reaches;
     assert_eq!((found(&mail, "quote"), found(&mail, "nibs"), reaches(&mail)), (1, 0, Some(mail.clock)));
 
@@ -1870,7 +1958,7 @@ fn what_the_server_has_cleared_is_gone_here_too() {
     assert!([alone, &caught].iter().all(|thread| mail.store.thread(thread).is_err()));
     // Somebody has taken one out of there, which is whole again.
     assert_eq!((mail.place(rescued), mail.store.messages(rescued).unwrap().len()), (Place::Done, 2));
-    assert_eq!(mail.store.search(&Actor::User, "in:trash ink", None, 9).unwrap().len(), 1);
+    assert_eq!(search(&mail.store, &Actor::User, "in:trash ink").len(), 1);
     // The user's own answer is still there, and what they are answering now stays until they have.
     assert_eq!((mail.place(answered), mail.store.messages(answered).unwrap().len()), (Place::Done, 1));
     assert_eq!(mail.place(open), Place::Trash);

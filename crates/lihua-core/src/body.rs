@@ -1729,6 +1729,32 @@ fn plain(line: &[Inline]) -> String {
     out.replace('\u{a0}', " ")
 }
 
+/// The text of a letter as whoever looks at it sees it: without where its links
+/// lead, which is most of what a machine writes, and with what a picture is
+/// called only for its words.
+pub(crate) fn seen(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(['<', '[']) {
+        let (before, from) = rest.split_at(at);
+        out.push_str(before);
+        let leads = ["<http:", "<https:", "<mailto:", "<tel:"].iter().any(|scheme| from.starts_with(scheme));
+        rest = match from.strip_prefix("[image") {
+            Some(rest) if rest.starts_with([']', ':']) => {
+                let (name, rest) = rest.split_once(']').unwrap_or((rest, ""));
+                out.push_str(name.trim_start_matches([':', ' ']));
+                rest
+            }
+            _ if leads => from.split_once('>').map_or("", |(_, rest)| rest),
+            _ => {
+                out.push_str(&from[..1]);
+                &from[1..]
+            }
+        };
+    }
+    out + rest
+}
+
 fn says_where(text: &str, link: &str) -> bool {
     let bare = |s: &str| {
         let s = s.trim().trim_end_matches('/');

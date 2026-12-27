@@ -32,15 +32,28 @@ import {
   type Move,
   type Outcome,
   type Place,
+  type Results,
   type Seen,
   type Settings,
+  type Sought,
   type Sweep,
   type Thread,
   type Verb,
 } from "./native";
 import { heardOfDone, lookedAt, setHeardOfDone, setLookedAt } from "./prefs";
 import type { Letter } from "./letters";
-import { chinese, clock, day, daysAgo, explain, face, moment, month, spaced, when, writer } from "./text";
+import {
+  beginnings,
+  type Filter,
+  forgetSearches,
+  keepSearch,
+  latest,
+  narrowed,
+  type Offer,
+  offers,
+  type Search,
+} from "./search";
+import { aloud, chinese, clock, day, daysAgo, explain, face, moment, month, spaced, when, writer } from "./text";
 
 export type Page = Exclude<Place, "screener"> | "pinned" | "sent" | "drafts" | "folder" | "activity";
 
@@ -61,7 +74,9 @@ export type Row =
   /** What stands over a part of the list: how much there is of it, and what clears it if that can be done at once. */
   | { type: "label"; id: string; text: string; count?: number; sweeps?: Sweep }
   /** Stands for as many more letters of a part, of which the first are here. */
-  | { type: "more"; id: string; part: Part; count: number; first: Listed[] };
+  | { type: "more"; id: string; part: Part; count: number; first: Listed[] }
+  /** What may be meant by what the user looks for. */
+  | { type: "offer"; id: string; offer: Offer };
 
 const PAGE = 100;
 /** How many letters of each part the inbox shows at first, so that every part is in reach. */
@@ -93,14 +108,13 @@ export const folder = signal<string | null>(null);
 export const pageName = () => folder() ?? t(`page.${page()}`);
 /** The one account shown, or all of them. */
 export const account = signal<string | null>(null);
-/** What the user searches for; `null` while they do not. */
+/** What the user searches for: the words they type, `null` while they do not, and what those are narrowed down by. */
 export const query = signal<string | null>(null);
-/** What else is asked of what is found. */
-export const sieves = ["has:file", "is:unread", "newer_than:7d"] as const;
-export type Sieve = (typeof sieves)[number];
-export const sieve = signal<Sieve[]>([]);
-/** Whether what is shown of it is what lies in Spam and Deleted, which a search leaves out at first. */
-export const amongDeleted = signal(false);
+export const filters = signal<Filter[]>([]);
+/** Whether they look for it in Spam and Deleted, which a search leaves out at first. */
+const amongDeleted = signal(false);
+/** What was found, and what was looked for then. It stays until something else was. */
+export const found = signal<(Results & { by: Sought; unclear: boolean }) | null>(null);
 export const accounts = stored<Account[]>([]);
 export const agents = stored<Agent[]>([]);
 /** What agents did, newest first, as far back as it is read. */
@@ -141,7 +155,7 @@ export const counts = stored<Counts>({
 export const unread = signal(0);
 /** How far the first look at each new account is. */
 export const fetching = signal<Record<string, { done: number; total: number }>>({});
-/** What lies on the page, or what a search found. The inbox lies in its parts. */
+/** What lies on the page. The inbox lies in its parts. */
 export const threads = signal<Thread[]>([]);
 const empty: Record<Part, Thread[]> = { people: [], invitations: [], screener: [], notices: [], newsletters: [] };
 const inbox = signal(empty);
@@ -151,8 +165,6 @@ export const codes = signal<Thread[]>([]);
 let look: Look = { at: 0, row: 0 };
 /** How many letters of each part of it are shown. */
 const most = signal(FEW);
-/** What a search found in Spam and Deleted. */
-const deleted = signal<Thread[]>([]);
 export const drafts = signal<Draft[]>([]);
 /** Drafts that were just thrown away, and may be wanted back. */
 export const thrown = new Map<string, Seen>();
@@ -214,20 +226,21 @@ export const outgoing = computed(() => page() === "sent" && query() === null);
 const row = (thread: Thread): Listed => ({ type: "thread", id: thread.id, thread, at: when(thread.date) });
 const written = (draft: Draft): Row => ({ type: "draft", id: draft.id, draft });
 
-/** What is searched for, as the engine reads it; empty while there is nothing to go by. */
-export const wanted = () => (query() === null ? "" : [query()!.trim(), ...sieve()].filter(Boolean).join(" "));
-
-/** What lies on the page, or what was found where one looks. */
-const listed = () => (wanted() && amongDeleted() ? deleted() : threads());
-/** How many letters a search found where one does not look: in Spam and Deleted, or from there in all other mail. */
-export const elsewhere = computed(() => {
-  const here = new Set(listed().map(({ id }) => id));
-  return (amongDeleted() ? threads() : deleted()).filter(({ id }) => !here.has(id)).length;
-});
+/**
+ * What is searched for, as the engine reads it; empty while there is nothing to go by. An operator that was begun says
+ * nothing before there is something after it.
+ */
+export const wanted = () => {
+  if (query() === null) return "";
+  const words = query()!
+    .replace(/(^|\s)-?\w+:$/, "")
+    .trim();
+  return [...filters().map(({ text }) => text), words].filter(Boolean).join(" ");
+};
 
 /** How many older letters only the mail service has, where one looks: of what was thrown away, the newest come here. */
 export const beyond = computed(() => {
-  const at = (where: Page) => (query() === null ? page() === where : wanted() && amongDeleted());
+  const at = (where: Page) => (query() === null ? page() === where : found()?.by.deleted);
   const older = (one: Account) => (at("spam") ? one.olderSpam : 0) + (at("trash") ? one.olderTrash : 0);
   return inView().reduce((all, one) => all + older(one), 0);
 });
@@ -254,8 +267,44 @@ function section(part: Part): Row[] {
   ];
 }
 
+/** What may be meant by what was typed, or what to begin with. */
+const offered = computed(() => {
+  if (query() === null) return [];
+  if (!query()!.trim() && !filters().length) return beginnings();
+  return offers({ words: query()!, filters: filters() }, folders());
+});
+/** Which of these the arrow keys are at: none of them to begin with, and after the last one what was found. */
+const reached = signal(-1);
+export const isAt = (offer: Offer) => offered()[reached()] === offer;
+
+/** What stands in the list while the user searches: what they may mean, and then what was found. */
+function searched(): Row[] {
+  const under = (text: string | null | undefined, rows: Row[]): Row[] =>
+    text && rows.length ? [{ type: "label", id: `label ${text}`, text }, ...rows] : rows;
+  const offer = (one: Offer): Row => ({ type: "offer", id: `offer ${one.id}`, offer: one });
+  if (!wanted() && !query()!.trim()) {
+    const people = offered().filter(({ who }) => who);
+    const recent = offered().filter(({ who }) => !who);
+    return [...under(t("search.recent"), recent.map(offer)), ...under(t("search.people"), people.map(offer))];
+  }
+  const { best, threads, instead } = found() ?? { best: [], threads: [], instead: null };
+  // The filters show already, and are not spelt wrong.
+  const words =
+    instead &&
+    filters()
+      .reduce((text, one) => text.replace(one.text, ""), instead)
+      .trim();
+  const other = words && t("search.instead", { text: words });
+  const newest = (best.length || offered().length) && t("search.newest");
+  return [
+    ...offered().map(offer),
+    ...under(other || t("search.best"), best.map(row)),
+    ...under((!best.length && other) || newest || null, threads.map(row)),
+  ];
+}
+
 export const rows = computed<Row[]>(() => {
-  if (query() !== null) return wanted() ? listed().map(row) : [];
+  if (query() !== null) return searched();
   switch (page()) {
     case "drafts":
       return kept().map(written);
@@ -295,7 +344,9 @@ export const picks = computed<Thread[]>(() =>
 /** What can be opened, in the order of the list, and also what is folded away in it. */
 export type Stop = Extract<Row, { type: "thread" | "draft" }>;
 const stops = () =>
-  rows().flatMap((row): Stop[] => (row.type === "more" ? row.first : row.type === "label" ? [] : [row]));
+  rows().flatMap((row): Stop[] =>
+    row.type === "more" ? row.first : row.type === "label" || row.type === "offer" ? [] : [row],
+  );
 
 /** What is open when a row is: an answer lies with the letter it is for. */
 const opens = (row: Stop) => (row.type === "draft" && row.draft.kind === "reply" ? row.draft.threadId : null) ?? row.id;
@@ -343,13 +394,40 @@ function dated(threads: Thread[], at: (thread: Thread) => number | null) {
   return out;
 }
 
-/** Whether the words that are looked for cannot be read, such as `has:pdf`, or `has:fil` on its way to `has:file`. */
-export const unclear = signal(false);
+/** What is looked for, and where. */
+const sought = (): Sought => ({ text: wanted(), account: account(), deleted: amongDeleted(), limit: limit() });
 
-/** Threads that match; `null` if the words cannot be read. */
-export function lookUp(text: string, within: string | null, most?: number) {
+/** Shows what was found. It is `null` if the words cannot be read, such as `is:sunny`. */
+function tell(results: Results | null, by: Sought) {
+  const { best, threads, ...rest } = results ?? { best: [], threads: [], elsewhere: 0, instead: null };
+  const was = [...(found()?.best ?? []), ...(found()?.threads ?? [])];
+  found.set({ ...rest, best: keep(was, best), threads: keep(was, threads), by, unclear: !results });
+}
+
+/** Looks for something while the app goes on. What was found before stays in the list until then. */
+const seek = latest(
+  (by: Sought) => engine.seek(by).catch(() => null),
+  (results, by) =>
+    batch(() => {
+      // They may have turned away meanwhile.
+      if (!same(by, sought())) return;
+      tell(results, by);
+      if (!selected() && !picked().size) openFirst();
+    }),
+);
+let seeking: Promise<void> | undefined;
+
+/** Looks for what is asked for now, from the top. */
+function lookAgain() {
+  limit.set(PAGE);
+  reached.set(-1);
+  if (wanted()) seeking = seek(sought());
+  else found.set(null);
+}
+
+function findNow(what: Sought) {
   try {
-    return engine.search(text, within, most);
+    return engine.search(what);
   } catch {
     return null;
   }
@@ -359,7 +437,6 @@ export function lookUp(text: string, within: string | null, most?: number) {
 export function load() {
   if (!mailbox()) return;
   batch(() => {
-    const text = wanted();
     const shown = page();
     const before = selected();
     const goOn = goingOn();
@@ -381,12 +458,8 @@ export function load() {
     );
     activity.set(agents().length ? keep(activity(), engine.activity(true, deeds())) : []);
     if (shown === "activity") setLookedAt(String(Date.now()));
-    if (text) {
-      const found = lookUp(text, account(), limit());
-      unclear.set(!found);
-      threads.set(keep(threads(), found ?? []));
-      const others = ["in:spam", "in:trash"].flatMap((where) => lookUp(`${text} ${where}`, account(), limit()) ?? []);
-      deleted.set(keep(deleted(), others.sort((a, b) => b.date - a.date).slice(0, limit())));
+    if (query() !== null) {
+      if (wanted()) tell(findNow(sought()), sought());
     } else if (shown === "inbox") {
       const of = (part: Part) => {
         const list = { account: account(), limit: most()[part] + SPARE };
@@ -464,7 +537,11 @@ function read(id: string | null, at?: string) {
 }
 
 /** Whether the list has all there is, and does not go on further down. The inbox has a line for that in each part. */
-export const whole = () => home() || listed().length < limit();
+export function whole() {
+  if (query() === null) return home() || threads().length < limit();
+  const { best = [], threads: others = [] } = found() ?? {};
+  return best.length + others.length < limit();
+}
 
 export function more() {
   if (whole()) return;
@@ -516,6 +593,7 @@ export function select(id: string | null, { at, out = false, through = false, se
   if (id && seen === SEEN) turned.update((n) => n + 1);
   anchor = null;
   unasked = seen === Infinity;
+  if (id && !typing && seen === SEEN && wanted()) keepSearch({ words: query()!, filters: filters() });
   batch(() => {
     if (id) uncover(id);
     picked.set(none);
@@ -554,12 +632,6 @@ const open = (row: Stop, how: How = {}) =>
 function openFirst() {
   const [first] = stops();
   if (first) open(first, { seen: Infinity });
-}
-
-/** Opens what was found first, unless the keys went on to another one already. */
-export function openTop() {
-  const row = stops()[Math.max(0, place())];
-  if (row) open(row);
 }
 
 /** Turns to a letter that came to the open conversation meanwhile. Gives whether there was one. */
@@ -629,8 +701,9 @@ export function go(to: Page, name: string | null = null) {
     page.set(to);
     folder.set(name);
     query.set(null);
-    sieve.set([]);
+    filters.set([]);
     amongDeleted.set(false);
+    found.set(null);
     limit.set(PAGE);
     most.set(FEW);
     select(null);
@@ -666,29 +739,69 @@ export function onlyAccount(id: string | null) {
  */
 export function search(text: string | null, there = ["spam", "trash"].includes(page())) {
   batch(() => {
-    if (text === null) sieve.set([]);
+    if (text === null) filters.set([]);
     if (text === null || !there || !query()) amongDeleted.set(text !== null && there);
-    limit.set(PAGE);
     query.set(text);
     if (picked().size) letGo();
-    load();
+    lookAgain();
+    if (text === null) load();
   });
 }
+
+/** Heard every time the keys go back to the field: at the end of what is there, or to write `over` it. */
+export const recalled = signal({ over: false }, { equals: false });
+/** Begins a search, or another one. */
+export const find = () => (query() === null ? search("") : recalled.set({ over: true }));
+
+/** Looks for what was offered. */
+export const take = ({ words, filters: by }: Search) =>
+  batch(() => {
+    filters.set(by);
+    search(words);
+    recalled.set({ over: false });
+  });
+
+/** Narrows the search down to what goes with these. */
+export const narrow = (by: Filter[]) =>
+  batch(() => {
+    if (picked().size) letGo();
+    filters.set(by);
+    lookAgain();
+    recalled.set({ over: false });
+  });
+/** Whether it is narrowed down by this. */
+export const isOnly = ({ text }: Filter) => filters().some((one) => one.text === text);
+export const toggle = (filter: Filter) =>
+  narrow(isOnly(filter) ? filters().filter(({ text }) => text !== filter.text) : narrowed(filters(), filter));
 
 /** Turns between what was found in Spam and Deleted and what was found in all other mail. */
 export const lookElsewhere = () =>
   batch(() => {
     if (picked().size) letGo();
     amongDeleted.update((on) => !on);
+    lookAgain();
   });
 
-/** Asks for only the letters with files, only the unread ones or only the new ones, or no longer. */
-export function sift(by: Sieve) {
-  batch(() => {
-    sieve.update((now) => (now.includes(by) ? now.filter((one) => one !== by) : [...now, by]));
-    limit.set(PAGE);
-    load();
-  });
+/** Goes on with the arrow keys from the field: through what is offered there, and then through what was found. */
+export function step(by: number) {
+  const [count, at] = [offered().length, reached()];
+  if (!count || (at === count && place() + by >= 0)) return move(by);
+  const [first] = stops();
+  const to = Math.max(-1, Math.min(at + by, first ? count : count - 1));
+  reached.set(to);
+  const offer = offered()[to];
+  if (offer) announce(aloud(offer.label, offer.aside));
+  else if (to === count) open(first, { typing: true });
+}
+
+/** Takes what the arrow keys are at, or opens what was found first. */
+export async function enter() {
+  const offer = offered()[reached()];
+  if (offer) return take(offer);
+  // Whoever types fast may be done before it was found.
+  await seeking;
+  const row = stops()[Math.max(0, place())];
+  if (row) open(row);
 }
 
 /** Goes on to the next letter in the list. */
@@ -1090,6 +1203,8 @@ export function settled(open: Mailbox["mailbox"]) {
     LayoutAnimation.configureNext({ duration: 180, delete: { type: "easeOut", property: "opacity" } });
     setTimeout(() => greeting.set(false), 400);
   }
+  // What was looked for in one mailbox is nothing to the next one.
+  if (mailbox() && mailbox() !== open) forgetSearches();
   batch(() => {
     mailbox.set(open);
     account.set(null);

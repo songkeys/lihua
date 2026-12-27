@@ -25,7 +25,7 @@ The name: for decades every Chinese student has written letters for a boy called
 - **Pins and folders** are those of your mail service. What has a star in Gmail is pinned here, and the other way round. Make, rename or delete a folder here, and it is so there.
 - **Letters that read well.** What people write is set in the same type at a comfortable width, and newsletters, tickets and receipts look the way their sender made them. Any letter can be seen the other way too. No scripts run. Pictures from the internet show by themselves unless you switch that off. In spam, in deleted mail and in what still waits to be let in, they show only when you ask. A press on a picture opens it in the same window.
 - **Writing** with formatting and attachments, now or on Friday at three, and a few seconds to take a sent letter back. An answer leaves from the address its letter came to. Drafts are those of your mail service, so a letter you began on your phone can be finished here, and the other way round.
-- **Search** through everything: `from:lin has:file newer_than:30d`. The mail you already have comes in the background, the newest first.
+- **Search** through everything as you type. A few letters of a name offer you that person, words such as “pdf” or “March” can be taken as they are meant, and the operators are those of Gmail: `from:lin has:pdf on:2026-03`. What you most likely look for comes first, and then the newest. The mail you already have comes in the background, the newest first.
 - **Keys** for what you do often, single letters too once you switch them on, and ⌘K for the rest. All of these can be changed. On a touchpad, two fingers push a letter in the list aside: to the right and it's done, to the left and it's pinned. Push it further to mark it read or unread, or to delete it. Take it back before you let go, and nothing happens. Each of the four can do something else if you like, such as Later.
 - English and Chinese, light and dark, and a desk in six colours.
 
@@ -135,4 +135,4 @@ The tests against a real mail server do nothing until you name one; `crates/lihu
 
 ## License
 
-Lihua is under the [Apache License 2.0](LICENSE). The icons in `assets/icons` come from [Lucide](https://lucide.dev) and keep [its license](assets/icons/LICENSE). The hash in `components/light.ts` is by Mark Jarzynski and Marc Olano, under the [MIT License](components/light.LICENSE).
+Lihua is under the [Apache License 2.0](LICENSE). The icons in `assets/icons` come from [Lucide](https://lucide.dev) and keep [its license](assets/icons/LICENSE). The hash in `components/light.ts` is by Mark Jarzynski and Marc Olano, under the [MIT License](components/light.LICENSE). The table of traditional and simplified characters in `crates/lihua-core/src/store/simplified.txt` is from [OpenCC](https://github.com/BYVoid/OpenCC), under the Apache License 2.0 as well.

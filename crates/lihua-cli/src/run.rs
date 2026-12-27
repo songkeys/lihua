@@ -11,7 +11,8 @@ use std::{
 };
 
 use lihua_core::{
-    Answer, Attachment, Counts, Draft, DraftKind, DraftState, Held, Kind, Level, Message, Method, Person, Store, now,
+    Answer, Attachment, Counts, Draft, DraftKind, DraftState, Held, Kind, Level, Message, Method, Person, Results,
+    Store, now,
     store::{self, Actor, Change, Command as Order, Filter, Outcome, Part, Sending, View, Whose, Write},
     when,
 };
@@ -233,28 +234,47 @@ fn folder(session: &Session, name: &str) -> Result<String> {
 
 pub fn search(session: &Session, search: Search) -> Result {
     let account = session.account_id(search.show.account.as_deref())?;
-    let words = search.words.join(" ");
-    let threads = session.store.search(&session.actor, &words, account.as_deref(), search.show.limit)?;
-    let mut found = listing(session, &threads, &search.show, true)?;
+    let (text, limit) = (search.words.join(" "), search.show.limit);
+    let what = store::Search { text: &text, account_id: account.as_deref(), limit, ..Default::default() };
+    let Results { best, threads, elsewhere, instead } = session.store.search(&session.actor, what)?;
+    let mut parts: Vec<_> =
+        instead.iter().map(|text| print::dim(format!("Nothing says that. Found for: {text}"))).collect();
+    if !best.is_empty() {
+        parts.push(format!("Most likely meant:\n{}", listed(session, &best, &search.show, true)?));
+    }
+    let all = listed(session, &threads, &search.show, true)?;
+    parts.push(if best.is_empty() { all } else { format!("All others, newest first:\n{all}") });
+    if elsewhere > 0 {
+        parts.push(print::dim(format!("{elsewhere} more in spam and trash. They are listed with in:anywhere.")));
+    }
     let mut accounts = session.accounts()?;
     accounts.retain(|it| account.as_ref().is_none_or(|id| it.id == *id));
-    let reach = print::reach(&accounts, &session.zone, session.machine.keeps_since());
-    if let Some(reach) = reach.filter(|_| !search.show.ids) {
-        found.text = format!("{}\n\n{reach}", found.text.trim_end());
-    }
-    Ok(found)
+    parts.extend(print::reach(&accounts, &session.zone, session.machine.keeps_since()));
+    let text = if search.show.ids {
+        ids(best.iter().chain(&threads))
+    } else {
+        parts.iter().map(|part| part.trim_end()).collect::<Vec<_>>().join("\n\n")
+    };
+    let named = |threads: &[lihua_core::Thread]| threads.iter().map(named).collect::<Vec<_>>();
+    let json = json!({ "best": named(&best), "threads": named(&threads), "elsewhere": elsewhere, "instead": instead });
+    reply(text, json)
 }
 
 fn listing(session: &Session, threads: &[lihua_core::Thread], show: &Listing, place: bool) -> Result {
-    let mut text = if show.ids {
-        threads.iter().map(print::seen).collect::<Vec<_>>().join("\n")
-    } else {
-        print::threads(threads, &session.accounts()?, &session.zone, place)
-    };
-    if !show.ids && !threads.is_empty() && threads.len() as u32 == show.limit {
+    let text = if show.ids { ids(threads) } else { listed(session, threads, show, place)? };
+    reply(text, threads.iter().map(named).collect())
+}
+
+fn ids<'a>(threads: impl IntoIterator<Item = &'a lihua_core::Thread>) -> String {
+    threads.into_iter().map(print::seen).collect::<Vec<_>>().join("\n")
+}
+
+fn listed(session: &Session, threads: &[lihua_core::Thread], show: &Listing, place: bool) -> Result<String> {
+    let mut text = print::threads(threads, &session.accounts()?, &session.zone, place);
+    if !threads.is_empty() && threads.len() as u32 == show.limit {
         text.push_str(&print::dim(format!("The first {}; there may be more.", show.limit)));
     }
-    reply(text, threads.iter().map(named).collect())
+    Ok(text)
 }
 
 /// A conversation as JSON, with the id that says how much of it was seen.

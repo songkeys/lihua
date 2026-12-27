@@ -1,0 +1,484 @@
+//! What somebody searches for: words, and Gmail's operators for the rest
+//! (`from:mei is:unread has:pdf newer_than:7d`).
+
+use jiff::{Timestamp, ToSpan, civil::Date, tz::TimeZone};
+use rusqlite::types::Value;
+
+use super::{
+    index::{spaced, stands_alone},
+    passage::Sought,
+};
+use crate::{Error, Result, now};
+
+/// The columns of the index: where a letter says what it is about, and who is
+/// on it.
+const HEAD: &str = "{subject sender files} : ";
+const SENDER: &str = "sender : ";
+const RECIPIENTS: &str = "recipients : ";
+const PEOPLE: &str = "{sender recipients} : ";
+
+/// Whatever else stands before a colon is text.
+const OPERATORS: [&str; 20] = [
+    "from",
+    "to",
+    "cc",
+    "with",
+    "subject",
+    "filename",
+    "file",
+    "account",
+    "folder",
+    "label",
+    "has",
+    "is",
+    "in",
+    "on",
+    "before",
+    "until",
+    "after",
+    "since",
+    "older_than",
+    "newer_than",
+];
+
+/// How many words may stand between those that belong together.
+const NEAR: usize = 15;
+
+/// Words that have to stand together in a letter.
+#[derive(Clone, Debug, PartialEq)]
+struct Term {
+    text: String,
+    /// The columns they have to be in, as FTS5 reads them, or nothing for any.
+    columns: &'static str,
+    /// Whether the last may go on: a word is looked for while it is being typed.
+    begins: bool,
+    /// The ways to take it for several words, for nobody puts spaces between
+    /// Chinese ones: 新加坡机票 is 新加坡 and 机票, but it may be 新加 and 坡机票
+    /// too, since only the letters tell which of them are words.
+    ways: Vec<Vec<String>>,
+}
+
+impl Term {
+    /// A word matches words that start with it; a phrase or a single letter
+    /// matches as it is.
+    fn new(columns: &'static str, text: &str) -> Option<Term> {
+        let text = text.replace('"', " ").trim().to_owned();
+        let begins = text.chars().nth(1).is_some()
+            && !text.contains(char::is_whitespace)
+            && text.ends_with(|c: char| c.is_alphanumeric() && !stands_alone(c));
+        let ways = ways(&text);
+        text.contains(char::is_alphanumeric).then_some(Term { text, columns, begins, ways })
+    }
+
+    /// As FTS5 reads it.
+    fn matched(&self) -> String {
+        format!("{}{}", self.columns, self.words())
+    }
+
+    fn words(&self) -> String {
+        self.read(|words| format!("NEAR({}, {NEAR})", words.join(" ")))
+    }
+
+    /// The same with its words anywhere in a letter.
+    fn apart(&self) -> String {
+        format!("{}{}", self.columns, self.read(|words| format!("({})", words.join(" AND "))))
+    }
+
+    fn read(&self, together: impl Fn(Vec<String>) -> String) -> String {
+        let last = if self.begins { "*" } else { "" };
+        if self.ways.is_empty() {
+            return phrase(&self.text) + last;
+        }
+        let way = |words: &Vec<String>| {
+            let mut words: Vec<_> = words.iter().map(|word| phrase(word)).collect();
+            words.last_mut().expect("there are several").push_str(last);
+            together(words)
+        };
+        format!("({})", self.ways.iter().map(way).collect::<Vec<_>>().join(" OR "))
+    }
+
+    /// What of it is to be shown. Of Chinese words each two characters are, since
+    /// nobody knows where one ends.
+    fn sought(&self) -> Vec<Sought> {
+        if self.ways.is_empty() {
+            return vec![Sought::new(&self.text, self.begins)];
+        }
+        let runs = runs(&self.text);
+        let last = runs.len() - 1;
+        let shown = runs.iter().enumerate().flat_map(|(i, run)| match run[0] {
+            c if stands_alone(c) => run.windows(2).map(|two| Sought::new(&String::from_iter(two), false)).collect(),
+            _ => vec![Sought::new(&String::from_iter(run), self.begins && i == last)],
+        });
+        shown.collect()
+    }
+}
+
+fn phrase(text: &str) -> String {
+    format!("\"{}\"", spaced(text).trim())
+}
+
+/// Nothing for what is one word, for a phrase, and for a whole sentence.
+fn ways(text: &str) -> Vec<Vec<String>> {
+    let runs = runs(text);
+    let is_some = |run: &Vec<char>| run.len() > 1 && run.iter().all(|c| c.is_alphanumeric());
+    if text.chars().count() > 12 || !runs.iter().all(is_some) {
+        return vec![];
+    }
+    let mut ways = vec![vec![]];
+    for run in runs {
+        let these = if run.len() > 3 && stands_alone(run[0]) { cuts(&run) } else { vec![vec![run.iter().collect()]] };
+        ways = ways.iter().flat_map(|way| these.iter().map(|more| [&way[..], more].concat())).collect();
+    }
+    ways.retain(|way: &Vec<String>| way.len() > 1);
+    ways
+}
+
+/// A text cut where characters that stand alone meet others: epic and 收据.
+fn runs(text: &str) -> Vec<Vec<char>> {
+    let signs: Vec<char> = text.chars().collect();
+    signs.chunk_by(|a, b| stands_alone(*a) == stands_alone(*b)).map(Into::into).collect()
+}
+
+/// Every way to cut `signs` into pieces of two or three.
+fn cuts(signs: &[char]) -> Vec<Vec<String>> {
+    if signs.is_empty() {
+        return vec![vec![]];
+    }
+    let piece = |length: usize| {
+        let (piece, rest) = signs.split_at_checked(length)?;
+        let with = |rest: Vec<String>| std::iter::once(piece.iter().collect()).chain(rest).collect();
+        Some(cuts(rest).into_iter().map(with).collect::<Vec<Vec<String>>>())
+    };
+    [2, 3].into_iter().filter_map(piece).flatten().collect()
+}
+
+/// What a conversation, or a message in it, has to be.
+#[derive(Clone, Default)]
+pub(super) struct Conditions {
+    pub sql: Vec<String>,
+    pub values: Vec<Value>,
+}
+
+impl Conditions {
+    pub fn require(&mut self, not: &str, condition: &str, values: impl IntoIterator<Item = Value>) {
+        self.sql.push(format!("{not}({condition})"));
+        self.values.extend(values);
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Query {
+    /// What a message has to say: one of each of these.
+    with: Vec<Vec<Term>>,
+    /// And what it may not.
+    without: Vec<Term>,
+    pub thread: Conditions,
+    pub message: Conditions,
+    pub place_given: bool,
+}
+
+impl Query {
+    /// `zone` says when a day begins, and `own` which addresses are the user's.
+    pub fn parse(text: &str, zone: &TimeZone, own: &[String]) -> Result<Query> {
+        let mut query = Query::default();
+        let mut or = false;
+        for term in terms(text) {
+            if term == "OR" && !query.with.is_empty() {
+                or = true;
+                continue;
+            }
+            let before = query.with.len();
+            query.add(&term, zone, own)?;
+            if std::mem::take(&mut or) {
+                match query.with.len() - before {
+                    1 if before > 0 => {
+                        let other = query.with.pop().unwrap_or_default();
+                        query.with[before - 1].extend(other);
+                    }
+                    _ => return Err(Error::Refused(format!("OR can stand before a word, but not before {term}"))),
+                }
+            }
+        }
+        Ok(query)
+    }
+
+    fn add(&mut self, term: &str, zone: &TimeZone, own: &[String]) -> Result<()> {
+        let (not, term) = match term.strip_prefix('-') {
+            Some(rest) if !rest.is_empty() => ("NOT ", rest),
+            _ => ("", term),
+        };
+        match term.split_once(':') {
+            // Its value is still to come.
+            Some((operator, "")) if OPERATORS.contains(&&*operator.to_lowercase()) => {}
+            Some((operator, value))
+                if !value.is_empty() && self.operator(not, &operator.to_lowercase(), value, zone, own)? => {}
+            _ => self.word(not, "", term),
+        }
+        Ok(())
+    }
+
+    fn word(&mut self, not: &str, columns: &'static str, text: &str) {
+        let Some(term) = Term::new(columns, text) else { return };
+        if not.is_empty() {
+            self.with.push(vec![term]);
+        } else {
+            self.without.push(term);
+        }
+    }
+
+    /// Whoever wrote it or whom it went to. The user is found by looking at the
+    /// letters themselves, since the index leaves them out.
+    fn person(&mut self, not: &str, columns: &'static str, who: &str, own: &[String]) {
+        let who = who.to_lowercase();
+        if !own.iter().any(|address| address.contains(&who)) {
+            return self.word(not, columns, &who);
+        }
+        let like = Value::Text(format!("%{}%", who.replace(['%', '_'], "")));
+        let (sender, recipients) = ("lower(m.from_name || ' ' || m.from_address) LIKE ?", "lower(m.recipients) LIKE ?");
+        match columns {
+            SENDER => self.message.require(not, sender, [like]),
+            RECIPIENTS => self.message.require(not, recipients, [like]),
+            _ => self.message.require(not, &format!("{sender} OR {recipients}"), [like.clone(), like]),
+        }
+    }
+
+    /// A file with one of these endings, or of a kind.
+    fn file(&mut self, not: &str, kind: &str, endings: &[&str]) {
+        let kind = (!kind.is_empty()).then(|| format!("{kind}/%"));
+        let ending = endings.iter().map(|ending| format!("%.{ending}"));
+        let is: Vec<_> = kind.iter().map(|_| "mime LIKE ?").chain(endings.iter().map(|_| "name LIKE ?")).collect();
+        let has = format!("m.id IN (SELECT message_id FROM attachments WHERE NOT inline AND ({}))", is.join(" OR "));
+        self.message.require(not, &has, kind.clone().into_iter().chain(ending).map(Value::Text));
+    }
+
+    /// Whether `operator` is one; anything else is text with a colon in it.
+    fn operator(&mut self, not: &str, operator: &str, value: &str, zone: &TimeZone, own: &[String]) -> Result<bool> {
+        match (operator, &*value.to_lowercase()) {
+            ("from", "me") => self.message.require(not, "m.outgoing", []),
+            ("from", _) => self.person(not, SENDER, value, own),
+            ("to" | "cc", "me") => self.message.require(
+                not,
+                "EXISTS (SELECT 1 FROM own WHERE lower(m.recipients) LIKE '%' || own.address || '%')",
+                [],
+            ),
+            ("to" | "cc", _) => self.person(not, RECIPIENTS, value, own),
+            ("with", _) => self.person(not, PEOPLE, value, own),
+            ("subject", _) => self.word(not, "subject : ", value),
+            ("filename" | "file", _) => self.word(not, "files : ", value),
+            ("account", name) => {
+                self.thread.require(
+                    not,
+                    "t.account_id IN (SELECT id FROM accounts WHERE email = ? OR lower(label) = ? OR id = ?)",
+                    [Value::Text(name.into()), Value::Text(name.into()), Value::Text(name.into())],
+                );
+            }
+            ("folder" | "label", name) => {
+                let name = [Value::Text(value.into()), Value::Text(name.into())];
+                let is_in = "EXISTS (SELECT 1 FROM json_each(t.folders) WHERE value = ? OR lower(value) = ?)";
+                self.thread.require(not, is_in, name);
+            }
+            ("has", "attachment" | "attachments" | "file" | "files") => {
+                self.thread.require(not, "t.has_attachments", [])
+            }
+            ("has", "pdf") => self.file(not, "", &["pdf"]),
+            ("has", "image" | "images" | "picture" | "photo") => self.file(not, "image", &[]),
+            ("has", "video") => self.file(not, "video", &[]),
+            ("has", "audio") => self.file(not, "audio", &[]),
+            ("has", "document") => self.file(not, "", &["doc", "docx", "odt", "pages", "rtf", "txt", "md"]),
+            ("has", "spreadsheet") => self.file(not, "", &["xls", "xlsx", "ods", "numbers", "csv"]),
+            ("has", "presentation") => self.file(not, "", &["ppt", "pptx", "odp", "key"]),
+            ("has", "note") => self.thread.require(not, "t.note IS NOT NULL", []),
+            ("has", "code") => self.message.require(not, "m.code IS NOT NULL", []),
+            ("is", "unread") => self.thread.require(not, "t.unread", []),
+            ("is", "read") => self.thread.require(not, "NOT t.unread", []),
+            ("is", "pinned" | "starred") => self.thread.require(not, "t.pinned", []),
+            ("is", "muted") => self.thread.require(not, "t.muted", []),
+            ("is", "unanswered") => self.thread.require(not, "t.sent_at IS NULL OR t.sent_at < t.date", []),
+            ("is", kind @ ("person" | "code" | "notice" | "newsletter" | "returned" | "invitation")) => {
+                self.thread.require(not, "t.kind = ?", [Value::Text(kind.into())]);
+            }
+            ("in" | "is", place @ ("inbox" | "later" | "done" | "screener" | "spam" | "trash")) => {
+                self.place_given = true;
+                self.thread.require(not, "t.place = ?", [Value::Text(place.into())]);
+            }
+            ("in", "sent") => self.message.require(not, "m.outgoing", []),
+            ("in", "anywhere" | "all") => self.place_given = true,
+            ("on", day) => {
+                let (start, end) = span(day, zone)?;
+                self.message.require(not, "m.date >= ? AND m.date < ?", [start, end].map(Value::Integer));
+            }
+            ("before" | "until", day) => self.message.require(not, "m.date < ?", [Value::Integer(span(day, zone)?.0)]),
+            ("after" | "since", day) => self.message.require(not, "m.date >= ?", [Value::Integer(span(day, zone)?.0)]),
+            ("older_than", span) => self.message.require(not, "m.date < ?", [Value::Integer(ago(span)?)]),
+            ("newer_than", span) => self.message.require(not, "m.date >= ?", [Value::Integer(ago(span)?)]),
+            ("in" | "is" | "has", other) => {
+                return Err(Error::Refused(format!("cannot search for {operator}:{other}")));
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.with.is_empty() && self.without.is_empty() && self.thread.sql.is_empty() && self.message.sql.is_empty()
+    }
+
+    /// What a message has to say, as FTS5 reads it.
+    pub fn matched(&self) -> Option<String> {
+        self.join(Term::matched)
+    }
+
+    /// The same with words apart that were written as one, if there are any.
+    pub fn apart(&self) -> Option<String> {
+        self.with.iter().flatten().any(|term| !term.ways.is_empty()).then(|| self.join(Term::apart)).flatten()
+    }
+
+    /// The same where it says what it is about and who wrote it, for whole words
+    /// only if they are to be `whole`. Nothing if there are no words to go by.
+    pub fn heading(&self, whole: bool) -> Option<String> {
+        let words: Vec<_> = self.with.iter().filter(|any| any.iter().all(|term| term.columns.is_empty())).collect();
+        let one = |term: &Term| if whole { phrase(&term.text) } else { term.words() };
+        (!words.is_empty()).then(|| format!("{HEAD}({})", joined(words, one)))
+    }
+
+    /// Each word that may stand anywhere, and how it is matched by itself.
+    pub fn words(&self) -> impl Iterator<Item = (&str, String)> {
+        let anywhere = self.with.iter().flatten().filter(|term| term.columns.is_empty());
+        anywhere.map(|term| (&*term.text, term.matched()))
+    }
+
+    fn join(&self, one: impl Fn(&Term) -> String) -> Option<String> {
+        (!self.with.is_empty()).then(|| joined(self.with.iter().collect(), one))
+    }
+
+    /// FTS5 has no query of only what may not be there.
+    pub fn unwanted(&self) -> Option<String> {
+        let all: Vec<_> = self.without.iter().map(Term::matched).collect();
+        (!all.is_empty()).then(|| all.join(" OR "))
+    }
+
+    /// What is to be shown where it stands. Whoever is on a letter is seen
+    /// anyway.
+    pub fn sought(&self) -> Vec<Sought> {
+        let people = [SENDER, RECIPIENTS, PEOPLE];
+        self.with.iter().flatten().filter(|term| !people.contains(&term.columns)).flat_map(Term::sought).collect()
+    }
+}
+
+fn joined(all: Vec<&Vec<Term>>, one: impl Fn(&Term) -> String) -> String {
+    let any = |any: &Vec<Term>| format!("({})", any.iter().map(&one).collect::<Vec<_>>().join(" OR "));
+    all.into_iter().map(any).collect::<Vec<_>>().join(" AND ")
+}
+
+/// Splits at spaces, keeping `"quoted text"` and `from:"Mei Lin"` whole.
+fn terms(text: &str) -> Vec<String> {
+    let mut terms = vec![String::new()];
+    let mut quoted = false;
+    for c in text.chars() {
+        match c {
+            '"' | '“' | '”' => quoted = !quoted,
+            c if c.is_whitespace() && !quoted => terms.push(String::new()),
+            c => terms.last_mut().expect("never empty").push(c),
+        }
+    }
+    terms.retain(|t| !t.is_empty());
+    terms
+}
+
+/// When a day begins and ends, or a month or a year: `2026-03-04`, `2026-03`,
+/// `2026`, `today` or `yesterday`.
+fn span(day: &str, zone: &TimeZone) -> Result<(i64, i64)> {
+    let refuse = || Error::Refused(format!("{day:?} is no date; write 2026-03-04, 2026-03, 2026, today or yesterday"));
+    let today = Timestamp::now().to_zoned_datetime(zone.clone()).date();
+    let numbers = day.split(['-', '/']).map(|part| part.parse().ok()).collect::<Option<Vec<i16>>>();
+    let date = |year, month, day| Date::new(year, i8::try_from(month).ok()?, i8::try_from(day).ok()?).ok();
+    let (start, long) = match (&*day.to_lowercase(), numbers.as_deref()) {
+        ("today", _) => (Some(today), 1.day()),
+        ("yesterday", _) => (today.yesterday().ok(), 1.day()),
+        (_, Some([year, month, day])) => (date(*year, *month, *day), 1.day()),
+        (_, Some([year, month])) => (date(*year, *month, 1), 1.month()),
+        (_, Some([year])) => (date(*year, 1, 1), 1.year()),
+        _ => (None, 1.day()),
+    };
+    // Nobody writes 26 for a year.
+    let start = start.filter(|start| start.year() > 999).ok_or_else(refuse)?;
+    let at = |date: Date| Some(date.to_zoned_datetime(zone.clone()).ok()?.timestamp().as_millisecond());
+    at(start).zip(start.checked_add(long).ok().and_then(at)).ok_or_else(refuse)
+}
+
+fn ago(span: &str) -> Result<i64> {
+    let refuse = || Error::Refused(format!("{span:?} is no length of time; write 7d, 2w, 6m or 1y"));
+    let (number, unit) = span.split_at_checked(span.len().saturating_sub(1)).ok_or_else(refuse)?;
+    let number: u32 = number.parse().map_err(|_| refuse())?;
+    let hours = match unit {
+        "h" => 1,
+        "d" => 24,
+        "w" => 7 * 24,
+        "m" => 30 * 24,
+        "y" => 365 * 24,
+        _ => return Err(refuse()),
+    };
+    Ok(now() - i64::from(number).checked_mul(hours * 3_600_000).ok_or_else(refuse)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(text: &str) -> Result<Query> {
+        Query::parse(text, &TimeZone::UTC, &["hua@letters.example".into()])
+    }
+
+    #[test]
+    fn terms_keep_quotes_together() {
+        assert_eq!(terms("from:\"Mei Lin\" \"see you\"  -draft"), ["from:Mei Lin", "see you", "-draft"]);
+    }
+
+    #[test]
+    fn unknown_operators_are_text_and_wrong_values_are_errors() {
+        let words = parse("re: http://a.example").unwrap().matched().unwrap();
+        assert_eq!(words, "(\"re:\") AND (\"http://a.example\"*)");
+        for wrong in [
+            "is:sunny",
+            "has:cats",
+            "before:someday",
+            "on:2026-13",
+            "newer_than:7",
+            "newer_than:4000000000y",
+            "tea OR is:unread",
+        ] {
+            assert!(parse(wrong).is_err(), "{wrong}");
+        }
+        assert!(parse("from: has:").unwrap().is_empty(), "what they are for is still to come");
+    }
+
+    #[test]
+    fn either_of_two_words_is_enough_with_or_between_them() {
+        let query = parse("from:mei OR from:tom invoice").unwrap();
+        assert_eq!(query.matched().unwrap(), "(sender : \"mei\"* OR sender : \"tom\"*) AND (\"invoice\"*)");
+        assert_eq!(query.heading(true).unwrap(), "{subject sender files} : ((\"invoice\"))");
+    }
+
+    #[test]
+    fn several_chinese_words_may_be_written_as_one() {
+        assert_eq!(parse("發票").unwrap().matched().unwrap(), "(\"发  票\")");
+        assert_eq!(parse("发票 会议 12月25日 \"新加坡 的机票\"").unwrap().apart(), None);
+        let two = "(NEAR(\"新  加\" \"坡  机  票\", 15) OR NEAR(\"新  加  坡\" \"机  票\", 15))";
+        assert_eq!(parse("新加坡机票").unwrap().matched().unwrap(), format!("({two})"));
+        assert_eq!(parse("subject:收据epic").unwrap().apart().unwrap(), "(subject : ((\"收  据\" AND \"epic\"*)))");
+    }
+
+    #[test]
+    fn the_user_is_looked_for_in_the_letters() {
+        let query = parse("to:letters.example from:mei").unwrap();
+        assert_eq!((query.matched().unwrap(), query.message.sql.len()), ("(sender : \"mei\"*)".into(), 1));
+    }
+
+    #[test]
+    fn a_month_begins_with_its_first_day_and_ends_with_the_next() {
+        let span = |text| span(text, &TimeZone::UTC).unwrap();
+        assert_eq!(span("2026-03"), (span("2026/3/1").0, span("2026-03-31").1));
+        assert_eq!(span("2026"), (span("2026-01").0, span("2026-12").1));
+        assert_eq!(span("yesterday").1, span("today").0);
+    }
+}

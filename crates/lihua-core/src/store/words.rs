@@ -7,7 +7,7 @@ use miniz_oxide::{deflate::compress_to_vec_zlib, inflate::decompress_to_vec_zlib
 use rusqlite::{Connection, Row, params, types::Type};
 use serde::{Deserialize, Serialize};
 
-use super::{Store, all, one, search};
+use super::{Store, all, index, one};
 use crate::{Held, Result};
 
 /// The words of one message. The default are none.
@@ -83,7 +83,7 @@ impl Store {
                     tx.prepare_cached("UPDATE attachments SET here = 0 WHERE message_id = ? AND here")?
                         .execute([id])?;
                     tx.prepare_cached(lacks)?.execute([row])?;
-                    search::index(tx, *row)?;
+                    index::index(tx, *row)?;
                 }
                 Ok(())
             })?;
@@ -104,7 +104,7 @@ impl Store {
                 let Some((row, held)) = known else { continue };
                 if held.unwrap_or_default() < words.held {
                     keep(tx, row, words)?;
-                    search::index(tx, row)?;
+                    index::index(tx, row)?;
                 } else if held.is_none() {
                     keep(tx, row, words)?;
                 }

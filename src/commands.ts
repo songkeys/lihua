@@ -76,11 +76,11 @@ const also: Record<string, string> = {
 };
 
 /** The English name beside the translated one, and all others, so that each finds a command. */
-const names = ({ id, label }: Command) => [label, id.replace(/([A-Z])/g, " $1"), ...(also[id]?.split(" ") ?? [])];
-
-/** Whether a command goes by what was typed. Latin words are found by how they begin: "in" is the inbox, not a pin. */
-export const goesBy = (command: Command, typed: string) =>
-  names(command).some((name) => ` ${name.toLowerCase()}`.includes(/^[a-z]/.test(typed) ? ` ${typed}` : typed));
+export const names = ({ id, label }: Command) => [
+  label,
+  id.replace(/([A-Z])/g, " $1"),
+  ...(also[id]?.split(" ") ?? []),
+];
 
 /** Everything that can be done now, first of all to these letters. */
 export function commands(them = mail.inHand()): Command[] {
@@ -159,7 +159,7 @@ export function commands(them = mail.inHand()): Command[] {
   const [often, rarely] = [add("app", false), add("app", true)];
   often("compose", t("compose"), "square-pen", () => compose(), keyOf("compose"));
   if (mail.mailbox() === "own") often("fetch", t("fetch"), "refresh-cw", mail.fetchMail, keyOf("fetch"));
-  rarely("search", t("search"), "search", () => mail.search(""), keyOf("search"));
+  rarely("search", t("search"), "search", mail.find, keyOf("search"));
   if (mail.undoable()) rarely("undo", t("undo"), "undo-2", () => mail.undo(), keyOf("undo"));
   // With nothing in hand, somewhere to go is what is left.
   const leads = one ? rarely : often;

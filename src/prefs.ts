@@ -76,6 +76,9 @@ export const [heardOfDone, setHeardOfDone] = option("heardOfDone", false);
 /** When the user last looked at what the assistants did. */
 export const [lookedAt, setLookedAt] = choice<string>("lookedAt", "0");
 
+/** What the user looked for last, as `search.ts` writes it. */
+export const [searches, setSearches] = choice<string>("searches", "[]");
+
 /** Whether the system opens Lihua when the user logs in. The system keeps this, and has a setting for it too. */
 export const atLogin = signal(false);
 export const readAtLogin = async () => atLogin.set(await Application.launchAtLogin());

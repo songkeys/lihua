@@ -489,13 +489,36 @@ did.block: { en: "%{count} blocked", zh: "不再收 %{count} 个人的信" }
 
 search.placeholder: { en: Name or a few words, zh: 人名、主题或内容 }
 search.people: { en: People you write with, zh: 常写信的人 }
+search.recent: { en: Recent, zh: 最近搜过 }
+search.ways: { en: Or narrow it down, zh: 也可以按条件找 }
+search.best: { en: Best matches, zh: 最相关 }
+search.newest: { en: Newest first, zh: 从新到旧 }
+search.instead: { en: "No such words. These are for “%{text}”", zh: "没有原词，以下是“%{text}”的结果" }
+search.from: { en: "From %{name}", zh: "%{name} 发来的" }
+search.to: { en: "To %{name}", zh: "发给 %{name} 的" }
+search.with: { en: "With %{name}", zh: "%{name} 收发的" }
+search.without: { en: Remove, zh: 去掉 }
+search.company: { en: all of their addresses, zh: 他们的所有地址 }
+search.in: { en: "In %{name}", zh: "只看 %{name}" }
 search.files: { en: With files, zh: 有附件 }
-search.recent: { en: Last 7 days, zh: 最近 7 天 }
+search.pdf: { en: With PDFs, zh: 有 PDF }
+search.images: { en: With pictures, zh: 有图片 }
+search.documents: { en: With documents, zh: 有文档 }
+search.spreadsheets: { en: With spreadsheets, zh: 有表格 }
+search.slides: { en: With slides, zh: 有幻灯片 }
+search.videos: { en: With videos, zh: 有视频 }
+search.audio: { en: With audio, zh: 有音频 }
+search.unanswered: { en: Not answered yet, zh: 还没回复 }
+search.week: { en: Last 7 days, zh: 最近 7 天 }
+search.month: { en: Last 30 days, zh: 最近 30 天 }
+search.before: { en: "Before %{time}", zh: "%{time}之前" }
+search.after: { en: "Since %{time}", zh: "%{time}以来" }
 search.deleted: { en: "%{count} more in Spam and Deleted", zh: "“垃圾邮件”和“已删除”里还有 %{count} 封" }
 search.others: { en: "%{count} more outside Spam and Deleted", zh: "“垃圾邮件”和“已删除”之外还有 %{count} 封" }
 empty.search: { en: Nothing found, zh: 没有找到 }
 search.unclear: { en: "Lihua cannot search for “%{text}”", zh: "李华不会按“%{text}”搜索" }
 search.again: { en: "Try fewer words, or just a name", zh: 少写几个字，或只写对方的名字试试 }
+search.wider: { en: Take away what narrows it down above, zh: 去掉上面的条件再试试 }
 search.reach: { en: "Older emails are still coming in. Those from before %{day} may not show up yet.", zh: "更早的邮件还在收取，%{day}之前的可能暂时搜不到。" }
 empty.inbox: { en: All done, zh: 都处理完了 }
 empty.inbox.else: { en: The inbox is empty, zh: 收件箱空了 }

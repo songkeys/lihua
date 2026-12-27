@@ -15,9 +15,9 @@ Start with `lihua status`. It says what you may do, which accounts there are, an
 lihua list                      # the inbox; with --people, --invitations, --unread, -n 50
 lihua list screener             # new senders, who are not in the inbox until they are let in; also later, done, pinned, sent
 lihua list --folder Receipts    # a folder of the user's; `status` names them
-lihua search from:lin has:attachment newer_than:30d
-lihua search invoice in:done account:work
-lihua search from:lin in:anywhere   # with spam and trash, which are left out otherwise
+lihua search from:lin has:pdf newer_than:30d
+lihua search invoice after:2026-03 before:2026-05 account:work
+lihua search with:lin in:anywhere   # from or to them, with spam and trash, which are left out otherwise
 lihua show thr_x.4 thr_y.1      # whole conversations; reading does not mark them as read
 lihua attachment att_z          # prints where the file is
 ```

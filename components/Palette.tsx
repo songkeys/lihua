@@ -1,11 +1,12 @@
 import { batch, computed, fontScale, signal, Text, View, windowSize } from "nsh";
 import { Command, Dialog } from "nsh/base";
 import { t } from "nsh/i18n";
-import { commands, goesBy } from "../src/commands";
+import { commands, names } from "../src/commands";
 import { onDesk } from "../src/letters";
-import { account, inHand, lookUp, reveal, search } from "../src/mail";
-import type { Thread } from "../src/native";
-import { senders, when } from "../src/text";
+import { account, filters, inHand, reveal, search } from "../src/mail";
+import { engine, type Thread } from "../src/native";
+import { latest } from "../src/search";
+import { goesBy, senders, when } from "../src/text";
 import { paletteOpen } from "../src/windows";
 import { Icon } from "../ui/Icon";
 import type { IconName } from "../ui/icons";
@@ -49,13 +50,23 @@ function Commands(props: { onClose: () => void }) {
   const all = commands(them);
   const text = signal("");
   const typed = () => text().trim();
+  /** The letters most likely meant, and then the newest that say this. */
+  const found = signal<Thread[]>([]);
+  const look = latest(
+    (text: string) => engine.seek({ text, account: null, deleted: false, limit: 20 }).catch(() => null),
+    (results) => found.set([...(results?.best ?? []), ...(results?.threads ?? [])].slice(0, 6)),
+  );
+  const type = (value: string) => {
+    text.set(value);
+    void look(typed());
+  };
   const lines = computed<Line[]>(() => {
     const named = typed()
-      ? all.filter((one) => goesBy(one, typed().toLowerCase())).slice(0, 6)
+      ? all.filter((one) => goesBy(names(one), typed().toLowerCase())).slice(0, 6)
       : all.filter((one) => !one.rare);
     const doings = named.map((command) => ({ ...command, group: command.about }));
     if (!typed()) return doings;
-    const letters = (lookUp(typed(), null, 6) ?? []).map((thread): Line => ({
+    const letters = found().map((thread): Line => ({
       id: thread.id,
       label: read(thread),
       group: "found",
@@ -65,6 +76,7 @@ function Commands(props: { onClose: () => void }) {
     const everywhere = () =>
       batch(() => {
         account.set(null);
+        filters.set([]);
         search(typed(), false);
       });
     return [
@@ -84,7 +96,7 @@ function Commands(props: { onClose: () => void }) {
       items={lines()}
       filterable={false}
       query={text()}
-      onQueryChange={({ query }) => text.set(query)}
+      onQueryChange={({ query }) => type(query)}
       placeholder={t("palette.placeholder")}
       accessibilityLabel={t("palette")}
       autoFocus
@@ -172,8 +184,7 @@ function Found(props: { thread: Thread; typed: string }) {
   const thread = () => props.thread;
   const name = () => cut(senders(thread()), props.typed);
   const subject = () => thread().found?.subject ?? [];
-  // People sign what they write: that their name stands in there as well says nothing more.
-  const text = () => (name().length === 1 && thread().found?.text) || [];
+  const text = () => thread().found?.text ?? [];
   return (
     <View class="min-h-[54px] flex-row items-center gap-3 py-1.5">
       <Sign thread={thread()} />

@@ -15,9 +15,9 @@ use super::{
     feed::{Answer, Changed, Order, Page},
     files::stays_inside,
     folders::Refused,
-    json_or_none,
+    index, json_or_none,
     mirror::{self, KINDS, Kind, Row},
-    one, search, to_json, words,
+    one, to_json, words,
 };
 use crate::{Error, Event, Problem, Result, now};
 
@@ -208,7 +208,7 @@ impl Store {
             }
             for message in to_index {
                 let row = one(tx, "SELECT row FROM messages WHERE id = ?", [message], |r| r.get(0))?;
-                row.map_or(Ok(()), |row| search::index(tx, row))?;
+                row.map_or(Ok(()), |row| index::index(tx, row))?;
             }
             tx.execute("UPDATE link SET heard_at = ?", [now()])?;
             if page.more {

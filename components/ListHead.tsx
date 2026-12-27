@@ -1,11 +1,25 @@
-import { effect, type InputRef, keymap, signal, Text, View, type ViewRef } from "nsh";
+import { cleanup, effect, type InputRef, keymap, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
 import { desk, TOP } from "../src/desk";
 import { NAME } from "../src/folders";
 import { stand } from "../src/later";
 import { compose, onDesk } from "../src/letters";
-import { account, accountOf, leaving, move, openTop, page, pageName, query, search } from "../src/mail";
+import {
+  account,
+  accountOf,
+  enter,
+  filters,
+  find,
+  leaving,
+  narrow,
+  page,
+  pageName,
+  query,
+  recalled,
+  search,
+  step,
+} from "../src/mail";
 import { folderItems } from "../src/menus";
 import { keyOf } from "../src/shortcuts";
 import { IconButton } from "../ui/Button";
@@ -91,13 +105,19 @@ function Field(props: { on: boolean }) {
     if (props.on) input?.focus();
     follow(field, unfold);
   });
-  // The arrows go through what was found while the user types.
   effect(() => {
-    if (typing())
-      return keymap.bind(
-        { down: () => move(1), up: () => move(-1) },
-        { when: "always", repeat: true, passThrough: true },
-      );
+    const { over } = recalled();
+    input?.focus();
+    if (over) input?.setSelection(0, untracked(query)?.length ?? 0);
+  });
+  // The arrows go through what there is while the user types, and with nothing typed Backspace takes back a filter.
+  effect(() => {
+    if (!typing()) return;
+    cleanup(
+      keymap.bind({ down: () => step(1), up: () => step(-1) }, { when: "always", repeat: true, passThrough: true }),
+    );
+    if (!query() && filters().length)
+      cleanup(keymap.bind("backspace", () => narrow(filters().slice(0, -1)), { when: "always", forFocus: true }));
   });
   return (
     <View
@@ -107,7 +127,7 @@ function Field(props: { on: boolean }) {
       focusable={!props.on}
       accessibilityLabel={props.on ? undefined : t("search")}
       tooltip={props.on ? undefined : <Tip label={t("search")} shortcut={keyOf("search")} />}
-      onPress={() => (props.on ? input?.focus() : search(""))}
+      onPress={() => (props.on ? input?.focus() : find())}
       class={`absolute flex-row items-center gap-2.5 overflow-hidden rounded-full pr-1 pl-[9px] transition-colors duration-120 ${focus} ${props.on ? "bg-glass-press ring-1 ring-ring/70" : "hover:bg-glass-press active:bg-glass"}`}
       style={{
         top: (TOP - TALL) / 2,
@@ -123,7 +143,9 @@ function Field(props: { on: boolean }) {
           autoFocus
           value={query() ?? ""}
           onChange={(e) => search(e.value)}
-          onSubmit={openTop}
+          // What was found takes the keys as it opens, and nothing else does.
+          submitBehavior="submit"
+          onSubmit={() => void enter()}
           onFocus={() => typing.set(true)}
           onBlur={() => typing.set(false)}
           accessibilityLabel={t("search")}

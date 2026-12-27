@@ -26,6 +26,7 @@ const english: Record<string, string> = {
   文字样式: "Text Style",
   通知: "Updates",
   发票: "invoice",
+  的: "the",
   稍后提醒: "Later",
   定时发送: "Send Later",
   "放回，海港银行": "Put Back, Harbour Bank",
@@ -306,16 +307,31 @@ const scenes: Record<string, Scene> = {
       await take(what);
     }
   },
+  /** What it begins with, whom and what it offers, and what it finds. */
   async search(app, take) {
+    const field = `label:${say("搜索")}`;
     await press(app, "/");
     await take("search");
-    await app.type(`label:${say("搜索")}`, "boat");
+    await app.type(field, say("林"));
+    await take("search-offers");
+    await press(app, "down", "enter");
+    await take("search-person");
+    await app.type(field, "has:");
+    await take("search-operator");
+    await app.clear(field);
+    await press(app, "backspace");
+    await app.type(field, say("的"));
+    await take("search-best");
+    await app.clear(field);
+    await app.type(field, say("发票"));
     await take("search-found");
     await press(app, "enter");
     await take("search-open");
-    await app.clear(`label:${say("搜索")}`);
-    await app.type(`label:${say("搜索")}`, "zeppelin");
+    await app.clear(field);
+    await app.type(field, "zeppelin");
     await take("search-nothing");
+    await press(app, "escape", "/");
+    await take("search-again");
   },
   async palette(app, take) {
     const field = `label:${say("命令")}`;

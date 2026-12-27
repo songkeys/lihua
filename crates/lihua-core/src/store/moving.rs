@@ -9,7 +9,7 @@ use rusqlite::{Connection, params_from_iter};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{Link, SCHEMA, Store, all, device, files::stays_inside, mirror, one, search};
+use super::{Link, SCHEMA, Store, all, device, files::stays_inside, index, mirror, one};
 use crate::{Error, Result, ids};
 
 /// What goes along, each table after those that it points at.
@@ -122,7 +122,7 @@ impl Store {
                     }
                     _ => None,
                 };
-                message.map_or(Ok(()), |message| search::index(tx, message))?;
+                message.map_or(Ok(()), |message| index::index(tx, message))?;
             }
             Ok(())
         })

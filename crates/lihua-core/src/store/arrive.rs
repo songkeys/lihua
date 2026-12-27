@@ -8,9 +8,8 @@ use rusqlite::{Connection, params};
 use super::{
     Store, all,
     files::mark_received,
-    json, one,
+    index, json, one,
     people::{self, Standing},
-    search,
     server::{self, Flags},
     settings, threads, to_json,
     words::{self, Words},
@@ -206,7 +205,7 @@ fn file(
     let thread_id = thread_for(db, account_id, &id, letter)?;
     let row = write_message(db, account_id, letter, &id, &thread_id, outgoing)?;
     if mail.held == Held::Nothing {
-        search::index(db, row)?;
+        index::index(db, row)?;
     } else {
         write_words(db, row, &id, mail, files)?;
     }
@@ -356,7 +355,7 @@ fn write_words(db: &Connection, row: i64, id: &str, mail: &Incoming, files: &[At
             whole
         ])?;
     }
-    search::index(db, row)
+    index::index(db, row)
 }
 
 /// The conversation a message belongs to, by the ids it mentions. Subjects

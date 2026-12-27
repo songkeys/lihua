@@ -152,8 +152,11 @@ function Line(props: Item) {
       class="min-h-[34px] flex-row items-center gap-3 rounded-[10px] px-2.5 py-1 focus:bg-selected active:bg-press"
     >
       <View class="w-4 items-center">
-        <If when={icon} else={<View class={`size-2 rounded-full ${dot}`} />}>
+        <If when={icon}>
           <Icon name={icon!} class={destructive ? "tint-destructive" : ""} />
+        </If>
+        <If when={dot}>
+          <View class={`size-2 rounded-full ${dot}`} />
         </If>
       </View>
       <Text class={`min-w-0 shrink grow truncate text-sm ${destructive ? "text-destructive" : "text-foreground"}`}>

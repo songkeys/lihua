@@ -250,6 +250,13 @@ fn is_for_a_program(envelope: &str, sender: &str) -> bool {
         || local.len() >= 20 && digits >= 6 && !MAIL_SERVICES.contains(&domain)
 }
 
+/// The domain of the company, or whoever else has one, that an address is at,
+/// unless anybody can have an address there.
+pub(crate) fn company(address: &str) -> Option<&str> {
+    let (_, host) = address.rsplit_once('@')?;
+    psl::domain_str(host).filter(|domain| !MAIL_SERVICES.contains(domain))
+}
+
 /// What stands before a company's own domain: `news` of `news.shop.example`,
 /// and nothing of `news.com.au`. At a university people have such addresses.
 fn branch(domain: &str) -> &str {

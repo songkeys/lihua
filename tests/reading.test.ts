@@ -39,44 +39,50 @@ test("the page that comes next lies ready, and nobody hears of it before it is o
 
 test("what was looked for is walked through and opened without leaving the field", async () => {
   const app = await start();
+  const [plan, ticket] = ["Come to Beijing", "Booked: Beijing South to Hangzhou East"];
   await app.keyboard.press("mod+f");
   await app.type("label:Search", "beijing");
+  await app.waitFor(row(ticket));
   // What was open stays until one goes on to what was found.
   await app.keyboard.press("down");
-  expect(isOpen(app, "Come to Beijing")).toBe(true);
+  expect(isOpen(app, plan)).toBe(true);
   await app.keyboard.press("down");
   await app.keyboard.press("enter");
-  expect(isOpen(app, "Booked: Beijing South to Hangzhou East")).toBe(true);
+  expect(isOpen(app, ticket)).toBe(true);
   // From here on the keys are for the letter.
   await app.keyboard.press("e");
-  expect(placeOf("Booked: Beijing South to Hangzhou East")).toBe("done");
+  expect(placeOf(ticket)).toBe("done");
   expect(app.value("label:Search")).toBe("beijing");
 });
 
 test("what was deleted is looked for where it lies", async () => {
   const app = await start();
   const [deleted, other] = ["Come to Beijing", "Booked: Beijing South to Hangzhou East"].map(row);
+  /** What was looked for comes a moment after the last key. */
+  const finds = async (one: string, not: string) => {
+    await app.waitUntil(() => app.shows(one) && !app.shows(not));
+  };
   await app.press(deleted);
   await app.keyboard.press("backspace");
   await app.press("role:tab[/^Deleted/]");
   await app.keyboard.press("mod+f");
   await app.type("label:Search", "beijing");
-  expect([app.shows(deleted), app.shows(other)]).toEqual([true, false]);
+  await finds(deleted, other);
   await app.press("label:/ more outside Spam and Deleted$/");
-  expect([app.shows(deleted), app.shows(other)]).toEqual([false, true]);
+  await finds(other, deleted);
 
   // Begun anywhere else, or for all mail, a search looks there only as long as one asks for it.
   await app.keyboard.press("mod+k");
   await app.type("label:Commands", "beijing");
   await app.press("text:/^Search all mail for/");
-  expect([app.shows(deleted), app.shows(other)]).toEqual([false, true]);
+  await finds(other, deleted);
   await app.press("role:tab[/^Inbox/]");
   await app.keyboard.press("mod+f");
   await app.type("label:Search", "beijin");
   await app.press("label:1 more in Spam and Deleted");
-  expect([app.shows(deleted), app.shows(other)]).toEqual([true, false]);
+  await finds(deleted, other);
   await app.type("label:Search", "g");
-  expect([app.shows(deleted), app.shows(other)]).toEqual([false, true]);
+  await finds(other, deleted);
 });
 
 test("nobody who sends spam learns from Lihua that it is read", async () => {

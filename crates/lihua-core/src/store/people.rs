@@ -1,8 +1,10 @@
+use std::collections::HashMap;
+
 use rusqlite::{Connection, Row, params};
 use serde::{Deserialize, Serialize};
 
-use super::{Actor, By, Outcome, Store, activity::Batch, agents, all, one, threads};
-use crate::{Error, Kind, Level, Message, Person, Place, Result, Verb};
+use super::{Actor, By, Outcome, Store, activity::Batch, agents, all, index::stands_alone, one, threads};
+use crate::{Error, Kind, Level, Message, Person, Place, Result, Verb, classify};
 
 /// How the user stands with a sender.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,6 +38,16 @@ pub struct Contact {
     pub standing: Standing,
     /// What the user says they are, over what their mail looks like.
     pub kind: Option<Kind>,
+}
+
+/// Whose letters somebody may look for.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Correspondent {
+    /// If `domain` is there it is everybody who writes from that, and this is
+    /// who does so most.
+    #[serde(flatten)]
+    pub contact: Contact,
+    pub domain: Option<String>,
 }
 
 fn read(row: &Row) -> rusqlite::Result<Contact> {
@@ -127,22 +139,61 @@ impl Store {
     }
 
     /// People whose name or address has a word starting with `text`: those
-    /// the user writes to most first, senders that are machines last.
+    /// the user writes to most first, senders that are machines last. In a
+    /// Chinese name any character may begin one.
     pub fn contacts(&self, text: &str, limit: u32) -> Result<Vec<Contact>> {
-        let start = format!("{}%", text.trim().replace(['%', '_'], ""));
+        let text = text.trim().replace(['%', '_'], "");
+        let before = if text.starts_with(stands_alone) { "%" } else { "% " };
         all(
             &self.db,
             "SELECT * FROM people
-             WHERE (address LIKE ?1 OR name LIKE ?1 OR name LIKE '% ' || ?1 OR address LIKE '%@' || ?1)
+             WHERE (address LIKE ?1 || '%' OR name LIKE ?1 || '%' OR name LIKE ?2 || ?1 || '%'
+                 OR address LIKE '%@' || ?1 || '%')
                AND standing <> 'blocked' AND (kind IS NULL OR kind = 'person')
                AND address NOT IN (SELECT address FROM own)
              ORDER BY sent DESC,
                EXISTS (SELECT 1 FROM threads t WHERE t.address = people.address AND t.kind NOT IN ('person', 'invitation')),
                received DESC, last_at DESC
-             LIMIT ?2",
-            params![start, limit],
+             LIMIT ?3",
+            params![text, before, limit],
             read,
         )
+    }
+
+    /// Whose letters somebody may look for who types `text`: those of the people
+    /// that `contacts` has, and of a company whose domain begins with it, since
+    /// its machines write from many addresses.
+    pub fn correspondents(&self, text: &str, limit: u32) -> Result<Vec<Correspondent>> {
+        let people = self.contacts(text, limit)?.into_iter();
+        let mut found: Vec<_> = people.map(|contact| Correspondent { contact, domain: None }).collect();
+        let text = text.trim().to_lowercase().replace(['%', '_'], "");
+        if text.len() < 2 {
+            return Ok(found);
+        }
+        let there: Vec<Contact> = all(
+            &self.db,
+            "SELECT * FROM people WHERE (address LIKE '%@' || ?1 || '%' OR address LIKE '%.' || ?1 || '%')
+               AND standing <> 'blocked' AND address NOT IN (SELECT address FROM own)",
+            [&text],
+            read,
+        )?;
+        let mut companies: HashMap<&str, Vec<&Contact>> = HashMap::new();
+        for one in &there {
+            if let Some(domain) = classify::company(&one.address).filter(|domain| domain.starts_with(&text)) {
+                companies.entry(domain).or_default().push(one);
+            }
+        }
+        let received = |them: &[&Contact]| them.iter().map(|one| one.received).sum::<u32>();
+        let most = companies.into_iter().filter(|(_, them)| them.len() > 1).max_by_key(|(_, them)| received(them));
+        if let Some((domain, them)) = most
+            && let Some(contact) = them.into_iter().max_by_key(|one| one.received).cloned()
+        {
+            // Whom the user writes to more than once or twice is meant sooner.
+            let at = found.partition_point(|one| one.contact.sent > 2);
+            found.insert(at, Correspondent { contact, domain: Some(domain.to_owned()) });
+            found.truncate(limit as usize);
+        }
+        Ok(found)
     }
 
     /// The senders the user has turned away, the last one heard from first.

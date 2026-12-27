@@ -12,10 +12,12 @@ mod drafts;
 mod feed;
 mod files;
 mod folders;
+mod index;
 mod mirror;
 mod moving;
 mod passage;
 mod people;
+mod query;
 mod search;
 mod server;
 mod threads;
@@ -37,14 +39,15 @@ pub use feed::{Answer, Changed, Order, Page};
 pub use files::LARGEST_FILE;
 pub use folders::FolderChange;
 pub use moving::{Moving, Rows};
-pub use people::{Contact, Standing};
+pub use people::{Contact, Correspondent, Standing};
+pub use search::Search;
 pub use server::{Flag, Flags, ListEntry, Location, Mailbox, ServerChange, Want};
 pub use threads::{Change, Filter, Part, Sweep, ThreadRef, View};
 pub use words::Words;
 
 use crate::{Account, Counts, Error, Level, Look, Result, Server, Settings, ids, now};
 
-const SCHEMA: i64 = 14;
+const SCHEMA: i64 = 15;
 
 /// Whose mail a store holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

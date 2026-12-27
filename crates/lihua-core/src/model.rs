@@ -520,6 +520,21 @@ pub struct Thread {
     pub found: Option<Found>,
 }
 
+/// What a search found.
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Results {
+    /// If there are many, the few that are most likely meant.
+    pub best: Vec<Thread>,
+    /// All others, newest first.
+    pub threads: Vec<Thread>,
+    /// How many there are where one did not look: in spam and trash, or from
+    /// there in all other mail.
+    pub elsewhere: u32,
+    /// What was looked for in the place of words that stand nowhere.
+    pub instead: Option<String>,
+}
+
 /// Where in a conversation a search found what was looked for. The texts are
 /// cut so that every second piece is that; they are empty where nothing is.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

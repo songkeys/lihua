@@ -31,7 +31,7 @@ const runs: Record<Shortcut, () => unknown> = {
   welcome: () => (mail.inHand().every(mail.strange) ? mail.welcome() : respond("accepted")),
   block: () => (mail.inHand().every(mail.strange) ? mail.block() : respond("declined")),
   fetch: () => mail.mailbox() === "own" && mail.fetchMail(),
-  search: () => mail.search(""),
+  search: () => mail.find(),
   palette: () => mail.mailbox() && paletteOpen.set(true),
   inbox: () => mail.go("inbox"),
   laterPage: () => mail.go("later"),

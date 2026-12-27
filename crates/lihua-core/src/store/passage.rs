@@ -5,6 +5,7 @@ use std::ops::Range;
 
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
+use super::index::{stands_alone, usual};
 use crate::body::on_one_line;
 
 /// How long a passage is, how far apart what it shows may stand, and how much
@@ -13,14 +14,8 @@ const LENGTH: usize = 200;
 const TOGETHER: usize = 120;
 const LEAD: usize = 24;
 
-/// Whether a character is a word of its own: nothing marks where words end in
-/// Chinese, Japanese and Korean.
-pub(super) fn stands_alone(c: char) -> bool {
-    matches!(c, '\u{3040}'..='\u{30ff}' | '\u{3400}'..='\u{9fff}' | '\u{ac00}'..='\u{d7af}' | '\u{f900}'..='\u{faff}' | '\u{20000}'..='\u{323af}')
-}
-
 /// Words next to each other that somebody looks for, as FTS5 reads them.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct Sought {
     words: Vec<String>,
     /// Whether the last may go on.
@@ -29,46 +24,55 @@ pub(super) struct Sought {
 
 impl Sought {
     pub fn new(text: &str, begins: bool) -> Sought {
-        Sought { words: words(text).into_iter().map(|word| word.plain).collect(), begins }
+        Sought { words: words(text).into_iter().map(|at| plain(&text[at]).collect()).collect(), begins }
     }
 
-    /// Whether `words` begin with it.
-    fn opens(&self, words: &[Word]) -> bool {
-        let Some((last, others)) = self.words.split_last() else { return false };
-        let Some(end) = words.get(others.len()) else { return false };
-        others.iter().zip(words).all(|(sought, word)| *sought == word.plain)
-            && if self.begins { end.plain.starts_with(last) } else { end.plain == *last }
+    pub fn is_in(&self, text: &str) -> bool {
+        let words = words(text);
+        (0..words.len()).any(|i| self.opens(text, &words[i..]))
+    }
+
+    /// Whether the words of `text` that stand `at` these places begin with it.
+    fn opens(&self, text: &str, at: &[Range<usize>]) -> bool {
+        let Some(last) = self.words.len().checked_sub(1).filter(|last| *last < at.len()) else { return false };
+        let is = |(i, sought): (usize, &String)| is(&text[at[i].clone()], sought, self.begins && i == last);
+        self.words.iter().enumerate().all(is)
     }
 }
 
-struct Word {
-    at: Range<usize>,
-    /// In small letters without accents, which nobody has to type.
-    plain: String,
-}
-
-fn words(text: &str) -> Vec<Word> {
-    let mut words: Vec<Word> = vec![];
+/// Where the words of a text stand in it.
+fn words(text: &str) -> Vec<Range<usize>> {
+    let mut words: Vec<Range<usize>> = vec![];
     let mut open = false;
     for (at, c) in text.char_indices() {
-        let goes_on = open && !stands_alone(c) && (c.is_alphanumeric() || is_combining_mark(c));
-        if !goes_on && !c.is_alphanumeric() {
-            open = false;
-            continue;
-        }
-        if !goes_on {
-            words.push(Word { at: at..at, plain: String::new() });
-        }
-        let word = words.last_mut().expect("one was begun");
-        word.at.end = at + c.len_utf8();
-        if stands_alone(c) {
-            word.plain.push(c);
+        let alone = stands_alone(c);
+        if open && !alone && (c.is_alphanumeric() || is_combining_mark(c)) {
+            words.last_mut().expect("one was begun").end = at + c.len_utf8();
+        } else if c.is_alphanumeric() {
+            words.push(at..at + c.len_utf8());
+            open = !alone;
         } else {
-            word.plain.extend(c.nfd().filter(|c| !is_combining_mark(*c)).flat_map(char::to_lowercase));
+            open = false;
         }
-        open = !stands_alone(c);
     }
     words
+}
+
+/// The signs of a word the way it is looked for: in small letters without
+/// accents, which nobody has to type.
+fn plain(word: &str) -> impl Iterator<Item = char> {
+    word.chars().map(usual).nfd().filter(|c| !is_combining_mark(*c)).flat_map(char::to_lowercase)
+}
+
+/// Whether a `word` is what is `sought`, or begins with it if it may go on.
+fn is(word: &str, sought: &str, goes_on: bool) -> bool {
+    // Most are of this kind, and there may be thousands of them.
+    if word.is_ascii() {
+        let begins = word.get(..sought.len()).is_some_and(|start| start.eq_ignore_ascii_case(sought));
+        return begins && (goes_on || word.len() == sought.len());
+    }
+    let mut signs = plain(word);
+    sought.chars().all(|c| signs.next() == Some(c)) && (goes_on || signs.next().is_none())
 }
 
 /// Where in `text` something that is sought stands, and which of it.
@@ -77,8 +81,8 @@ fn matches(text: &str, sought: &[Sought]) -> Vec<(Range<usize>, usize)> {
     let mut found = vec![];
     for i in 0..words.len() {
         let rest = &words[i..];
-        for (which, one) in sought.iter().enumerate().filter(|(_, one)| one.opens(rest)) {
-            found.push((rest[0].at.start..rest[one.words.len() - 1].at.end, which));
+        for (which, one) in sought.iter().enumerate().filter(|(_, one)| one.opens(text, rest)) {
+            found.push((rest[0].start..rest[one.words.len() - 1].end, which));
         }
     }
     found

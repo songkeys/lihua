@@ -38,11 +38,7 @@ enum Call {
         account: Option<String>,
     },
     Threads(Page),
-    Search {
-        text: String,
-        account: Option<String>,
-        limit: u32,
-    },
+    Search(Search),
     Thread {
         id: String,
     },
@@ -62,6 +58,11 @@ enum Call {
     },
     Contacts {
         text: String,
+    },
+    /// Whose letters may be looked for: people, and a company by its domain.
+    Correspondents {
+        text: String,
+        limit: u32,
     },
     /// What is known about whoever goes by an address.
     Contact {
@@ -126,6 +127,30 @@ enum Call {
     /// Whether a shell finds the `lihua` command that comes with the app.
     Command,
     InstallCommand,
+}
+
+#[derive(Deserialize)]
+struct Search {
+    text: String,
+    account: Option<String>,
+    deleted: bool,
+    limit: u32,
+}
+
+impl Search {
+    fn find(&self) -> Answer {
+        let searched = OPEN.lock().unwrap().as_ref().map(|open| open.searched.clone());
+        let store = searched.as_ref().map(|store| store.lock().unwrap());
+        let store = store.as_ref().and_then(|store| store.as_ref()).ok_or("no mailbox is open")?;
+        let Search { text, account, deleted, limit } = self;
+        let search = |text| {
+            let search = store::Search { text, account_id: account.as_deref(), deleted: *deleted, limit: *limit };
+            store.search(&Actor::User, search)
+        };
+        // The last word may be on its way to one that can be read, as `has:pd` is.
+        let last = text.rfind(char::is_whitespace).map_or(0, |at| at + 1);
+        json(search(text).or_else(|error| if last < text.len() { search(&text[..last]) } else { Err(error) }))
+    }
 }
 
 /// What takes its time, or waits for the network.
@@ -257,6 +282,7 @@ pub fn call(request: &str) -> Result<String, String> {
         Call::User => Ok(json!(lihua_sync::user())),
         Call::Command => Ok(json!(command::place())),
         Call::InstallCommand => command::install().map(Value::from).map_err(text),
+        Call::Search(search) => search.find(),
         // The letter that greets comes up as the last mailbox closes.
         Call::Face { .. } if OPEN.lock().unwrap().is_none() => Ok(json!(Face::default())),
         call => {
@@ -274,6 +300,11 @@ pub fn call(request: &str) -> Result<String, String> {
         }
     };
     answer.map(|value| value.to_string())
+}
+
+pub fn search(search: &str) -> Result<String, String> {
+    let search: Search = serde_json::from_str(search).map_err(|e| format!("bad search {search}: {e}"))?;
+    search.find().map(|found| found.to_string())
 }
 
 pub fn request(request: &str) -> Result<String, String> {
@@ -424,7 +455,8 @@ fn answer(store: &mut Store, call: Call) -> Answer {
         | Call::Provider { .. }
         | Call::User
         | Call::Command
-        | Call::InstallCommand => unreachable!("answered before"),
+        | Call::InstallCommand
+        | Call::Search(_) => unreachable!("answered before"),
         Call::Following => json(store.following()),
         Call::Accounts => json(store.accounts()),
         Call::Counts { account } => json(store.counts(account.as_deref())),
@@ -435,7 +467,6 @@ fn answer(store: &mut Store, call: Call) -> Answer {
             limit: page.limit,
             ..Filter::default()
         })),
-        Call::Search { text, account, limit } => json(store.search(me, &text, account.as_deref(), limit)),
         Call::Thread { id } => thread(store, &id),
         Call::Original { message, images } => original(store, &message, images),
         Call::Order { command } => json(store.order::<Value>(me, command)),
@@ -444,6 +475,7 @@ fn answer(store: &mut Store, call: Call) -> Answer {
             json(store.order::<Value>(me, Command::Act { change: Change::Done, threads, reason: None }))
         }
         Call::Contacts { text } => json(store.contacts(&text, 6)),
+        Call::Correspondents { text, limit } => json(store.correspondents(&text, limit)),
         Call::Contact { address } => json(store.contact(&address)),
         Call::Blocked => json(store.blocked()),
         Call::Face { address, company } => json(lihua_sync::face(store, &address, company)),

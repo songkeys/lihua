@@ -3,11 +3,12 @@ import { t } from "nsh/i18n";
 import { desk, TOP } from "../src/desk";
 import { isUp } from "../src/letters";
 import {
-  amongDeleted,
   beyond,
   counts,
-  elsewhere,
+  filters,
+  found,
   home,
+  isAt,
   known,
   lookElsewhere,
   more,
@@ -25,7 +26,7 @@ import { focus } from "../ui/focus";
 import { Icon } from "../ui/Icon";
 import { saying } from "../ui/Toast";
 import { DraftRow, Label, More, ThreadRow } from "./rows";
-import { Familiar, Sieves } from "./Search";
+import { Filters, Nothing, OfferRow, Operators } from "./Search";
 import { Status } from "./Status";
 
 const FADE = { start: 10, end: 28 };
@@ -37,7 +38,7 @@ export function ThreadList() {
   let first = 0;
   const last = signal(Infinity);
   /** The one that is lit. Its row is another one after every change, and then the list has to stay where it is. */
-  const lit = computed(() => rows().find((row) => ("at" in row || "draft" in row ? isUp(row) : false))?.id);
+  const lit = computed(() => rows().find(isLit)?.id);
   // The keys walk past the edge of what is in full view, and the list follows.
   effect(() => {
     const id = lit();
@@ -53,13 +54,15 @@ export function ThreadList() {
       else if (index > last()) list?.scrollToIndex({ index, viewPosition: 1, viewOffset: -FADE.end, animated: true });
     });
   });
+  /** What was looked for, as long as it is shown, and how much there is. */
+  const sought = computed(() => found() && `${found()!.by.text} ${found()!.by.deleted}`);
+  const count = computed(() => (found() ? found()!.best.length + found()!.threads.length : 0));
   // What was found is looked through from the top.
   effect(() => {
-    amongDeleted();
-    if (wanted()) untracked(() => list?.scrollToOffset({ offset: 0, animated: false }));
+    if (sought()) untracked(() => list?.scrollToOffset({ offset: 0, animated: false }));
   });
   effect(() => {
-    if (wanted()) announce(rows().length ? t("count.search", { count: rows().length }) : t("empty.search"));
+    if (sought()) announce(count() ? t("count.search", { count: count() }) : t("empty.search"));
   });
   /** The parts of the inbox that are further down than one sees. */
   const below = () => {
@@ -69,29 +72,27 @@ export function ThreadList() {
   return (
     <View class="absolute bottom-0" style={{ top: TOP, left: desk().list.left, width: desk().list.width }}>
       <If when={query() !== null}>
-        <Sieves />
+        <Filters />
       </If>
-      <If when={query() === null || rows().length} else={<Nothing />}>
-        <List
-          ref={list}
-          each={rows()}
-          keyExtractor={(row) => (row.type === "thread" ? known(row.thread) : row.id)}
-          estimatedItemSize={58}
-          contentClass="pt-1 pb-8"
-          fadingEdgeLength={FADE}
-          viewabilityConfig={{ itemVisibleThreshold: 1 }}
-          onViewableItemsChange={({ viewableItems }) => {
-            first = viewableItems[0]?.index ?? 0;
-            last.set(viewableItems.at(-1)?.index ?? Infinity);
-          }}
-          class="flex-1"
-          footer={<Rest />}
-          onLoadMore={more}
-          accessibilityLabel={query() === null ? pageName() : t("search")}
-        >
-          {(row) => <Item row={row()} />}
-        </List>
-      </If>
+      <List
+        ref={list}
+        each={rows()}
+        keyExtractor={(row) => (row.type === "thread" ? known(row.thread) : row.id)}
+        estimatedItemSize={58}
+        contentClass="pt-1 pb-8"
+        fadingEdgeLength={FADE}
+        viewabilityConfig={{ itemVisibleThreshold: 1 }}
+        onViewableItemsChange={({ viewableItems }) => {
+          first = viewableItems[0]?.index ?? 0;
+          last.set(viewableItems.at(-1)?.index ?? Infinity);
+        }}
+        class="flex-1"
+        footer={<Rest />}
+        onLoadMore={more}
+        accessibilityLabel={query() === null ? pageName() : t("search")}
+      >
+        {(row) => <Item row={row()} />}
+      </List>
       {/* What is said meanwhile takes its place. */}
       <View
         class={`shrink-0 transition-opacity duration-160 ${saying() ? "pointer-events-none opacity-0" : ""}`}
@@ -122,20 +123,18 @@ export function ThreadList() {
   );
 }
 
-/** What a search is begun with, and how it goes on where nothing was found. */
-const Nothing = () => (
-  <View class="flex-1">
-    <Familiar />
-    <Elsewhere />
-    <Beyond />
-  </View>
-);
+/** Whether a row is what the keys are at: something offered, or the letter that lies open. */
+const isLit = (row: Row) =>
+  row.type === "offer" ? isAt(row.offer) : "at" in row || "draft" in row ? isUp(row) : false;
 
 /** The way from what was found to what lies in Spam and Deleted, which a search leaves out at first, and back. */
 const Elsewhere = () => {
-  const label = () => t(amongDeleted() ? "search.others" : "search.deleted", { count: many(elsewhere()) });
+  const label = () => {
+    const { elsewhere, by } = found()!;
+    return t(by.deleted ? "search.others" : "search.deleted", { count: many(elsewhere) });
+  };
   return (
-    <If when={wanted() && elsewhere()}>
+    <If when={found()?.elsewhere}>
       <View
         role="button"
         accessibilityLabel={label()}
@@ -163,6 +162,10 @@ const OLD = 10;
 /** What stands at the end of the list. */
 const Rest = () => (
   <View class="pr-2">
+    <If when={query() === "" && !filters().length}>
+      <Operators />
+    </If>
+    <Nothing />
     <If when={whole()}>
       <Elsewhere />
       <Beyond />
@@ -217,6 +220,10 @@ function Item(props: { row: Row }) {
       case "thread": {
         const thread = row("thread");
         return <ThreadRow thread={thread().thread} at={thread().at} />;
+      }
+      case "offer": {
+        const offer = row("offer");
+        return <OfferRow offer={offer().offer} />;
       }
     }
   };

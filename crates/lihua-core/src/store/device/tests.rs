@@ -15,7 +15,7 @@ use super::*;
 use crate::{
     Counts, Draft, DraftKind, DraftState, Held, Kind as What, Look, Person, Place, Problem, ProblemKind, Role, mime,
     store::{
-        Change, Filter, LARGEST_FILE, Letter, ListEntry, Outcome, Rows, Sending, ThreadRef, View, Words, Write,
+        Change, Filter, LARGEST_FILE, Letter, ListEntry, Outcome, Rows, Search, Sending, ThreadRef, View, Words, Write,
         moving::{TABLES as GO_ALONG, every_row},
     },
 };
@@ -30,6 +30,11 @@ struct Server {
     account: String,
     letters: u32,
     dir: TempDir,
+}
+
+/// How many conversations a search finds.
+fn found(store: &Store, text: &str) -> usize {
+    store.search(&Actor::User, Search { text, limit: 9, ..Search::default() }).unwrap().threads.len()
 }
 
 fn server() -> Server {
@@ -379,7 +384,7 @@ fn words_and_files_come_when_they_are_asked_for() {
     let said = |id: &String| (id.clone(), server.store.words(id).unwrap().unwrap());
     device.store.keep_words(&newest.iter().map(said).collect()).unwrap();
     assert_eq!(device.store.message(&newest[1]).unwrap().text, "Hello 2");
-    let found = |device: &Device, words| device.store.search(&Actor::User, words, None, 9).unwrap().len();
+    let found = |device: &Device, words| found(&device.store, words);
     assert_eq!((found(&device, "hello"), without(&device, 9).len()), (1, 1));
     // Somebody has fetched more of it already.
     let less = Words { held: Held::Beginning, text: "Hel".into(), history: String::new(), html: None };
@@ -573,7 +578,7 @@ fn a_computer_moves_to_a_server_with_all_it_has() {
     }
     assert_eq!((everything(&server), moving.share()), (had, 1.0));
     assert_eq!(server.without_words(&account, 9).unwrap(), [&*map.message_id]);
-    assert_eq!(server.search(&Actor::User, "map.pdf", None, 9).unwrap().len(), 1);
+    assert_eq!(found(&server, "map.pdf"), 1);
     for (table, row) in [("link", json!(["x"])), ("agents", json!(["codex"])), ("drafts", json!(["../../key"]))] {
         assert!(
             server.take_rows(&Rows { table: table.into(), rows: vec![serde_json::from_value(row).unwrap()] }).is_err()

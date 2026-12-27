@@ -359,6 +359,25 @@ export type Contact = {
   kind: Kind | null;
 };
 
+/** Whose letters one may look for. With a `domain` it is everybody who writes from that, and this is who does so most. */
+export type Correspondent = Contact & { domain: string | null };
+
+/**
+ * What is looked for, as Gmail has it: words, and operators such as `from:mei`. Where that is, if the text does not say:
+ * in Spam and Deleted, or in all other mail.
+ */
+export type Sought = { text: string; account: string | null; deleted: boolean; limit: number };
+export type Results = {
+  /** Up to three that are most likely meant, if there is more than one sees at a glance. */
+  best: Thread[];
+  /** All others, the newest first. */
+  threads: Thread[];
+  /** How many more there are where it was not looked for, up to a thousand. */
+  elsewhere: number;
+  /** What was looked for instead, since there is no word like one of those. */
+  instead: string | null;
+};
+
 export type Conversation = { thread: Thread; messages: Message[]; drafts: Draft[]; activity: Activity[] };
 export type Outcome = { batch: string | null; items: { id: string; subject: string; error?: string }[] };
 /** What sending a draft led to. `why` says what it waits for, if the user has to say yes first. */
@@ -424,7 +443,9 @@ export const engine = {
   accounts: () => call<Account[]>("accounts"),
   counts: (account: string | null) => call<Counts & { look: Look }>("counts", { account }),
   threads: (page: Page) => call<Thread[]>("threads", page),
-  search: (text: string, account: string | null, limit = 100) => call<Thread[]>("search", { text, account, limit }),
+  search: (what: Sought) => call<Results>("search", what),
+  /** The same while the app goes on. */
+  seek: async (what: Sought) => JSON.parse(await Mail.search(JSON.stringify(what))) as Results,
   thread: (id: string) => call<Conversation>("thread", { id }),
   /** The message as its sender laid it out, as a page that can load nothing but what it is allowed. */
   original: (message: string, images: boolean) => call<string>("original", { message, images }),
@@ -444,6 +465,7 @@ export const engine = {
   /** What is in it stays, in Done if it is nowhere else. */
   dropFolder: (account: string, folder: string) => order<null>("dropFolder", { account, folder }),
   contacts: (text: string) => call<Contact[]>("contacts", { text }),
+  correspondents: (text: string, limit: number) => call<Correspondent[]>("correspondents", { text, limit }),
   contact: (address: string) => call<Contact | null>("contact", { address }),
   /** The senders the user has turned away. */
   blocked: () => call<Contact[]>("blocked"),

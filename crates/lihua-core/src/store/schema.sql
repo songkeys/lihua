@@ -323,9 +323,9 @@ CREATE TABLE settings (
   value TEXT NOT NULL
 ) STRICT, WITHOUT ROWID;
 
--- Its rowids are the messages'. A word is looked for while it is being typed,
--- and its first two letters begin a great many.
+-- What letters are found by. Its rowids are the messages'. A word is looked for
+-- while it is being typed, and its first two letters begin a great many.
 CREATE VIRTUAL TABLE search USING fts5 (
-  subject, who, body,
+  subject, sender, recipients, files, body,
   content = '', contentless_delete = 1, prefix = '2', tokenize = 'unicode61 remove_diacritics 2'
 );

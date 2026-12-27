@@ -25,7 +25,7 @@ Agent 通过 `lihua` 命令使用同一份邮件。Claude Code、Codex，以及�
 - **置顶和文件夹**都是邮箱里的：在 Gmail 里加了星标的，在这里就是置顶的，反过来也一样。在这里新建、改名、删除文件夹，邮箱里也会跟着变。
 - **信好读。** 人写来的信都用同一套字体和合适的行宽排版，订阅、车票、小票保持发件人设计的样子，两种看法随时能换。信里不运行脚本。网络图片会自动显示，不想要可以关掉；垃圾邮件、删除的信，还有等你决定收不收的信，里面的图片要你点了才显示。点一下图片，就在窗口里放大看。
 - **写信**支持格式和附件，可以现在发，也可以定在周五下午三点发，发出后还有几秒可以撤回。对方写到你的哪个地址，回信就从哪个地址发。草稿和邮箱里的是同一份：在手机上开了头，可以回到这里写完，反过来也行。
-- **搜索**所有邮件：`from:lin has:file newer_than:30d`。以前的邮件会在后台陆续收齐，从最近的开始。
+- **边打字边搜索**所有邮件。打出名字里的几个字就能选中这个人，“PDF”“3月”这样的词可以直接当条件用，也可以写 Gmail 那样的条件：`from:lin has:pdf on:2026-03`。最可能要找的排在最前面，其余从新到旧。以前的邮件会在后台陆续收齐，从最近的开始。
 - 常用操作都有快捷键，都能换成自己习惯的。单个字母的要在设置里打开，不常用的在 ⌘K 里。用触控板的话，双指横扫列表里的一封信：往右是处理完，往左是置顶。再扫远一点，往右是标为已读或未读，往左是删除。松手前扫回来，就什么都不做。这四下各做什么，都可以在设置里换。
 - 中文和英文，浅色和深色，桌面有六种颜色。
 
@@ -135,4 +135,4 @@ scripts/test.sh macos                                    # 只有 Mac 才测得�
 
 ## 许可证
 
-Lihua 使用 [Apache License 2.0](LICENSE)。`assets/icons` 里的图标来自 [Lucide](https://lucide.dev)，沿用[它的许可证](assets/icons/LICENSE)。`components/light.ts` 里的哈希函数出自 Mark Jarzynski 和 Marc Olano，用的是 [MIT 许可证](components/light.LICENSE)。
+Lihua 使用 [Apache License 2.0](LICENSE)。`assets/icons` 里的图标来自 [Lucide](https://lucide.dev)，沿用[它的许可证](assets/icons/LICENSE)。`components/light.ts` 里的哈希函数出自 Mark Jarzynski 和 Marc Olano，用的是 [MIT 许可证](components/light.LICENSE)。`crates/lihua-core/src/store/simplified.txt` 里的繁简对照表来自 [OpenCC](https://github.com/BYVoid/OpenCC)，同样是 Apache License 2.0。

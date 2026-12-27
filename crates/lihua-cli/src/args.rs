@@ -38,14 +38,16 @@ pub enum Command {
     /// Search all mail but spam and trash
     ///
     /// A letter has to have all the words, or longer ones that begin with
-    /// them. Narrow it with from: to: subject: account:
+    /// them, wherever they stand. Put words in quotes that stand next to each
+    /// other, OR between two of which one is enough, and a minus sign before
+    /// what is not wanted. Narrow it with
+    /// from: to: with: subject: filename: account: folder:NAME
+    /// has:attachment|pdf|image|document|spreadsheet|presentation|video|audio|note|code
     /// is:unread|read|pinned|unanswered|person|invitation|newsletter|notice
-    /// has:attachment|note|code in:inbox|later|done|sent|spam|trash|anywhere
-    /// folder:NAME before:2026-03-04 after:2026-03-04 newer_than:7d
-    /// older_than:3m, and turn any of them around with a minus sign. Then put
-    /// the whole search in quotes: lihua search "invoice -from:tom".
-    /// Spam and trash are left out unless you ask for in:spam, in:trash or
-    /// in:anywhere.
+    /// in:inbox|later|done|sent|spam|trash|anywhere
+    /// on:2026-03-04 after:2026-03 before:yesterday newer_than:7d older_than:3m.
+    /// Give the whole search in single quotes:
+    /// lihua search '"signed contract" from:lin OR from:mei -has:pdf'.
     Search(Search),
     /// Read conversations
     Show {

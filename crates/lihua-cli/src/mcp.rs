@@ -98,10 +98,13 @@ struct ListMail {
 
 #[derive(Deserialize, JsonSchema)]
 struct SearchMail {
-    /// Words, and any of from: to: subject: account:
-    /// is:unread|read|pinned|unanswered|person|invitation|newsletter|notice has:attachment|note|code
-    /// in:inbox|later|done|sent|spam|trash|anywhere folder:NAME before:2026-03-04
-    /// after:2026-03-04 newer_than:7d older_than:3m. A minus sign turns one around: -from:tom
+    /// Words, all of which a letter has to have, and any of from: to: with: subject:
+    /// filename: account: folder:NAME
+    /// has:attachment|pdf|image|document|spreadsheet|presentation|video|audio|note|code
+    /// is:unread|read|pinned|unanswered|person|invitation|newsletter|notice
+    /// in:inbox|later|done|sent|spam|trash|anywhere on:2026-03-04 after:2026-03
+    /// before:yesterday newer_than:7d older_than:3m. "In quotes" words stand next to each
+    /// other, OR between two makes one enough, and a minus sign turns one around: -from:tom
     query: String,
     /// Only this account: its address or name
     account: Option<String>,
@@ -268,7 +271,7 @@ impl Lihua {
     }
 
     #[tool(
-        description = "Search all mail but spam and trash, unless you ask for in:spam, in:trash or in:anywhere",
+        description = "Search all mail but spam and trash, unless you ask for in:spam, in:trash or in:anywhere. Few words find more",
         annotations(title = "Search mail", read_only_hint = true)
     )]
     async fn search_mail(

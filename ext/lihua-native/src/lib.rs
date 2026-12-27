@@ -7,7 +7,10 @@ mod command;
 mod live_text;
 mod watch;
 
-use std::{path::Path, sync::Mutex};
+use std::{
+    path::Path,
+    sync::{Arc, Mutex},
+};
 
 use lihua_core::{Event, Store};
 use lihua_sync::{Engine, Machine};
@@ -22,8 +25,18 @@ pub struct Mail;
 /// The mailbox that is open: the user's own, or the sample.
 struct Open {
     store: Store,
+    /// The same once more, for the app to go on while something is looked for.
+    searched: Arc<Mutex<Option<Store>>>,
     engine: Engine,
     _watch: watch::Watch,
+}
+
+impl Drop for Open {
+    /// A search that is still going on ends first and lets go of the files, so
+    /// that they can be deleted.
+    fn drop(&mut self) {
+        self.searched.lock().unwrap().take();
+    }
 }
 
 static OPEN: Mutex<Option<Open>> = Mutex::new(None);
@@ -42,6 +55,11 @@ impl Mail {
     /// Throws with a sentence the user can read when it cannot be done.
     pub fn call(request: String) -> Result<String, String> {
         calls::call(&request)
+    }
+
+    /// Looks for letters, without keeping the app waiting.
+    pub async fn search(search: String) -> Result<String, String> {
+        blocking(move || calls::search(&search)).await.map_err(|e| e.to_string())?
     }
 
     /// Like `call`, for what takes its time or waits for the network.
@@ -71,6 +89,7 @@ fn open(dir: &Path) -> lihua_core::Result<()> {
     // The old one lets go of its files first.
     *open = None;
     let store = Store::open(dir)?;
+    let searched = Arc::new(Mutex::new(Some(Store::open(dir)?)));
     let engine = Engine::start(dir, Machine::Own, |event| {
         // The watch sees every change to the store, whoever made it.
         if event != Event::Changed {
@@ -78,7 +97,7 @@ fn open(dir: &Path) -> lihua_core::Result<()> {
         }
     })?;
     let watch = watch::Watch::start(dir, || tell(&Event::Changed))?;
-    *open = Some(Open { store, engine, _watch: watch });
+    *open = Some(Open { store, searched, engine, _watch: watch });
     Ok(())
 }
 

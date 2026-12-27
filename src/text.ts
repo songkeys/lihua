@@ -37,6 +37,8 @@ export const date = (at: number) =>
 
 export const month = (at: number) => write(at, { month: "long", year: "numeric" });
 
+export const year = (at: number) => write(at, { year: "numeric" });
+
 /** When something happened, for a list: the time today, the day before that. */
 export const when = (at: number) => (daysAgo(at) === 0 ? clock(at) : day(at));
 
@@ -145,6 +147,10 @@ const known: Record<string, string> = {
   copilot: "Copilot",
 };
 export const assistant = (name: string | null) => known[name ?? ""] ?? name ?? "";
+
+/** Whether something goes by what was typed. Latin words are found by how they begin: "in" is the inbox, not a pin. */
+export const goesBy = (names: string[], typed: string) =>
+  names.some((name) => ` ${name.toLowerCase()}`.includes(/^\w/.test(typed) ? ` ${typed}` : typed));
 
 /** A number of one or two digits as dates and times have it. */
 export const two = (n: number) => String(n).padStart(2, "0");

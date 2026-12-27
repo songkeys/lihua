@@ -1,65 +1,130 @@
-import { Text, View } from "nsh";
+import { computed, Text, View } from "nsh";
 import { t } from "nsh/i18n";
-import { query, search, sieve, type Sieve, sieves, sift, unclear, wanted } from "../src/mail";
-import { engine } from "../src/native";
-import { nameOf } from "../src/text";
-import { focus } from "../ui/focus";
-import { Stamp } from "./Stamp";
+import { filters, folder, found, isAt, isOnly, narrow, page, query, rows, take, toggle } from "../src/mail";
+import { type By, type Filter, lettersOf, type Offer, operators, usual } from "../src/search";
+import { aloud, nameOf } from "../src/text";
+import { focus, focusWithin } from "../ui/focus";
+import { Icon } from "../ui/Icon";
+import type { IconName } from "../ui/icons";
+import { type Items, MenuButton } from "../ui/Menu";
+import { Mark, Stamp } from "./Stamp";
 
-const words = { "has:file": "search.files", "is:unread": "unread", "newer_than:7d": "search.recent" } as const;
-
-/** Leaves only some of what is found. */
-export const Sieves = () => (
-  <View class="shrink-0 flex-row flex-wrap gap-1.5 pt-1 pr-2 pb-2.5">
-    <Each of={sieves}>
-      {(by) => {
-        const on = () => sieve().includes(by());
-        return (
-          <View
-            role="button"
-            accessibilityLabel={t(words[by() as Sieve])}
-            accessibilityState={{ selected: on() }}
-            onPress={() => sift(by())}
-            class={`h-7 justify-center rounded-full px-3 ring-1 transition-colors duration-120 ${focus} ${on() ? "bg-primary ring-primary" : "bg-glass ring-border hover:bg-glass-press"}`}
-          >
-            <Text class={`text-[13px]/[18px] font-medium ${on() ? "text-primary-foreground" : "text-foreground"}`}>
-              {t(words[by() as Sieve])}
-            </Text>
-          </View>
-        );
-      }}
-    </Each>
-  </View>
-);
-
-/** Those the user writes with most, for a search to begin with one of them, or to go on so where nothing was found. */
-export function Familiar() {
-  const people = engine.contacts("").slice(0, 7);
+/** What a search is narrowed down by, and beside it what is asked for most, which stays where it is. */
+export function Filters() {
+  const always = computed(() => usual(page(), folder()));
+  const others = () => filters().filter(({ text }) => !always().some((one) => one.text === text));
   return (
-    <View class="pr-2">
-      <If when={wanted()}>
-        <Text role="header" class="px-2.5 pt-3 text-base font-semibold text-foreground">
-          {unclear() ? t("search.unclear", { text: query()!.trim() }) : t("empty.search")}
-        </Text>
-      </If>
-      <If when={people.length}>
-        <Text class="px-2.5 pt-2 pb-1.5 text-[13px]/[18px] text-muted-foreground">
-          {t(wanted() ? "search.again" : "search.people")}
-        </Text>
-      </If>
-      <Each of={people}>
-        {(person) => (
-          <View
-            role="button"
-            accessibilityLabel={nameOf(person())}
-            onPress={() => search(nameOf(person()))}
-            class={`min-h-11 flex-row items-center gap-3 rounded-[12px] px-2.5 transition-colors duration-120 hover:bg-glass-hover active:bg-glass ${focus}`}
-          >
-            <Stamp of={person().address} name={nameOf(person())} class="w-6" />
-            <Text class="min-w-0 shrink truncate text-base text-foreground">{nameOf(person())}</Text>
-          </View>
+    <View class="shrink-0 flex-row flex-wrap gap-1.5 pt-1 pr-2 pb-2.5">
+      <Each of={others()} key={({ text }) => text}>
+        {(filter) => (
+          <If when={filter().who} else={<Pill of={filter()} icon="x" onPress={() => toggle(filter())} />}>
+            <MenuButton items={() => ways(filter())} class="max-w-full">
+              {() => <Pill of={filter()} icon="chevron-down" />}
+            </MenuButton>
+          </If>
         )}
+      </Each>
+      <Each of={always()} key={({ text }) => text}>
+        {(filter) => <Pill of={filter()} onPress={() => toggle(filter())} />}
       </Each>
     </View>
   );
 }
+
+/** One that is on is filled. */
+function Pill(props: { of: Filter; icon?: IconName; onPress?: () => void }) {
+  const on = () => isOnly(props.of);
+  return (
+    <View
+      role="button"
+      accessibilityLabel={props.of.label}
+      accessibilityState={{ selected: on() }}
+      onPress={props.onPress}
+      class={`h-7 max-w-full flex-row items-center gap-1 rounded-full px-3 ring-1 transition-colors duration-120 ${props.icon ? "pr-2" : ""} ${focus} ${on() ? "bg-primary ring-primary" : "bg-glass ring-border hover:bg-glass-press"}`}
+    >
+      <Text
+        class={`min-w-0 shrink truncate text-[13px]/[18px] font-medium ${on() ? "text-primary-foreground" : "text-foreground"}`}
+      >
+        {props.of.label}
+      </Text>
+      <If when={props.icon}>{(icon) => <Icon name={icon()} class="size-3 tint-primary-foreground" />}</If>
+    </View>
+  );
+}
+
+/** What somebody may have to do with the letters, and not to ask for them any more. */
+function ways(filter: Filter): Items {
+  const { by, ...who } = filter.who!;
+  const put = (to: By) => narrow(filters().map((one) => (one.text === filter.text ? lettersOf(who, to) : one)));
+  return [
+    (["from", "to", "with"] as const).map((to) => ({
+      label: lettersOf(who, to).label,
+      checked: to === by,
+      onSelect: () => put(to),
+    })),
+    [{ label: t("search.without"), icon: "x", onSelect: () => toggle(filter) }],
+  ];
+}
+
+/** Somebody, or something else, that may be meant by what was typed. The keys that are in the field may be at it. */
+export function OfferRow(props: { offer: Offer }) {
+  const offer = () => props.offer;
+  return (
+    <View
+      role="button"
+      accessibilityLabel={aloud(offer().label, offer().aside)}
+      accessibilityState={{ selected: isAt(offer()) }}
+      onPress={() => take(offer())}
+      class={`min-h-10 flex-row items-center gap-3.5 rounded-[12px] pr-3 pl-2.5 transition-colors duration-120 active:bg-glass ${focusWithin} ${isAt(offer()) ? "bg-glass-press" : "hover:bg-glass-hover"}`}
+    >
+      <View class="w-7 items-center">
+        <If when={offer().icon}>{(icon) => <Icon name={icon()} class="size-4" />}</If>
+        <If when={offer().company}>
+          {(address) => <Mark of={address()} name={offer().label} class="size-6" textClass="text-xs" />}
+        </If>
+        <If when={offer().company ? undefined : offer().who}>
+          {(who) => <Stamp of={who().address} name={nameOf(who())} class="w-6" />}
+        </If>
+      </View>
+      <Text class="min-w-0 shrink truncate text-sm text-foreground">{offer().label}</Text>
+      <If when={offer().aside}>
+        {(aside) => <Text class="min-w-0 flex-1 truncate text-[13px]/[18px] text-faint">{aside()}</Text>}
+      </If>
+    </View>
+  );
+}
+
+/** What else can be typed. Each begins one of these, and the field goes on with what may follow. */
+export const Operators = () => (
+  <View class="px-2.5 pt-4">
+    <Text class="pb-2 text-[13px]/[18px] font-semibold text-muted-foreground">{t("search.ways")}</Text>
+    <View class="flex-row flex-wrap gap-1.5">
+      <Each of={operators}>
+        {(operator) => (
+          <View
+            role="button"
+            accessibilityLabel={operator()}
+            onPress={() => take({ words: operator(), filters: filters() })}
+            class={`h-6 justify-center rounded-[7px] bg-glass px-2 ring-1 ring-border transition-colors duration-120 hover:bg-glass-press ${focus}`}
+          >
+            <Text class="font-mono text-xs text-muted-foreground">{operator()}</Text>
+          </View>
+        )}
+      </Each>
+    </View>
+  </View>
+);
+
+/** That there is nothing, and what may help. */
+export const Nothing = () => (
+  <If when={found() && !rows().length}>
+    <View class="px-2.5 pt-3">
+      <Text role="header" class="text-base font-semibold text-foreground">
+        {found()?.unclear ? t("search.unclear", { text: query()?.trim() ?? "" }) : t("empty.search")}
+      </Text>
+      <Text class="pt-1 text-[13px]/[18px] text-muted-foreground">
+        {t(filters().length ? "search.wider" : "search.again")}
+      </Text>
+    </View>
+  </If>
+);
