@@ -3,6 +3,8 @@
 
 mod calls;
 mod command;
+#[cfg(target_os = "macos")]
+mod live_text;
 mod watch;
 
 use std::{path::Path, sync::Mutex};
@@ -63,6 +65,8 @@ impl Mail {
 
 /// Opens the mailbox in `dir` and starts keeping it in step with its servers.
 fn open(dir: &Path) -> lihua_core::Result<()> {
+    #[cfg(target_os = "macos")]
+    live_text::ask_once();
     let mut open = OPEN.lock().unwrap();
     // The old one lets go of its files first.
     *open = None;
