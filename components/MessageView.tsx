@@ -16,12 +16,13 @@ import { Menu } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { OWN } from "../src/faces";
 import { missingPictures } from "../src/files";
+import { answer, forward } from "../src/letters";
+import { caught, cutOff, strange } from "../src/mail";
 import { inShort } from "../src/meetings";
 import { itemsAt, messageItems } from "../src/menus";
-import { engine, type Message } from "../src/native";
+import { engine, type Message, type Thread } from "../src/native";
 import { fileAt, look, type Picture, placeOf } from "../src/pictures";
 import { fetchRest, laidOut, openLink, passBy, showPictures, turn } from "../src/reader";
-import { cutOff } from "../src/mail";
 import { aloud, coming, fullDate, human, moment, senderOf } from "../src/text";
 import { Button, IconButton } from "../ui/Button";
 import { focus } from "../ui/focus";
@@ -186,15 +187,15 @@ export function MessageBody(props: { message: Message; inset?: boolean }) {
  * about a meeting, of which the line says enough, and on the blue sheet of a letter that the user wrote. Whatever is not
  * of its colour lies there on a piece of its own, which needs no line to part it from the next.
  */
-export function MessageRow(props: { message: Message; among: Message[]; on: "white" | "blue"; doubtful?: boolean }) {
+export function MessageRow(props: { message: Message; among: Message[]; thread: Thread; on: "white" | "blue" }) {
   const message = () => props.message;
+  const doubtful = () => caught(props.thread);
   const says = () => (message().meeting && !message().outgoing ? inShort(message(), props.among) : message().snippet);
   const open = signal(untracked(() => props.on === "white" && props.message.unread && !props.message.meeting));
   /** Whether it was open before. What nobody asks for need not be laid out. */
   const known = signal(untracked(open));
   const all = signal(false);
   let row!: ViewRef;
-  let more!: ViewRef;
   const toggle = () => {
     batch(() => {
       known.set(true);
@@ -222,15 +223,8 @@ export function MessageRow(props: { message: Message; among: Message[]; on: "whi
             </If>
             <Ways of={message()} class="mb-4" />
             <MessageBody inset message={message()} />
-            <View class="mt-3 -mb-2 -ml-2.5 self-start">
-              <IconButton
-                ref={(view) => (more = view)}
-                blue={message().outgoing}
-                icon="ellipsis"
-                label={t("act.more")}
-                of={who()}
-                onPress={() => void hang(more, messageItems(message()))}
-              />
+            <View class="mt-3 -mb-2 -ml-2.5 flex-row self-start">
+              <Acts of={message()} name={who()} thread={props.thread} blue={message().outgoing} />
             </View>
           </View>
         </If>
@@ -242,16 +236,14 @@ export function MessageRow(props: { message: Message; among: Message[]; on: "whi
         accessibilityState={{ expanded: open() }}
         onPress={toggle}
         onContextMenu={() => void Menu.popup(messageItems(message()))}
-        class={`-mx-3 my-1.5 h-12 flex-row items-center gap-3 rounded-[10px] px-3 transition-colors duration-120 ${piece()} ${message().outgoing ? "hover:bg-blue-low" : "hover:bg-hover"} ${focus}`}
+        class={`group -mx-3 my-1.5 h-12 flex-row items-center gap-3 rounded-[10px] px-3 transition-colors duration-120 ${piece()} ${message().outgoing ? "hover:bg-blue-low" : "hover:bg-hover"} ${focus}`}
       >
         <If when={!message().outgoing} else={<Stamp of={OWN} class="w-6" />}>
           <If
             when={human(message().kind)}
-            else={
-              <Mark of={message().from.address} name={senderOf(message())} doubtful={props.doubtful} class="size-6" />
-            }
+            else={<Mark of={message().from.address} name={senderOf(message())} doubtful={doubtful()} class="size-6" />}
           >
-            <Stamp of={message().from.address} name={senderOf(message())} doubtful={props.doubtful} class="w-6" />
+            <Stamp of={message().from.address} name={senderOf(message())} doubtful={doubtful()} class="w-6" />
           </If>
         </If>
         <Text class={`shrink-0 text-sm font-medium ${message().outgoing ? "text-blue-ink" : "text-foreground"}`}>
@@ -264,11 +256,67 @@ export function MessageRow(props: { message: Message; among: Message[]; on: "whi
             </View>
           </If>
         </View>
-        <Text class={`text-xs ${quiet()}`} tooltip={<Tip label={fullDate(message().date)} />}>
+        <Text
+          class={`text-xs ${open() ? "" : "group-hover:hidden"} ${quiet()}`}
+          tooltip={<Tip label={fullDate(message().date)} />}
+        >
           {moment(message().date)}
         </Text>
+        {/* Once it is open they stand under its words. */}
+        <If when={!open()}>
+          <View class="-mr-1.5 hidden flex-row group-hover:flex">
+            <Acts small of={message()} name={who()} thread={props.thread} blue={message().outgoing} />
+          </View>
+        </If>
       </View>
     </Collapsible>
+  );
+}
+
+/** What can be done with one letter of a conversation by itself. */
+function Acts(props: { of: Message; name: string; thread: Thread; small?: boolean; blue?: boolean }) {
+  let more!: ViewRef;
+  return (
+    <>
+      {/* Whoever was not let in yet gets no answer. */}
+      <If when={!strange(props.thread)}>
+        <IconButton
+          small={props.small}
+          blue={props.blue}
+          icon="reply"
+          label={t("act.reply")}
+          of={props.name}
+          onPress={() => answer(false, props.of)}
+        />
+        <If when={props.of.to.length + props.of.cc.length > 1}>
+          <IconButton
+            small={props.small}
+            blue={props.blue}
+            icon="reply-all"
+            label={t("act.replyAll")}
+            of={props.name}
+            onPress={() => answer(true, props.of)}
+          />
+        </If>
+      </If>
+      <IconButton
+        small={props.small}
+        blue={props.blue}
+        icon="forward"
+        label={t("act.forward.word")}
+        of={props.name}
+        onPress={() => void forward(props.of)}
+      />
+      <IconButton
+        ref={(view) => (more = view)}
+        small={props.small}
+        blue={props.blue}
+        icon="ellipsis"
+        label={t("act.more")}
+        of={props.name}
+        onPress={() => void hang(more, messageItems(props.of, true))}
+      />
+    </>
   );
 }
 

@@ -88,15 +88,15 @@ test("what is pinned stays in reach once it is dealt with", async () => {
 test("a letter goes into one of the user's folders and out of the inbox, and is found there", async () => {
   const app = await start();
   await app.press(row("Table manners (urgent)"));
-  await app.press("label:Move to Folder");
-  await app.chooseMenuItem("Pen pals");
+  await app.press("label:More actions");
+  await app.chooseMenuItem("Move to Folder > Pen pals");
   expect(placeOf("Table manners (urgent)")).toBe("done");
   await app.press("role:tab[Folders]");
   await app.chooseMenuItem("Pen pals");
   expect(app.shows(row("Table manners (urgent)"))).toBe(true);
   // Chosen again, it takes the letter out.
-  await app.press("label:Move to Folder");
-  await app.chooseMenuItem("Pen pals");
+  await app.press("label:More actions");
+  await app.chooseMenuItem("Move to Folder > Pen pals");
   expect(app.shows(row("Table manners (urgent)"))).toBe(false);
 });
 

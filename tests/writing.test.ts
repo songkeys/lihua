@@ -80,6 +80,14 @@ test("an answer that is taken back lies open again, whatever page that happens o
   expect(app.value("label:Write…")).toBe("Sit where they tell you to.");
 });
 
+test("any letter of a conversation is answered by itself", async () => {
+  const app = await start();
+  await app.press(row("Reading group: what next?"));
+  await app.press("label:/^Peter Novak, .*Something short, please/");
+  await app.press("label:Reply, Peter Novak");
+  expect(app.shows("label:To Peter Novak")).toBe(true);
+});
+
 test("a letter that was sent is passed on beside itself", async () => {
   const app = await start();
   await app.press("role:tab[Sent]");

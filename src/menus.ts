@@ -16,6 +16,9 @@ import { choosing, keyOf, keysOf, type Shortcut } from "./shortcuts";
 import { inSettings, openSettings, paletteOpen, showMain } from "./windows";
 
 const line = { type: "separator" } as const;
+/** Groups of items, with a line between those that have any. */
+const parted = (...groups: MenuItem[][]): MenuItem[] =>
+  groups.filter((items) => items.length).flatMap((items, at) => (at ? [line, ...items] : items));
 
 /** Names the key of a command: in the menu bar, where it also works from, only the one that always does. */
 const key = (what: Shortcut, bar: boolean) => (bar ? usual(keysOf(what)[0]) : keyOf(what));
@@ -41,123 +44,124 @@ const folderItems = (them: Thread[]): MenuItem[] =>
     onSelect: () => mail.toFolder(name, them),
   }));
 
-/** Where the button for that stands, by its name. */
-export const FOLDER = "folder";
-/** Asks into which folder threads go, from that button or from the first of them in the list. */
-export function askFolder(them = mail.inHand(), by = placeAt(FOLDER) ?? placeAt(them[0]?.id)) {
+/** Where the button over the open letter stands that has a menu, by its name. */
+export const MORE = "more";
+/** Asks into which folder threads go, from that button if it is not asked elsewhere. */
+export function askFolder(them = mail.inHand(), by = placeAt(MORE)) {
   const items = them.some(strange) ? [] : folderItems(them);
   if (by && items.length) void hang(by, items);
 }
 
-/** Everything that can be done to threads, from the menu `bar` or under the pointer. */
-export function threadItems(them: Thread[], { reading = false, bar = false } = {}): MenuItem[] {
+/**
+ * Everything that can be done to threads, from the menu `bar` or under the pointer. Over the open letter it is only the
+ * `rest`, since what is done most often has a button there.
+ */
+export function threadItems(them: Thread[], { reading = false, bar = false, rest = false } = {}): MenuItem[] {
   const all = (are: (one: Thread) => unknown) => them.length > 0 && them.every(are);
   const [one] = them;
+  const [pinned, muted] = [all((one) => one.pinned), all((one) => one.muted)];
+  const unread = them.some((one) => one.unread);
   const folders = all((one) => !strange(one)) ? folderItems(them) : [];
-  return [
-    ...(all(filed)
-      ? []
-      : [
-          {
-            label: t("act.done"),
-            symbol: "checkmark.circle",
-            shortcut: key("done", bar),
-            onSelect: () => mail.finish(them),
-          },
-          { label: t("act.later…"), symbol: "clock", shortcut: key("later", bar), onSelect: () => askLater(them) },
-        ]),
-    ...(all(strange)
-      ? [
-          {
+  const often = (...items: MenuItem[]) => (rest ? [] : items);
+  const inbox = { label: t("act.inbox"), symbol: "tray", onSelect: () => mail.toInbox(them) };
+  return parted(
+    [
+      ...(all(filed)
+        ? []
+        : often(
+            {
+              label: t("act.done"),
+              symbol: "checkmark.circle",
+              shortcut: key("done", bar),
+              onSelect: () => mail.finish(them),
+            },
+            { label: t("act.later…"), symbol: "clock", shortcut: key("later", bar), onSelect: () => askLater(them) },
+          )),
+      ...(all(strange)
+        ? often({
             label: t("act.welcome"),
             symbol: "checkmark",
             shortcut: bar ? undefined : keyOf("welcome"),
             onSelect: () => mail.welcome(them),
-          },
-        ]
-      : all(({ place }) => place !== "inbox")
-        ? [{ label: t("act.inbox"), symbol: "tray", onSelect: () => mail.toInbox(them) }]
-        : []),
-    ...(folders.length ? [{ label: t("act.folder"), symbol: "folder", submenu: folders }] : []),
-    line,
-    ...(!them.some(mail.keeps)
-      ? []
-      : [
-          {
-            label: t(all((one) => one.pinned) ? "act.unpin" : "act.pin"),
-            symbol: "pin",
+          })
+        : all(filed)
+          ? often(inbox)
+          : all(({ place }) => place !== "inbox")
+            ? [inbox]
+            : []),
+      ...(folders.length ? [{ label: t("act.folder"), symbol: "folder", submenu: folders }] : []),
+    ],
+    [
+      ...(them.some(mail.keeps)
+        ? often({
+            label: t(pinned ? "act.unpin" : "act.pin"),
+            symbol: pinned ? "pin.slash" : "pin",
             shortcut: key("pin", bar),
             onSelect: () => mail.togglePin(them),
-          },
-        ]),
-    ...(all(strange)
-      ? []
-      : [
-          {
-            label: t(all((one) => one.muted) ? "act.unmute" : "act.mute"),
-            symbol: "bell.slash",
-            onSelect: () => mail.toggleMute(them),
-          },
-        ]),
-    {
-      label: t(them.some((one) => one.unread) ? "act.read" : "act.unread"),
-      symbol: "envelope.badge",
-      shortcut: key("read", bar),
-      onSelect: () => mail.toggleRead(them),
-    },
-    line,
-    ...(reading ? readingItems(bar) : []),
-    // An invitation is one, whoever it is from.
-    ...(them.length === 1 && one.kind !== "invitation" && !strange(one) && fromOthers(one)
-      ? [
-          {
-            label: t(mail.byHand(one) ? "act.machine" : "act.person"),
-            symbol: "person",
-            onSelect: () => mail.sort(one),
-          },
-        ]
-      : []),
-    ...(all(fromOthers) ? [{ label: t("act.block"), symbol: "hand.raised", onSelect: () => mail.block(them) }] : []),
-    ...(all(({ place }) => place === "spam")
-      ? []
-      : [{ label: t("act.spam"), symbol: "exclamationmark.octagon", onSelect: () => mail.spam(them) }]),
-    ...(all(({ place }) => place === "trash")
-      ? []
-      : [
-          {
+          })
+        : []),
+      ...(all(strange)
+        ? []
+        : [
+            {
+              label: t(muted ? "act.unmute" : "act.mute"),
+              symbol: muted ? "bell" : "bell.slash",
+              onSelect: () => mail.toggleMute(them),
+            },
+          ]),
+      {
+        label: t(unread ? "act.read" : "act.unread"),
+        symbol: unread ? "envelope.open" : "envelope.badge",
+        shortcut: key("read", bar),
+        onSelect: () => mail.toggleRead(them),
+      },
+    ],
+    ...(reading ? readingItems(bar, rest) : []),
+    [
+      // An invitation is one, whoever it is from.
+      ...(them.length === 1 && one.kind !== "invitation" && !strange(one) && fromOthers(one)
+        ? [
+            {
+              label: t(mail.byHand(one) ? "act.machine" : "act.person"),
+              symbol: "person",
+              onSelect: () => mail.sort(one),
+            },
+          ]
+        : []),
+      ...(all(fromOthers) ? [{ label: t("act.block"), symbol: "hand.raised", onSelect: () => mail.block(them) }] : []),
+      ...(all(({ place }) => place === "spam")
+        ? []
+        : [{ label: t("act.spam"), symbol: "exclamationmark.octagon", onSelect: () => mail.spam(them) }]),
+      ...(all(({ place }) => place === "trash")
+        ? []
+        : often({
             label: t("act.trash"),
             symbol: "trash",
             destructive: true,
             // Not from the menu bar, or Delete would be taken from whoever types.
             shortcut: bar ? undefined : keyOf("trash"),
             onSelect: () => mail.trash(them),
-          },
-        ]),
-  ];
+          })),
+    ],
+  );
 }
 
-/** What only makes sense for the conversation that is open. */
-function readingItems(bar: boolean): MenuItem[] {
+/** What only makes sense for the conversation that is open, in groups. */
+function readingItems(bar: boolean, rest: boolean): MenuItem[][] {
   const open = mail.conversation();
   if (!open || open.main.outgoing) return [];
   const message = open.main;
-  const items = [
-    ...wayItem(message),
-    ...(message.unsubscribe
-      ? [{ label: t("act.unsubscribe"), symbol: "envelope.open", onSelect: () => unsubscribe(message) }]
-      : []),
-  ];
   return [
     // The menu bar has these for every letter.
-    ...(bar || strange(open.thread) ? [] : [...writingItems(message), line]),
-    ...(items.length ? [...items, line] : []),
+    bar || strange(open.thread) ? [] : writingItems(message),
+    [
+      ...ownItems(message),
+      // That of a newsletter has a button too.
+      ...(message.unsubscribe && !(rest && message.kind === "newsletter")
+        ? [{ label: t("act.unsubscribe"), symbol: "envelope.open", onSelect: () => unsubscribe(message) }]
+        : []),
+    ],
   ];
-}
-
-/** Shows a letter that came as a page as it was sent, or by its words alone. */
-function wayItem(message: Message): MenuItem[] {
-  const label = t(laidOut(message) ? "act.words" : "act.original");
-  return message.page ? [{ label, symbol: "doc.richtext", onSelect: () => turn(message) }] : [];
 }
 
 const writingItems = (message: Message): MenuItem[] => [
@@ -171,15 +175,24 @@ const writingItems = (message: Message): MenuItem[] => [
   { label: t("act.forward"), symbol: "arrowshape.turn.up.right", onSelect: () => forward(message) },
 ];
 
-export function messageItems(message: Message): MenuItem[] {
-  return [
-    ...writingItems(message),
-    line,
-    ...wayItem(message),
-    { label: t("act.copyText"), symbol: "doc.on.doc", onSelect: () => Clipboard.writeText(message.text) },
-    { label: t("act.copyAddress"), symbol: "at", onSelect: () => Clipboard.writeText(message.from.address) },
-  ];
-}
+/** What is about the letter as it lies there. One that came as a page is shown as it was sent, or by its words alone. */
+const ownItems = (message: Message): MenuItem[] => [
+  ...(message.page
+    ? [
+        {
+          label: t(laidOut(message) ? "act.words" : "act.original"),
+          symbol: "doc.richtext",
+          onSelect: () => turn(message),
+        },
+      ]
+    : []),
+  { label: t("act.copyText"), symbol: "doc.on.doc", onSelect: () => Clipboard.writeText(message.text) },
+  { label: t("act.copyAddress"), symbol: "at", onSelect: () => Clipboard.writeText(message.from.address) },
+];
+
+/** What can be done with one letter of a conversation, or only the `rest` of it, beside its buttons. */
+export const messageItems = (message: Message, rest = false): MenuItem[] =>
+  parted(rest ? [] : writingItems(message), ownItems(message));
 
 /** What can be done with a link in a letter, a picture that can be looked `closer` at, one that is a link, or the letter. */
 export function itemsAt(message: Message, link?: string, picture?: Picture, closer?: () => void): MenuItem[] {

@@ -1,4 +1,4 @@
-import { effect, type JSX, Text, View, type ViewRef } from "nsh";
+import { effect, Text, View, type ViewRef } from "nsh";
 import { titleBar } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { desk, TOP } from "../src/desk";
@@ -9,7 +9,6 @@ import {
   conversation,
   filed,
   finish,
-  foldersFor,
   inHand,
   keeps,
   letGo,
@@ -24,7 +23,7 @@ import {
   trash,
   welcome,
 } from "../src/mail";
-import { askFolder, FOLDER, threadItems } from "../src/menus";
+import { MORE, threadItems } from "../src/menus";
 import type { Thread } from "../src/native";
 import { unsubscribe } from "../src/reader";
 import { keyOf } from "../src/shortcuts";
@@ -37,8 +36,8 @@ import { hang } from "../ui/menu";
 import { Tip } from "../ui/Tip";
 
 /**
- * What can be done with the open letter, or with all that were picked, always in the same place: over them, in words. It
- * is gone while the user writes something of their own.
+ * What can be done with the open letter, or with all that were picked, always in the same place over them. It is gone
+ * while the user writes something of their own.
  */
 export function Bar() {
   const seen = () => inHand().length > 0 && !onDesk() && !signingIn() && (page() !== "activity" || query() !== null);
@@ -66,16 +65,18 @@ export function Bar() {
   );
 }
 
-/** Where a letter can go from here. */
+/** What is done with letters most often, and at its end a menu with the rest. */
 function Acts() {
   const all = (are: (one: Thread) => boolean) => inHand().length > 0 && inHand().every(are);
+  const pinned = () => all((one) => one.pinned);
+  let more!: ViewRef;
+  effect(() => stand(MORE, more));
   return (
-    <View class="h-[34px] flex-row items-center rounded-full bg-glass ring-1 ring-border">
+    <View class="flex-row items-center rounded-full bg-glass ring-1 ring-border">
       <If
         when={!outgoing() || picks().length}
         else={
           <Act
-            first
             icon="forward"
             label={t("act.forward.word")}
             shortcut={keyOf("forward")}
@@ -89,7 +90,6 @@ function Acts() {
             // For one alone that is asked under its letter.
             <If when={picks().length}>
               <Act
-                first
                 icon="user-round-check"
                 label={t("screener.welcome")}
                 shortcut={keyOf("welcome")}
@@ -99,9 +99,8 @@ function Acts() {
             </If>
           }
         >
-          <If when={!all(filed)} else={<Act first icon="inbox" label={t("act.inbox")} onPress={() => toInbox()} />}>
+          <If when={!all(filed)} else={<Act icon="inbox" label={t("act.inbox")} onPress={() => toInbox()} />}>
             <Act
-              first
               icon="check"
               iconClass="tint-done"
               label={t("act.done")}
@@ -113,15 +112,24 @@ function Acts() {
           </If>
         </If>
       </If>
-      <If when={!all(({ place }) => place === "trash")}>
+      <If when={inHand().some(keeps)}>
         <Act
-          first={all(strange) && !picks().length}
-          icon="trash-2"
-          label={t("act.trash")}
-          shortcut={keyOf("trash")}
-          onPress={() => trash()}
+          icon={pinned() ? "pinned" : "pin"}
+          iconClass={pinned() ? "tint-pin" : undefined}
+          label={t(pinned() ? "act.unpin" : "act.pin")}
+          shortcut={keyOf("pin")}
+          onPress={() => togglePin()}
         />
       </If>
+      <If when={!all(({ place }) => place === "trash")}>
+        <Act icon="trash-2" label={t("act.trash")} shortcut={keyOf("trash")} onPress={() => trash()} />
+      </If>
+      <Act
+        ref={(view) => (more = view)}
+        icon="ellipsis"
+        label={t("act.more")}
+        onPress={() => void hang(more, threadItems(inHand(), { reading: !picks().length, rest: true }))}
+      />
     </View>
   );
 }
@@ -134,28 +142,20 @@ function Act(props: {
   /** What there is to know about it. */
   tip?: string;
   shortcut?: string;
-  /** Whether it stands at the beginning, with nothing before it to be kept from. */
-  first?: boolean;
   on?: boolean;
   onPress: () => void;
 }) {
   return (
-    <>
-      <If when={!props.first}>
-        <View class="h-4 w-px bg-border" />
-      </If>
-      <View
-        ref={props.ref}
-        role="button"
-        accessibilityLabel={props.label}
-        tooltip={<Tip label={props.tip ?? props.label} shortcut={props.shortcut} />}
-        onPress={props.onPress}
-        class={`h-[34px] flex-row items-center gap-1.5 rounded-full px-3.5 transition-colors duration-120 hover:bg-hover active:bg-press ${props.on ? "bg-press" : ""} ${focus}`}
-      >
-        <Icon name={props.icon} class={`size-[15px] ${props.iconClass ?? "tint-foreground"}`} />
-        <Text class="text-sm font-medium text-foreground">{props.label}</Text>
-      </View>
-    </>
+    <View
+      ref={props.ref}
+      role="button"
+      accessibilityLabel={props.label}
+      tooltip={<Tip label={props.tip ?? props.label} shortcut={props.shortcut} />}
+      onPress={props.onPress}
+      class={`h-[34px] w-10 items-center justify-center rounded-full transition-colors duration-120 hover:bg-hover active:bg-press ${props.on ? "bg-press" : ""} ${focus}`}
+    >
+      <Icon name={props.icon} class={`size-[17px] ${props.iconClass ?? "tint-foreground"}`} />
+    </View>
   );
 }
 
@@ -175,30 +175,16 @@ function Later() {
   );
 }
 
-/** The user's folders, for the letter to go into one. */
-function Folders(props: { of: Thread }) {
-  let button!: ViewRef;
-  effect(() => stand(FOLDER, button));
-  return (
-    <IconButton
-      ref={(view) => (button = view)}
-      icon="folder"
-      label={t("act.folder")}
-      shortcut={keyOf("folder")}
-      onPress={() => askFolder([props.of])}
-    />
-  );
-}
-
-/** What else there is for the one letter that is open: seldom needed, so mostly without a word. */
-function One(): JSX.Element {
-  let more!: ViewRef;
+/** What there is to do about the one letter that is open, and not about most others. */
+function One() {
   const thread = () => conversation()?.thread;
   const list = () => conversation()?.messages.findLast((one) => one.kind === "newsletter" && one.unsubscribe);
   const left = () => conversation()?.activity.some(({ verb }) => verb === "unsubscribe");
   return (
     <>
-      <View class="flex-1" />
+      <If when={thread()?.muted}>
+        <IconButton icon="bell-off" iconClass="tint-primary" label={t("act.unmute")} onPress={() => toggleMute()} />
+      </If>
       <If when={list()}>
         {(message) => (
           <If when={!left()} else={<Text class="px-2 text-sm text-muted-foreground">{t("unsubscribed")}</Text>}>
@@ -210,38 +196,6 @@ function One(): JSX.Element {
               class="h-[34px] px-3"
             />
           </If>
-        )}
-      </If>
-      <If when={thread()}>
-        {(thread) => (
-          <View class="flex-row items-center">
-            <If when={thread().muted}>
-              <IconButton
-                icon="bell-off"
-                label={t("act.unmute")}
-                iconClass="tint-primary"
-                onPress={() => toggleMute()}
-              />
-            </If>
-            <If when={!strange(thread()) && foldersFor([thread()]).length}>
-              <Folders of={thread()} />
-            </If>
-            <If when={keeps(thread())}>
-              <IconButton
-                icon="pin"
-                label={t(thread().pinned ? "act.unpin" : "act.pin")}
-                shortcut={keyOf("pin")}
-                iconClass={thread().pinned ? "tint-pin" : undefined}
-                onPress={() => togglePin()}
-              />
-            </If>
-            <IconButton
-              ref={(view) => (more = view)}
-              icon="ellipsis"
-              label={t("act.more")}
-              onPress={() => void hang(more, threadItems([thread()], { reading: true }))}
-            />
-          </View>
         )}
       </If>
     </>

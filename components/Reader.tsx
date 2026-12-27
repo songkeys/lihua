@@ -33,16 +33,16 @@ import {
   select,
 } from "../src/mail";
 import { deed } from "../src/meetings";
-import type { Message } from "../src/native";
+import type { Message, Thread } from "../src/native";
 import { laidOut } from "../src/reader";
 import { sheet, signingIn } from "../src/signin";
-import { face, human, moment, nameOf, people, senderOf, spaced, to } from "../src/text";
+import { face, human, nameOf, people, senderOf, spaced, to } from "../src/text";
 import { Button } from "../ui/Button";
 import { Tip } from "../ui/Tip";
 import { Lone, Slip } from "./Answer";
 import { Kind } from "./Composer";
 import { flight } from "./flight";
-import { Head, Note, ownSubject, STAMP } from "./Head";
+import { Head, Note, ownSubject, Place, STAMP } from "./Head";
 import { Invitation } from "./Invitation";
 import { MessageBody, MessageRow } from "./MessageView";
 import { bring, coming, settle, slide } from "./motion";
@@ -322,7 +322,7 @@ function Words(props: { open: Open; turned?: boolean; ahead?: boolean }) {
           <Each of={[props.open]} key={({ thread }) => thread.id}>
             {(open) => (
               <View ref={(view) => (head = view)}>
-                <If when={!open().main.outgoing} else={<Own message={open().main} />}>
+                <If when={!open().main.outgoing} else={<Own thread={open().thread} message={open().main} />}>
                   <Top open={open()} />
                 </If>
               </View>
@@ -340,8 +340,8 @@ function Words(props: { open: Open; turned?: boolean; ahead?: boolean }) {
                   <MessageRow
                     message={message()}
                     among={props.open.messages}
+                    thread={thread()}
                     on={main().outgoing ? "blue" : "white"}
-                    doubtful={caught(thread())}
                   />
                 )}
               </Each>
@@ -393,16 +393,15 @@ function Top(props: { open: Open }) {
   );
 }
 
-/** The top of a letter the user wrote: whom it went to, and what about, under their own stamp. */
-function Own(props: { message: Message }) {
+/** The top of a letter the user wrote: whom it went to, what about, and when, under their own stamp. */
+function Own(props: { thread: Thread; message: Message }) {
   const message = () => props.message;
   const all = signal(false);
   return (
     <View class="min-h-[76px]">
-      <View class="flex-row flex-wrap items-center gap-x-2 pr-20">
+      <View class="flex-row flex-wrap items-center gap-x-1 pr-20">
         <Kind icon="send">{to(people([...message().to, ...message().cc].map(nameOf)))}</Kind>
         <Toward bare of={message()} open={all()} onPress={() => all.update((on) => !on)} />
-        <Text class="text-sm text-blue-ink/85">{moment(message().date)}</Text>
       </View>
       <If when={all()}>
         <People of={message()} class="mt-1.5 mb-2 pr-20" />
@@ -410,6 +409,7 @@ function Own(props: { message: Message }) {
       <Text role="header" class={`select-text ${ownSubject}`}>
         {message().subject || t("draft.untitled")}
       </Text>
+      <Place blue of={props.thread} at={message().date} />
       <Stamp of={OWN} class={`absolute top-0 -right-2 rotate-3 ${STAMP}`} />
     </View>
   );

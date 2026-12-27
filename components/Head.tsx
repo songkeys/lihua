@@ -1,6 +1,6 @@
 import { signal, Text, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
-import { accountOf, accounts, caught, glide, leaving, strange } from "../src/mail";
+import { account, accountOf, accounts, caught, folder, glide, leaving, strange } from "../src/mail";
 import type { Message, Note as Noted, Thread } from "../src/native";
 import { aloud, assistant, domainOf, fullDate, human, moment, unbroken } from "../src/text";
 import { Icon } from "../ui/Icon";
@@ -21,7 +21,7 @@ export const ownSubject = `mt-1.5 font-letter text-blue-ink ${subjects}`;
 /** How wide a letter's stamp is. */
 export const STAMP = "w-[60px]";
 
-/** The top of a letter: who wrote it, when, what about, and its stamp. */
+/** The top of a letter: who wrote it, what about, when, and its stamp. */
 export function Head(props: {
   thread: Thread;
   message: Message;
@@ -31,9 +31,12 @@ export function Head(props: {
   does?: string;
 }) {
   const thread = () => props.thread;
-  /** Written out where the name alone says too little: all of it for a stranger, and for a machine where it is from. */
-  const address = () => props.message.from.address;
-  const domain = () => domainOf(address());
+  /** Where it is from, if the name alone says too little: the whole address of a stranger, and the domain of a machine. */
+  const from = () => {
+    const { address } = props.message.from;
+    if (strange(thread())) return address;
+    return !human(thread().kind) && props.name !== domainOf(address) ? domainOf(address) : null;
+  };
   /** Whether everybody it names is there to be seen. That is for one letter, and not for the next in its place. */
   const all = signal(false);
   /** Whether the mark comes down now. */
@@ -44,11 +47,20 @@ export function Head(props: {
   const clear = untracked(marked);
   return (
     <View class="min-h-[76px]">
-      <View class="flex-row flex-wrap items-center gap-x-2 pr-20">
+      <View class="flex-row flex-wrap items-center gap-x-1 pr-20">
         <Who is={props.message.from}>
           <Text class="truncate shrink text-base font-semibold text-foreground">{props.name}</Text>
         </Who>
         <If when={props.does}>{(does) => <Text class="text-base text-foreground">{does()}</Text>}</If>
+        <If when={from()}>
+          {(from) => (
+            <Text
+              class={`ml-1 min-w-0 shrink truncate select-text text-sm ${strange(thread()) ? "text-foreground" : "text-muted-foreground"}`}
+            >
+              {from()}
+            </Text>
+          )}
+        </If>
         <Toward
           of={props.message}
           open={all()}
@@ -57,35 +69,7 @@ export function Head(props: {
             all.update((on) => !on);
           }}
         />
-        <If when={!human(thread().kind) && !strange(thread()) && props.name !== domain()}>
-          <Text class="min-w-0 shrink truncate text-sm text-muted-foreground">{domain()}</Text>
-        </If>
-        <If when={accounts().length > 1}>
-          <View class="max-w-full flex-row items-center gap-x-1.5">
-            <View class={`size-1.5 rounded-full bg-account-${(accountOf(thread().accountId)?.color ?? 0) + 1}`} />
-            <Text class="min-w-0 shrink truncate text-sm text-muted-foreground">
-              {accountOf(thread().accountId)?.label}
-            </Text>
-          </View>
-        </If>
-        <Each of={thread().folders}>
-          {(name) => (
-            <View class="max-w-full flex-row items-center gap-x-1.5">
-              <Icon name="folder" class="size-3.5" />
-              <Text class="min-w-0 shrink truncate text-sm text-muted-foreground">{name()}</Text>
-            </View>
-          )}
-        </Each>
-        <Text class="text-sm text-muted-foreground" tooltip={<Tip label={fullDate(props.at)} />}>
-          {moment(props.at)}
-        </Text>
-        <If when={thread().laterUntil}>
-          <Text class="text-sm text-primary">{t("later.back", { time: moment(thread().laterUntil!, true) })}</Text>
-        </If>
       </View>
-      <If when={strange(thread())}>
-        <Text class="select-text text-sm text-foreground">{address()}</Text>
-      </If>
       <If when={all()}>
         <People of={props.message} class="mt-1.5 mb-2 pr-20" />
       </If>
@@ -97,6 +81,7 @@ export function Head(props: {
           of={thread().found?.subject.length ? thread().found!.subject : [thread().subject || t("draft.untitled")]}
         />
       </Text>
+      <Place of={thread()} at={props.at} />
       {/* The mark lies on the stamp and on the paper beside it, in the ink that each needs. */}
       <View class="pointer-events-none absolute top-0 -right-2">
         <If when={marked()}>
@@ -126,6 +111,46 @@ export function Head(props: {
           </If>
         </If>
       </View>
+    </View>
+  );
+}
+
+/**
+ * Under the subject, as small print: when a letter came, and where it lies, as far as that is not what the user looks at
+ * already.
+ */
+export function Place(props: { of: Thread; at: number; blue?: boolean }) {
+  const ink = () => `min-w-0 shrink truncate text-sm ${props.blue ? "text-blue-ink/85" : "text-muted-foreground"}`;
+  const mailbox = () => (accounts().length > 1 && !account() ? accountOf(props.of.accountId) : undefined);
+  return (
+    <View class="mt-1 flex-row flex-wrap items-center gap-x-3.5 pr-20">
+      <Text class={ink()} tooltip={<Tip label={fullDate(props.at)} />}>
+        {moment(props.at)}
+      </Text>
+      <If when={mailbox()}>
+        {(mailbox) => (
+          <View class="max-w-full flex-row items-center gap-x-1.5">
+            <View class={`size-1.5 rounded-full bg-account-${mailbox().color + 1}`} />
+            <Text class={ink()}>{mailbox().label}</Text>
+          </View>
+        )}
+      </If>
+      <Each of={props.of.folders.filter((name) => name !== folder())}>
+        {(name) => (
+          <View class="max-w-full flex-row items-center gap-x-1.5">
+            <Icon name="folder" class={`size-3.5 ${props.blue ? "tint-blue-ink/85" : ""}`} />
+            <Text class={ink()}>{name()}</Text>
+          </View>
+        )}
+      </Each>
+      <If when={props.of.laterUntil}>
+        {(until) => (
+          <View class="max-w-full flex-row items-center gap-x-1.5">
+            <Icon name="alarm-clock" class="size-3.5 tint-primary" />
+            <Text class="min-w-0 shrink text-sm text-primary">{t("later.back", { time: moment(until(), true) })}</Text>
+          </View>
+        )}
+      </If>
     </View>
   );
 }

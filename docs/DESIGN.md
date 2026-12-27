@@ -14,7 +14,7 @@ Lihua is a desk at a window, with a letter on it and a cat asleep under it. One 
 
 **People first.** A letter from a person carries a stamp and stands at the top; only a sign-in code that just came lies above, ready to copy. Below stand invitations to meetings, updates and newsletters, each for themselves: a few of them, the rest folded away, and one press is done with a whole part. Only letters from people and invitations show on the Dock. People and newsletters that write for the first time wait until the user lets them in.
 
-**What to do is written there.** The two or three things done with every letter are words, and always in the same place. What is seldom needed is an icon with its name in a tip, or stands in a menu. The rail has icons alone too: its places are few and never move, so nobody reads their names for long. Keys, two fingers and the palette are faster and never the only way.
+**What to do is always there.** What is done with letters most often is a row of icons over them, the same ones in the same place, Done first. They are few and never move, as the places on the rail, so nobody reads their names for long, and a tip has them. What is seldom needed stands in a menu at their end, which does not repeat them. Keys, two fingers and the palette are faster and never the only way.
 
 **Undo, don't ask.** Everything that can be taken back happens at once and offers the way back for a few seconds. A sheet that is closed keeps what was written on it, and leaves nothing behind if that was nothing. A dialog is only for what cannot be undone, such as removing an account.
 
@@ -37,11 +37,15 @@ Where things lie is worked out in one place, [`src/desk.ts`](../src/desk.ts), fr
 | Then | the open letter. It is as high as what it says, and at most 860 wide |
 | Under it | the edge of the blue sheet it is answered on, along a line of holes. It opens there, and a long letter keeps two fifths of the room to be read by |
 | At its side | the next one or two letters look out from under it, and can be taken out |
-| Over it | what can be done with it, and nothing else |
+| Over it | what can be done with it, from its left edge on, and nothing else |
 
 Newsletters, codes and what comes from an address that takes no answers have no blue sheet under them; Reply is in the menu over them. Somebody new has a question there in its place, whether they may write at all.
 
 An invitation has the slip there that comes with one, to be torn off and sent back: Accept, Maybe or Decline. The letter over it says what one has to know first, on the leaf of a calendar and in a few lines: when, how often, where, how to join, who else comes. What was changed stands struck through beside what it is now. The email that a calendar made of all this is folded away below, and the same button folds it out and in. All letters about one meeting are one conversation, so there is one slip for all of them. If an assistant looked at it first, the slip says what it would answer, and why.
+
+The top of a letter has three lines: who it is from, and to whom if that is not only the user; what it is about; and in small when it came and where it lies. That is the mailbox if there are several, the folders it is in, and when it comes back, but not what the user looks at already.
+
+The other letters of a conversation lie under it as one line each, and open there. Each has its own buttons, to write back to it or pass it on: under its words, or at the end of its line, in the place of the date, while the pointer is there.
 
 Whoever a letter names can be pressed. Their card has the address, says how much mail came from them and went to them, and has what can be done about them: write to them, find their mail, let them in or block them, choose the picture on their stamp. The arrow beside the sender unfolds everybody the letter went to.
 
@@ -143,11 +147,11 @@ There they can also be changed: a press on a key waits for the new one. A comman
 
 - One primary button on a surface. Everything next to it is plain or quiet.
 - An icon alone always has a label, which is its tooltip and its accessible name.
+- What is switched on is seen at a glance: the pin of a letter that is pinned is filled and has its colour, that of any other is an outline. In words, what takes something back has an icon of its own.
 - An ellipsis on an item means it asks for something more before it does anything.
 - Buttons are pills, paper has corners of 8, rows and cards 10 to 14.
 - Nothing moves because something is chosen or read. What is chosen gets a colour or a ring but no heavier letters, and what shows one of several words has room for the widest.
 - Whatever fades out cannot be pressed, reached with Tab or read out any more.
-- What is switched on is seen at a glance: the pin of a letter that is pinned is filled and has its colour, that of any other is an outline. In words, what takes something back has an icon of its own.
 
 ## Words
 
