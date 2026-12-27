@@ -10,7 +10,7 @@ Lihua is a desk at a window, with a letter on it and a cat asleep under it. One 
 
 **One press.** Every place letters can be in is on the rail at the left, so nothing hides under a button called More. The first letter of a page is open already, the answer begins right under it, and dealing with it opens the next. The pointer is seldom sent across the window for what comes next.
 
-**A letter is somewhere, not something.** Inbox, Later or Done, so there is one question per letter: am I finished with it? The list gets shorter until it is gone. No letter asks to be filed. Whoever has folders at their mail service finds them behind one button on the rail, and putting a letter into one is another way to be done with it.
+**A letter is somewhere, not something.** Inbox, Later or Done, so there is one question per letter: am I finished with it? The list gets shorter until it is gone. No letter asks to be filed. Whoever likes folders has them behind one button on the rail, and putting a letter into one is another way to be done with it. A new one is made there, or by typing a name that none of them has where a letter is put away. To rename or delete one, press its name at the head of its page.
 
 **People first.** A letter from a person carries a stamp and stands at the top; only a sign-in code that just came lies above, ready to copy. Below stand invitations to meetings, updates and newsletters, each for themselves: a few of them, the rest folded away, and one press is done with a whole part. Only letters from people and invitations show on the Dock. People and newsletters that write for the first time wait until the user lets them in.
 
@@ -132,7 +132,7 @@ Two rules hold for all of it. Paper is opaque: it is covered, pulled out or thro
 | A page is empty | 1.4 s | the light comes in slowly, as when a cloud has passed | it is there |
 | The cat | 3.9 s a breath | in faster than out, and a rest after it. Its tail twitches every 6 to 19 s | it lies still |
 | Messages | 240 ms | they come from the lower edge of the window and go in 160 ms | they are there |
-| Menus, tooltips and Later | 120 to 180 ms | they fade and grow a little from where they were asked for. From the times to the calendar and back, Later takes its new size in 220 ms | they are there, and Later has its new size at once |
+| Menus, tooltips and panels | 120 to 180 ms | they fade and grow a little from where they were asked for. A panel that goes on to another question, as Later does from the times to the calendar, takes its new size in 220 ms | they are there, and a panel has its new size at once |
 | The palette | 200 ms | it fades | it is there |
 
 ## Keys
@@ -149,6 +149,7 @@ There they can also be changed: a press on a key waits for the new one. A comman
 - An icon alone always has a label, which is its tooltip and its accessible name.
 - What is switched on is seen at a glance: the pin of a letter that is pinned is filled and has its colour, that of any other is an outline. In words, what takes something back has an icon of its own.
 - An ellipsis on an item means it asks for something more before it does anything.
+- Menus are drawn here too, with the icons that the buttons have, and one is open at a time. The keys in it are for what the menu is about and not for the open letter, and a press beside it only closes it. The menu bar, the menu on the Dock and that of a field one writes in stay the system's.
 - Buttons are pills, paper has corners of 8, rows and cards 10 to 14.
 - Nothing moves because something is chosen or read. What is chosen gets a colour or a ring but no heavier letters, and what shows one of several words has room for the widest.
 - Whatever fades out cannot be pressed, reached with Tab or read out any more.

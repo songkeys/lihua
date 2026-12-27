@@ -62,6 +62,8 @@ export function Field(props: {
   multiline?: boolean;
   large?: boolean;
   autoFocus?: boolean;
+  /** What is in it is picked when it gets the focus, for whoever wants something else there. */
+  selected?: boolean;
   onSubmit?: () => void;
   onBlur?: () => void;
   class?: string;
@@ -81,6 +83,7 @@ export function Field(props: {
       placeholder={props.placeholder}
       multiline={props.multiline}
       autoFocus={props.autoFocus}
+      selectTextOnFocus={props.selected}
       autoCorrect={false}
       class={`rounded-[8px] border border-input bg-paper px-2.5 text-foreground placeholder:text-faint focus:ring-2 focus:ring-ring ${size()} ${props.class ?? ""}`}
     />

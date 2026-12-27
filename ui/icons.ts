@@ -1,5 +1,6 @@
 // The app's icons: Lucide, drawn a little lighter.
 import alarmClock from "../assets/icons/alarm-clock.svg";
+import atSign from "../assets/icons/at-sign.svg";
 import ban from "../assets/icons/ban.svg";
 import bell from "../assets/icons/bell.svg";
 import bellOff from "../assets/icons/bell-off.svg";
@@ -18,6 +19,7 @@ import clock from "../assets/icons/clock.svg";
 import cloud from "../assets/icons/cloud.svg";
 import cloudOff from "../assets/icons/cloud-off.svg";
 import copy from "../assets/icons/copy.svg";
+import cpu from "../assets/icons/cpu.svg";
 import download from "../assets/icons/download.svg";
 import ellipsis from "../assets/icons/ellipsis.svg";
 import externalLink from "../assets/icons/external-link.svg";
@@ -26,6 +28,8 @@ import fileArchive from "../assets/icons/file-archive.svg";
 import filePen from "../assets/icons/file-pen.svg";
 import fileText from "../assets/icons/file-text.svg";
 import folder from "../assets/icons/folder.svg";
+import folderPen from "../assets/icons/folder-pen.svg";
+import folderPlus from "../assets/icons/folder-plus.svg";
 import forward from "../assets/icons/forward.svg";
 import image from "../assets/icons/image.svg";
 import inbox from "../assets/icons/inbox.svg";
@@ -65,12 +69,14 @@ import textQuote from "../assets/icons/text-quote.svg";
 import trash2 from "../assets/icons/trash-2.svg";
 import type from "../assets/icons/type.svg";
 import undo2 from "../assets/icons/undo-2.svg";
+import userRound from "../assets/icons/user-round.svg";
 import userRoundCheck from "../assets/icons/user-round-check.svg";
 import video from "../assets/icons/video.svg";
 import x from "../assets/icons/x.svg";
 
 export const icons = {
   "alarm-clock": alarmClock,
+  "at-sign": atSign,
   ban,
   bell,
   "bell-off": bellOff,
@@ -89,6 +95,7 @@ export const icons = {
   cloud,
   "cloud-off": cloudOff,
   copy,
+  cpu,
   download,
   ellipsis,
   "external-link": externalLink,
@@ -97,6 +104,8 @@ export const icons = {
   "file-pen": filePen,
   "file-text": fileText,
   folder,
+  "folder-pen": folderPen,
+  "folder-plus": folderPlus,
   forward,
   image,
   inbox,
@@ -136,6 +145,7 @@ export const icons = {
   "trash-2": trash2,
   type,
   "undo-2": undo2,
+  "user-round": userRound,
   "user-round-check": userRoundCheck,
   video,
   x,

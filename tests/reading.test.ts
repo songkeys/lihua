@@ -21,7 +21,7 @@ test("a newsletter is as its sender drew it, until its words are asked for", asy
     ["Show as Sent", false],
   ] as const) {
     await app.press("label:More actions");
-    await app.chooseMenuItem(way);
+    await app.press(`role:menuitem[${way}]`);
     expect(app.shows(words)).toBe(shown);
   }
 });

@@ -55,6 +55,14 @@ const english: Record<string, string> = {
   带着纸样去码头: "The pier, with the paper signs",
   参加: "Accept",
   发件人和收件人: "Everybody on this email",
+  更多操作: "More actions",
+  文件夹: "Folders",
+  笔友: "Pen pals",
+  "新建文件夹…": "New Folder…",
+  "重命名文件夹…": "Rename Folder…",
+  "放进文件夹…": "Move to Folder…",
+  "放进哪个文件夹？": "Which folder?",
+  信纸: "Letterhead",
 };
 let zh = true;
 const say = (word: string) => (zh ? word : (english[word] ?? word));
@@ -213,6 +221,47 @@ const scenes: Record<string, Scene> = {
     await app.type(`label:${say("写点什么…")}`, "我订了老地方，七点。");
     await point(app, `label:${say("定时发送")}`);
     await take("later-send");
+  },
+  /** What can be done with a letter in the list, the open one and one of a conversation, and with the mailboxes. */
+  async menus(app, take) {
+    await app.press(from("Tom Whitfield"));
+    await app.wait(700);
+    await app.rightClick(from("小姨"));
+    await take("menu-row");
+    await press(app, "down", "down");
+    await take("menu-row-keys", 300);
+    await press(app, "escape");
+    await point(app, `label:${say("更多操作")} >> nth=0`);
+    await take("menu-more");
+    await press(app, "escape");
+    await app.rightClick("label:/Your letter made my week/");
+    await take("menu-letter");
+    await press(app, "escape");
+    await app.press(`role:button[/^${say("邮箱")}/]`);
+    await take("menu-cat");
+  },
+  async folders(app, take) {
+    const tab = `role:tab[${say("文件夹")}]`;
+    await point(app, tab);
+    await take("folders-menu");
+    await app.press(`role:menuitem[${say("新建文件夹…")}]`);
+    await take("folder-new");
+    await press(app, "escape");
+    await app.press(tab);
+    await app.press(`role:menuitemradio[${say("笔友")}]`);
+    await take("folder-page");
+    await app.press(`role:button[${say("笔友")}]`);
+    await take("folder-title");
+    await app.press(`role:menuitem[${say("重命名文件夹…")}]`);
+    await take("folder-rename");
+    await press(app, "escape", "mod+1");
+    await app.rightClick(from("小姨"));
+    await app.press(`role:menuitem[${say("放进文件夹…")}]`);
+    await take("folder-row");
+    await app.type(`label:${say("放进哪个文件夹？")}`, say("信纸"));
+    await take("folder-typed");
+    await press(app, "escape", "v");
+    await take("folder-letter");
   },
   async done(app, take) {
     await app.press(from("林梅"));

@@ -4,6 +4,7 @@ import { Fresh } from "./components/Answer";
 import { Bar } from "./components/Bar";
 import { Cat } from "./components/Cat";
 import { Daylight } from "./components/Daylight";
+import { FolderPanel } from "./components/FolderPanel";
 import { Headline, nothing } from "./components/Headline";
 import { LaterPanel } from "./components/LaterPanel";
 import { ListHead } from "./components/ListHead";
@@ -28,6 +29,7 @@ import { menuBar } from "./src/menus";
 import { loadPrefs } from "./src/prefs";
 import { answer, SHEET, sheet, signingIn } from "./src/signin";
 import { inSettings, mainOpen, showMain } from "./src/windows";
+import { PointerMenu } from "./ui/Menu";
 import { Toaster } from "./ui/Toast";
 import { LetterWindows } from "./windows/LetterWindow";
 import { SettingsWindow } from "./windows/SettingsWindow";
@@ -113,6 +115,8 @@ function Main() {
         <Welcome />
       </If>
       <LaterPanel asking={asking} />
+      <FolderPanel />
+      <PointerMenu />
       <Viewer />
       <Palette />
       {/* At the foot of the list, where the eye and the pointer are. */}

@@ -1,11 +1,12 @@
 // What leaves the app for the rest of the machine: codes and files.
 import { Clipboard, platform } from "nsh";
 import type { RichEditorPastedFiles } from "nsh/base";
-import { FileDialog, type MenuItem, openPath, revealPath } from "nsh/desktop";
+import { FileDialog, openPath, revealPath } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { exists, mkdir, stat, writeFile } from "fs/promises";
 import { basename } from "path";
 import { fileURLToPath } from "url";
+import type { Item, Items } from "../ui/Menu";
 import { meanwhile, toast, trying } from "../ui/Toast";
 import { fill, type Letter } from "./letters";
 import { following } from "./mail";
@@ -35,7 +36,12 @@ export const saveFile = (file: File) =>
     if (to) await fetching(file, engine.saveFile(file.id, to));
   });
 
-export const revealFile = (file: File) => trying(async () => revealPath(await fetching(file, engine.file(file.id))));
+/** Shows a file where this computer has it. */
+export const revealItem = (file: File): Item => ({
+  label: t(platform.os === "macos" ? "file.reveal" : "file.reveal.elsewhere"),
+  icon: "folder",
+  onSelect: () => void trying(async () => revealPath(await fetching(file, engine.file(file.id)))),
+});
 
 /** The pictures of a letter that are not on this computer yet. */
 export const missingPictures = ({ held, attachments }: Message) =>
@@ -90,11 +96,10 @@ export async function attachPasted(letter: Letter, paste: RichEditorPastedFiles)
   return add(letter, await Promise.all(paths));
 }
 
-export const attachmentItems = (file: Attachment): MenuItem[] => [
-  { label: t("file.open"), onSelect: () => void openFile(file) },
-  { label: t("file.save"), onSelect: () => void saveFile(file) },
-  {
-    label: t(platform.os === "macos" ? "file.reveal" : "file.reveal.elsewhere"),
-    onSelect: () => void revealFile(file),
-  },
+export const attachmentItems = (file: Attachment): Items => [
+  [
+    { label: t("file.open"), icon: "external-link", onSelect: () => void openFile(file) },
+    { label: t("file.save"), icon: "download", onSelect: () => void saveFile(file) },
+    revealItem(file),
+  ],
 ];

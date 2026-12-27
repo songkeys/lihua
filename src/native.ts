@@ -98,6 +98,7 @@ export type Problem = {
     // Its `host` is the address then.
     | "noSuchAddress"
     | "hidden"
+    | "hidesOld"
     | "interrupted"
     // These are about a Lihua server.
     | "notLihua"
@@ -122,7 +123,10 @@ export type Account = {
   signature: string;
   /** Other addresses its mail comes to, which the user may write from too. */
   aliases: string[];
-  /** The folders the user has made at the mail service, and whether they are labels, of which a letter can have several. */
+  /**
+   * The user's folders at the mail service, and whether they are labels, of which a letter can have several. A `/` is
+   * between the name of one and that of the folder it is in.
+   */
   folders: string[];
   labels: boolean;
   agentLevel: Level;
@@ -362,8 +366,8 @@ export type Mailbox = { mailbox: "own" | "sample" | null };
 /** What puts letters somewhere else. Those that are muted go to Done. */
 export type Move =
   { to: "done" | "inbox" | "spam" | "trash" | "mute" | "unmute" } | { to: "later"; until: number | null };
-/** Into one of the user's folders, by its name, and out of the inbox; or out of it, to Done. */
-export type Filing = { to: "file" | "unfile"; folder: string };
+/** Into one of the user's folders, by its name, which is made if it is `new`, and out of the inbox; or out of it, to Done. */
+export type Filing = { to: "file"; folder: string; new: boolean } | { to: "unfile"; folder: string };
 export type Change = Move | Filing | { to: "read" | "unread" | "pin" | "unpin" };
 
 export type Happened =
@@ -375,7 +379,9 @@ export type Happened =
   | { type: "sent"; draftId: string; threadId: string | null }
   | { type: "notSent"; draftId: string; error: Problem }
   /** The server did not do something, and it was taken back here. */
-  | { type: "refused"; id: string; why: string };
+  | { type: "refused"; id: string; why: string }
+  /** The same for what the user did to a folder, by the mail server. */
+  | { type: "folderRefused"; folder: string; error: Problem };
 
 type Part = "people" | "invitations" | "codes" | "notices" | "newsletters";
 type Page = { view: View; account?: string | null; part?: Part; limit: number };
@@ -425,6 +431,12 @@ export const engine = {
   welcome: (address: string) => order<Outcome>("welcome", { address }),
   block: (address: string) => order<Outcome>("block", { address }),
   sort: (address: string, kind: Kind) => order<Outcome>("sort", { address, kind }),
+  /** Makes a folder, unless there is one of that name, and says what it is called. */
+  makeFolder: (account: string, name: string) => order<string>("makeFolder", { account, name }),
+  renameFolder: (account: string, folder: string, name: string) =>
+    order<string>("renameFolder", { account, folder, name }),
+  /** What is in it stays, in Done if it is nowhere else. */
+  dropFolder: (account: string, folder: string) => order<null>("dropFolder", { account, folder }),
   contacts: (text: string) => call<Contact[]>("contacts", { text }),
   contact: (address: string) => call<Contact | null>("contact", { address }),
   /** The senders the user has turned away. */

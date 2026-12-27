@@ -1,12 +1,13 @@
 // The keys of the main window. Most of those with ⌘ work from the menu bar; here are the others, which rest while the user
 // types, and the few that never rest.
-import { effect, keymap } from "nsh";
+import { effect, keymap, lifecycle } from "nsh";
 import { t } from "nsh/i18n";
+import { closeMenu, menuOpen } from "../ui/Menu";
 import { toast } from "../ui/Toast";
+import { askFolder, question } from "./folders";
 import { askLater, asking } from "./later";
 import { answer, close, compose, foldUp, forward, onDesk, respond, throwLit, writing } from "./letters";
 import * as mail from "./mail";
-import { askFolder } from "./menus";
 import { putBack, taken } from "./pictures";
 import { letterKeys, setLetterKeys } from "./prefs";
 import { keysOf, type Shortcut } from "./shortcuts";
@@ -44,13 +45,15 @@ const runs: Record<Shortcut, () => unknown> = {
   settings: () => openSettings(),
 };
 /** Those that the menu bar has no key for: the system does what it says, or it is not always there. */
-const unlisted: Shortcut[] = ["undo", "trash", "folder", "welcome", "block", "activity"];
+const unlisted: Shortcut[] = ["undo", "trash", "welcome", "block", "activity"];
 
 /** Leaves the innermost thing that is open. */
 function back() {
-  if (paletteOpen()) paletteOpen.set(false);
+  if (menuOpen()) closeMenu();
+  else if (paletteOpen()) paletteOpen.set(false);
   else if (taken()) putBack();
   else if (asking()) asking.set(null);
+  else if (question()) question.set(null);
   else if (signingIn()) signingIn()!.back();
   else if (onDesk()) close(onDesk()!);
   else if (writing() || mail.pulled()) foldUp();
@@ -62,42 +65,38 @@ function back() {
 let told = false;
 
 export function bindKeys() {
+  // These work while writing too, before the editor's own.
+  const always = { when: "always", overFocused: true } as const;
+  keymap.bind("escape", back, always);
+  // As with those of the system, no menu stays open once another app is in front.
+  effect(() => void (lifecycle() !== "active" && queueMicrotask(closeMenu)));
   // The list's keys rest while something is open over it, or something is being
   // written: letters are for that then, wherever the focus is.
   const free = (run: () => unknown) => () => {
-    if (!paletteOpen() && !taken() && !asking() && !signingIn() && !writing()) run();
+    if (!paletteOpen() && !taken() && !asking() && !question() && !signingIn() && !writing()) run();
   };
-  const walk = { j: 1, down: 1, k: -1, up: -1 };
-  for (const [key, by] of Object.entries(walk)) {
-    const on = () => key.length > 1 || letterKeys();
-    keymap.bind(
-      key,
-      free(() => on() && mail.move(by)),
-      { repeat: true },
-    );
-    keymap.bind(
-      `shift+${key}`,
-      free(() => on() && mail.stretch(by)),
-      { repeat: true },
-    );
-  }
   const tell = () => {
     if (!mail.mailbox() || told) return;
     told = true;
     toast(t("keys.off"), { label: t("keys.on"), run: () => setLetterKeys(true) });
   };
-  keymap.bind({
-    "mod+a": free(mail.pickAll),
-    "mod+z": free(runs.undo),
-    backspace: free(runs.trash),
-    // Writes back to the letter that is open.
-    enter: free(runs.reply),
-  });
-  // These work while writing too, before the editor's own.
-  const always = { when: "always", overFocused: true } as const;
-  keymap.bind("escape", back, always);
   effect(() => {
+    // A menu has them all to itself, and finds what is in it by its letters.
+    if (menuOpen()) return;
     const bound: (() => void)[] = [];
+    for (const [key, by] of Object.entries({ j: 1, down: 1, k: -1, up: -1 })) {
+      const walk = (run: (by: number) => void) => free(() => (key.length > 1 || letterKeys()) && run(by));
+      bound.push(keymap.bind({ [key]: walk(mail.move), [`shift+${key}`]: walk(mail.stretch) }, { repeat: true }));
+    }
+    bound.push(
+      keymap.bind({
+        "mod+a": free(mail.pickAll),
+        "mod+z": free(runs.undo),
+        backspace: free(runs.trash),
+        // Writes back to the letter that is open.
+        enter: free(runs.reply),
+      }),
+    );
     for (const [what, run] of Object.entries(runs)) {
       const [held, alone] = keysOf(what as Shortcut);
       const type = free(() => (letterKeys() ? run() : tell()));

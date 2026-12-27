@@ -60,6 +60,29 @@ test("a key can be changed, and is taken from whatever had it", async () => {
   expect(placeOf("Come to Beijing")).toBe("done");
 });
 
+test("while a menu is open its keys are for the letter that it is about, and nothing else has any", async () => {
+  const app = await start();
+  await app.press(row("Come to Beijing"));
+  await app.rightClick(row("Table manners (urgent)"));
+  // None of these is in it: they are what the list and the menu bar have for the letter in hand.
+  for (const key of ["r", "j", "mod+e"]) await app.keyboard.press(key);
+  expect(app.shows("label:Write…")).toBe(false);
+  expect(isOpen(app, "Come to Beijing")).toBe(true);
+  await app.keyboard.press("e");
+  expect(placeOf("Table manners (urgent)")).toBe("done");
+  expect(isOpen(app, "Come to Beijing")).toBe(true);
+});
+
+test("what is written stays when a menu over it is left, and nothing under one is pressed", async () => {
+  const app = await start();
+  await app.press("label:Write");
+  await app.rightClick(row("Table manners (urgent)"));
+  expect(await app.press(row("Come to Beijing")).catch(String)).toMatch("is covered");
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("role:menu"));
+  expect(app.shows("label:Send")).toBe(true);
+});
+
 test("the list's keys rest while a reply is written", async () => {
   const app = await start();
   await app.press(row("Table manners (urgent)"));

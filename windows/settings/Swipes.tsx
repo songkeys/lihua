@@ -1,7 +1,6 @@
 import { View } from "nsh";
 import { type TranslationKey, t } from "nsh/i18n";
 import { looks } from "../../components/pushes";
-import { folders } from "../../src/mail";
 import { type Push, swipes } from "../../src/prefs";
 import { Group, Setting } from "../../ui/Form";
 import { Icon } from "../../ui/Icon";
@@ -21,9 +20,7 @@ const names: Record<Push, TranslationKey> = {
 /** What two fingers do to a letter in the list. */
 export function Swipes() {
   const ways = Object.keys(swipes) as (keyof typeof swipes)[];
-  /** Whoever has no folders cannot move anything into one. */
-  const offered = (now: Push) =>
-    (Object.keys(names) as Push[]).filter((push) => push !== "folder" || folders().length || now === "folder");
+  const pushes = Object.keys(names) as Push[];
   return (
     <Group note={t("swipes.note")}>
       <Each of={ways}>
@@ -34,7 +31,7 @@ export function Swipes() {
               <Select<Push>
                 label={t(`swipes.${way()}`)}
                 value={push()}
-                options={offered(push()).map((value) => ({ value, title: t(names[value]) }))}
+                options={pushes.map((value) => ({ value, title: t(names[value]) }))}
                 onChange={set}
               />
             </Setting>

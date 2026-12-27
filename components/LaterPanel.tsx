@@ -1,22 +1,17 @@
 import {
-  type Bounds,
   cleanup,
   computed,
   effect,
-  fontScale,
-  LayoutAnimation,
   linkedSignal,
   locale,
   localeSettings,
-  reduceMotion,
   type Signal,
   signal,
   Text,
   View,
   type ViewRef,
-  windowSize,
 } from "nsh";
-import { Calendar, type CalendarEntry, Command, Popover, Radio, RadioGroup, TimeField } from "nsh/base";
+import { Calendar, type CalendarEntry, Command, Radio, RadioGroup, TimeField } from "nsh/base";
 import { t } from "nsh/i18n";
 import { type Asking, choices, type Time } from "../src/later";
 import { engine } from "../src/native";
@@ -25,73 +20,30 @@ import { Button, IconButton } from "../ui/Button";
 import { focus } from "../ui/focus";
 import { Icon } from "../ui/Icon";
 import type { IconName } from "../ui/icons";
+import { changeOver, Panel, panelField, Title } from "../ui/Panel";
 import { lightOf } from "./Daylight";
 
 /** Asks for a time next to what it is for. */
 export function LaterPanel(props: { asking: Signal<Asking | null> }) {
-  const close = () => props.asking.set(null);
-  // What was asked stays the same while the panel closes.
-  const ask = computed<Asking | null>((before) => props.asking() ?? before ?? null);
-  /** Whether it hangs over or under what it is for, and not beside that. */
-  const hangs = () => ask()?.side !== "right";
-
-  /** How it lines up with what it hangs from. */
-  const align = linkedSignal<"start" | "center" | "end">(() => (ask(), "start"));
-  /** Where it reaches past the window, it moves over. */
-  const keepIn = ({ origin, size }: Bounds) => {
-    // It has a place before it has a height.
-    if (!size.height) return;
-    const { width, height } = windowSize();
-    const out = hangs() ? origin.x + size.width > width : origin.y + size.height > height;
-    if (out) align.set(align() === "start" ? "center" : "end");
-  };
   // With a letter that has a window of its own, the panel is gone before it can close.
   cleanup(() => lightOf());
   return (
-    <Popover
-      class="absolute top-[24%] left-1/2 -ml-48"
-      open={props.asking() !== null}
-      onOpenChange={(e) => !e.open && close()}
-      onClose={() => lightOf()}
-      onPosition={({ bounds }) => keepIn(bounds)}
-      anchor={ask()?.by}
-      placement={ask()?.side}
-      align={align()}
-      offset={10}
-      margin={14}
-      popupClass="rounded-[18px] bg-popover-solid shadow-2xl ring-1 ring-input transition-[opacity,transform] duration-180 ease-out"
-      // As wide as its words need, however large they are.
-      popupStyle={{ width: 384 * Math.max(1, fontScale()) }}
-      popupStartingClass="opacity-0 scale-[0.98]"
-      popupEndingClass="opacity-0 duration-120"
-      trigger={<View />}
-    >
-      {/* Room to grow: while its size changes, the panel is cut off where what is in it ended before. */}
-      <View class="pointer-events-none absolute inset-x-0 -inset-y-80" />
-      <View class="overflow-hidden rounded-[18px]">
-        <Each of={ask() ? [ask()!] : []}>{(ask) => <Question ask={ask()} onClose={close} />}</Each>
-      </View>
-    </Popover>
+    <Panel asked={props.asking} width={384} onClose={() => lightOf()}>
+      {(ask, close) => <Question ask={ask} onClose={close} />}
+    </Panel>
   );
 }
 
 /** Asks with the times people mean most often, and with a calendar once they look for another one. */
 function Question(props: { ask: Asking; onClose: () => void }) {
   const pointing = signal(false);
-  const turn = (to: boolean) => () => {
-    const fade = { type: "easeOut", property: "opacity" } as const;
-    LayoutAnimation.configureNext({
-      duration: 220,
-      create: fade,
-      // For those who want less to move, the panel has its new size at once.
-      update: reduceMotion() ? undefined : { type: "easeOut" },
-      delete: { ...fade, duration: 90 },
-    });
-    pointing.set(to);
+  const to = (calendar: boolean) => () => {
+    changeOver();
+    pointing.set(calendar);
   };
   return (
-    <If when={pointing()} else={<Times ask={props.ask} onPoint={turn(true)} onClose={props.onClose} />}>
-      <Dates ask={props.ask} onBack={turn(false)} onClose={props.onClose} />
+    <If when={pointing()} else={<Times ask={props.ask} onPoint={to(true)} onClose={props.onClose} />}>
+      <Dates ask={props.ask} onBack={to(false)} onClose={props.onClose} />
     </If>
   );
 }
@@ -168,22 +120,15 @@ function Times(props: { ask: Asking; onPoint: () => void; onClose: () => void })
       // Upside down: the times come before the field.
       class="flex-col-reverse"
       footer={
-        <View class="flex-row items-start pt-4 pr-3 pb-2 pl-5">
-          <View class="min-w-0 flex-1">
-            <Text class="text-base font-semibold text-foreground">{title}</Text>
-            <If when={note}>
-              <Text class="mt-0.5 text-sm text-pretty text-muted-foreground">{note}</Text>
-            </If>
-          </View>
-          <IconButton small icon="x" label={t("close")} shortcut="escape" onPress={props.onClose} class="-mt-0.5" />
-        </View>
+        <Title note={note} onClose={props.onClose}>
+          {title}
+        </Title>
       }
       listClass="px-2"
       listStyle={room}
       // Alone, the time that was typed need not stand out among others.
       itemClass={`rounded-[10px] px-3 active:bg-press ${typed() === null ? "focus:bg-selected" : ""}`}
-      searchBarClass="m-3 mt-2 flex-row items-center rounded-[12px] border border-input pr-1 pl-2"
-      searchClass="h-9 flex-1 text-sm text-foreground placeholder:text-muted-foreground"
+      {...panelField("m-3 mt-2")}
       searchSuffix={
         <If when={typeof typed() === "number" ? rows()[0] : undefined}>
           {(row) => (

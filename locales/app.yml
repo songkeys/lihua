@@ -160,6 +160,7 @@ act.more: { en: More actions, zh: 更多操作 }
 act.pin: { en: Pin, zh: 置顶 }
 act.unpin: { en: Unpin, zh: 取消置顶 }
 act.folder: { en: Move to Folder, zh: 放进文件夹 }
+act.folder…: { en: Move to Folder…, zh: 放进文件夹… }
 act.read: { en: Mark as Read, zh: 标为已读 }
 act.unread: { en: Mark as Unread, zh: 标为未读 }
 act.mute: { en: Mute Conversation, zh: 这个对话不再提醒 }
@@ -190,6 +191,7 @@ said.done.unsent: { en: "%{name}’s email is in Done, and the reply was not sen
 said.inbox: { en: "%{name}’s email is back in the inbox", zh: "%{name} 的信放回收件箱了" }
 said.file: { en: "%{name}’s email is in “%{folder}”", zh: "%{name} 的信放进“%{folder}”了" }
 said.unfile: { en: "%{name}’s email is out of “%{folder}”", zh: "%{name} 的信从“%{folder}”里拿出来了" }
+said.folder.refused: { en: "The change to the folder “%{folder}” did not work, so it was taken back. %{why}", zh: "文件夹“%{folder}”没改成，已经恢复原样。%{why}" }
 said.trash: { en: "%{name}’s email is deleted", zh: "%{name} 的信删除了" }
 said.spam: { en: "%{name}’s email is reported as spam", zh: "%{name} 的信标为垃圾邮件了" }
 said.later: { en: "%{name}’s email comes back %{time}", zh: "%{name} 的信，%{time} 回来" }
@@ -223,6 +225,23 @@ said.declined: { en: This draft will not be used, zh: 这封不用了 }
 said.rewrite: { en: "%{agent} rewrites this the next time you ask it about your mail", zh: "下次你让 %{agent} 处理邮件时，它会重写这封" }
 keys.off: { en: "Single letters can do things too, but that is switched off", zh: 只按一个字母也能操作，不过现在没打开 }
 keys.on: { en: Switch On, zh: 打开 }
+
+folder.title: { en: Which folder?, zh: 放进哪个文件夹？ }
+folder.placeholder: { en: Find a folder or name a new one, zh: 找文件夹，或者写个新名字 }
+folder.make: { en: "Create “%{name}”", zh: "新建“%{name}”" }
+folder.new: { en: New Folder, zh: 新建文件夹 }
+folder.new…: { en: New Folder…, zh: 新建文件夹… }
+folder.rename: { en: Rename Folder, zh: 重命名文件夹 }
+folder.rename…: { en: Rename Folder…, zh: 重命名文件夹… }
+folder.delete…: { en: Delete Folder…, zh: 删除文件夹… }
+folder.name: { en: Folder name, zh: 文件夹名字 }
+folder.account: { en: Account it is in, zh: 建在哪个邮箱 }
+folder.taken: { en: This name is taken, zh: 已经有同名的了 }
+folder.create: { en: Create, zh: 新建 }
+folder.rename.yes: { en: Rename, zh: 重命名 }
+folder.delete.title: { en: "Delete “%{name}”?", zh: "删除“%{name}”？" }
+folder.delete.note: { en: The emails in it are not deleted. You find them in Done., zh: 里面的信不会删除，在“已处理”里能找到。 }
+folder.delete.yes: { en: Delete Folder, zh: 删除文件夹 }
 
 later.title: { en: When should it come back?, zh: 什么时候提醒你？ }
 later.note: { en: "Until then it waits in Later", zh: 在那之前，它放在“稍后提醒”里 }
@@ -502,6 +521,7 @@ problem.noPassword: { en: The password for this account is gone. Enter it again.
 problem.keychain: { en: "Lihua was not allowed to use the saved password. Try again, and choose Allow if this computer asks. It said: %{said}", zh: "李华没能用上这台电脑保存的密码。再试一次，弹出询问时选“允许”。系统的原话：%{said}" }
 problem.refused: { en: "%{host} said no: %{said}", zh: "%{host} 没有同意：%{said}" }
 problem.hidden: { en: "%{host} hides your own folders from apps, so mail you are done with has no place to go. With QQ Mail, tick 我的文件夹 in its settings on the web.", zh: "%{host} 没有让李华看到你的文件夹，处理完的信没处放。如果是 QQ 邮箱，到网页版的设置里勾上“我的文件夹”。" }
+problem.hidesOld: { en: "%{host} shows apps only the last 30 days of mail, so what is older in this folder would be lost. Delete it on its website, or let apps see all mail in its settings there.", zh: "%{host} 只让客户端看到最近 30 天的信，在这里删掉文件夹会丢掉里面更早的信。到网页版删除，或者先在网页版的设置里改成收取全部邮件。" }
 problem.notLihua: { en: "There is no Lihua server at %{host}. Check the address.", zh: "%{host} 上没有李华服务器，看看地址有没有写错。" }
 problem.signedOut: { en: "%{host} does not let this computer in any more. Your mail is still here, as it was.", zh: "%{host} 不再认得这台电脑了。邮件还在这里，停在当时的样子。" }
 problem.uninvited: { en: "%{host} takes new people by invitation only. Ask whoever runs it for one.", zh: "%{host} 只接受受邀的新用户，找管理它的人要一个邀请码。" }

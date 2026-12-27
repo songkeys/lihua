@@ -2,6 +2,7 @@ import { effect, Text, View, type ViewRef } from "nsh";
 import { titleBar } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { desk, TOP } from "../src/desk";
+import { MORE } from "../src/folders";
 import { askLater, asking, buttonFor, stand } from "../src/later";
 import { forward, onDesk } from "../src/letters";
 import {
@@ -23,7 +24,7 @@ import {
   trash,
   welcome,
 } from "../src/mail";
-import { MORE, threadItems } from "../src/menus";
+import { threadItems } from "../src/menus";
 import type { Thread } from "../src/native";
 import { unsubscribe } from "../src/reader";
 import { keyOf } from "../src/shortcuts";
@@ -32,7 +33,7 @@ import { Button, IconButton } from "../ui/Button";
 import { focus } from "../ui/focus";
 import { Icon } from "../ui/Icon";
 import type { IconName } from "../ui/icons";
-import { hang } from "../ui/menu";
+import { MenuButton } from "../ui/Menu";
 import { Tip } from "../ui/Tip";
 
 /**
@@ -124,12 +125,9 @@ function Acts() {
       <If when={!all(({ place }) => place === "trash")}>
         <Act icon="trash-2" label={t("act.trash")} shortcut={keyOf("trash")} onPress={() => trash()} />
       </If>
-      <Act
-        ref={(view) => (more = view)}
-        icon="ellipsis"
-        label={t("act.more")}
-        onPress={() => void hang(more, threadItems(inHand(), { reading: !picks().length, rest: true }))}
-      />
+      <MenuButton items={() => threadItems(inHand(), { reading: !picks().length, rest: true })}>
+        {(open) => <Act ref={(view) => (more = view)} icon="ellipsis" label={t("act.more")} on={open()} />}
+      </MenuButton>
     </View>
   );
 }
@@ -143,7 +141,7 @@ function Act(props: {
   tip?: string;
   shortcut?: string;
   on?: boolean;
-  onPress: () => void;
+  onPress?: () => void;
 }) {
   return (
     <View

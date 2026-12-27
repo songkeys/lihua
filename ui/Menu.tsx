@@ -1,0 +1,173 @@
+// Menus in the look of the app's other panels: what can be done, from a button or under the pointer.
+import { cleanup, computed, effect, type JSX, keymap, Overlay, type Point, signal, Text, untracked, View } from "nsh";
+import { Menu, MenuItem, MenuSeparator } from "nsh/base";
+import { aloud } from "../src/text";
+import { Icon } from "./Icon";
+import type { IconName } from "./icons";
+import { keys } from "./Key";
+
+export type Item = {
+  label: string;
+  icon?: IconName;
+  /** The colour of an account, in the place of an icon. */
+  dot?: string;
+  /** What else there is to know, at the end of the line. */
+  aside?: string;
+  shortcut?: string;
+  /** Whether it is the one of its group that is chosen now. */
+  checked?: boolean;
+  destructive?: boolean;
+  onSelect: () => void;
+};
+/** In groups, with a line between those that have any. */
+export type Items = Item[][];
+
+const look = {
+  margin: 8,
+  popupClass:
+    "min-w-52 max-w-[340px] rounded-[16px] bg-popover-solid p-1.5 shadow-2xl ring-1 ring-input transition-[opacity,transform] duration-140 ease-out",
+  popupStartingClass: "opacity-0 scale-[0.98]",
+  popupEndingClass: "opacity-0 duration-100",
+} as const;
+
+/** The menu that is open: the button it belongs to, or what was asked for under the pointer. There is one at a time. */
+const current = signal<object | null>(null);
+export const menuOpen = () => current() !== null;
+export const closeMenu = () => current.set(null);
+
+/** Whether that is the one that `of` finds in it. One whose place is gone is closed. */
+function following(of: () => boolean) {
+  cleanup(() => untracked(of) && closeMenu());
+  return of;
+}
+
+/** Lies over the window while a menu is open: as with those of the system, the press that closes it does nothing else. */
+const Veil = () => <Overlay class="inset-0" accessible={false} focusable={false} onPress={closeMenu} />;
+
+/** A button with a menu, which hangs from it or stands `beside` it. The button may show that it is open. */
+export function MenuButton(props: {
+  items: () => Items;
+  beside?: "start" | "end";
+  children: (open: () => boolean) => JSX.Element;
+  class?: string;
+}) {
+  const me = {};
+  const open = following(() => current() === me);
+  return (
+    <>
+      <If when={open()}>
+        <Veil />
+      </If>
+      <Menu
+        class={props.class}
+        open={open()}
+        onOpenChange={(e) => (e.open ? current.set(me) : closeMenu())}
+        placement={props.beside ? "right" : "bottom"}
+        align={props.beside}
+        offset={6}
+        {...look}
+        trigger={props.children(open)}
+      >
+        <Lines of={props.items()} />
+      </Menu>
+    </>
+  );
+}
+
+/** What is on top in the main window: that itself, or a picture out of its letter. */
+type Layer = "window" | "picture";
+/** What is asked for with the other button of the mouse, and where. */
+type Asked = { items: Items; at: Point; over: Layer };
+
+/** Opens a menu at a point of the main window, unless there is nothing for it. */
+export const menuAt = (at: Point, items: Items, over: Layer = "window") =>
+  items.some((group) => group.length) && current.set({ items, at, over } satisfies Asked);
+
+/** Where the menus under the pointer open. */
+export function PointerMenu(props: { over?: Layer }) {
+  const asked = () => {
+    const menu = current() as Partial<Asked> | null;
+    return menu?.over === (props.over ?? "window") ? (menu as Asked) : null;
+  };
+  const open = following(() => asked() !== null);
+  // It stays what it was and where it was while it closes.
+  const last = computed<Asked | null>((before) => asked() ?? before ?? null);
+  return (
+    <>
+      <If when={open()}>
+        <Veil />
+      </If>
+      <Menu
+        class="absolute top-0 left-0"
+        open={open()}
+        onOpenChange={(e) => !e.open && closeMenu()}
+        offset={2}
+        {...look}
+        trigger={
+          <View class="pointer-events-none absolute" style={{ left: last()?.at.x ?? 0, top: last()?.at.y ?? 0 }} />
+        }
+      >
+        <Each of={last() ? [last()!] : []}>{(asked) => <Lines of={asked().items} />}</Each>
+      </Menu>
+    </>
+  );
+}
+
+/** The items as they were when the menu opened, so that what one of them changes is not seen while it closes. */
+function Lines(props: { of: Items }) {
+  const groups = untracked(() => props.of).filter((group) => group.length);
+  // The keys at their ends do the same here as elsewhere, to what the menu is about.
+  const bound = groups.flat().flatMap(({ shortcut, onSelect }) => {
+    const run = () => {
+      closeMenu();
+      onSelect();
+    };
+    return shortcut ? [[shortcut, run] as const] : [];
+  });
+  effect(() => {
+    if (menuOpen()) return keymap.bind(Object.fromEntries(bound), { when: "always", overFocused: true, scope: "app" });
+  });
+  return (
+    <Each of={groups}>
+      {(group, at) => (
+        <>
+          <If when={at()}>
+            <MenuSeparator class="mx-2.5 my-1.5 h-px bg-border" />
+          </If>
+          <Each of={group()}>{(item) => <Line {...item()} />}</Each>
+        </>
+      )}
+    </Each>
+  );
+}
+
+function Line(props: Item) {
+  const { label, icon, dot, aside, shortcut, checked, destructive, onSelect } = props;
+  return (
+    <MenuItem
+      role={checked === undefined ? undefined : "menuitemradio"}
+      checked={checked}
+      accessibilityLabel={aloud(label, aside)}
+      onSelect={onSelect}
+      class="min-h-[34px] flex-row items-center gap-3 rounded-[10px] px-2.5 py-1 focus:bg-selected active:bg-press"
+    >
+      <View class="w-4 items-center">
+        <If when={icon} else={<View class={`size-2 rounded-full ${dot}`} />}>
+          <Icon name={icon!} class={destructive ? "tint-destructive" : ""} />
+        </If>
+      </View>
+      <Text class={`min-w-0 shrink grow truncate text-sm ${destructive ? "text-destructive" : "text-foreground"}`}>
+        {label}
+      </Text>
+      <If when={aside}>
+        <Text class="min-w-0 shrink-[1000] truncate text-sm text-muted-foreground">{aside}</Text>
+      </If>
+      <If when={shortcut}>
+        <Text class="pl-4 text-xs text-faint">{keys(shortcut!)}</Text>
+      </If>
+      <If when={checked !== undefined}>
+        <Icon name="check" class={`tint-primary ${checked ? "" : "opacity-0"}`} />
+      </If>
+    </MenuItem>
+  );
+}

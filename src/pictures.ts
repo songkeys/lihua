@@ -1,11 +1,11 @@
 // Pictures in letters: each can be taken out to look at it, copied and kept.
-import { Clipboard, computed, Image, linkedSignal, OffscreenCanvas, platform, type ViewRef } from "nsh";
-import type { MenuItem } from "nsh/desktop";
+import { Clipboard, computed, Image, linkedSignal, OffscreenCanvas, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { readFile } from "fs/promises";
 import { fileURLToPath, pathToFileURL } from "url";
+import type { Item, Items } from "../ui/Menu";
 import { toast, trying } from "../ui/Toast";
-import { type File, openFile, revealFile, saveFile } from "./files";
+import { type File, openFile, revealItem, saveFile } from "./files";
 import { onDesk } from "./letters";
 import { conversation, page, query } from "./mail";
 import { engine, type Message } from "./native";
@@ -95,22 +95,14 @@ export const copyPicture = (picture: Picture) =>
 export const savePicture = (picture: Picture) => trying(async () => saveFile(await fileOf(picture)));
 export const openPicture = (picture: Picture) => trying(async () => openFile(await fileOf(picture)));
 
-export function pictureItems(picture: Picture, view?: () => void): MenuItem[] {
+export function pictureItems(picture: Picture, view?: () => void): Items {
   const { from } = picture;
   const copy = async () => (await copyPicture(picture)) && toast(t("said.copied.quietly"), undefined, 2500);
-  return [
-    ...(view ? [{ label: t("picture.view"), symbol: "photo", onSelect: view }] : []),
-    { label: t("picture.copy"), symbol: "doc.on.doc", onSelect: () => void copy() },
-    { label: t("picture.save"), symbol: "square.and.arrow.down", onSelect: () => void savePicture(picture) },
-    ...(typeof from === "string"
-      ? []
-      : [
-          {
-            label: t(platform.os === "macos" ? "file.reveal" : "file.reveal.elsewhere"),
-            symbol: "folder",
-            onSelect: () => void revealFile(from),
-          },
-        ]),
-    { label: t("picture.open"), symbol: "arrow.up.forward.app", onSelect: () => void openPicture(picture) },
+  const items: Item[] = [
+    { label: t("picture.copy"), icon: "copy", onSelect: () => void copy() },
+    { label: t("picture.save"), icon: "download", onSelect: () => void savePicture(picture) },
+    ...(typeof from === "string" ? [] : [revealItem(from)]),
+    { label: t("picture.open"), icon: "external-link", onSelect: () => void openPicture(picture) },
   ];
+  return [view ? [{ label: t("picture.view"), icon: "image", onSelect: view }, ...items] : items];
 }

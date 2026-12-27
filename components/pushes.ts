@@ -1,12 +1,12 @@
 // What a push does to a letter in the list. The user chooses that; what is done more often takes the shorter way.
 import { t } from "nsh/i18n";
-import { askLater, placeAt } from "../src/later";
+import { askFolder } from "../src/folders";
+import { askLater } from "../src/later";
 import { sending, throwOut } from "../src/letters";
 import {
   block,
   filed,
   finish,
-  foldersFor,
   home,
   keeps,
   outgoing,
@@ -20,7 +20,6 @@ import {
   trash,
   welcome,
 } from "../src/mail";
-import { askFolder } from "../src/menus";
 import type { Draft, Thread } from "../src/native";
 import { type Push, swipes } from "../src/prefs";
 import type { IconName } from "../ui/icons";
@@ -69,8 +68,7 @@ function chosen(push: Push, thread: Thread): Act | undefined {
       });
     }
     case "folder":
-      if (!foldersFor(them).length) return;
-      return act(t("swipes.folder"), () => askFolder(them, placeAt(thread.id)), { asks: true });
+      return act(t("swipes.folder"), () => askFolder(them, thread.id), { asks: true });
     case "trash":
       return thread.place === "trash" ? undefined : act(t("act.trash"), () => trash(them), { leaves: true });
     case "spam":

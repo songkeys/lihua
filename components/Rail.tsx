@@ -12,18 +12,19 @@ import {
   View,
   type ViewRef,
 } from "nsh";
-import { type MenuItem, titleBar } from "nsh/desktop";
+import { titleBar } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import night from "../assets/lihua-night.svg";
 import day from "../assets/lihua.svg";
 import { pages } from "../src/commands";
 import { desk, RAIL, TOP } from "../src/desk";
+import { FOLDERS } from "../src/folders";
+import { stand } from "../src/later";
 import {
   account,
   accounts,
   agents,
   folder,
-  folders,
   go,
   kept,
   landing,
@@ -44,7 +45,7 @@ import { openSettings } from "../src/windows";
 import { focus } from "../ui/focus";
 import { Icon } from "../ui/Icon";
 import type { IconName } from "../ui/icons";
-import { hang } from "../ui/menu";
+import { type Items, MenuButton } from "../ui/Menu";
 import { Tip } from "../ui/Tip";
 import { bring, follow } from "./motion";
 
@@ -74,14 +75,14 @@ export function Rail() {
             {(one) => {
               const [name, icon, shortcut] = one();
               return (
-                <If when={name !== "folder" || folders().length}>
-                  <Tab
-                    page={name}
-                    icon={icon}
-                    shortcut={shortcut}
-                    onLayout={(e) => spots.set({ ...spots(), [name]: e.bounds })}
-                  />
-                </If>
+                <View class={gap(name)} onLayout={(e) => spots.set({ ...spots(), [name]: e.bounds })}>
+                  {/* The user's folders are too many for the rail, and are chosen from a menu. */}
+                  <If when={name === "folder"} else={<Tab page={name} icon={icon} shortcut={shortcut} />}>
+                    <MenuButton beside="start" items={folderPages}>
+                      {(open) => <Tab page={name} icon={icon} open={open()} />}
+                    </MenuButton>
+                  </If>
+                </View>
               );
             }}
           </Each>
@@ -144,17 +145,16 @@ const box = `h-10 w-12 items-center justify-center rounded-[12px] transition-col
 const other = "hover:bg-glass-hover active:bg-glass";
 
 /** A place letters can be in. How many wait there for the user is told, and nothing else is counted. */
-function Tab(props: { page: Page; icon: IconName; shortcut?: Shortcut; onLayout: (e: { bounds: Bounds }) => void }) {
+function Tab(props: { page: Page; icon: IconName; shortcut?: Shortcut; open?: boolean }) {
   const { page: name, icon, shortcut } = props;
   let place!: ViewRef;
+  if (name === "folder") effect(() => stand(FOLDERS, place));
   const on = () => page() === name && query() === null;
   const count = () => (name === "inbox" ? news() : name === "drafts" ? kept().length : 0);
   const said = () => {
     if (name === "folder") return on() && folder();
     return count() > 0 && t(name === "inbox" ? "tab.unread" : "count.drafts", { count: count() });
   };
-  /** The user's folders are too many for the rail, and are chosen from a menu. */
-  const open = () => (name === "folder" ? void hang(place, folderPages(), true) : go(name));
   return (
     <View
       ref={(view: ViewRef) => places.set(name, (place = view))}
@@ -162,9 +162,8 @@ function Tab(props: { page: Page; icon: IconName; shortcut?: Shortcut; onLayout:
       accessibilityLabel={aloud(t(`page.${name}`), said())}
       accessibilityState={{ selected: on() }}
       tooltip={<Tip label={t(`page.${name}`)} shortcut={shortcut && keyOf(shortcut)} beside />}
-      onLayout={props.onLayout}
-      onPress={open}
-      class={`${gap(name)} ${on() ? "" : other} ${box}`}
+      onPress={name === "folder" ? undefined : () => go(name)}
+      class={`${on() ? "" : props.open ? "bg-glass" : other} ${box}`}
       style={pulse(name)}
     >
       <Icon name={icon} class={`size-5 ${on() ? "tint-primary" : ""}`} />
@@ -221,49 +220,53 @@ function Spot(props: {
 
 /** The cat, with everything about the mailboxes behind it, and the color of the one that is shown alone. */
 function Whose() {
-  let cat!: ViewRef;
   const shown = () => accounts().find(({ id }) => id === account());
   /** One that only the user can help. */
   const troubled = () => accounts().find(({ error }) => error && !offline(error));
   const help = () => troubled() && spaced(t("accounts.troubled", { name: troubled()!.label }));
-  const line = { type: "separator" } as const;
-  const items = (): MenuItem[] => [
-    ...(help()
-      ? [{ label: help()!, symbol: "exclamationmark.circle", onSelect: () => openSettings("accounts") }, line]
-      : []),
-    ...(accounts().length > 1
+  const items = (): Items => [
+    help() ? [{ label: help()!, icon: "circle-alert", onSelect: () => openSettings("accounts") }] : [],
+    accounts().length > 1
       ? [
-          { label: t("accounts.all"), checked: !account(), onSelect: () => account() && onlyAccount(account()) },
-          ...accounts().map(({ id, label, email }) => ({
-            label: label === email ? email : `${label}　${email}`,
+          {
+            label: t("accounts.all"),
+            icon: "mail",
+            checked: !account(),
+            onSelect: () => account() && onlyAccount(account()),
+          },
+          ...accounts().map(({ id, label, email, color }) => ({
+            label,
+            dot: `bg-account-${color + 1}`,
+            aside: label === email ? undefined : email,
             checked: account() === id,
             onSelect: () => account() !== id && onlyAccount(id),
           })),
-          line,
         ]
-      : []),
-    { label: t("account.add…"), symbol: "plus", onSelect: () => signIn() },
+      : [],
+    [{ label: t("account.add…"), icon: "plus", onSelect: () => signIn() }],
   ];
   return (
-    <View
-      ref={cat}
-      role="button"
-      accessibilityLabel={aloud(t("accounts"), shown()?.label, help())}
-      tooltip={<Tip label={shown()?.label ?? t("accounts")} beside />}
-      onPress={() => void hang(cat, items(), true)}
-      class={`mt-px ${other} ${box}`}
-    >
-      <Image src={colorScheme() === "dark" ? night : day} class="size-[30px]" />
-      <If when={shown()}>
-        {(one) => (
-          <View
-            class={`absolute right-[7px] bottom-[5px] size-2.5 rounded-full border-2 border-desk bg-account-${one().color + 1}`}
-          />
-        )}
-      </If>
-      <If when={troubled()}>
-        <View class="absolute top-[3px] right-[7px] size-3 rounded-full border-2 border-desk bg-destructive" />
-      </If>
-    </View>
+    <MenuButton beside="end" items={items} class="mt-px">
+      {(open) => (
+        <View
+          role="button"
+          accessibilityLabel={aloud(t("accounts"), shown()?.label, help())}
+          tooltip={<Tip label={shown()?.label ?? t("accounts")} beside />}
+          class={`${open() ? "bg-glass" : other} ${box}`}
+        >
+          <Image src={colorScheme() === "dark" ? night : day} class="size-[30px]" />
+          <If when={shown()}>
+            {(one) => (
+              <View
+                class={`absolute right-[7px] bottom-[5px] size-2.5 rounded-full border-2 border-desk bg-account-${one().color + 1}`}
+              />
+            )}
+          </If>
+          <If when={troubled()}>
+            <View class="absolute top-[3px] right-[7px] size-3 rounded-full border-2 border-desk bg-destructive" />
+          </If>
+        </View>
+      )}
+    </MenuButton>
   );
 }

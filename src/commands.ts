@@ -1,6 +1,7 @@
 // What the palette can do: what the menus do, and what is too rare for them.
 import { t } from "nsh/i18n";
 import type { IconName } from "../ui/icons";
+import { askFolder, askName, askNew, drop } from "./folders";
 import { askLater } from "./later";
 import { answer, asked, compose, forward, respond, said, takeOut, written } from "./letters";
 import * as mail from "./mail";
@@ -48,6 +49,7 @@ const also: Record<string, string> = {
   answer: "ai draft 草稿 回信",
   pin: "star flag 星标 置顶",
   mute: "静音 免打扰",
+  moveToFolder: "file label 归类 标签 移动",
   unread: "read 已读 未读",
   original: "html 网页",
   unsubscribe: "取消订阅",
@@ -58,6 +60,9 @@ const also: Record<string, string> = {
   fetch: "refresh sync 刷新 同步 收信",
   search: "find 查找 找信",
   sweep: "归档 清理",
+  newFolder: "create label 标签 建文件夹",
+  renameFolder: "label 改名 标签",
+  deleteFolder: "remove label 标签",
   addAccount: "sign in log in 登录 绑定",
   settings: "preferences 偏好 账号 语言 字号 快捷键",
   "go later": "snoozed 延后",
@@ -129,6 +134,7 @@ export function commands(them = mail.inHand()): Command[] {
       if (them.some(mail.keeps))
         rarely("pin", t(pinned ? "act.unpin" : "act.pin"), pin, () => mail.togglePin(them), keyOf("pin"));
       rarely("mute", t(muted ? "act.unmute" : "act.mute"), muted ? "bell" : "bell-off", () => mail.toggleMute(them));
+      rarely("moveToFolder", t("act.folder…"), "folder", () => askFolder(them), keyOf("folder"));
       for (const folder of mail.foldersFor(them)) {
         const there = them.every(({ folders }) => folders.includes(folder));
         const label = t(there ? "command.unfile" : "command.file", { folder });
@@ -163,6 +169,11 @@ export function commands(them = mail.inHand()): Command[] {
     offer(`go ${page}`, to(t(`page.${page}`)), icon, () => mail.go(page), key && keyOf(key));
   }
   for (const folder of mail.folders()) rarely(`go ${folder}`, to(folder), "folder", () => mail.go("folder", folder));
+  rarely("newFolder", t("folder.new…"), "folder-plus", askNew);
+  if (mail.page() === "folder") {
+    rarely("renameFolder", t("folder.rename…"), "folder-pen", askName);
+    rarely("deleteFolder", t("folder.delete…"), "trash-2", () => void drop());
+  }
   if (mail.agents().length)
     rarely("go activity", t("command.activity"), "bot", () => mail.go("activity"), keyOf("activity"));
   if (mail.counts().old) rarely("sweep", t("command.old"), "check-check", () => mail.sweep("old"));

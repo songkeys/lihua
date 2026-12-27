@@ -10,7 +10,7 @@ import { focus } from "../../ui/focus";
 import { Field, Group, Setting } from "../../ui/Form";
 import { Icon } from "../../ui/Icon";
 import { Lead } from "../../ui/Lead";
-import { hang } from "../../ui/menu";
+import { MenuButton } from "../../ui/Menu";
 import { Select } from "../../ui/Select";
 import { Switch } from "../../ui/Switch";
 
@@ -79,7 +79,6 @@ function Levels(props: { label: string; value: Level; onChange: (level: Level) =
 
 /** An assistant that has been here, and how far this one may go. */
 function Known(props: { agent: Agent }) {
-  let more!: ViewRef;
   const agent = () => props.agent;
   const name = () => assistant(agent().name);
   const forget = () => attempt(() => engine.forgetAgent(agent().name));
@@ -97,14 +96,9 @@ function Known(props: { agent: Agent }) {
         options={levels()}
         onChange={(level) => attempt(() => engine.agentLevel(agent().name, level))}
       />
-      <IconButton
-        ref={(view) => (more = view)}
-        small
-        icon="ellipsis"
-        label={t("act.more")}
-        of={name()}
-        onPress={() => void hang(more, [{ label: t("agents.forget"), onSelect: forget }])}
-      />
+      <MenuButton items={() => [[{ label: t("agents.forget"), icon: "x", onSelect: forget }]]}>
+        {(open) => <IconButton small icon="ellipsis" label={t("act.more")} of={name()} on={open()} />}
+      </MenuButton>
     </Setting>
   );
 }

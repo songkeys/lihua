@@ -1,5 +1,16 @@
-import { computed, effect, fontScale, linkedSignal, signal, Text, untracked, View, type ViewRef, WebView } from "nsh";
-import { Menu } from "nsh/desktop";
+import {
+  computed,
+  effect,
+  fontScale,
+  linkedSignal,
+  type Point,
+  signal,
+  Text,
+  untracked,
+  View,
+  type ViewRef,
+  WebView,
+} from "nsh";
 import { t } from "nsh/i18n";
 import { desk } from "../src/desk";
 import { itemsAt } from "../src/menus";
@@ -7,6 +18,7 @@ import { engine, type Message } from "../src/native";
 import { fileOf, look, type Picture, type Place, placeOf } from "../src/pictures";
 import { laidOut, openLink, pictured, showPictures, turn } from "../src/reader";
 import { Button } from "../ui/Button";
+import { type Items, menuAt } from "../ui/Menu";
 import { unfold } from "./motion";
 import { lying } from "./pile";
 
@@ -21,8 +33,8 @@ type Told = { of: string } & (
       open: boolean;
     }
   | { does: "keys" }
-  /** What lies under the pointer. */
-  | { does: "menu"; link?: string; pictures: Printed[]; at: number }
+  /** What lies under the pointer, and where that is on the page. */
+  | { does: "menu"; link?: string; pictures: Printed[]; at: number; x: number; y: number }
   /** A picture is about to be looked at, and is. */
   | { does: "press" | "look"; pictures: Printed[]; at: number }
 );
@@ -181,7 +193,7 @@ const measure = (of: string, size: number, margin: number, bare: boolean) => `((
     if (link || what.at >= 0 ? picked : !getSelection().isCollapsed) return;
     e.preventDefault();
     getSelection().empty();
-    tell({ does: "menu", link, ...what });
+    tell({ does: "menu", link, x: e.clientX, y: e.clientY, ...what });
   });
   // A press gives the keys to the page, which has no use for them. The app has them back at once, or if words were
   // picked, when those are copied or another key is pressed.
@@ -250,9 +262,13 @@ export function Original(props: { message: Message; inset?: boolean }) {
     const all = what.pictures.map(picture);
     const closer = () => look(all, what.at);
     if (what.does === "look") closer();
-    else if (what.does === "menu") void Menu.popup(itemsAt(props.message, what.link, all[what.at], closer));
+    else if (what.does === "menu") void open(what, itemsAt(props.message, what.link, all[what.at], closer));
     // One from the web is on its way by the time that the button is let go.
     else void fileOf(all[what.at]).catch(() => {});
+  };
+  const open = async (on: Point, items: Items) => {
+    const there = await placeOf(page);
+    if (there) menuAt({ x: there.x + on.x, y: there.y + on.y }, items);
   };
   const measured = (height: number, open: boolean) => {
     if (props.inset) page.animateLayout(unfold);

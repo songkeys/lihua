@@ -19,7 +19,6 @@ import {
   windowSize,
 } from "nsh";
 import { Dialog } from "nsh/base";
-import { Menu } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { TOP } from "../src/desk";
 import {
@@ -37,6 +36,7 @@ import {
 } from "../src/pictures";
 import { IconButton } from "../ui/Button";
 import type { IconName } from "../ui/icons";
+import { menuAt, PointerMenu } from "../ui/Menu";
 import { Toaster } from "../ui/Toast";
 import { through } from "./flight";
 import { bring, settle } from "./motion";
@@ -158,6 +158,7 @@ function Row(props: { look: Look }) {
         </View>
       </View>
       <Toaster onlyBad class="inset-x-0 bottom-20 px-6" />
+      <PointerMenu over="picture" />
     </>
   );
 }
@@ -317,7 +318,7 @@ function Print(props: SheetProps & { known: Known }) {
         role="image"
         accessibilityLabel={picture.about || t("picture")}
         onPress={look}
-        onContextMenu={() => void Menu.popup(pictureItems(picture))}
+        onContextMenu={(e) => menuAt(e.pagePosition, pictureItems(picture), "picture")}
         // One without a ground of its own was made for paper.
         class={`overflow-hidden rounded-[3px] ${ready() ? "bg-white" : ""}`}
         style={{ ...box(), ...way().frame, cursor: closer() ? "zoom-out" : "zoom-in" }}

@@ -12,7 +12,6 @@ import {
   type ViewRef,
 } from "nsh";
 import { Collapsible, TextView, type TextViewImage } from "nsh/base";
-import { Menu } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { OWN } from "../src/faces";
 import { missingPictures } from "../src/files";
@@ -27,7 +26,7 @@ import { aloud, coming, fullDate, human, moment, senderOf } from "../src/text";
 import { Button, IconButton } from "../ui/Button";
 import { focus } from "../ui/focus";
 import { oneLine } from "../ui/line";
-import { hang } from "../ui/menu";
+import { menuAt, MenuButton } from "../ui/Menu";
 import { Tip } from "../ui/Tip";
 import { Attachments } from "./Attachments";
 import { unfold } from "./motion";
@@ -124,7 +123,7 @@ function Drawn(props: { it: TextViewImage; link?: string; of: Message; among: Am
           ref={(it) => (view = it)}
           // A press on one in a link is one on the link.
           onPress={link || sign() ? undefined : closer}
-          onContextMenu={() => void Menu.popup(itemsAt(props.of, link, sign() ? undefined : picture, closer))}
+          onContextMenu={(e) => menuAt(e.pagePosition, itemsAt(props.of, link, sign() ? undefined : picture, closer))}
           class={`max-w-full overflow-hidden ${sign() ? "" : "rounded-[8px]"}`}
           style={{
             width: size().width,
@@ -151,7 +150,7 @@ export function MessageBody(props: { message: Message; inset?: boolean }) {
     if (bare()) void engine.fetchFiles(untracked(() => missingPictures(message())).map(({ id }) => id)).catch(() => {});
   });
   return (
-    <View onContextMenu={() => void Menu.popup(messageItems(message()))}>
+    <View onContextMenu={(e) => menuAt(e.pagePosition, messageItems(message()))}>
       <If when={!laidOut(message())} else={<Original message={message()} inset={props.inset} />}>
         <If when={message().html} else={<Blank message={message()} />}>
           <Words of={message()} html={message().html} />
@@ -235,7 +234,7 @@ export function MessageRow(props: { message: Message; among: Message[]; thread: 
         accessibilityLabel={aloud(who(), moment(message().date), says())}
         accessibilityState={{ expanded: open() }}
         onPress={toggle}
-        onContextMenu={() => void Menu.popup(messageItems(message()))}
+        onContextMenu={(e) => menuAt(e.pagePosition, messageItems(message()))}
         class={`group -mx-3 my-1.5 h-12 flex-row items-center gap-3 rounded-[10px] px-3 transition-colors duration-120 ${piece()} ${message().outgoing ? "hover:bg-blue-low" : "hover:bg-hover"} ${focus}`}
       >
         <If when={!message().outgoing} else={<Stamp of={OWN} class="w-6" />}>
@@ -274,51 +273,51 @@ export function MessageRow(props: { message: Message; among: Message[]; thread: 
 }
 
 /** What can be done with one letter of a conversation by itself. */
-function Acts(props: { of: Message; name: string; thread: Thread; small?: boolean; blue?: boolean }) {
-  let more!: ViewRef;
-  return (
-    <>
-      {/* Whoever was not let in yet gets no answer. */}
-      <If when={!strange(props.thread)}>
+const Acts = (props: { of: Message; name: string; thread: Thread; small?: boolean; blue?: boolean }) => (
+  <>
+    {/* Whoever was not let in yet gets no answer. */}
+    <If when={!strange(props.thread)}>
+      <IconButton
+        small={props.small}
+        blue={props.blue}
+        icon="reply"
+        label={t("act.reply")}
+        of={props.name}
+        onPress={() => answer(false, props.of)}
+      />
+      <If when={props.of.to.length + props.of.cc.length > 1}>
         <IconButton
           small={props.small}
           blue={props.blue}
-          icon="reply"
-          label={t("act.reply")}
+          icon="reply-all"
+          label={t("act.replyAll")}
           of={props.name}
-          onPress={() => answer(false, props.of)}
+          onPress={() => answer(true, props.of)}
         />
-        <If when={props.of.to.length + props.of.cc.length > 1}>
-          <IconButton
-            small={props.small}
-            blue={props.blue}
-            icon="reply-all"
-            label={t("act.replyAll")}
-            of={props.name}
-            onPress={() => answer(true, props.of)}
-          />
-        </If>
       </If>
-      <IconButton
-        small={props.small}
-        blue={props.blue}
-        icon="forward"
-        label={t("act.forward.word")}
-        of={props.name}
-        onPress={() => void forward(props.of)}
-      />
-      <IconButton
-        ref={(view) => (more = view)}
-        small={props.small}
-        blue={props.blue}
-        icon="ellipsis"
-        label={t("act.more")}
-        of={props.name}
-        onPress={() => void hang(more, messageItems(props.of, true))}
-      />
-    </>
-  );
-}
+    </If>
+    <IconButton
+      small={props.small}
+      blue={props.blue}
+      icon="forward"
+      label={t("act.forward.word")}
+      of={props.name}
+      onPress={() => void forward(props.of)}
+    />
+    <MenuButton items={() => messageItems(props.of, true)}>
+      {(open) => (
+        <IconButton
+          small={props.small}
+          blue={props.blue}
+          icon="ellipsis"
+          label={t("act.more")}
+          of={props.name}
+          on={open()}
+        />
+      )}
+    </MenuButton>
+  </>
+);
 
 /** Stands in for a letter without words. */
 function Blank(props: { message: Message }) {

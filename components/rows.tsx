@@ -1,5 +1,4 @@
 import { computed, effect, fontScale, type JSX, linkedSignal, type PressEvent, Text, View, type ViewRef } from "nsh";
-import { Menu } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { copyCode } from "../src/files";
 import { askLater, stand } from "../src/later";
@@ -45,6 +44,7 @@ import { focus, focusWithin } from "../ui/focus";
 import { Icon } from "../ui/Icon";
 import type { IconName } from "../ui/icons";
 import { oneLine } from "../ui/line";
+import { menuAt } from "../ui/Menu";
 import { Swipe } from "../ui/Swipe";
 import { Tip } from "../ui/Tip";
 import { Comes } from "./Invitation";
@@ -250,7 +250,7 @@ export function ThreadRow(props: { thread: Thread; at: string }) {
         onPress={(e) => press(thread().id, e)}
         onMouseMove={(e) => point(thread().id, e)}
         onMouseLeave={() => pointed.set(null)}
-        onContextMenu={() => void Menu.popup(threadItems(among(thread())))}
+        onContextMenu={(e) => menuAt(e.pagePosition, threadItems(among(thread()), { at: thread().id }))}
         class={`${person() ? "min-h-[58px]" : "min-h-[50px]"} py-1.5 ${row} ${lit(on())}`}
       >
         <Sign thread={thread()} />

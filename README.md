@@ -22,7 +22,7 @@ The name: for decades every Chinese student has written letters for a boy called
 - **New senders wait.** People and newsletters that write to you for the first time stand by themselves until you let them in, or don't. Receipts, tickets and codes come straight through.
 - **Invitations** say when, where and who else comes. Accept, Maybe or Decline is one press, and the organizer's calendar hears of it. All letters about one meeting are one conversation.
 - **Later** brings a letter back on the day you choose, or sooner if someone writes.
-- **Pins and folders** are those of your mail service. What has a star in Gmail is pinned here, and the other way round.
+- **Pins and folders** are those of your mail service. What has a star in Gmail is pinned here, and the other way round. Make, rename or delete a folder here, and it is so there.
 - **Letters that read well.** What people write is set in the same type at a comfortable width, and newsletters, tickets and receipts look the way their sender made them. Any letter can be seen the other way too. No scripts run. Pictures from the internet show by themselves unless you switch that off. In spam, in deleted mail and in what still waits to be let in, they show only when you ask. A press on a picture opens it in the same window.
 - **Writing** with formatting and attachments, now or on Friday at three, and a few seconds to take a sent letter back. An answer leaves from the address its letter came to.
 - **Search** through everything: `from:lin has:file newer_than:30d`. The mail you already have comes in the background, the newest first.
@@ -39,7 +39,6 @@ What is missing:
 - Windows and Linux. All tests pass on both, the app's own included, and on Linux its windows look the way they should. Nobody has used it on either yet, or seen it on Windows
 - a download; for now you build it yourself
 - phones
-- making, renaming and deleting folders. Lihua has those that you make at your mail service
 - older spam and deleted mail. The newest 500 of each come along, and whatever is caught or deleted from then on. For those before, go to your mail service's website
 - drafts from your other mail apps. They don't show in Lihua, and Lihua's don't show there
 - the official server, for those who don't want to run their own. The app lists it as coming soon

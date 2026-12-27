@@ -40,7 +40,7 @@ import {
 } from "./native";
 import { heardOfDone, lookedAt, setHeardOfDone, setLookedAt } from "./prefs";
 import type { Letter } from "./letters";
-import { chinese, clock, day, daysAgo, face, moment, month, spaced, when, writer } from "./text";
+import { chinese, clock, day, daysAgo, explain, face, moment, month, spaced, when, writer } from "./text";
 
 export type Page = Exclude<Place, "screener"> | "pinned" | "sent" | "drafts" | "folder" | "activity";
 
@@ -180,11 +180,10 @@ export const isUser = (address: string) =>
 /** Whether somebody else than the user wrote in a thread. In the user's name anybody can write, so that says nothing. */
 export const fromOthers = (thread: Thread) => writer(thread) !== undefined && !isUser(thread.address);
 /** The accounts whose letters are shown. */
-const inView = () => accounts().filter(({ id }) => !account() || id === account());
+export const inView = () => accounts().filter(({ id }) => !account() || id === account());
+const byName = (a: string, b: string) => a.localeCompare(b);
 /** The user's own folders there, by name: what goes by the same one in several accounts lies in one. */
-export const folders = computed(() =>
-  [...new Set(inView().flatMap((one) => one.folders))].sort((a, b) => a.localeCompare(b)),
-);
+export const folders = computed(() => [...new Set(inView().flatMap((one) => one.folders))].sort(byName));
 /** How far back all mail is here in what is shown, as long as older letters are still to come. */
 export const reaches = computed(() =>
   inView().reduce<number | null>((last, { reaches: at }) => (at === null ? last : Math.max(at, last ?? at)), null),
@@ -364,6 +363,8 @@ export function load() {
     const goOn = goingOn();
     following.set(engine.following());
     accounts.set(engine.accounts());
+    // The folder on show may be gone, or be one of an account that is not shown any more.
+    if (folder() && !folders().includes(folder()!)) return go("inbox");
     settings.set(engine.settings());
     agents.set(engine.agents());
     const { look: now, ...numbers } = engine.counts(account());
@@ -644,7 +645,6 @@ export function reveal(id: string, at?: string) {
 export function onlyAccount(id: string | null) {
   batch(() => {
     account.set(account() === id ? null : id);
-    if (folder() && !folders().includes(folder()!)) return go("inbox");
     limit.set(PAGE);
     most.set(FEW);
     select(null);
@@ -933,20 +933,24 @@ export const later = (until: number | null, them?: Thread[]) =>
 /** The folders that threads can be put into: those of their account, or that all of their accounts have. */
 export function foldersFor(them = inHand()) {
   const [first, ...others] = [...new Set(them.map(({ accountId }) => accountId))].map((id) => accountOf(id)?.folders);
-  return (first ?? []).filter((name) => others.every((folders) => folders?.includes(name)));
+  return (first ?? []).filter((name) => others.every((folders) => folders?.includes(name))).sort(byName);
 }
 
-/** Puts threads into one of the user's folders, and out of the inbox; or takes them out of it, if all of them are in it. */
-export function toFolder(name: string, them = inHand()) {
+/**
+ * Puts threads into one of the user's folders or a `fresh` one, and out of the inbox; or takes them out of it, if all of
+ * them are in it.
+ */
+export function toFolder(name: string, them = inHand(), fresh = false) {
   if (!them.length) return;
-  const to = them.every(({ folders }) => folders.includes(name)) ? "unfile" : "file";
+  const to = !fresh && them.every(({ folders }) => folders.includes(name)) ? "unfile" : "file";
+  const change: Filing = to === "file" ? { to, folder: name, new: fresh } : { to, folder: name };
   const said = (who: string) => t(`said.${to}`, { name: who, folder: name });
   // What was dealt with stays where one looks, unless that is the folder it is taken out of, for another one or none.
   const labels = them.every(({ accountId }) => accountOf(accountId)?.labels);
   const leaves = page() === "folder" ? !labels : !them.every(({ place }) => place === "done");
   const goes = to === "unfile" ? folder() === name : leaves;
-  if (goes) file({ to, folder: name }, said, them, to === "file" ? "folder" : "done");
-  else attempt(() => engine.act({ to, folder: name }, them), spaced(said(face(them[0]))));
+  if (goes) file(change, said, them, to === "file" ? "folder" : "done");
+  else attempt(() => engine.act(change, them), spaced(said(face(them[0]))));
 }
 
 const marks = { read: "read", unread: "unread", pin: "pinned", unpin: "unpinned" } as const;
@@ -1114,6 +1118,8 @@ export function start() {
       const { done, total } = event;
       fetching.set(done < total ? { ...others, [event.accountId]: { done, total } } : others);
     } else if (event.type === "refused") complain(t("said.refused", { why: event.why }));
+    else if (event.type === "folderRefused")
+      complain(t("said.folder.refused", { folder: event.folder, why: explain(event.error) }));
     else for (const heard of happened) heard(event);
   });
   settled(engine.open().mailbox);

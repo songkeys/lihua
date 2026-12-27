@@ -2,7 +2,7 @@ import { cleanup, signal, Text, View, type ViewRef } from "nsh";
 import { ShortcutInput } from "nsh/base";
 import { type TranslationKey, t } from "nsh/i18n";
 import { letterKeys, ownKeys, setLetterKeys, setOwnKeys, settles } from "../../src/prefs";
-import { agents, folders } from "../../src/mail";
+import { agents } from "../../src/mail";
 import { assign, choosing, fixed, free, keysOf, type Shortcut, single, written } from "../../src/shortcuts";
 import { aloud } from "../../src/text";
 import { Button } from "../../ui/Button";
@@ -34,7 +34,7 @@ const groups = (): [TranslationKey, Entry[]][] => [
       { does: "undo", keys: "undo" },
       { does: "shortcuts.unread", keys: "read" },
       { does: "act.pin", keys: "pin" },
-      ...(folders().length ? [{ does: "act.folder", keys: "folder" } as const] : []),
+      { does: "act.folder", keys: "folder" },
       { does: "shortcuts.welcome", keys: "welcome" },
       { does: "shortcuts.block", keys: "block" },
       { does: "shortcuts.several", keys: ["shift+down", "shift+j"] },

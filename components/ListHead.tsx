@@ -2,12 +2,16 @@ import { effect, type InputRef, keymap, signal, Text, View, type ViewRef } from 
 import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
 import { desk, TOP } from "../src/desk";
+import { NAME } from "../src/folders";
+import { stand } from "../src/later";
 import { compose, onDesk } from "../src/letters";
 import { account, accountOf, leaving, move, openTop, page, pageName, query, search } from "../src/mail";
+import { folderItems } from "../src/menus";
 import { keyOf } from "../src/shortcuts";
 import { IconButton } from "../ui/Button";
 import { focus } from "../ui/focus";
 import { Icon } from "../ui/Icon";
+import { MenuButton } from "../ui/Menu";
 import { Tip } from "../ui/Tip";
 import { BLANK } from "./Composer";
 import { follow, unfold } from "./motion";
@@ -33,9 +37,9 @@ export function ListHead() {
         style={{ right: 2 * (TALL + GAP) }}
         accessibilityElementsHidden={on()}
       >
-        <Text role="header" class="min-w-0 shrink truncate text-lg font-semibold text-foreground">
-          {page() === "activity" ? t("agents") : pageName()}
-        </Text>
+        <If when={page() === "folder"} else={<Name of={page() === "activity" ? t("agents") : pageName()} />}>
+          <Folder />
+        </If>
         <If when={only()}>
           {(one) => (
             <View class="min-w-0 shrink flex-row items-center gap-1.5">
@@ -48,6 +52,33 @@ export function ListHead() {
       <Field on={on()} />
       <Blank />
     </View>
+  );
+}
+
+const Name = (props: { of: string }) => (
+  <Text role="header" class="min-w-0 shrink truncate text-lg font-semibold text-foreground">
+    {props.of}
+  </Text>
+);
+
+/** The name of a folder, with what can be done to that behind it. */
+function Folder() {
+  let button!: ViewRef;
+  effect(() => stand(NAME, button));
+  return (
+    <MenuButton items={folderItems} class="-mx-2 min-w-0 shrink">
+      {(open) => (
+        <View
+          ref={button}
+          role="button"
+          accessibilityLabel={pageName()}
+          class={`flex-row items-center gap-1 rounded-[9px] py-0.5 pr-1.5 pl-2 transition-colors duration-120 ${open() ? "bg-glass" : "hover:bg-glass-hover active:bg-glass"} ${focus}`}
+        >
+          <Name of={pageName()} />
+          <Icon name="chevron-down" class="size-3.5" />
+        </View>
+      )}
+    </MenuButton>
   );
 }
 
