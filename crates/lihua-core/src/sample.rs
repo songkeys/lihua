@@ -125,6 +125,8 @@ struct Letter<'a> {
     files: &'a [(&'a str, &'a [u8])],
     /// The address to unsubscribe at, for lists.
     list: Option<&'a str>,
+    /// Where an answer goes, if not to whom it is from.
+    reply_to: Option<&'a str>,
     /// From someone who never wrote before.
     stranger: bool,
     read: bool,
@@ -144,6 +146,7 @@ impl<'a> Letter<'a> {
             pictures: &[],
             files: &[],
             list: None,
+            reply_to: None,
             stranger: false,
             read: false,
             done: false,
@@ -192,6 +195,9 @@ impl Sample<'_> {
         if !letter.re.is_empty() {
             let ids: Vec<_> = letter.re.iter().map(|id| format!("{id}@sample.example")).collect();
             message = message.in_reply_to(ids[ids.len() - 1].clone()).references(ids);
+        }
+        if let Some(address) = letter.reply_to {
+            message = message.reply_to(address);
         }
         for (name, data) in letter.pictures {
             message = message.inline("image/png", *name, *data);
@@ -523,6 +529,7 @@ impl Sample<'_> {
         );
         self.put(Letter {
             pictures: &[("train", TRAIN)],
+            reply_to: Some("noreply@railtickets.example"),
             ..Letter::new(
                 "train-1",
                 (rail, "booking@railtickets.example"),

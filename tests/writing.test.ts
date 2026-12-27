@@ -9,12 +9,18 @@ test("a letter has a strip to write back on where somebody reads what is written
     "Your mother’s birthday": true,
     "Your receipt: ¥64.00": true,
     "Your November statement is ready": false,
+    // From an address that takes answers, which it wants at one that does not.
+    "Booked: Beijing South to Hangzhou East": false,
     "Nobody writes letters any more (they do)": false,
   };
   for (const [subject, answered] of Object.entries(answers)) {
     await app.press(row(subject));
     expect(app.shows("label:/^Write back to /")).toBe(answered);
   }
+  const ticket = "Booked: Beijing South to Hangzhou East";
+  await app.press(row(ticket));
+  await app.press(`label:${ticket} >> label:/Everybody on this email/`);
+  expect(app.shows("label:noreply@railtickets.example")).toBe(true);
 });
 
 test("a reply stays with its conversation", async () => {

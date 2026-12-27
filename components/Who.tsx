@@ -34,7 +34,7 @@ export function Who(props: { is: Person; label?: string; class?: string; childre
       trigger={
         <View
           role="button"
-          accessibilityLabel={props.label ?? aloud(named(props.is), props.is.address)}
+          accessibilityLabel={props.label ?? aloud(...new Set([named(props.is), props.is.address]))}
           class={`max-w-full flex-row items-center rounded-[7px] px-1.5 py-0.5 transition-colors duration-120 hover:bg-hover active:bg-press ${focus} ${props.class ?? ""}`}
         >
           {props.children}
@@ -182,11 +182,13 @@ export function Toward(props: { of: Message; bare?: boolean; open: boolean; onPr
   );
 }
 
-/** Everybody a letter names, with their addresses. */
+/** Everybody a letter names, with their addresses, and where an answer goes if that is not to whoever wrote. */
 export function People(props: { of: Message; class?: string }) {
+  const elsewhere = () => props.of.replyTo.some(({ address }) => address !== props.of.from.address);
   const rows = () =>
     [
       { label: t("who.from"), them: [props.of.from] },
+      { label: t("who.replyTo"), them: elsewhere() ? props.of.replyTo : [] },
       { label: t("who.to"), them: props.of.to },
       { label: t("compose.cc"), them: props.of.cc },
       { label: t("compose.bcc"), them: props.of.bcc },
@@ -200,7 +202,7 @@ export function People(props: { of: Message; class?: string }) {
           const shown = computed(() => (all() || row().them.length <= FEW + 1 ? row().them : row().them.slice(0, FEW)));
           return (
             <View class="flex-row gap-3">
-              <Text class={`min-w-9 text-sm ${quiet()}`}>{row().label}</Text>
+              <Text class={`text-sm ${elsewhere() ? "min-w-14" : "min-w-9"} ${quiet()}`}>{row().label}</Text>
               <View class="min-w-0 flex-1 flex-row flex-wrap gap-x-5 gap-y-1">
                 <Each of={shown()} key={({ address }) => address}>
                   {(who) => (

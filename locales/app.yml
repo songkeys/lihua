@@ -56,6 +56,7 @@ arriving: { en: Your mail is on its way, zh: 你的信在路上了 }
 
 who.from: { en: From, zh: 发件人 }
 who.to: { en: To, zh: 收件人 }
+who.replyTo: { en: Reply to, zh: 回信到 }
 who.toward: { en: "to %{names}", zh: "发给 %{names}" }
 who.all: { en: Everybody on this email, zh: 发件人和收件人 }
 who.write: { en: Write to Them, zh: 给 TA 写信 }
