@@ -7,8 +7,8 @@ import { Group, Setting } from "../../ui/Form";
 import { Key } from "../../ui/Key";
 import { Switch } from "../../ui/Switch";
 
-/** What one does, the keys for it, and the way to do it on a touchpad. */
-type Entry = { does: TranslationKey; keys: Shortcut | string[]; gesture?: TranslationKey };
+/** What one does, and the keys for it. */
+type Entry = { does: TranslationKey; keys: Shortcut | string[] };
 
 const groups = (): [TranslationKey, Entry[]][] => [
   [
@@ -23,12 +23,12 @@ const groups = (): [TranslationKey, Entry[]][] => [
   [
     "shortcuts.deal",
     [
-      { does: "act.done", keys: "done", gesture: "shortcuts.right" },
+      { does: "act.done", keys: "done" },
       { does: "act.later", keys: "later" },
-      { does: "act.trash", keys: "trash", gesture: "shortcuts.left.far" },
+      { does: "act.trash", keys: "trash" },
       { does: "undo", keys: "undo" },
-      { does: "shortcuts.unread", keys: "read", gesture: "shortcuts.right.far" },
-      { does: "act.pin", keys: "pin", gesture: "shortcuts.left" },
+      { does: "shortcuts.unread", keys: "read" },
+      { does: "act.pin", keys: "pin" },
       ...(folders().length ? [{ does: "act.folder", keys: "folder" } as const] : []),
       { does: "shortcuts.welcome", keys: "welcome" },
       { does: "shortcuts.block", keys: "block" },
@@ -108,9 +108,6 @@ function Line(props: { of: Entry }) {
     <View class="min-h-10 flex-row flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-border py-2 first:border-t-0">
       <Text class="min-w-0 shrink grow basis-24 text-base text-foreground">{t(props.of.does)}</Text>
       <View class="ml-auto flex-row items-center gap-1.5">
-        <If when={props.of.gesture}>
-          <Text class="mr-2.5 text-sm text-faint">{t(props.of.gesture!)}</Text>
-        </If>
         <Each of={working(props.of)} key={(key) => key}>
           {(key, at) => (
             <>

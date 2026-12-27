@@ -14,12 +14,14 @@ import { Assistants } from "./settings/Assistants";
 import { Devices } from "./settings/Devices";
 import { General } from "./settings/General";
 import { Shortcuts } from "./settings/Shortcuts";
+import { Swipes } from "./settings/Swipes";
 
 const sections: Record<Section, [IconName, () => JSX.Element]> = {
   general: ["settings", General],
   accounts: ["mail", Accounts],
   devices: ["monitor-smartphone", Devices],
   agents: ["bot", Assistants],
+  swipes: ["move-horizontal", Swipes],
   shortcuts: ["keyboard", Shortcuts],
 };
 

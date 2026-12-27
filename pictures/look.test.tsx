@@ -37,6 +37,7 @@ const english: Record<string, string> = {
   通用: "General",
   邮箱: "Accounts",
   "AI 助手": "AI assistants",
+  滑动手势: "Swipes",
   快捷键: "Shortcuts",
   "添加邮箱…": "Add Email Account…",
   我的邮箱是: "My email is",
@@ -302,6 +303,7 @@ const scenes: Record<string, Scene> = {
       ["通用", "general"],
       ["邮箱", "accounts"],
       ["AI 助手", "agents"],
+      ["滑动手势", "swipes"],
       ["快捷键", "shortcuts"],
     ]) {
       await app.press(`label:${say("设置")} >> text:${say(section)}`);

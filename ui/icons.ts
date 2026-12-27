@@ -40,6 +40,7 @@ import mailX from "../assets/icons/mail-x.svg";
 import mapPin from "../assets/icons/map-pin.svg";
 import monitorSmartphone from "../assets/icons/monitor-smartphone.svg";
 import moon from "../assets/icons/moon.svg";
+import moveHorizontal from "../assets/icons/move-horizontal.svg";
 import newspaper from "../assets/icons/newspaper.svg";
 import octagonAlert from "../assets/icons/octagon-alert.svg";
 import paperclip from "../assets/icons/paperclip.svg";
@@ -107,6 +108,7 @@ export const icons = {
   "map-pin": mapPin,
   "monitor-smartphone": monitorSmartphone,
   moon,
+  "move-horizontal": moveHorizontal,
   newspaper,
   "octagon-alert": octagonAlert,
   paperclip,

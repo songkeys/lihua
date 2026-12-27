@@ -25,10 +25,12 @@ export type Act = {
   run: () => void;
   /** The row goes. Any other comes back. */
   leaves?: boolean;
+  /** It asks something first, next to the row, which is back in its place by then. */
+  asks?: boolean;
 };
 /**
- * What a push to a side does: a little way, and further on. What throws something away takes the long way, so that it is
- * never done by accident. A row does not move to a side that has neither.
+ * What a push to a side does: a little way, and further on, where nothing is done by accident. A row does not move to a
+ * side that has neither.
  */
 type Side = { near?: Act; far?: Act };
 export type Sides = { right: Side; left: Side };
@@ -120,6 +122,9 @@ export function Swipe(props: { id: string; sides: Sides; children?: JSX.Element 
 
   const both = () => !!room(props.sides.left) && !!room(props.sides.right);
   const go = (to: number, animated = true) => scroll.scrollTo({ x: -to, animated });
+  /** What is asked once it is back. */
+  let ask: (() => void) | undefined;
+
   /**
    * Shows what letting go would do now. How far they went says it best. But NSH moves it too when they go up or down,
    * which does not count, and nothing is done once it is home again.
@@ -181,7 +186,7 @@ export function Swipe(props: { id: string; sides: Sides; children?: JSX.Element 
     cancelAnimationFrame(frame);
     held = true;
     moving = turned = out = false;
-    side = undefined;
+    side = ask = undefined;
     way = seen = 0;
     watch(performance.now());
   };
@@ -212,15 +217,21 @@ export function Swipe(props: { id: string; sides: Sides; children?: JSX.Element 
       setTimeout(act.run, 130);
       soon(() => go(0), 420);
     } else {
-      act?.run();
+      if (act?.asks) ask = act.run;
+      else act?.run();
       go(0);
     }
   };
   const rest = (e: { offset: Point }) => {
     // NSH does not always say that they let go, but always that it has come to rest.
-    if (held) letGo(e);
-    else if (!Math.round(e.offset.x)) push.set(null);
-    else if (!push()?.goes) go(0);
+    if (held) return letGo(e);
+    if (Math.round(e.offset.x)) {
+      if (!push()?.goes) go(0);
+      return;
+    }
+    push.set(null);
+    ask?.();
+    ask = undefined;
   };
   // NSH begins where the inset does, with the row out to the right. So it is put in its place, and again when it is used
   // for another letter.
@@ -234,6 +245,7 @@ export function Swipe(props: { id: string; sides: Sides; children?: JSX.Element 
     };
   });
   return (
+      ask = undefined;
     <Scroll
       ref={scroll}
       horizontal

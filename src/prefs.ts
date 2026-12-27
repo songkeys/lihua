@@ -58,6 +58,15 @@ export const [settles, setSettles] = option("settles", true);
 /** Whether a letter on the keyboard does something by itself, as in “e” for Done. */
 export const [letterKeys, setLetterKeys] = option("letterKeys", false);
 
+/** What becomes of a letter in the list that is pushed to a side: a little way, and further on. */
+export type Push = "done" | "later" | "read" | "pin" | "folder" | "trash" | "spam" | "none";
+export const swipes = {
+  right: choice<Push>("swipe.right", "done"),
+  "right.far": choice<Push>("swipe.right.far", "read"),
+  left: choice<Push>("swipe.left", "pin"),
+  "left.far": choice<Push>("swipe.left.far", "trash"),
+};
+
 /** Whether the user has heard what Done does to a letter in the mailbox it came from. */
 export const [heardOfDone, setHeardOfDone] = option("heardOfDone", false);
 

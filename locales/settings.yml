@@ -4,6 +4,7 @@ settings.general: { en: General, zh: 通用 }
 settings.accounts: { en: Accounts, zh: 邮箱 }
 settings.devices: { en: Devices, zh: 设备 }
 settings.agents: { en: AI assistants, zh: AI 助手 }
+settings.swipes: { en: Swipes, zh: 滑动手势 }
 settings.shortcuts: { en: Shortcuts, zh: 快捷键 }
 
 settings.system: { en: System, zh: 跟随系统 }
@@ -151,6 +152,15 @@ account.remove.title: { en: "Remove %{email}?", zh: "移除 %{email}？" }
 account.remove.note: { en: Its mail and drafts are deleted from this computer. What is in the mailbox itself stays there., zh: 它的邮件和草稿会从这台电脑上删除，邮箱网站上的信不受影响。 }
 account.remove.note.server: { en: "Its mail and drafts are deleted from %{host} and from all your devices. What is in the mailbox itself stays there.", zh: "它的邮件和草稿会从 %{host} 和你的所有设备上删除，邮箱网站上的信不受影响。" }
 
+swipes.note: { en: "Push an email in the list aside with two fingers. Pushed further, it does something else.", zh: 在列表里用双指把信往旁边扫。扫得远一点，就做另一件事。 }
+swipes.right: { en: Swipe right, zh: 往右扫 }
+swipes.right.far: { en: Swipe further right, zh: 往右扫远一点 }
+swipes.left: { en: Swipe left, zh: 往左扫 }
+swipes.left.far: { en: Swipe further left, zh: 往左扫远一点 }
+swipes.read: { en: Read or unread, zh: 已读或未读 }
+swipes.folder: { en: Folder, zh: 文件夹 }
+swipes.none: { en: Nothing, zh: 什么也不做 }
+
 shortcuts.letters: { en: Single letters work too, zh: 按单个字母就生效 }
 shortcuts.letters.note: { en: "E alone is Done, R is Reply. While you write, letters stay letters", zh: 比如只按 E 就是处理完，只按 R 就是回复。写信时不受影响 }
 shortcuts.read: { en: Going through emails, zh: 看信 }
@@ -161,10 +171,6 @@ shortcuts.unread: { en: Mark as unread, zh: 标为未读 }
 shortcuts.several: { en: Select several, zh: 选多封 }
 shortcuts.all: { en: Select all, zh: 全选 }
 shortcuts.deal: { en: Dealing with emails, zh: 处理 }
-shortcuts.right: { en: Swipe right, zh: 双指右扫 }
-shortcuts.right.far: { en: Swipe further right, zh: 双指右扫，扫远一点 }
-shortcuts.left: { en: Swipe left, zh: 双指左扫 }
-shortcuts.left.far: { en: Swipe further left, zh: 双指左扫，扫远一点 }
 shortcuts.welcome: { en: Accept a new sender, zh: 收下第一次来信的人 }
 shortcuts.block: { en: Block a new sender, zh: 不收第一次来信的人 }
 shortcuts.write: { en: Writing, zh: 写信 }

@@ -42,8 +42,7 @@ const folderItems = (them: Thread[]): MenuItem[] =>
 /** Where the button for that stands, by its name. */
 export const FOLDER = "folder";
 /** Asks into which folder threads go, from that button or from the first of them in the list. */
-export function askFolder(them = mail.inHand()) {
-  const by = placeAt(FOLDER) ?? placeAt(them[0]?.id);
+export function askFolder(them = mail.inHand(), by = placeAt(FOLDER) ?? placeAt(them[0]?.id)) {
   const items = them.some(strange) ? [] : folderItems(them);
   if (by && items.length) void hang(by, items);
 }
