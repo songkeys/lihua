@@ -58,6 +58,9 @@ export const [settles, setSettles] = option("settles", true);
 /** Whether a letter on the keyboard does something by itself, as in “e” for Done. */
 export const [letterKeys, setLetterKeys] = option("letterKeys", false);
 
+/** The keys that the user chose, as `shortcuts.ts` writes them. */
+export const [ownKeys, setOwnKeys] = choice<string>("shortcuts", "{}");
+
 /** What becomes of a letter in the list that is pushed to a side: a little way, and further on. */
 export type Push = "done" | "later" | "read" | "pin" | "folder" | "trash" | "spam" | "none";
 export const swipes = {

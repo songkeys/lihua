@@ -11,18 +11,18 @@ type Answer = (request: Request) => object | Promise<object>;
 const patience = { timeout: 20_000 };
 
 /** The app as on its first day. What it asks a server for gets these answers. */
-export async function greet(answer?: Answer, clipboard?: string) {
+export async function greet(answer?: Answer, clipboard?: string, platform: "macos" | "linux" = "macos") {
   if (engine.closeSample().mailbox) throw new Error("This is somebody's mail. Set LIHUA_DATA_DIR to an empty folder.");
   const request = answer && (async (text: string) => JSON.stringify(await answer(JSON.parse(text))));
   const modules = request && { "lihua-native": { "Mail.request": request } };
   const storage = { letterKeys: "yes" };
-  const app = await open("../App.tsx", { platform: "macos", width: 1240, height: 800, modules, storage, clipboard });
+  const app = await open("../App.tsx", { platform, width: 1240, height: 800, modules, storage, clipboard });
   await app.waitFor("label:Try with Sample Emails", patience);
   return app;
 }
 
-export async function start(answer?: Answer) {
-  const app = await greet(answer);
+export async function start(answer?: Answer, platform?: "linux") {
+  const app = await greet(answer, undefined, platform);
   await app.press("Try with Sample Emails");
   await app.waitFor(row("Come to Beijing"), patience);
   return app;

@@ -135,6 +135,8 @@ Two rules hold for all of it. Paper is opaque: it is covered, pulled out or thro
 
 Whatever is done often has a key, and one command is one function: the button, the menu, the key and the palette (⌘K) all call the same one in `src/`. Keys with ⌘, the arrows, Space, Return, Delete and Escape work from the start, though those that deal with the open letter rest while something is being written. Plain letters act on it too, or on all that were picked; they are off until the user turns them on, since a key pressed by mistake would put mail away. Settings › Shortcuts lists them, a tooltip names the key of its button, and no button has one printed on it.
 
+There they can also be changed: a press on a key waits for the new one. A command has one with ⌘ and one without, and the key itself says which of the two it takes the place of. Whatever had it goes without, with a way back in the toast. Those that stand for the same thing everywhere are fixed and cannot be given to anything else: the arrows with J and K, Space, Return, Delete, Escape, and what the system and the editor use.
+
 ## Components
 
 `ui/` is the app's own layer over `nsh/base`, and a button, a switch or a field comes from there. Only what is part of the desk or of a sheet, such as a row, a tab or a line that leads somewhere, is made where it is used. `components/` are the parts of the main window, `windows/` the other windows. State and commands are in `src/`, without any drawing. Radios, a calendar, a code in cells or a progress bar are those of `nsh/base` too: they bring their keys, their focus and what screen readers say, and only get their looks here.

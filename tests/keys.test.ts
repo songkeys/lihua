@@ -39,13 +39,25 @@ test("a page and the settings come to the front, whatever lies over them", async
   expect(inFront()).toBe("settings");
 });
 
-test("the shortcuts that are listed are those that work", async () => {
-  const app = await start();
+test("a key can be changed, and is taken from whatever had it", async () => {
+  // Only there does a view in this runner hear of keys, as the one does that waits for a new one.
+  const app = await start(undefined, "linux");
+  await app.press(row("Come to Beijing"));
   await app.keyboard.press("mod+,");
+  await app.waitFor("role:tab[Shortcuts]");
   await app.press("role:tab[Shortcuts]");
-  expect(app.shows("text:What your AI assistants did")).toBe(true);
-  await app.press("label:Single letters work too");
-  expect(app.shows("text:What your AI assistants did")).toBe(false);
+  await app.press("label:Done, Ctrl+E");
+  // What has a use already stays that.
+  await app.keyboard.press("mod+c");
+  expect(app.shows("label:Done, Ctrl+E")).toBe(true);
+  await app.keyboard.press("mod+l");
+  expect(app.shows("label:Done, Ctrl+L")).toBe(true);
+  expect(app.shows("label:Later, none")).toBe(true);
+  await app.keyboard.press("mod+0");
+  await app.keyboard.press("mod+e");
+  expect(placeOf("Come to Beijing")).toBe("inbox");
+  await app.keyboard.press("mod+l");
+  expect(placeOf("Come to Beijing")).toBe("done");
 });
 
 test("the list's keys rest while a reply is written", async () => {

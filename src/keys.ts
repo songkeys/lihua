@@ -1,6 +1,6 @@
-// The keys of the main window. What has one with ⌘ has it from the menu bar; here are those that go without, which rest
-// while the user types, and the few that never rest.
-import { keymap } from "nsh";
+// The keys of the main window. Most of those with ⌘ work from the menu bar; here are the others, which rest while the user
+// types, and the few that never rest.
+import { effect, keymap } from "nsh";
 import { t } from "nsh/i18n";
 import { toast } from "../ui/Toast";
 import { askLater, asking } from "./later";
@@ -9,14 +9,15 @@ import * as mail from "./mail";
 import { askFolder } from "./menus";
 import { putBack, taken } from "./pictures";
 import { letterKeys, setLetterKeys } from "./prefs";
-import { shortcuts, type Shortcut } from "./shortcuts";
+import { keysOf, type Shortcut } from "./shortcuts";
 import { signingIn } from "./signin";
-import { paletteOpen } from "./windows";
+import { openSettings, paletteOpen } from "./windows";
 
-/** What a letter on the keyboard does by itself, for whoever switched that on. */
-const alone: Partial<Record<Shortcut, () => unknown>> = {
+/** What the keys do that the user can change. */
+const runs: Record<Shortcut, () => unknown> = {
   done: () => mail.inHand().every(mail.filed) || mail.finish(),
   later: () => mail.inHand().every(mail.filed) || askLater(),
+  trash: () => throwLit() || mail.trash(),
   undo: () => mail.undo(),
   pin: () => mail.togglePin(),
   folder: () => askFolder(),
@@ -28,15 +29,22 @@ const alone: Partial<Record<Shortcut, () => unknown>> = {
   // Yes and no, to whatever is asked under the letter.
   welcome: () => (mail.inHand().every(mail.strange) ? mail.welcome() : respond("accepted")),
   block: () => (mail.inHand().every(mail.strange) ? mail.block() : respond("declined")),
-  activity: () => mail.agents().length && mail.go("activity"),
+  fetch: () => mail.mailbox() === "own" && mail.fetchMail(),
   search: () => mail.search(""),
+  palette: () => mail.mailbox() && paletteOpen.set(true),
   inbox: () => mail.go("inbox"),
   laterPage: () => mail.go("later"),
   donePage: () => mail.go("done"),
   pinsPage: () => mail.go("pinned"),
   sentPage: () => mail.go("sent"),
   draftsPage: () => mail.go("drafts"),
+  trashPage: () => mail.go("trash"),
+  spamPage: () => mail.go("spam"),
+  activity: () => mail.agents().length && mail.go("activity"),
+  settings: () => openSettings(),
 };
+/** Those that the menu bar has no key for: the system does what it says, or it is not always there. */
+const unlisted: Shortcut[] = ["undo", "trash", "folder", "welcome", "block", "activity"];
 
 /** Leaves the innermost thing that is open. */
 function back() {
@@ -73,30 +81,31 @@ export function bindKeys() {
       { repeat: true },
     );
   }
-  for (const [what, run] of Object.entries(alone)) {
-    const key: string | undefined = shortcuts[what as Shortcut][1];
-    const tell = () => {
-      if (!mail.mailbox() || told) return;
-      told = true;
-      toast(t("keys.off"), { label: t("keys.on"), run: () => setLetterKeys(true) });
-    };
-    if (key)
-      keymap.bind(
-        key,
-        free(() => (letterKeys() ? run() : tell())),
-      );
-  }
+  const tell = () => {
+    if (!mail.mailbox() || told) return;
+    told = true;
+    toast(t("keys.off"), { label: t("keys.on"), run: () => setLetterKeys(true) });
+  };
   keymap.bind({
     "mod+a": free(mail.pickAll),
-    "mod+z": free(() => mail.undo()),
-    // The menu for it has others in it, so it cannot have a key.
-    [shortcuts.folder[0]]: free(askFolder),
-    backspace: free(() => throwLit() || mail.trash()),
+    "mod+z": free(runs.undo),
+    backspace: free(runs.trash),
     // Writes back to the letter that is open.
-    enter: free(() => answer(false)),
+    enter: free(runs.reply),
   });
   // These work while writing too, before the editor's own.
   const always = { when: "always", overFocused: true } as const;
-  keymap.bind(shortcuts.palette[0], () => mail.mailbox() && paletteOpen.update((open) => !open), always);
   keymap.bind("escape", back, always);
+  effect(() => {
+    const bound: (() => void)[] = [];
+    for (const [what, run] of Object.entries(runs)) {
+      const [held, alone] = keysOf(what as Shortcut);
+      const type = free(() => (letterKeys() ? run() : tell()));
+      if (alone) bound.push(keymap.bind(alone, type));
+      if (held && unlisted.includes(what as Shortcut)) bound.push(keymap.bind(held, free(run)));
+    }
+    const [held] = keysOf("palette");
+    if (held) bound.push(keymap.bind(held, () => mail.mailbox() && paletteOpen.update((open) => !open), always));
+    return () => bound.forEach((remove) => remove());
+  });
 }

@@ -162,7 +162,15 @@ swipes.folder: { en: Folder, zh: 文件夹 }
 swipes.none: { en: Nothing, zh: 什么也不做 }
 
 shortcuts.letters: { en: Single letters work too, zh: 按单个字母就生效 }
-shortcuts.letters.note: { en: "E alone is Done, R is Reply. While you write, letters stay letters", zh: 比如只按 E 就是处理完，只按 R 就是回复。写信时不受影响 }
+shortcuts.letters.note: { en: "The keys at the right, with nothing held down. While you write, letters stay letters", zh: 就是右边那一列，不用按住别的键。写信时不受影响 }
+shortcuts.own: { en: Keys of your own, zh: 换成自己习惯的 }
+shortcuts.own.note: { en: "Click one below, then press the one you want", zh: 点一下下面的按键，再按你想用的 }
+shortcuts.restore: { en: Restore Defaults, zh: 恢复默认 }
+shortcuts.restored: { en: All keys are as they were at first, zh: 全部恢复成默认的了 }
+shortcuts.choose: { en: "Press the new key for “%{name}”, or %{none} for none", zh: "按下“%{name}”的新按键，不要了就按 %{none}" }
+shortcuts.taken: { en: "%{key} no longer does “%{name}”", zh: "“%{name}”不再用 %{key} 了" }
+shortcuts.refused: { en: "%{key} is needed for something else. Try another", zh: "%{key} 另有用处，换一个试试" }
+shortcuts.none: { en: none, zh: 没有 }
 shortcuts.read: { en: Going through emails, zh: 看信 }
 shortcuts.next: { en: Next, zh: 下一封 }
 shortcuts.previous: { en: Previous, zh: 上一封 }

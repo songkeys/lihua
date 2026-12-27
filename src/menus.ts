@@ -12,13 +12,15 @@ import { hang } from "../ui/menu";
 import { type Picture, pictureItems, taken } from "./pictures";
 import { resizeText } from "./prefs";
 import { laidOut, openLink, turn, unsubscribe } from "./reader";
-import { keyOf, type Shortcut, shortcuts } from "./shortcuts";
+import { choosing, keyOf, keysOf, type Shortcut } from "./shortcuts";
 import { inSettings, openSettings, paletteOpen, showMain } from "./windows";
 
 const line = { type: "separator" } as const;
 
-/** Names the keys of a command: in the menu bar, where they also work from, only those that always do. */
-const key = (what: Shortcut, bar: boolean) => (bar ? (shortcuts[what][0] ?? undefined) : keyOf(what));
+/** Names the key of a command: in the menu bar, where it also works from, only the one that always does. */
+const key = (what: Shortcut, bar: boolean) => (bar ? usual(keysOf(what)[0]) : keyOf(what));
+/** The menu bar comes before the window, so it has no keys while one is chosen there. */
+const usual = (key: string | null) => (choosing() ? undefined : (key ?? undefined));
 
 /** The user's folders, to turn to one of them, each with how many there are not read yet. */
 export const folderPages = (): MenuItem[] =>
@@ -69,7 +71,7 @@ export function threadItems(them: Thread[], { reading = false, bar = false } = {
           {
             label: t("act.welcome"),
             symbol: "checkmark",
-            shortcut: key("welcome", bar),
+            shortcut: bar ? undefined : keyOf("welcome"),
             onSelect: () => mail.welcome(them),
           },
         ]
@@ -126,7 +128,7 @@ export function threadItems(them: Thread[], { reading = false, bar = false } = {
             label: t("act.trash"),
             symbol: "trash",
             destructive: true,
-            // Not from the menu bar, or it would be taken from whoever types.
+            // Not from the menu bar, or Delete would be taken from whoever types.
             shortcut: bar ? undefined : keyOf("trash"),
             onSelect: () => mail.trash(them),
           },
@@ -235,7 +237,7 @@ export const menuBar = () =>
           },
           line,
           // Not by its role: the menu with that is where the system lists the windows.
-          { label: t("menu.close"), shortcut: "mod+w", onSelect: () => Menu.perform("close") },
+          { label: t("menu.close"), shortcut: usual("mod+w"), onSelect: () => Menu.perform("close") },
         ],
       },
       {
@@ -292,8 +294,8 @@ export const menuBar = () =>
               ]
             : []),
           line,
-          { label: t("menu.larger"), shortcut: "mod+plus", onSelect: () => resizeText(1) },
-          { label: t("menu.smaller"), shortcut: "mod+minus", onSelect: () => resizeText(-1) },
+          { label: t("menu.larger"), shortcut: usual("mod+plus"), onSelect: () => resizeText(1) },
+          { label: t("menu.smaller"), shortcut: usual("mod+minus"), onSelect: () => resizeText(-1) },
           line,
           { role: "toggleFullScreen" },
         ],
@@ -321,7 +323,7 @@ export const menuBar = () =>
           { role: "minimize" },
           { role: "zoom" },
           line,
-          { label: t("menu.main"), shortcut: "mod+0", onSelect: showMain },
+          { label: t("menu.main"), shortcut: usual("mod+0"), onSelect: showMain },
         ],
       },
       {

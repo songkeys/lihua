@@ -26,7 +26,7 @@ The name: for decades every Chinese student has written letters for a boy called
 - **Letters that read well.** What people write is set in the same type at a comfortable width, and newsletters, tickets and receipts look the way their sender made them. Any letter can be seen the other way too. No scripts run. Pictures from the internet show by themselves unless you switch that off. In spam, in deleted mail and in what still waits to be let in, they show only when you ask. A press on a picture opens it in the same window.
 - **Writing** with formatting and attachments, now or on Friday at three, and a few seconds to take a sent letter back. An answer leaves from the address its letter came to.
 - **Search** through everything: `from:lin has:file newer_than:30d`. The mail you already have comes in the background, the newest first.
-- **Keys** for what you do often, single letters too once you switch them on, and ⌘K for the rest. On a touchpad, two fingers push a letter in the list aside: to the right and it's done, to the left and it's pinned. Push it further to mark it read or unread, or to delete it. Take it back before you let go, and nothing happens. Each of the four can do something else if you like, such as Later.
+- **Keys** for what you do often, single letters too once you switch them on, and ⌘K for the rest. All of these can be changed. On a touchpad, two fingers push a letter in the list aside: to the right and it's done, to the left and it's pinned. Push it further to mark it read or unread, or to delete it. Take it back before you let go, and nothing happens. Each of the four can do something else if you like, such as Later.
 - English and Chinese, light and dark, and a desk in six colours.
 
 ## Status

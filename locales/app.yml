@@ -221,7 +221,7 @@ said.discarded: { en: Draft deleted, zh: 草稿已删除 }
 said.kept: { en: Draft saved, zh: 草稿存好了 }
 said.declined: { en: This draft will not be used, zh: 这封不用了 }
 said.rewrite: { en: "%{agent} rewrites this the next time you ask it about your mail", zh: "下次你让 %{agent} 处理邮件时，它会重写这封" }
-keys.off: { en: "A single letter can do things, such as E for Done. That is switched off", zh: 按一个字母就能操作，比如 E 是“处理完”。现在没打开 }
+keys.off: { en: "Single letters can do things too, but that is switched off", zh: 只按一个字母也能操作，不过现在没打开 }
 keys.on: { en: Switch On, zh: 打开 }
 
 later.title: { en: When should it come back?, zh: 什么时候提醒你？ }
