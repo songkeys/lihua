@@ -132,7 +132,7 @@ fn a_draft_stays_until_what_has_become_of_it_is_here() {
 
     // Another program has changed it, and Gmail cannot hand that over for now.
     desk.other.run(&format!("SELECT \"{DRAFTS}\""));
-    desk.other.run(&format!("UID MOVE 1:* \"{TRASH}\""));
+    desk.other.run(&format!("UID COPY 1:* \"{TRASH}\""));
     gmail.put_broken(DRAFTS, &letter(&copy.rfc_id, "hua@lihua.example", "The walls", "Which colour?"));
     desk.look_again();
     assert!(is(&desk, "Walls"));

@@ -418,7 +418,14 @@ impl Connection {
                 if state.down {
                     return Some("NO not now".into());
                 }
-                state.put(&[quoted[0]], &String::from_utf8(raw).unwrap(), Shown::Whole);
+                let raw = String::from_utf8(raw).unwrap();
+                // Reports differ on when Gmail takes a message for one that it has.
+                let id = field(&raw, "Message-ID");
+                let had = state.mails.iter().position(|mail| field(&mail.raw, "Message-ID") == id);
+                if let Some(mail) = had.filter(|_| service == Service::Gmail) {
+                    return Some(format!("OK [APPENDUID 1 {}] fine", state.add(quoted[0], mail)));
+                }
+                state.put(&[quoted[0]], &raw, Shown::Whole);
                 let flags = rest.split_once('(')?.1.split_once(')')?.0;
                 state.mails.last_mut()?.flags = flags.split(' ').map(str::to_owned).collect();
                 // Not every service says which uid it has got.
@@ -488,12 +495,16 @@ impl Connection {
                     "COPY" | "MOVE" => {
                         let (mut old, mut new) = (vec![], vec![]);
                         let (open, to) = (self.open.clone()?, quoted[0]);
+                        if what == "MOVE" && open == DRAFTS {
+                            return Some("NO [ALERT] Cannot MOVE messages out of the Drafts folder (Failure)".into());
+                        }
                         // On Gmail nothing else holds what is in one of these.
                         let thrown = [SPAM, TRASH].contains(&to);
                         state.mod_seq += 1;
                         for (_, uid, mail) in named {
-                            for from in state.mailboxes.iter_mut().filter(|m| thrown || m.name == open) {
-                                from.holds.retain(|(_, held)| *held != mail || what == "COPY");
+                            let leaves = |m: &&mut Mailbox| thrown || what == "MOVE" && m.name == open;
+                            for from in state.mailboxes.iter_mut().filter(leaves) {
+                                from.holds.retain(|(_, held)| *held != mail);
                             }
                             state.mails[mail].mod_seq = state.mod_seq;
                             old.push(uid.to_string());

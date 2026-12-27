@@ -126,8 +126,10 @@ pub fn compose(
 
     let domain = draft.from.split_once('@').map_or("localhost", |(_, domain)| domain);
     // A resend of the same draft carries the same id, so servers and clients can
-    // tell it is the same message. A copy is none that anybody gets.
-    let rfc_id = format!("{}@{domain}", ids::derived(if copy { "draft" } else { "lihua" }, &[&draft.id]));
+    // tell it is the same message. A copy is none that anybody gets, and each
+    // version of it is another one: Gmail may keep one message for each id.
+    let id = if copy { ids::derived("draft", &[&draft.version]) } else { ids::derived("lihua", &[&draft.id]) };
+    let rfc_id = format!("{id}@{domain}");
     let mut message = MessageBuilder::new()
         .message_id(rfc_id.as_str())
         .date(crate::now() / 1000)

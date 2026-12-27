@@ -212,10 +212,12 @@ impl Session<'_> {
         let mut uids: Vec<u32> = copies.iter().filter_map(|copy| copy.uid).collect();
         if self.imap.is_gmail() {
             // Old versions would pile up in Trash: what is deleted there from any
-            // other mailbox goes to that one.
+            // other mailbox goes to that one. It lets nobody move a draft, but a
+            // copy in Trash takes the place of all others.
             let trash = self.folder_for(Role::Trash).await?;
-            let moved = self.imap.relocate(&uids, &self.folders[trash].mailbox.name).await?;
-            uids = moved.into_iter().map(|(_, uid)| uid).collect();
+            let copied = self.imap.copy(&uids, &self.folders[trash].mailbox.name).await?;
+            self.imap.remove(&uids).await?;
+            uids = copied.into_iter().map(|(_, uid)| uid).collect();
             self.enter(trash).await?;
         }
         if !uids.is_empty() {
