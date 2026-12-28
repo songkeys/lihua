@@ -241,7 +241,7 @@ impl House {
         }
         let (person, id, server) = (home.id.clone(), account.id.clone(), account.server.clone());
         if self.people.with(move |people| people.shuts_out(&person, id.as_deref(), &server)).await? {
-            let why = "somebody else signs in with this mailbox, so add one of your own first";
+            let why = "somebody else signs in with this mailbox, so first you need one of your own that signs you in";
             return Err(Failure::Refused(why.into()));
         }
         let machine = self.machine.clone();
