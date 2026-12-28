@@ -329,11 +329,6 @@ async fn accounts_and_people_come_and_go() {
     assert!(matches!(&answers[0], Answer::Refused(_)), "it signs her in: {answers:?}");
     assert_eq!(come(&home, Who::Anybody).await.unwrap().accounts().await.len(), 1);
 
-    // The one that signs them in stays as long as hers is the only other. Then another
-    // does that, but not hers. Whoever comes with the removed one is a stranger.
-    let remove = Command::RemoveAccount { id: second.clone() };
-    let (answers, _) = phone.order("cmd_last", remove.clone()).await;
-    assert!(matches!(&answers[0], Answer::Refused(_)), "nobody would get in: {answers:?}");
     // The phone hangs up while the password is tried. What it asked for is done all the same.
     let (_, after) = phone.look(None).await;
     club.smtp.is(Manner::Dawdles);
@@ -347,7 +342,13 @@ async fn accounts_and_people_come_and_go() {
         () = tried => {}
     }
     club.smtp.is(Manner::Takes);
-    phone.wait_for(after, |it| it.kind == "account" && field(it, "email") == club.email).await;
+    let (third, _) = phone.wait_for(after, |it| it.kind == "account" && field(it, "email") == club.email).await;
+
+    // The one that signs them in stays until they allow another one to. Whoever comes with it later is a stranger.
+    let remove = Command::RemoveAccount { id: second.clone() };
+    let (answers, _) = phone.order("cmd_last", remove.clone()).await;
+    assert!(matches!(&answers[0], Answer::Refused(_)), "no other was allowed to: {answers:?}");
+    phone.order("cmd_third", signs_in(&third.id, true)).await;
     phone.order("cmd_remove", remove).await;
     // To sign in to it again, where nobody has heard of that yet, does not bring it back.
     let again = SignIn { id: Some(second), ..work.sign_in() };

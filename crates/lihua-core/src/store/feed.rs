@@ -372,10 +372,12 @@ fn carry_one(db: &Connection, order: &Order, taken: &[String]) -> Result<Answer>
         Command::UpdateAccount { id, change } if change.get("signsIn") == Some(&Value::Bool(true)) => {
             taken.contains(id).then_some("somebody else signs in with this mailbox")
         }
-        Command::RemoveAccount { id } if !taken.contains(id) => {
-            let others = all(db, "SELECT id FROM accounts WHERE id <> ?", [id], |r| r.get::<_, String>(0))?;
-            let shut = !others.is_empty() && others.iter().all(|other| taken.contains(other));
-            shut.then_some("somebody else signs in with all the others, so add one of your own first")
+        Command::RemoveAccount { id } => {
+            // Whoever has the password of the next one sees everything, so the user says which it is.
+            let alone = "SELECT signs_in AND 1 = (SELECT sum(signs_in) FROM accounts)
+                AND 1 < (SELECT count(*) FROM accounts) FROM accounts WHERE id = ?";
+            let alone = one(db, alone, [id], |r| r.get(0))?.unwrap_or(false);
+            alone.then_some("the user signs in with this mailbox, so allow another one first")
         }
         _ => None,
     };
