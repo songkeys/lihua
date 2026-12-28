@@ -105,14 +105,14 @@ lihua skill install            # shows the agents on that machine how to use it
 Before you add your first mailbox, Lihua asks where your mail is to be kept. It suggests our server, lihua.app: that gets and sends your mail with your computer off, keeps all your devices the same, and lets agents work there directly. On one device alone, Lihua does so only while it is open. You can close its window: it stays in the Dock on macOS, and in the tray on Windows and Linux. Or run a server of your own, which can do all that lihua.app does and comes with the `lihua` command:
 
 ```sh
-cargo install --path crates/lihua-cli
+cargo install --locked --git https://github.com/songkeys/lihua lihua-cli
 lihua server run    # at 127.0.0.1:8420; the first time it prints an invitation
 ```
 
 Or it runs in a container, and `docker logs lihua` shows the invitation:
 
 ```sh
-docker build -t lihua .
+docker build -t lihua https://github.com/songkeys/lihua.git
 docker run -d --name lihua --restart unless-stopped -p 127.0.0.1:8420:8420 -v lihua:/data lihua
 ```
 
@@ -131,6 +131,8 @@ This part is new. Its tests pass on Linux too, and lihua.app has looked after th
 Every device has your mail in a SQLite database of its own. If you keep it on that device alone, it goes straight between there and your mail server, and nothing goes through a server of ours. Your passwords, and what Microsoft hands out in place of one, are in the system keychain. If you choose a server, lihua.app or your own, that has them instead, encrypted, with the letters of the last 30 days and the beginnings of older ones, and whoever runs it can read your mail. Under Settings › Devices you can have it delete everything. There is no sign-up and no telemetry.
 
 Three things are asked for elsewhere. When somebody writes from a company, Lihua gets its logo from the company's own website. A person's picture comes from Gravatar, where many people keep one for all to see, or from QQ Mail if they write from a QQ number. Gravatar is asked with a hash of the address and can tell from that whom you write with, so it has a switch of its own. And a letter gets its pictures and web fonts from where the sender keeps them, so the sender can tell when you opened it. One switch in the settings turns off all three.
+
+Every few hours the app also asks GitHub whether there is a new version. That tells GitHub nothing about you or your mail, and it has a switch too.
 
 ## Working on it
 

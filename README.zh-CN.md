@@ -105,14 +105,14 @@ lihua skill install            # 教那台机器上的 Agent 怎么用它
 添加第一个邮箱之前，Lihua 会先问邮件存在哪儿。推荐用官方的服务器 lihua.app：电脑关着也照样收发，几台设备看到的都一样，Agent 也可以直接连上去工作。只存在一台设备上的话，Lihua 开着才收信、寄信。窗口可以关掉：在 macOS 上它留在程序坞里，在 Windows 和 Linux 上留在托盘里。也可以自己搭一台服务器，和 lihua.app 本领一样，它就在 `lihua` 命令里：
 
 ```sh
-cargo install --path crates/lihua-cli
+cargo install --locked --git https://github.com/songkeys/lihua lihua-cli
 lihua server run    # 监听 127.0.0.1:8420，第一次运行会打印一个邀请码
 ```
 
 也可以放在容器里跑，邀请码用 `docker logs lihua` 看：
 
 ```sh
-docker build -t lihua .
+docker build -t lihua https://github.com/songkeys/lihua.git
 docker run -d --name lihua --restart unless-stopped -p 127.0.0.1:8420:8420 -v lihua:/data lihua
 ```
 
@@ -131,6 +131,8 @@ docker run -d --name lihua --restart unless-stopped -p 127.0.0.1:8420:8420 -v li
 每台设备上都有一个 SQLite 数据库，存着你的邮件。只存在一台设备上的话，邮件直接在它和你的邮箱服务器之间收发，邮箱密码（微软邮箱则是微软发给 Lihua 的登录凭证）存在系统钥匙串里，没有任何东西经过我们的服务器。选了服务器的话，不管是 lihua.app 还是自己的，密码改由它加密保存，它还有最近 30 天的信和更早的信的开头，管服务器的人能看到你的邮件。在“设置 › 设备”里，可以让它把这些全部删除。不用注册，也不收集任何数据。
 
 有三样东西要到别处去取：有人从公司邮箱给你写信时，Lihua 从这家公司自己的网站上取它的图标；个人的头像从 Gravatar 取，很多人把头像公开放在那里，QQ 号邮箱的头像从 QQ 邮箱取；信里的网络图片和字体来自发件人存放它们的地方，对方能由此知道你什么时候看了信。Gravatar 收到的是邮箱地址的哈希值，能由此知道你和谁通信，所以它有单独的开关。设置里关掉“自动显示网络图片”，这三样就都不取了。
+
+App 每隔几小时还会问一下 GitHub 有没有新版本。GitHub 由此不会知道你是谁，也不会知道你的邮件，不想让它问也可以关掉。
 
 ## 参与开发
 
