@@ -26,17 +26,16 @@ The name: for decades every Chinese student has written letters for a boy called
 - **Letters that read well.** What people write is set in the same type at a comfortable width, and newsletters, tickets and receipts look the way their sender made them. Any letter can be seen the other way too. No scripts run. Pictures from the internet show by themselves unless you switch that off. In spam, in deleted mail and in what still waits to be let in, they show only when you ask. A press on a picture opens it in the same window.
 - **Writing** with formatting and attachments, now or on Friday at three, and a few seconds to take a sent letter back. An answer leaves from the address its letter came to. Drafts are those of your mail service, so a letter you began on your phone can be finished here, and the other way round.
 - **Search** through everything as you type. A few letters of a name offer you that person, words such as “pdf” or “March” can be taken as they are meant, and the operators are those of Gmail: `from:lin has:pdf on:2026-03`. What you most likely look for comes first, and then the newest. The mail you already have comes in the background, the newest first.
-- **Keys** for what you do often, single letters too once you switch them on, and ⌘K for the rest. All of these can be changed. On a touchpad, two fingers push a letter in the list aside: to the right and it's done, to the left and it's pinned. Push it further to mark it read or unread, or to delete it. Take it back before you let go, and nothing happens. Each of the four can do something else if you like, such as Later.
+- **Keys** for what you do often, single letters too once you switch them on, and ⌘K for the rest. All of these can be changed. On a touchpad, two fingers push a letter in the list aside: to the right and it's done, to the left and it's pinned. Push it further to mark it read or unread, or to delete it. Take it back before you let go, and nothing happens. Each of the four can do something else if you like, such as Later. On Windows there is only the short push so far.
 - English and Chinese, light and dark, and a desk in six colours.
 
 ## Status
 
-It is young, and runs on macOS. It signs in with IMAP and SMTP, which covers Gmail, iCloud, Fastmail, Yahoo, QQ Mail, 163 and most others, with a password you make for it on the service's website. Sync and sending are tested against real server software and against stand-ins for Gmail and QQ Mail. Of the services themselves only Gmail has been tried so far. Of the calendars that get your answers to invitations it is only Google's. So keep your other client around.
+It is young. It runs on macOS, Windows and Linux, but only on macOS has anybody lived with it so far. On the other two all tests pass, its windows look the way they should, and freshly installed copies have signed in to a test mailbox, sent mail and opened attachments. It signs in with IMAP and SMTP, which covers Gmail, iCloud, Fastmail, Yahoo, QQ Mail, 163 and most others, with a password you make for it on the service's website. Sync and sending are tested against real server software and against stand-ins for Gmail and QQ Mail. Of the services themselves only Gmail has been tried so far. Of the calendars that get your answers to invitations it is only Google's. So keep your other client around.
 
 What is missing:
 
 - Outlook.com and Microsoft 365, which let apps in only through a sign-in page of their own
-- Windows and Linux. All tests pass on both, the app's own included, and on Linux its windows look the way they should. Nobody has used it on either yet, or seen it on Windows
 - a download; for now you build it yourself
 - phones
 - older spam and deleted mail. The newest 500 of each come along, and whatever is caught or deleted from then on. For those before, go to your mail service's website
@@ -46,7 +45,11 @@ What is missing:
 
 ## Try it
 
-You need macOS 14 or later, [nsh](https://nsh.dev) 0.11 and [Rust](https://rustup.rs).
+You need [nsh](https://nsh.dev) 0.11 and [Rust](https://rustup.rs), and one of these systems:
+
+- macOS 14 or later
+- Windows 10 or later, with the Visual Studio Build Tools and Git Bash
+- Linux with GTK 4.14 or later, such as Ubuntu 24.04, with `clang`, `libgtk-4-dev` and `libwebkitgtk-6.0-dev`
 
 ```sh
 git clone https://github.com/songkeys/lihua
@@ -54,14 +57,14 @@ cd lihua
 scripts/package.sh --run
 ```
 
-This builds `.nsh/out/Lihua.app` and opens it. The first build takes a few minutes. The letter that greets you lets you look around first, with sample mail and without an account.
+This builds Lihua into `.nsh/out` and opens it. The first build takes a while, half an hour on a slow computer. The letter that greets you lets you look around first, with sample mail and without an account.
 
 ## Working with an agent
 
 One press on Settings › AI assistants installs the `lihua` command, and shows Claude Code, Codex and others that read skills how to use it. For agents that connect over MCP the command is `lihua mcp`:
 
 ```sh
-claude mcp add lihua -- ~/.local/bin/lihua mcp
+claude mcp add lihua -- ~/.local/bin/lihua mcp    # on Windows: lihua mcp
 ```
 
 After that, ask your agent what needs you today, or to tell Tom that Thursday works. What it writes waits for you in the app: send it, change it, or send it back with a word on what to change. The robot at the left of the window has a page about every agent: what it read, what it did, and why.
