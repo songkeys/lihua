@@ -1,4 +1,4 @@
-import { Text, View } from "nsh";
+import { platform, Text, View } from "nsh";
 import { Select as Base } from "nsh/base";
 import { focus } from "./focus";
 import { Icon } from "./Icon";
@@ -67,6 +67,8 @@ export function Select<T extends string>(props: {
   );
 }
 
+/** Only a Mac blurs what lies behind a popup, so only there may it shine through. */
+const paper = platform.os === "macos" ? "bg-popover" : "bg-popover-solid";
+
 /** How every popup that hangs from a control looks. */
-export const popup =
-  "min-w-40 rounded-[11px] bg-popover p-1 shadow-xl ring-1 ring-border transition-[opacity,transform] duration-120 ease-out";
+export const popup = `min-w-40 rounded-[11px] ${paper} p-1 shadow-xl ring-1 ring-border transition-[opacity,transform] duration-120 ease-out`;
