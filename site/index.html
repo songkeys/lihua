@@ -18,9 +18,10 @@
     page.lang = "zh-CN";
     document.title = "李华";
   }
-  // So are the downloads for all systems. The one for this computer gets the button. An iPad says it is a Mac.
+  // So are the downloads for all systems. The one for this computer gets the button. An iPad says it is a Mac, and
+  // HarmonyOS may name others besides itself.
   const is = (name) => name.test(navigator.userAgent);
-  const touched = is(/Android|iPhone/) || (is(/Mac/) && navigator.maxTouchPoints > 1);
+  const touched = is(/Android|iPhone|OpenHarmony/) || (is(/Mac/) && navigator.maxTouchPoints > 1);
   page.dataset.on = touched ? "phone" : is(/Windows/) ? "windows" : is(/Linux|CrOS/) ? "linux" : "mac";
 </script>
 <style>
