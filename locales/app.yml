@@ -567,7 +567,7 @@ problem.signedOut: { en: "%{host} does not let this computer in any more. Your m
 problem.uninvited: { en: "%{host} takes new people by invitation only, so ask whoever runs it for one. If you are there already, sign in with a mailbox that you allowed to sign you in, or use a code.", zh: "%{host} 只接受受邀的新用户，找管理它的人要一个邀请码。已经在用的话，换一个允许登录的邮箱，或者用配对码。" }
 problem.wrongCode: { en: This code is wrong or no longer works. Try a new one., zh: 这个码不对，或者已经失效了，换一个新的再试。 }
 problem.tooOften: { en: "That was tried too often. Wait a minute, then try again.", zh: 试得太频繁了，过一分钟再试。 }
-problem.livesThere: { en: "%{host} has this mailbox already, from another device. To use it here too, remove your accounts under Settings › Accounts, then press “Add Email Account…” and “Sign In…”.", zh: "%{host} 上已经有这个邮箱了，是从别的设备搬过去的。想在这台电脑上也用它，先到“设置 › 邮箱”里移除现在的邮箱，再依次点“添加邮箱…”、“登录…”。" }
+problem.livesThere: { en: "%{host} has the mail of this mailbox already.", zh: "%{host} 上已经有这个邮箱的邮件了。" }
 problem.shut: { en: "%{host} has this mailbox, but it is not allowed to sign you in. Use one that is, or a code from a device that is linked already.", zh: "这个邮箱在 %{host} 上，但没有打开“允许用它登录”。换一个打开了的邮箱，或者用配对码。" }
 problem.stranger: { en: "%{host} has no mail for this mailbox yet. If yours is only on another device, move it there first: press “Move to a Server…” under Settings › Devices.", zh: "%{host} 上还没有这个邮箱的邮件。如果你的邮件只放在另一台设备上，先在那台的“设置 › 设备”里点“搬到服务器…”。" }
 problem.otherVersion: { en: "%{host} runs another version of Lihua than this computer. Update both, then try again.", zh: "%{host} 上的李华和这台电脑上的版本不一样，都更新以后再试。" }

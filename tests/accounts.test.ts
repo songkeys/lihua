@@ -186,7 +186,8 @@ test("whoever was here before is not somebody new without a word when their mail
   await app.press("label:Sign In");
   await app.waitFor("text:/it is not allowed to sign you in/");
   await app.press("label:Start Fresh with Just This Mailbox");
-  await app.press("label:Add Account");
+  // Their name is asked for now, and has the focus.
+  await app.keyboard.press("enter");
   await app.waitFor(row("Come to Beijing"));
   expect(entered.map((request) => [request.do, request.server, request.who])).toEqual([
     ["enter", "https://lihua.app", "known"],
