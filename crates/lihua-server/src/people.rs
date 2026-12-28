@@ -180,26 +180,18 @@ impl People {
     }
 
     /// Notes the mailboxes somebody has now, and settles which of them sign them
-    /// in: those that are to, unless one signs somebody else in. Should that
-    /// leave none, the oldest does that can. Gives the ids of these accounts.
+    /// in: those that are to, unless one signs somebody else in. Gives the ids of
+    /// these accounts.
     pub fn identify(&mut self, person: &str, accounts: &[Account]) -> Result<Vec<String>> {
         self.write(|tx| {
             tx.execute("DELETE FROM mailboxes WHERE person = ?", [person])?;
-            let sql = "INSERT OR REPLACE INTO mailboxes SELECT ?1, ?2, ?3, ?4, ?5 AND NOT EXISTS (
+            let sql = "INSERT INTO mailboxes SELECT ?1, ?2, ?3, ?4, ?5 AND NOT EXISTS (
                 SELECT 1 FROM mailboxes WHERE host = ?3 AND user = ?4 AND signs_in) RETURNING signs_in";
-            let note = |Account { id, server, .. }: &Account, is_to: bool| {
-                let Some([host, user]) = server.as_ref().map(mailbox) else { return Ok(false) };
-                tx.query_row(sql, params![person, id, host, user, is_to], |r| r.get(0))
-            };
             let mut doors = vec![];
-            for account in accounts {
-                if note(account, account.signs_in)? {
-                    doors.push(account.id.clone());
-                }
-            }
-            for account in accounts {
-                if doors.is_empty() && note(account, true)? {
-                    doors.push(account.id.clone());
+            for Account { id, server, signs_in, .. } in accounts {
+                let Some([host, user]) = server.as_ref().map(mailbox) else { continue };
+                if tx.query_row(sql, params![person, id, host, user, signs_in], |r| r.get(0))? {
+                    doors.push(id.clone());
                 }
             }
             Ok(doors)
@@ -221,10 +213,8 @@ impl People {
         if !matches!(self.whose(server)?, Whose::Theirs { person: other, .. } if other != person) {
             return Ok(false);
         }
-        let taken = self.taken(person)?;
-        let mut mine = self.db.prepare("SELECT account FROM mailboxes WHERE person = ?")?;
-        let mine: Vec<String> = mine.query_map([person], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-        Ok(mine.iter().all(|id| Some(&**id) == account || taken.contains(id)))
+        let others = "SELECT 1 FROM mailboxes WHERE person = ? AND signs_in AND account IS NOT ?";
+        Ok(!self.db.prepare(others)?.exists(params![person, account])?)
     }
 
     /// Makes a token for a device or an agent. It is told now and never again.
@@ -394,14 +384,15 @@ mod tests {
         people.settle("per_hua").unwrap();
         assert_eq!(whose(&people, &desks), Whose::Shut);
 
-        // Once it signs somebody else in, it is no way in for them, and the oldest that is does it.
+        // Once it signs somebody else in, it is no way in for them, and may not take the place of the only one.
         people.move_in("per_mei", &Invitation::default()).unwrap();
         people.identify("per_mei", &[to(true, &desk)]).unwrap();
-        let mut settled = |accounts: &[Account]| people.identify("per_hua", accounts).unwrap();
-        assert_eq!(settled(&[to(true, &desk), to(false, &hua), to(false, &club)]), slice::from_ref(&hua.id));
-        assert!(settled(&[to(true, &desk)]).is_empty());
+        let settled = people.identify("per_hua", &[to(true, &desk), to(true, &hua), to(false, &club)]).unwrap();
+        assert_eq!(settled, slice::from_ref(&hua.id));
         assert_eq!(people.taken("per_hua").unwrap(), slice::from_ref(&desk.id));
         assert_eq!(whose(&people, &desks), theirs("per_mei", &desk));
+        let shuts_out = |account| people.shuts_out("per_hua", account, &desks).unwrap();
+        assert_eq!([Some(&*hua.id), Some(&*club.id), None].map(shuts_out), [true, false, false]);
         people.move_out("per_mei").unwrap();
         assert_eq!(whose(&people, &desks), Whose::Shut);
     }

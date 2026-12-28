@@ -163,13 +163,12 @@ account.agents.note: { en: The most they may do with this account, zh: 在这个
 account.agents.none: { en: No limit, zh: 不限制 }
 account.signsIn: { en: Allow signing in with it, zh: 允许用它登录 }
 account.signsIn.note: { en: "Signing in to %{host} with it on another device shows all of your accounts there. Leave it off if others use this one too", zh: "在别的设备上用它登录 %{host}，就能看到你所有的邮箱。和别人共用的邮箱不要打开" }
-account.signsIn.alone: { en: "You sign in to %{host} with this one. To turn it off, allow another one first", zh: "你现在用它登录 %{host}。要关掉它，先给另一个邮箱打开" }
+account.signsIn.alone: { en: "You sign in to %{host} with this one. To turn it off or remove the account, allow another one first", zh: "你现在用它登录 %{host}。要关掉它，或者移除这个邮箱，先给另一个邮箱打开" }
 account.remove: { en: Remove Account, zh: 移除邮箱 }
 account.remove…: { en: Remove Account…, zh: 移除邮箱… }
 account.remove.title: { en: "Remove %{email}?", zh: "移除 %{email}？" }
 account.remove.note: { en: "Its mail and drafts are deleted from this computer, along with anything you set to Later or Send Later. What is in the mailbox itself stays there.", zh: 它的邮件、草稿、稍后提醒和定时发送会从这台电脑上删除，邮箱网站上的信不受影响。 }
 account.remove.note.server: { en: "Its mail and drafts are deleted from %{host} and from all your devices, along with anything you set to Later or Send Later. What is in the mailbox itself stays there.", zh: "它的邮件、草稿、稍后提醒和定时发送会从 %{host} 和你的所有设备上删除，邮箱网站上的信不受影响。" }
-account.remove.next: { en: " From then on you sign in to %{host} with another of your accounts.", zh: "以后改用你的另一个邮箱登录 %{host}。" }
 
 swipes.note: { en: "Push an email in the list aside with two fingers. Pushed further, it does something else.", zh: 在列表里用双指把信往旁边扫。扫得远一点，就做另一件事。 }
 swipes.note.near: { en: Push an email in the list aside with two fingers., zh: 在列表里用双指把信往旁边扫。 }

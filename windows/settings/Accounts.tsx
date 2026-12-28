@@ -162,6 +162,8 @@ const Again = (props: { account?: Account }) => (
 
 function Details(props: { of: Account }) {
   const account = () => props.of;
+  /** The server that has all of them, if there is a choice of which one signs the user in there. */
+  const door = () => (accounts().length > 1 ? following() : null);
   const alone = () => account().signsIn && !accounts().some((one) => one.signsIn && one.id !== account().id);
   const edit = (what: Partial<Account>) => attempt(() => engine.updateAccount(account().id, what));
   return (
@@ -205,7 +207,7 @@ function Details(props: { of: Account }) {
           />
         </Setting>
       </If>
-      <If when={accounts().length > 1 ? following() : null}>
+      <If when={door()}>
         {(to) => (
           <Setting
             label={t("account.signsIn")}
@@ -229,6 +231,7 @@ function Details(props: { of: Account }) {
           kind="danger"
           label={t("account.remove…")}
           of={account().label}
+          disabled={Boolean(door()) && alone()}
           onPress={() => void askToRemove(account())}
         />
       </View>
@@ -291,10 +294,6 @@ function Colors(props: { value: number; onChange: (color: number) => void }) {
 
 async function askToRemove({ id, email }: Account) {
   const server = following()?.server;
-  const host = server && hostOf(server);
-  const others = accounts().filter((one) => one.id !== id);
-  let note = host ? t("account.remove.note.server", { host }) : t("account.remove.note");
-  // Which one, the server says: somebody else may sign in with the oldest of them.
-  if (host && others.length && !others.some(({ signsIn }) => signsIn)) note += t("account.remove.next", { host });
+  const note = server ? t("account.remove.note.server", { host: hostOf(server) }) : t("account.remove.note");
   if (await confirm(t("account.remove.title", { email }), note, t("account.remove"))) void removeAccount(id);
 }
