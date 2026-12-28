@@ -10,8 +10,9 @@ use lihua_core::{
     DraftFile, DraftKind, Person,
     store::{Answer, Change, Changed, Command, Order, Page, Write},
 };
-use lihua_sync::protocol::{
-    Added, Answers, Code, Enter, Entered, Join, Letters, NewAgent, Orders, Tokens, Wanted, Who,
+use lihua_sync::{
+    SignIn,
+    protocol::{Added, Answers, Code, Enter, Entered, Join, Letters, NewAgent, Orders, Tokens, Wanted, Who},
 };
 use reqwest::{Method, StatusCode};
 use running::{Device, Mailbox, Running};
@@ -100,8 +101,11 @@ async fn whoever_has_the_password_is_let_in() {
     let (one, other) = tokio::join!(server.sign_in(&tom, Some(&code)), server.sign_in(&amy, Some(&code)));
     assert!(one.is_ok() != other.is_ok(), "one of them is let in");
 
-    // The same mailbox is the same person, on whatever device.
-    let laptop = server.sign_in(&hua, None).await.unwrap();
+    // The same mailbox is the same person, on whatever device and by whatever address of theirs.
+    let alias = Enter { email: "letters@lihua.example".into(), ..hua.enter("Phone", None) };
+    let Entered { token } = server.guest().post("/v1/sign-in", alias).await;
+    let laptop = Device { token, ..phone.clone() };
+    assert!(laptop.accounts().await.into_values().eq(["hua@lihua.example"]));
     // One that signs nobody in is as unknown here to whoever has no invitation.
     let desk = Mailbox::new("desk@lihua.example");
     laptop.post::<Added>("/v1/accounts", desk.sign_in()).await;
@@ -319,11 +323,15 @@ async fn accounts_and_people_come_and_go() {
 
     // The one that signs them in stays as long as hers is the only other. Then another
     // does that, but not hers. Whoever comes with the removed one is a stranger.
-    let remove = Command::RemoveAccount { id: second };
+    let remove = Command::RemoveAccount { id: second.clone() };
     let (answers, _) = phone.order("cmd_last", remove.clone()).await;
     assert!(matches!(&answers[0], Answer::Refused(_)), "nobody would get in: {answers:?}");
     phone.post::<Added>("/v1/accounts", club.sign_in()).await;
     phone.order("cmd_remove", remove).await;
+    // To sign in to it again, where nobody has heard of that yet, does not bring it back.
+    let again = SignIn { id: Some(second), ..work.sign_in() };
+    let refused = phone.try_ask::<Added>(Method::POST, "/v1/accounts", again).await.err().unwrap();
+    assert_eq!(refused.0, StatusCode::NOT_FOUND);
     assert_eq!(come(&work, Who::Known).await.err(), Some(json!("stranger")));
     let laptop = come(&club, Who::Anybody).await.unwrap();
     let told = laptop.look(None).await.0;

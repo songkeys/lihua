@@ -134,12 +134,13 @@ impl House {
         let door = self.door.lock().await;
         let mut invitation = Invitation::of(code.as_deref());
         match self.whose(&account.server, code.as_deref()).await? {
-            Whose::Theirs(person) => {
+            Whose::Theirs { person, account: known } => {
                 let (home, id) = (self.home(&person)?, person.clone());
                 match self.people.with(move |people| people.invitation(&id)).await? {
                     None if moving.is_some() => return Err(Failure::LivesHere),
                     None => {
-                        self.keep(&home, account).await?;
+                        // Whatever address of theirs they came with.
+                        self.keep(&home, SignIn { id: Some(known), ..account }).await?;
                         return self.people.with(move |people| people.let_in(&person, false, &device)).await;
                     }
                     // It may still be on its way from a computer, and only they can say whether it is not.
@@ -182,7 +183,7 @@ impl House {
             Ok((people.whose(&server)?, invited))
         };
         match self.people.with(look).await? {
-            (whose @ Whose::Theirs(_), _) => Ok(whose),
+            (whose @ Whose::Theirs { .. }, _) => Ok(whose),
             (whose, invited) if self.open || invited => Ok(whose),
             _ => Err(if code.is_some() { Failure::WrongCode } else { Failure::Uninvited }),
         }
@@ -225,13 +226,15 @@ impl House {
         away(move || check(&account.server, &account.password, &machine).map(|()| account).map_err(Failure::Mail)).await
     }
 
-    /// Keeps an account whose password was tried, with that password. Gives its
-    /// id.
+    /// Keeps an account whose password was tried, with that password: the one that
+    /// is meant, or that has the address already, or a new one. Gives its id.
     pub async fn keep(&self, home: &Home, mut account: SignIn) -> Result<String, Failure> {
         let machine = self.machine.clone();
         let kept = home.store.with(move |store| {
-            let same = store.accounts()?.into_iter().find(|known| known.email == account.email);
-            account.id = same.map(|same| same.id);
+            if account.id.is_none() {
+                let email = account.email.trim().to_lowercase();
+                account.id = store.accounts()?.into_iter().find(|known| known.email == email).map(|known| known.id);
+            }
             Ok(keep_account(store, &machine, &account)?)
         });
         let id = kept.await?;

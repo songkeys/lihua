@@ -71,8 +71,11 @@ pub struct Bearer {
 /// Whose a mailbox is.
 #[derive(Debug, PartialEq)]
 pub enum Whose {
-    /// This person signs in with it.
-    Theirs(String),
+    /// This person signs in with it, and has it as this account.
+    Theirs {
+        person: String,
+        account: String,
+    },
     /// Somebody has it here, but it signs nobody in.
     Shut,
     Nobodys,
@@ -167,11 +170,13 @@ impl People {
 
     pub fn whose(&self, server: &Server) -> Result<Whose> {
         // Of somebody whose mail never gets here there is nothing to sign in to.
-        let sql = "SELECT person, signs_in FROM mailboxes JOIN people ON id = person
+        let sql = "SELECT person, account, signs_in FROM mailboxes JOIN people ON id = person
             WHERE host = ?1 AND user = ?2 AND (signs_in OR coming IS NULL) ORDER BY signs_in DESC";
-        let whose = self.db.query_row(sql, mailbox(server), |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
-        Ok(whose
-            .map_or(Whose::Nobodys, |(person, signs_in)| if signs_in { Whose::Theirs(person) } else { Whose::Shut }))
+        let whose = self.db.query_row(sql, mailbox(server), |r| {
+            let theirs = Whose::Theirs { person: r.get(0)?, account: r.get(1)? };
+            Ok(if r.get(2)? { theirs } else { Whose::Shut })
+        });
+        Ok(whose.optional()?.unwrap_or(Whose::Nobodys))
     }
 
     /// Notes the mailboxes somebody has now, and settles which of them sign them
@@ -362,13 +367,14 @@ mod tests {
             .map(|user| store.add_account(user, "", "", Some(at("imap.lihua.example", 993, user))).unwrap());
         let to = |signs_in, account: &Account| Account { signs_in, ..account.clone() };
         let whose = |people: &People, server: &Server| people.whose(server).unwrap();
-        let theirs = |person: &str| Whose::Theirs(person.into());
+        let theirs =
+            |person: &str, Account { id, .. }: &Account| Whose::Theirs { person: person.into(), account: id.clone() };
         let desks = at("imap.lihua.example", 993, "desk@lihua.example");
 
         people.move_in("per_hua", &Invitation::default()).unwrap();
         let settled = people.identify("per_hua", &[to(true, &hua), to(false, &desk)]).unwrap();
         assert_eq!(settled, slice::from_ref(&hua.id));
-        assert_eq!(whose(&people, &at("IMAP.lihua.example", 143, "hua@Lihua.example")), theirs("per_hua"));
+        assert_eq!(whose(&people, &at("IMAP.lihua.example", 143, "hua@Lihua.example")), theirs("per_hua", &hua));
         for elsewhere in [("imap.thief.example", 993), ("imap.lihua.example", 1993)] {
             assert_eq!(whose(&people, &at(elsewhere.0, elsewhere.1, "hua@lihua.example")), Whose::Nobodys);
         }
@@ -383,7 +389,7 @@ mod tests {
         assert_eq!(settled(&[to(true, &desk), to(false, &hua), to(false, &club)]), slice::from_ref(&hua.id));
         assert!(settled(&[to(true, &desk)]).is_empty());
         assert_eq!(people.taken("per_hua").unwrap(), slice::from_ref(&desk.id));
-        assert_eq!(whose(&people, &desks), theirs("per_mei"));
+        assert_eq!(whose(&people, &desks), theirs("per_mei", &desk));
         people.move_out("per_mei").unwrap();
         assert_eq!(whose(&people, &desks), Whose::Shut);
     }
