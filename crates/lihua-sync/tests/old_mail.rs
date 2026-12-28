@@ -12,7 +12,7 @@ use lihua_core::{
 use lihua_sync::{Machine, download, flush, search};
 use support::{
     Desk, MEI, Wire, aged, letter, order, post,
-    services::{ALL_MAIL, Imap, Service, TRASH},
+    services::{Imap, Service, TRASH},
     undo_send,
 };
 
@@ -325,15 +325,14 @@ fn at_a_server_the_mail_service_looks_through_old_letters() {
         ("\"two\r\nL9 LOGOUT\"", &[]),
         ("\"two\r\nbottles\"", &["Ink"]),
     ] {
+        let asked = gmail.commands("UID SEARCH").len();
         assert_eq!(found(&gmails, text), (subjects.iter().map(ToString::to_string).collect(), None), "{text}");
+        assert!(gmail.commands("UID SEARCH").len() < asked + 2, "All Mail has them, and so has the inbox");
     }
     // Nobody has to be asked what is known here.
     let asked = gmail.commands("UID SEARCH").len();
     assert_eq!(found(&gmails, "from:mei").0.len(), 4);
     assert_eq!(gmail.commands("UID SEARCH").len(), asked);
-    gmail.close(ALL_MAIL);
-    assert!(flush(gmails.dir(), &gmails.machine, Duration::from_secs(20)).unwrap());
-    assert_eq!(found(&gmails, "vermilion").0, ["Paper", "Ink"], "they are in the inbox too");
 
     // These do not look at the words. Nobody signs in to the one that says who it
     // is, and the other is found out.

@@ -2,7 +2,7 @@
 
 use std::{rc::Rc, time::Duration};
 
-use lihua_core::{Role, store::Question};
+use lihua_core::store::Question;
 use tokio::{task::spawn_local, time::timeout};
 
 use crate::{
@@ -58,13 +58,8 @@ async fn look(shared: &Shared, question: &Question, found: &mut Vec<Named>) -> R
         return Err(Error::Blind(imap.host, "words in letters"));
     }
     imap.login(server, &shared.password(&account).await?).await?;
-    // On Gmail whatever is not thrown away is in All Mail too, if apps may see that.
-    let all_mail = imap.is_gmail() && mailboxes.iter().any(|mailbox| mailbox.role == Role::Archive);
     for (id, first, last) in &question.mailboxes {
         let Some(mailbox) = mailboxes.iter().find(|mailbox| mailbox.id == *id) else { continue };
-        if all_mail && mailbox.role != Role::Archive && !mailbox.role.is_thrown() {
-            continue;
-        }
         if mailbox.uid_validity == Some(imap.look_into(&mailbox.name).await?.uid_validity) {
             found.push((*id, imap.search(*first, *last, &question.says).await?));
         }

@@ -34,7 +34,7 @@ pub struct Search<'a> {
 pub struct Question {
     pub account_id: String,
     pub says: Says,
-    /// The mailboxes they are in, each with the first uid and the last. The one
+    /// Where to look for them, each with the first uid and the last. The mailbox
     /// with most of them comes first.
     pub mailboxes: Vec<(i64, u32, u32)>,
 }
@@ -135,10 +135,15 @@ impl Store {
             which.message.require("", SAYS, [Value::Text(known)]);
         }
         let Conditions { sql, values } = which.both();
+        // Each is looked for in the largest mailbox that has it, so that few have to
+        // be asked: on Gmail that is All Mail, unless it is hidden from apps.
         let sql = format!(
-            "SELECT m.account_id, l.mailbox_id, min(l.uid), max(l.uid) FROM messages m
-               JOIN threads t ON t.id = m.thread_id JOIN locations l ON l.message_id = m.id
-             WHERE {} GROUP BY l.mailbox_id ORDER BY m.account_id, count(*) DESC",
+            "SELECT account_id, mailbox_id, min(uid), max(uid) FROM (
+               SELECT m.account_id, l.mailbox_id, l.uid, max(size) FROM messages m
+                 JOIN threads t ON t.id = m.thread_id JOIN locations l ON l.message_id = m.id
+                 JOIN (SELECT mailbox_id, count(*) AS size FROM locations GROUP BY mailbox_id) USING (mailbox_id)
+               WHERE {} GROUP BY m.row)
+             GROUP BY mailbox_id ORDER BY account_id, count(*) DESC",
             sql.join(" AND ")
         );
         let read = |r: &Row| Ok((r.get::<_, String>(0)?, (r.get(1)?, r.get(2)?, r.get(3)?)));
