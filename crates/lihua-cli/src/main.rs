@@ -50,7 +50,7 @@ fn answer(cli: Cli) -> run::Result {
         Command::Watch => run::watch(&mut Session::open(session::who(cli.agent), cli.demo)?, cli.json)?,
         Command::Server(ServerAction::Run(serving)) => server::run(serving)?,
         Command::Server(ServerAction::Invite) => return server::invite(),
-        Command::Skill { action: None } => return Ok(Reply { text: skill::SKILL.into(), ..nothing }),
+        Command::Skill { action: None } => return Ok(Reply { text: skill::text(), ..nothing }),
         Command::Skill { action: Some(SkillAction::Install { to }) } => {
             let files = skill::install(to.as_deref()).map_err(wrong)?;
             let lines: Vec<_> = files.iter().map(|file| file.display().to_string()).collect();
