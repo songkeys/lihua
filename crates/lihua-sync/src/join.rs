@@ -64,7 +64,7 @@ pub fn move_in(dir: &Path, server: &str, code: Option<String>, who: Who, tell: i
         // Should it not hear that nothing came of it, it finds out by itself.
         let _ = match &moved {
             Ok(()) => server.changes(None, 0).await.map(drop),
-            Err(_) => server.tell(Method::DELETE, "v1/person").await,
+            Err(_) => server.move_out().await,
         };
         moved
     })?;
@@ -162,7 +162,7 @@ pub fn revoke(dir: &Path, id: &str) -> Result<()> {
 /// Has the server delete everything it has of somebody. Their devices keep
 /// their copies until they [`leave`].
 pub fn move_out(dir: &Path) -> Result<()> {
-    ask(dir, async |server| server.tell(Method::DELETE, "v1/person").await)
+    ask(dir, async |server| server.move_out().await)
 }
 
 fn ask<T>(dir: &Path, what: impl AsyncFnOnce(&Remote) -> Result<T>) -> Result<T> {

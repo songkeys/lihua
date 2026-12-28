@@ -85,6 +85,12 @@ impl Remote {
         self.good(self.ask(self.request(method, self.to(path))).await?).await.map(drop)
     }
 
+    /// Has everything deleted that it has of somebody, once what is on its way for them is there.
+    pub async fn move_out(&self) -> Result<()> {
+        let request = self.request(Method::DELETE, self.to("v1/person")).timeout(ERRAND);
+        self.good(self.ask(request).await?).await.map(drop)
+    }
+
     /// What is new since `after`, or the beginning of all there is. The server
     /// waits up to so many seconds for something. `None` when it cannot say
     /// what is new since then.
