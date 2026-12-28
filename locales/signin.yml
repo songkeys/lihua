@@ -69,7 +69,7 @@ signin.stamped.returning: { en: Done, zh: 登录好了 }
 signin.anew: { en: Start Fresh with Just This Mailbox, zh: 只用这个邮箱，从头开始 }
 signin.title.again: { en: Sign in again, zh: 重新登录 }
 signin.again…: { en: Sign In Again…, zh: 重新登录… }
-signin.again.stranger: { en: "%{host} has no mail for this mailbox. Try the one you signed in with before. If you have deleted everything there, unlink this computer under Settings › Devices, then add your accounts anew.", zh: "%{host} 上没有这个邮箱的邮件。先试试你原来登录用的那个。要是你已经把那边的数据全删了，就到“设置 › 设备”里解除这台电脑的连接，再重新添加邮箱。" }
+signin.again.stranger: { en: "This does not lead to your mail on %{host}. Try the mailbox you signed in with before. If you have deleted everything there, unlink this computer under Settings › Devices, then add your accounts anew.", zh: "这样登录，进不到你在 %{host} 上的邮件。先试试你原来登录用的那个邮箱。要是你已经把那边的数据全删了，就到“设置 › 设备”里解除这台电脑的连接，再重新添加邮箱。" }
 signin.expired: { en: "%{service} no longer takes the old %{code}. Enter a new one.", zh: "%{service} 不再接受原来的%{code}了，重新填一个。" }
 
 signin.server: { en: Server settings, zh: 服务器设置 }

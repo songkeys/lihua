@@ -108,7 +108,13 @@ fn device() -> Device {
     let dir = tempfile::tempdir().unwrap();
     let [store, idle] = ["used", "idle"].map(|name| {
         let mut store = Store::open(dir.path().join(name)).unwrap();
-        store.follow(&Link { server: "https://mail.lihua.example".into(), token: "lhd_x".into() }).unwrap();
+        store
+            .follow(&Link {
+                server: "https://mail.lihua.example".into(),
+                token: "lhd_x".into(),
+                person: "per_hua".into(),
+            })
+            .unwrap();
         store
     });
     Device { store, idle, dir }
@@ -612,8 +618,9 @@ fn a_computer_moves_to_a_server_with_all_it_has() {
         );
     }
 
-    let mut copy =
-        moving.arrived(&Link { server: "https://mail.lihua.example".into(), token: "lhd_x".into() }).unwrap();
+    let mut copy = moving
+        .arrived(&Link { server: "https://mail.lihua.example".into(), token: "lhd_x".into(), person: "per_hua".into() })
+        .unwrap();
     let mut after = None;
     loop {
         let page = server.page(after.as_deref(), 100).unwrap().unwrap();

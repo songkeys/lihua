@@ -12,7 +12,7 @@ use governor::{DefaultKeyedRateLimiter, Quota, RateLimiter};
 use lihua_core::{Result, Server, Store, ids, now};
 use lihua_sync::{
     Key, Machine, SignIn, check, keep_account,
-    protocol::{Code, Enter, Who},
+    protocol::{Code, Enter, Entered, Who},
     providers,
 };
 use tokio::sync::{Mutex, MutexGuard, Semaphore, watch};
@@ -116,7 +116,7 @@ impl House {
 
     /// Lets in whoever has the password of a mailbox: the person who signs in
     /// with it, or somebody new. Gives a token for their device.
-    pub async fn sign_in(&self, enter: Enter) -> Result<String, Failure> {
+    pub async fn sign_in(&self, enter: Enter) -> Result<Entered, Failure> {
         let Enter { email, name, password, server, code, device, moving, who } = enter;
         if moving.is_some_and(|schema| schema != Store::SCHEMA) {
             return Err(Failure::OtherVersion);
@@ -201,7 +201,7 @@ impl House {
         invitation: Invitation,
         device: String,
         door: &MutexGuard<'_, ()>,
-    ) -> Result<String, Failure> {
+    ) -> Result<Entered, Failure> {
         self.keep(home, account, door).await?;
         let accounts = home.store.with(|store| store.accounts()).await?;
         let person = home.id.clone();
@@ -282,7 +282,7 @@ impl House {
     }
 
     /// Lets a device in with such a code, and gives a token for it.
-    pub async fn pair(&self, code: String, device: String) -> Result<String, Failure> {
+    pub async fn pair(&self, code: String, device: String) -> Result<Entered, Failure> {
         let token = self.people.with(move |people| match people.pass(&code)? {
             Some(Pass::Device(person)) => {
                 people.use_up(&code)?;

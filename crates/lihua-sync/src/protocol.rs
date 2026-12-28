@@ -68,10 +68,12 @@ pub struct Join {
     pub device: String,
 }
 
-/// What lets a device in, or an agent, from now on.
+/// What lets a device in, or an agent, from now on, and whose mail that leads
+/// to.
 #[derive(Deserialize, Serialize)]
 pub struct Entered {
     pub token: String,
+    pub person: String,
 }
 
 /// A code to come in with, until a certain time and only once.

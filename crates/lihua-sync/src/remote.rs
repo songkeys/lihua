@@ -46,7 +46,7 @@ pub struct Remote {
 }
 
 impl Remote {
-    pub fn new(Link { server, token }: &Link) -> Result<Remote> {
+    pub fn new(Link { server, token, .. }: &Link) -> Result<Remote> {
         let url = address(server)?;
         let at = Endpoint {
             host: host(&url),

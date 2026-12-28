@@ -27,7 +27,8 @@ use tokio::time::sleep;
 impl Running {
     /// Lets a device in with the password of a mailbox.
     async fn sign_in(&self, mailbox: &Mailbox, code: Option<&str>) -> Result<Device, (StatusCode, Value)> {
-        let Entered { token } = self.guest().try_ask(Method::POST, "/v1/sign-in", mailbox.enter("Phone", code)).await?;
+        let Entered { token, .. } =
+            self.guest().try_ask(Method::POST, "/v1/sign-in", mailbox.enter("Phone", code)).await?;
         Ok(Device { at: self.at, token })
     }
 }
@@ -109,7 +110,7 @@ async fn whoever_has_the_password_is_let_in() {
     // Their letters still leave by the server they chose.
     let other = Server { smtp: mei.server().smtp, ..hua.server() };
     let alias = Enter { email: "letters@lihua.example".into(), server: Some(other), ..hua.enter("Phone", None) };
-    let Entered { token } = server.guest().post("/v1/sign-in", alias).await;
+    let Entered { token, .. } = server.guest().post("/v1/sign-in", alias).await;
     let laptop = Device { token, ..phone.clone() };
     assert!(laptop.accounts().await.into_values().eq(["hua@lihua.example"]));
     let account = laptop.look(None).await.0.into_iter().rfind(|it| it.kind == "account").unwrap();
@@ -122,7 +123,7 @@ async fn whoever_has_the_password_is_let_in() {
     assert_eq!(desk.smtp.logins(), logins);
     let Code { code, .. } = laptop.post("/v1/codes", ()).await;
     let join = || Join { code: code.to_uppercase().replace('-', " "), device: "Tablet".into() };
-    let Entered { token } = server.guest().post("/v1/pair", join()).await;
+    let Entered { token, .. } = server.guest().post("/v1/pair", join()).await;
     let tablet = Device { token, ..laptop.clone() };
     let again = server.guest().try_ask::<Entered>(Method::POST, "/v1/pair", join()).await;
     assert_eq!(kind(again.err().unwrap()), "wrongCode");
@@ -269,7 +270,7 @@ async fn agents_have_a_door_of_their_own() {
     let hua = Mailbox::new("hua@lihua.example");
     let Code { code, .. } = lihua_server::invite(dir.path()).unwrap();
     let phone = server.sign_in(&hua, Some(&code)).await.unwrap();
-    let Entered { token } = phone.post("/v1/tokens", NewAgent { name: " Codex ".into() }).await;
+    let Entered { token, .. } = phone.post("/v1/tokens", NewAgent { name: " Codex ".into() }).await;
     let codex = Device { token, ..phone.clone() };
     // The user sees whether it has come yet.
     let come = async || {
@@ -299,7 +300,7 @@ async fn accounts_and_people_come_and_go() {
     let come = async |mailbox: &Mailbox, who| {
         let enter = Enter { who, ..mailbox.enter("Laptop", None) };
         let entered = server.guest().try_ask::<Entered>(Method::POST, "/v1/sign-in", enter).await;
-        entered.map(|Entered { token }| Device { at: server.at, token }).map_err(|(_, why)| why["kind"].clone())
+        entered.map(|Entered { token, .. }| Device { at: server.at, token }).map_err(|(_, why)| why["kind"].clone())
     };
     // Whoever has been here before is not made somebody new without a word.
     assert_eq!(come(&home, Who::Known).await.err(), Some(json!("stranger")));

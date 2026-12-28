@@ -3,7 +3,7 @@
 
 use std::{fs::File, path::Path, rc::Rc, time::Duration};
 
-use lihua_core::{Account, Error as Refusal, Event, ProblemKind, Store, store::Link};
+use lihua_core::{Account, Error as Refusal, Event, Problem, ProblemKind, Store, store::Link};
 use reqwest::Method;
 use tracing::warn;
 
@@ -56,8 +56,8 @@ pub fn move_in(dir: &Path, server: &str, code: Option<String>, who: Who, tell: i
         let SignIn { email, name, password, server: at, .. } = first;
         let moving = Some(Store::SCHEMA);
         let enter = Enter { email, name, password, server: Some(at), code, device: device(), moving, who };
-        let Entered { token } = server.errand("v1/sign-in", &enter).await?;
-        let link = Link { server: server.address(), token };
+        let Entered { token, person } = server.errand("v1/sign-in", &enter).await?;
+        let link = Link { server: server.address(), token, person };
         let server = Remote::new(&link)?;
         let moved = hand_over(store, &link, &server, accounts, &tell).await;
         // The server looks after the mail once this computer asks what is new.
@@ -117,19 +117,35 @@ pub fn user() -> String {
 }
 
 fn guest(server: &str) -> Result<Remote> {
-    Remote::new(&Link { server: server.to_owned(), token: String::new() })
+    Remote::new(&Link { server: server.to_owned(), token: String::new(), person: String::new() })
 }
 
 fn follow(dir: &Path, server: &str, come_in: impl AsyncFnOnce(&Remote) -> Result<Entered>) -> Result<()> {
     let mut store = Store::open(dir)?;
     // A code is good for one time only.
     store.may_follow()?;
+    let before = store.followed()?;
     // Whoever works with the store as one of its own does not hear that it is a
     // copy now.
-    let _lock = if store.followed()?.is_none() { Some(alone(dir)?) } else { None };
+    let _lock = if before.is_none() { Some(alone(dir)?) } else { None };
     let server = guest(server)?;
-    let Entered { token } = block_on(come_in(&server))?;
-    Ok(store.follow(&Link { server: server.address(), token })?)
+    block_on(async {
+        let Entered { token, person } = come_in(&server).await?;
+        let link = Link { server: server.address(), token, person };
+        // What was done here must not get to anybody else.
+        if before.is_some_and(|before| before.person != link.person) {
+            let _ = Remote::new(&link)?.tell(Method::DELETE, "v1/tokens/this").await;
+            return Err(not_theirs(server.host()));
+        }
+        Ok(store.follow(&link)?)
+    })
+}
+
+fn not_theirs(host: &str) -> Error {
+    let text = format!(
+        "this leads to other mail on {host} than this computer has a copy of; sign in the way you did before, or unlink this computer first"
+    );
+    Error::Told(Problem { kind: ProblemKind::Stranger, host: Some(host.to_owned()), said: None, text })
 }
 
 /// Takes the store for this process, if it can have it.

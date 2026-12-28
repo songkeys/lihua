@@ -121,11 +121,11 @@ async fn about(State(house): Here) -> Json<About> {
 }
 
 async fn sign_in(State(house): Here, Json(enter): Json<Enter>) -> Answer<Entered> {
-    Ok(Json(Entered { token: house.sign_in(enter).await? }))
+    Ok(Json(house.sign_in(enter).await?))
 }
 
 async fn pair(State(house): Here, Json(Join { code, device }): Json<Join>) -> Answer<Entered> {
-    Ok(Json(Entered { token: house.pair(code, device).await? }))
+    Ok(Json(house.pair(code, device).await?))
 }
 
 async fn code(State(house): Here, Device { home, .. }: Device) -> Answer<Code> {
@@ -364,8 +364,7 @@ async fn let_agent_in(
     if name.is_empty() {
         return Err(Failure::Refused("the agent needs a name".into()));
     }
-    let token = house.people.with(move |people| people.let_in(&person, true, &name)).await?;
-    Ok(Json(Entered { token }))
+    Ok(Json(house.people.with(move |people| people.let_in(&person, true, &name)).await?))
 }
 
 /// Takes a token away: one of a device or an agent, or `this` that asks.

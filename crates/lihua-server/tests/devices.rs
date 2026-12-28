@@ -549,6 +549,14 @@ fn a_computer_comes_and_goes() {
     laptop.until("it is let in no more", |it| it.trouble() == Some(ProblemKind::SignedOut));
     let done = act(&laptop, Change::Done, "Friday");
     laptop.order::<Outcome>(done);
+    // Somebody else has a code for it. That would hand them what was done here.
+    let (mei, theirs) = (Mailbox::new("mei@lihua.example"), TempDir::new().unwrap());
+    let Code { code, .. } = lihua_server::invite(world.dir.path()).unwrap();
+    lihua_sync::enter(theirs.path(), &world.at.to_string(), &mei.enter("Tablet", Some(&code))).unwrap();
+    let theirs = Computer::new(theirs);
+    let refused = lihua_sync::join(laptop.dir(), &wire.at.to_string(), &theirs.code());
+    assert!(matches!(refused, Err(Error::Told(why)) if why.kind == ProblemKind::Stranger));
+    assert_eq!((laptop.store.queued().unwrap().len(), theirs.tokens().len()), (1, 1));
     // It is found again, and goes on where it was.
     lihua_sync::join(laptop.dir(), &wire.at.to_string(), &desk.code()).unwrap();
     laptop.until("all is well", |it| it.trouble().is_none() && it.store.queued().unwrap().is_empty());

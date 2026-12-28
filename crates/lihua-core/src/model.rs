@@ -378,7 +378,7 @@ named! {
         LivesThere = "livesThere",
         /// The Lihua server has this mailbox, but it signs nobody in.
         Shut = "shut",
-        /// Nobody has this mailbox there, though the user has been there before.
+        /// The user has been there before, but this does not lead to their mail.
         Stranger = "stranger",
         /// It runs a version of Lihua that keeps mail differently.
         OtherVersion = "otherVersion",
