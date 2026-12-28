@@ -1,6 +1,6 @@
 // The app and its real engine, on the sample mailbox. `scripts/test.sh` runs all of its tests, and this one of them:
 //   LIHUA_DATA_DIR=$(mktemp -d) nsh test tests/letters.test.ts --filter "pinned"
-import { open } from "nsh/test";
+import { open, type OpenOptions } from "nsh/test";
 import { engine } from "../src/native";
 
 export type Request = { do: string } & Record<string, unknown>;
@@ -13,11 +13,16 @@ type Answer = (request: Request) => object | Promise<object>;
  */
 export const patience = { timeout: 20_000 };
 
-/** The app as on its first day. What it asks a server for gets these answers. */
-export async function greet(answer?: Answer, clipboard?: string, platform: "macos" | "linux" = "macos") {
+/** The app as on its first day. What it asks a server for gets these answers, and `stand` in for parts of the system. */
+export async function greet(
+  answer?: Answer,
+  clipboard?: string,
+  platform: "macos" | "linux" = "macos",
+  stand?: OpenOptions["modules"],
+) {
   if (engine.closeSample().mailbox) throw new Error("This is somebody's mail. Set LIHUA_DATA_DIR to an empty folder.");
   const request = answer && (async (text: string) => JSON.stringify(await answer(JSON.parse(text))));
-  const modules = request && { "lihua-native": { "Mail.request": request } };
+  const modules = { ...stand, ...(request && { "lihua-native": { "Mail.request": request } }) };
   const storage = { letterKeys: "yes" };
   // Its clock is moved by the steps themselves, so none of them has to wait until everything lies still.
   const app = await open("../App.tsx", { platform, width: 1240, height: 800, modules, storage, clipboard, clock: {} });
@@ -25,8 +30,8 @@ export async function greet(answer?: Answer, clipboard?: string, platform: "maco
   return app;
 }
 
-export async function start(answer?: Answer, platform?: "linux") {
-  const app = await greet(answer, undefined, platform);
+export async function start(answer?: Answer, platform?: "linux", stand?: OpenOptions["modules"]) {
+  const app = await greet(answer, undefined, platform, stand);
   await app.press("Try with Sample Emails");
   await app.waitFor(row("Come to Beijing"), patience);
   // The letter that greets lies over the list until it has left.

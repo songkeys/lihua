@@ -5,6 +5,7 @@ import { t } from "nsh/i18n";
 import { Hold } from "../components/Hold";
 import { Sheet } from "../components/Paper";
 import { mailbox } from "../src/mail";
+import { version } from "../src/updates";
 import { inSettings, type Section, section, settingsOpen } from "../src/windows";
 import { focus } from "../ui/focus";
 import { Icon } from "../ui/Icon";
@@ -16,6 +17,7 @@ import { Devices } from "./settings/Devices";
 import { General } from "./settings/General";
 import { Shortcuts } from "./settings/Shortcuts";
 import { Swipes } from "./settings/Swipes";
+import { Version } from "./settings/Version";
 
 const sections: Record<Section, [IconName, () => JSX.Element]> = {
   general: ["settings", General],
@@ -48,7 +50,7 @@ export function SettingsWindow() {
       title={t("settings")}
       titleBar={{ style: "hidden", ...(mac ? { height: 64, controlsOffset: { x: 24, y: 25 } } : { height: 44 }) }}
       defaultSize={{ width: 840, height: 720 }}
-      minSize={{ width: 680, height: 460 }}
+      minSize={{ width: 680, height: 500 }}
     >
       <View class={`flex-1 flex-row bg-desk pr-5 pb-5 ${mac ? "pt-5" : "pt-11"}`} desktop={{ windowDrag: true }}>
         <View class={`w-[208px] shrink-0 px-3 ${mac ? "pt-11" : ""}`}>
@@ -73,6 +75,10 @@ export function SettingsWindow() {
               )}
             </Each>
           </Tabs>
+          <If when={version}>
+            <View class="flex-1" />
+            <Version />
+          </If>
         </View>
         <Sheet class="min-w-0 flex-1 overflow-hidden">{Page(section())}</Sheet>
         <If when={inSettings()}>

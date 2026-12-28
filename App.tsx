@@ -29,6 +29,7 @@ import { greeting, mailbox, page, picks, query, start } from "./src/mail";
 import { menuBar } from "./src/menus";
 import { loadPrefs } from "./src/prefs";
 import { answer, SHEET, sheet, signingIn } from "./src/signin";
+import { keepUp } from "./src/updates";
 import { inSettings, mainOpen, showMain } from "./src/windows";
 import { PointerMenu } from "./ui/Menu";
 import { Toaster } from "./ui/Toast";
@@ -136,6 +137,7 @@ mount(() => {
   menuBar();
   alerts();
   followDrafts();
+  keepUp();
   return (
     <>
       <Window

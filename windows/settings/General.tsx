@@ -16,12 +16,15 @@ import {
   setLanguage,
   setTextSize,
   setTint,
+  setUpdatesItself,
   type TextSize,
   textSize,
   textSizes,
   tint,
+  updatesItself,
 } from "../../src/prefs";
 import { nameOf, spaced } from "../../src/text";
+import { version } from "../../src/updates";
 import { Button } from "../../ui/Button";
 import { focus } from "../../ui/focus";
 import { Group, Setting } from "../../ui/Form";
@@ -87,6 +90,11 @@ export function General() {
         >
           <Switch label={t("settings.login")} checked={atLogin()} onChange={setAtLogin} />
         </Setting>
+        <If when={version}>
+          <Setting label={t("settings.updates")} note={t("settings.updates.note")}>
+            <Switch label={t("settings.updates")} checked={updatesItself()} onChange={setUpdatesItself} />
+          </Setting>
+        </If>
       </Group>
       <If when={mailbox()}>
         <Letters />

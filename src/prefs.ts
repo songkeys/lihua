@@ -79,6 +79,9 @@ export const [lookedAt, setLookedAt] = choice<string>("lookedAt", "0");
 /** What the user looked for last, as `search.ts` writes it. */
 export const [searches, setSearches] = choice<string>("searches", "[]");
 
+/** Whether Lihua gets new versions of itself. */
+export const [updatesItself, setUpdatesItself] = option("updates", true);
+
 /** Whether the system opens Lihua when the user logs in. The system keeps this, and has a setting for it too. */
 export const atLogin = signal(false);
 export const readAtLogin = async () => atLogin.set(await Application.launchAtLogin());

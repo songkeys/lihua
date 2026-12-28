@@ -28,6 +28,21 @@ settings.login: { en: Open at login, zh: 开机时自动打开 }
 settings.login.note: { en: Scheduled emails and reminders only work while Lihua is open, zh: 李华开着，才能按时发信、按时提醒 }
 settings.login.note.server: { en: Lihua only tells you about new mail while it is open, zh: 李华开着，才能收到新邮件通知 }
 
+settings.updates: { en: Update automatically, zh: 自动更新 }
+settings.updates.note: { en: New versions come from GitHub and take over when you quit Lihua, zh: 新版本从 GitHub 下载，退出李华时换上 }
+
+update.version: { en: "Lihua %{version}", zh: "李华 %{version}" }
+update.latest: { en: "Lihua %{version} is the latest", zh: "李华 %{version} 是最新版" }
+update.unreachable: { en: Could not reach GitHub, zh: 连不上 GitHub }
+update.coming: { en: "Getting Lihua %{version}", zh: "正在下载李华 %{version}" }
+update.ready: { en: "Lihua %{version} is ready", zh: "李华 %{version} 已下载好" }
+update.out: { en: "Lihua %{version} is out", zh: "李华有新版本 %{version}" }
+update.check: { en: Check for Updates, zh: 检查更新 }
+update.looking: { en: Checking…, zh: 正在检查… }
+update.restart: { en: Restart to Update, zh: 重启并更新 }
+update.news: { en: What’s New, zh: 更新内容 }
+update.get: { en: Download, zh: 下载 }
+
 settings.letters: { en: Reading and writing, zh: 收信和写信 }
 settings.undoSend: { en: Undo send, zh: 发送后可撤回 }
 settings.undoSend.note: { en: How long an email waits before it really leaves, zh: 点了发送，过这么久才真的寄出 }
