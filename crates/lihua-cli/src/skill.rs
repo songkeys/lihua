@@ -5,7 +5,14 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub const SKILL: &str = include_str!("skill.md");
+/// The skill. On Windows the command has no link in the user's folder, so there it says where the command itself is.
+pub fn text() -> String {
+    let text = include_str!("skill.md");
+    match env::current_exe() {
+        Ok(command) if cfg!(windows) => text.replace("~/.local/bin/lihua", &command.display().to_string()),
+        _ => text.to_owned(),
+    }
+}
 
 /// Writes the skill to `folder`, or to where agents on this computer look
 /// for theirs. Says where it is now.
@@ -17,7 +24,7 @@ pub fn install(folder: Option<&Path>) -> io::Result<Vec<PathBuf>> {
     let write = |folder: PathBuf| {
         let file = folder.join("lihua").join("SKILL.md");
         fs::create_dir_all(folder.join("lihua"))?;
-        fs::write(&file, SKILL)?;
+        fs::write(&file, text())?;
         Ok(file)
     };
     folders.into_iter().map(write).collect()
