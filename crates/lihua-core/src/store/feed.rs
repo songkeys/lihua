@@ -10,6 +10,7 @@ use serde_json::Value;
 use super::{
     Actor, By, Command, Store, agents, all, attempt,
     command::carry_out,
+    let_one_sign_in,
     mirror::{self, KINDS, Kind, Row},
     one, to_json,
 };
@@ -224,11 +225,15 @@ impl Store {
             }
         }
         let ready = lacking.as_ref().map_or(orders, |(n, _)| &orders[..*n]);
+        let removes = ready.iter().any(|order| order.command["do"] == "removeAccount");
         let (mut answers, at) = self.write(|tx| {
             let answers = ready.iter().map(|order| carry_one(tx, order, taken)).collect::<Result<Vec<_>>>()?;
+            if removes {
+                let_one_sign_in(tx, taken)?;
+            }
             Ok((answers, last_change(tx)?))
         })?;
-        if ready.iter().any(|order| order.command["do"] == "removeAccount") {
+        if removes {
             let _ = self.clear_files();
         }
         answers.extend(lacking.map(|(_, files)| Answer::Needs(files)));
