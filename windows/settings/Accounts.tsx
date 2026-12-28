@@ -197,7 +197,8 @@ function Details(props: { of: Account }) {
         </Setting>
       </If>
       <View class="flex-row flex-wrap gap-2 border-t border-border pt-4">
-        <If when={account().server && !refused(account())}>
+        {/* Where another password may help. As long as all is well nobody has to. */}
+        <If when={account().error && !refused(account())}>
           <Button label={t("signin.again…")} of={account().label} onPress={() => signIn(account())} />
         </If>
         <Button
