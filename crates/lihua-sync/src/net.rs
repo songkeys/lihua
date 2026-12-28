@@ -83,6 +83,9 @@ pub enum Error {
     /// It is a mail service that finds no letter by its words.
     #[error("{0} does not look for words in letters")]
     Blind(String),
+    /// What was known of a mailbox is void until it has been read again.
+    #[error("{0} has numbered its letters anew, try again in a few minutes")]
+    Renumbered(String),
     #[error("the connection to {0} broke: {1}")]
     Lost(String, String),
     #[error("this message is no longer on the server")]
@@ -120,7 +123,7 @@ impl From<&Error> for Problem {
             Error::Gone => (ProblemKind::Gone, None, None),
             Error::NotLihua(host) => (ProblemKind::NotLihua, Some(host), None),
             Error::Told(problem) => return problem.clone(),
-            Error::Blind(_) | Error::Store(_) => (ProblemKind::Other, None, None),
+            Error::Blind(_) | Error::Renumbered(_) | Error::Store(_) => (ProblemKind::Other, None, None),
         };
         Problem { kind, host: host.cloned(), said: said.cloned(), text: error.to_string() }
     }

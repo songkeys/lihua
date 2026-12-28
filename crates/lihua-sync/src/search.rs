@@ -59,7 +59,7 @@ async fn look(shared: &Shared, question: &Question, found: &mut Vec<Named>) -> R
     for (id, first, last) in &question.mailboxes {
         let Some(mailbox) = mailboxes.iter().find(|mailbox| mailbox.id == *id) else { continue };
         if mailbox.uid_validity != Some(imap.look_into(&mailbox.name).await?.uid_validity) {
-            continue;
+            return Err(Error::Renumbered(imap.host));
         }
         for (number, says) in &question.says {
             let uids = imap.search(*first, *last, says).await?;

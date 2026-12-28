@@ -7,7 +7,7 @@ use std::{thread::sleep, time::Duration};
 
 use lihua_core::{
     Account, Draft, DraftState, Held, Message, Person, Place, mime,
-    store::{Actor, Change, Command, Search, Write},
+    store::{Actor, Change, Command, Mailbox, Search, Write},
 };
 use lihua_sync::{Machine, download, flush, search};
 use support::{
@@ -311,7 +311,7 @@ fn at_a_server_the_mail_service_looks_through_old_letters() {
         (imap, desk)
     };
 
-    let (gmail, gmails) = desk("asked-gmail", Service::Gmail);
+    let (gmail, mut gmails) = desk("asked-gmail", Service::Gmail);
     for (text, subjects) in [
         ("vermilion", &["Paper", "Ink"][..]),
         ("\"two bottles\" OR jasmine", &["Ink", "Tea"]),
@@ -333,6 +333,10 @@ fn at_a_server_the_mail_service_looks_through_old_letters() {
     let asked = gmail.commands("UID SEARCH").len();
     assert_eq!(found(&gmails, "from:mei").0.len(), 4);
     assert_eq!(gmail.commands("UID SEARCH").len(), asked);
+    for mailbox in gmails.store.mailboxes(&gmails.account().id).unwrap() {
+        gmails.store.mailbox_read(&Mailbox { uid_validity: Some(2), ..mailbox }).unwrap();
+    }
+    assert!(found(&gmails, "vermilion").1.unwrap().contains("anew"), "what is known of them is void");
 
     // These do not look at the words. Nobody signs in to the one that says who it
     // is, and the other is found out.
