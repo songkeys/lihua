@@ -9,10 +9,7 @@ use lihua_sync::{Engine, Machine};
 use tokio::sync::watch;
 use tracing::info_span;
 
-use crate::{
-    desk::{Desk, away},
-    failure::Failure,
-};
+use crate::{desk::Desk, failure::Failure};
 
 /// The mail of one person, and the engine that keeps it in step.
 pub struct Home {
@@ -25,8 +22,8 @@ pub struct Home {
     engine: Mutex<Option<Engine>>,
     /// Rings when something was written.
     bell: watch::Sender<()>,
-    /// Held by whoever talks to a mail server for this person.
-    errand: tokio::sync::Mutex<()>,
+    /// For whoever talks to a mail server for this person.
+    errands: Desk<()>,
 }
 
 impl Home {
@@ -34,7 +31,7 @@ impl Home {
         let mut store = Store::open(&dir)?;
         store.keep_feed()?;
         let (id, store, bell) = (id.to_owned(), Desk::new(store), watch::Sender::new(()));
-        Ok(Arc::new(Home { id, dir, store, engine: Default::default(), bell, errand: Default::default() }))
+        Ok(Arc::new(Home { id, dir, store, engine: Default::default(), bell, errands: Desk::new(()) }))
     }
 
     /// Has an engine keep the mail in step from now on, if there is none yet.
@@ -79,11 +76,16 @@ impl Home {
         &self,
         work: impl FnOnce(&mut Store) -> Result<R, Failure> + Send + 'static,
     ) -> Result<R, Failure> {
-        let _turn = self.errand.lock().await;
         let dir = self.dir.clone();
-        let done = away(move || work(&mut Store::open(dir)?)).await;
+        let done = self.errands.with(move |()| Ok(work(&mut Store::open(dir)?))).await;
         self.changed();
-        done
+        done?
+    }
+
+    /// Lets nobody at the mail any more, once those who are at it are done.
+    pub async fn close(&self) {
+        self.store.close().await;
+        self.errands.close().await;
     }
 
     /// Stops the engine, whose thread ends when that is done.
