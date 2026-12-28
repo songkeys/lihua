@@ -31,7 +31,7 @@ use tokio::{
 use tower_http::{
     compression::CompressionLayer, decompression::RequestDecompressionLayer, services::ServeFile, trace::TraceLayer,
 };
-use tracing::info_span;
+use tracing::{Instrument, info_span};
 
 use crate::{Caller, failure::Failure, home::Home, house::House};
 
@@ -67,6 +67,7 @@ pub fn router(house: Arc<House>, agents: Router) -> Router {
         .route("/v1/tokens", get(tokens).post(let_agent_in))
         .route("/v1/tokens/{id}", delete(revoke))
         .route("/v1/person", delete(move_out))
+        .layer(middleware::from_fn(to_the_end))
         .layer(CompressionLayer::new());
     let agents = agents.layer(middleware::from_fn_with_state(house.clone(), only_agents));
     // What stands in the query is nobody's business: names of files, say.
@@ -78,6 +79,14 @@ pub fn router(house: Arc<House>, agents: Router) -> Router {
         // What went wrong is told where it did.
         .layer(TraceLayer::new_for_http().make_span_with(span).on_failure(()))
         .with_state(house)
+}
+
+/// Carries out what was asked for, even if whoever asked hangs up meanwhile. Left
+/// halfway, mail that was to be deleted would stay here, and a mailbox that is to
+/// let nobody in any more would still do it.
+async fn to_the_end(request: Request, next: Next) -> Result<Response, Failure> {
+    let answer = tokio::spawn(next.run(request).in_current_span());
+    answer.await.map_err(|panic| Failure::Ours(panic.to_string()))
 }
 
 /// A device that has shown its token.

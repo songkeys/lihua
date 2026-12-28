@@ -4,7 +4,10 @@ mod running;
 #[path = "../../lihua-sync/tests/support/mod.rs"]
 mod support;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    time::Duration,
+};
 
 use lihua_core::{
     DraftFile, DraftKind, Person, Server,
@@ -19,6 +22,7 @@ use running::{Device, Mailbox, Running};
 use serde_json::{Value, json};
 use support::{MEI, Manner, letter};
 use tempfile::TempDir;
+use tokio::time::sleep;
 
 impl Running {
     /// Lets a device in with the password of a mailbox.
@@ -330,7 +334,20 @@ async fn accounts_and_people_come_and_go() {
     let remove = Command::RemoveAccount { id: second.clone() };
     let (answers, _) = phone.order("cmd_last", remove.clone()).await;
     assert!(matches!(&answers[0], Answer::Refused(_)), "nobody would get in: {answers:?}");
-    phone.post::<Added>("/v1/accounts", club.sign_in()).await;
+    // The phone hangs up while the password is tried. What it asked for is done all the same.
+    let (_, after) = phone.look(None).await;
+    club.smtp.is(Manner::Dawdles);
+    let tried = async {
+        while club.imap.commands("LOGIN").is_empty() {
+            sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::select! {
+        _ = phone.post::<Added>("/v1/accounts", club.sign_in()) => panic!("the mail service has not answered yet"),
+        () = tried => {}
+    }
+    club.smtp.is(Manner::Takes);
+    phone.wait_for(after, |it| it.kind == "account" && field(it, "email") == club.email).await;
     phone.order("cmd_remove", remove).await;
     // To sign in to it again, where nobody has heard of that yet, does not bring it back.
     let again = SignIn { id: Some(second), ..work.sign_in() };
