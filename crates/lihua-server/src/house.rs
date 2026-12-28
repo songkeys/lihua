@@ -293,19 +293,20 @@ impl House {
         token.await?.ok_or(Failure::WrongCode)
     }
 
-    /// Deletes somebody's mail here and then everything else about them. Should the
-    /// server stop before it is done, they are still there and can ask for it again.
+    /// Deletes somebody's mail here and everything else about them. Should the server
+    /// stop before that, they are still there and can ask for it again.
     pub async fn move_out(&self, home: &Home) -> Result<(), Failure> {
         self.homes.write().unwrap().remove(&home.id);
         let (person, dir, engine) = (home.id.clone(), home.dir.clone(), home.stop());
         home.close().await;
-        let deleted = away(move || {
-            engine.map(|engine| engine.join());
-            Ok(fs::remove_dir_all(dir)?)
-        });
-        let deleted = deleted.await;
-        self.people.with(move |people| people.move_out(&person)).await?;
-        deleted
+        away(move || Ok(engine.map(|engine| engine.join()))).await?;
+        // In one go, so that nobody is left who has no mail.
+        let delete = move |people: &mut People| {
+            let deleted = fs::remove_dir_all(dir);
+            people.move_out(&person)?;
+            Ok(deleted?)
+        };
+        self.people.with(delete).await
     }
 
     /// Stops every engine, all at the same time.
