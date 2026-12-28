@@ -180,10 +180,13 @@ function Asks(props: {
               <If when={problem()?.kind === "password" ? problem()!.said : null}>{(said) => <Said of={said()} />}</If>
               <If when={problem()?.kind === "shut" || problem()?.kind === "stranger"}>
                 <View class="flex-row flex-wrap gap-x-4 gap-y-1">
-                  <If when={problem()?.kind === "shut"}>
+                  <If when={problem()?.kind === "shut" && !form.moves}>
                     <Link label={t("signin.useCode…")} onPress={() => form.show("code")} />
                   </If>
-                  <Link label={t("signin.anew")} onPress={form.begin} />
+                  {/* A computer that has their mail is to get back to it, and not to somebody without any. */}
+                  <If when={!form.again}>
+                    <Link label={t(form.moves ? "signin.move.anew" : "signin.anew")} onPress={form.begin} />
+                  </If>
                 </View>
               </If>
             </View>

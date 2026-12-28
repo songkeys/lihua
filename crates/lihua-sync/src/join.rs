@@ -36,7 +36,7 @@ pub fn join(dir: &Path, server: &str, code: &str) -> Result<()> {
 /// Moves the mail of this computer to a server, which looks after it from then
 /// on: the store in `dir` becomes the copy of what the server has. When that
 /// fails, nothing has changed here or there. `tell` hears how far it is.
-pub fn move_in(dir: &Path, server: &str, code: Option<String>, tell: impl Fn(Event)) -> Result<()> {
+pub fn move_in(dir: &Path, server: &str, code: Option<String>, who: Who, tell: impl Fn(Event)) -> Result<()> {
     let store = Store::open(dir)?;
     store.may_move()?;
     flush(dir, &Machine::Own, Duration::ZERO)?;
@@ -55,7 +55,6 @@ pub fn move_in(dir: &Path, server: &str, code: Option<String>, tell: impl Fn(Eve
         let first = accounts.next().ok_or_else(|| Refusal::Refused("there is no mail on this computer yet".into()))?;
         let SignIn { email, name, password, server: at, .. } = first;
         let moving = Some(Store::SCHEMA);
-        let who = Who::Anybody;
         let enter = Enter { email, name, password, server: Some(at), code, device: device(), moving, who };
         let Entered { token } = server.errand("v1/sign-in", &enter).await?;
         let link = Link { server: server.address(), token };

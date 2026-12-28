@@ -19,7 +19,10 @@ use lihua_core::{
     Draft, DraftKind, DraftState, Event, Held, Person, Place, ProblemKind, Store, Thread,
     store::{Actor, Change, Command, Filter, Outcome, Sending, View, Write},
 };
-use lihua_sync::{Engine, Error, Machine, Unsubscribed, protocol::Code};
+use lihua_sync::{
+    Engine, Error, Machine, Unsubscribed,
+    protocol::{Code, Who},
+};
 use running::{Mailbox, Running};
 use serde::de::DeserializeOwned;
 use serde_json::json;
@@ -436,8 +439,10 @@ fn a_computer_moves_its_mail_to_a_server() {
     let tea: Draft = laptop.order(Command::Write { over: None, write });
 
     let Code { code, .. } = lihua_server::invite(world.dir.path()).unwrap();
-    let go =
-        |from: &Path, tell: &dyn Fn(Event)| lihua_sync::move_in(from, &wire.at.to_string(), Some(code.clone()), tell);
+    let come = |from: &Path, code: &str, who, tell: &dyn Fn(Event)| {
+        lihua_sync::move_in(from, &wire.at.to_string(), Some(code.into()), who, tell)
+    };
+    let go = |from: &Path, tell: &dyn Fn(Event)| come(from, &code, Who::Anybody, tell);
     laptop.until("the app looks after it", |it| it.is_looked_after());
     assert!(go(laptop.dir(), &|_| {}).unwrap_err().to_string().contains("Lihua is open"));
     laptop.close();
@@ -513,6 +518,13 @@ fn a_computer_moves_its_mail_to_a_server() {
     lihua_sync::sign_in(&mut old.store, &Machine::Own, &world.hua.sign_in()).unwrap();
     let refused = go(old.dir(), &|_| {});
     assert!(matches!(&refused, Err(Error::Told(problem)) if problem.kind == ProblemKind::LivesThere), "{refused:?}");
+    // One whose mailbox is there but signs nobody in may be somebody else's, who then says so.
+    let mut mei = Computer::new(TempDir::new().unwrap());
+    lihua_sync::sign_in(&mut mei.store, &Machine::Own, &work.sign_in()).unwrap();
+    let Code { code, .. } = lihua_server::invite(world.dir.path()).unwrap();
+    let refused = come(mei.dir(), &code, Who::Anybody, &|_| {});
+    assert!(matches!(&refused, Err(Error::Told(problem)) if problem.kind == ProblemKind::Shut), "{refused:?}");
+    come(mei.dir(), &code, Who::New, &|_| {}).unwrap();
 }
 
 #[test]

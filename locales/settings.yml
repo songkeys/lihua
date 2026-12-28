@@ -169,7 +169,7 @@ account.remove…: { en: Remove Account…, zh: 移除邮箱… }
 account.remove.title: { en: "Remove %{email}?", zh: "移除 %{email}？" }
 account.remove.note: { en: Its mail and drafts are deleted from this computer. What is in the mailbox itself stays there., zh: 它的邮件和草稿会从这台电脑上删除，邮箱网站上的信不受影响。 }
 account.remove.note.server: { en: "Its mail and drafts are deleted from %{host} and from all your devices. What is in the mailbox itself stays there.", zh: "它的邮件和草稿会从 %{host} 和你的所有设备上删除，邮箱网站上的信不受影响。" }
-account.remove.next: { en: " From then on you sign in to %{host} with %{email}.", zh: "以后用 %{email} 登录 %{host}。" }
+account.remove.next: { en: " From then on you sign in to %{host} with another of your accounts.", zh: "以后改用你的另一个邮箱登录 %{host}。" }
 
 swipes.note: { en: "Push an email in the list aside with two fingers. Pushed further, it does something else.", zh: 在列表里用双指把信往旁边扫。扫得远一点，就做另一件事。 }
 swipes.note.near: { en: Push an email in the list aside with two fingers., zh: 在列表里用双指把信往旁边扫。 }

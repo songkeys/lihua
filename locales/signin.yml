@@ -85,7 +85,7 @@ signin.address: { en: Address of the server, zh: 服务器地址 }
 signin.address.note: { en: "Or paste the link from Settings › Devices on another device.", zh: 也可以粘贴另一台设备“设置 › 设备”里的链接。 }
 signin.invitation: { en: My invitation is, zh: 我的邀请码是 }
 signin.invitation.note: { en: You need it only the first time you use this server., zh: 第一次用这台服务器才要填。 }
-signin.before: { en: "If you have used this server before, sign in with the mailbox you added first, or use a code.", zh: 以前用过这台服务器的话，用最早添加的那个邮箱登录，或者用配对码。 }
+signin.before: { en: "If you have used this server before, sign in with the mailbox you added first or another that you allowed to sign you in, or use a code.", zh: 以前用过这台服务器的话，用最早添加的那个邮箱或者后来允许登录的邮箱登录，也可以用配对码。 }
 signin.returning: { en: "A device that is linked already can give you a code instead.", zh: 也可以在已经登录的设备上拿一个配对码，不用输密码。 }
 signin.useCode…: { en: Use a Code…, zh: 用配对码… }
 signin.code: { en: Enter the code, zh: 输入配对码 }
@@ -99,6 +99,8 @@ signin.move.invitation: { en: The code you were given. It works only once., zh: 
 signin.move.all: { en: "Emails, drafts, what you put off for later and your settings all go along. This computer keeps a copy.", zh: 邮件、草稿、稍后处理的信和设置都会搬过去，这台电脑上也留一份。 }
 signin.move.passwords: { en: "%{host} signs in to %{emails} by itself from then on, so it gets the passwords. It keeps them encrypted, and they are deleted from this computer.", zh: "以后由 %{host} 登录 %{emails}，所以密码也会交给它，加密保存；这台电脑上的会删掉。" }
 signin.move.time: { en: "This can take a few minutes, and Lihua cannot be used meanwhile.", zh: 可能要几分钟，这期间李华用不了。 }
+signin.move.shut: { en: "Somebody on %{host} has %{email} too. If that is you, on another device, then remove your accounts here under Settings › Accounts, press “Add Email Account…” and “Sign In…”, and sign in with the mailbox you use there. If it is somebody you share this one with, just move: the two of you stay apart.", zh: "%{host} 上已经有人添加了 %{email}。如果那就是你，是从别的设备添加的，就先到“设置 › 邮箱”里移除这台电脑上的邮箱，再依次点“添加邮箱…”、“登录…”，用你在那边登录的邮箱登录。如果是和你共用这个邮箱的人，直接搬就行，你们各用各的。" }
+signin.move.anew: { en: Move Anyway, zh: 照样搬过去 }
 signin.move.refused: { en: "%{service} did not let %{host} in to %{email}, so nothing was moved.", zh: "%{service} 没有让 %{host} 登录 %{email}，所以什么都没有搬。" }
 signin.moving: { en: Moving…, zh: 正在搬… }
 signin.moving.begin: { en: Getting ready…, zh: 正在准备… }

@@ -564,7 +564,7 @@ problem.hidden: { en: "%{host} hides your own folders from apps, so mail you are
 problem.hidesOld: { en: "%{host} shows apps only the last 30 days of mail, so what is older in this folder would be lost. Delete it on its website, or let apps see all mail in its settings there.", zh: "%{host} 只让客户端看到最近 30 天的信，在这里删掉文件夹会丢掉里面更早的信。到网页版删除，或者先在网页版的设置里改成收取全部邮件。" }
 problem.notLihua: { en: "There is no Lihua server at %{host}. Check the address.", zh: "%{host} 上没有李华服务器，看看地址有没有写错。" }
 problem.signedOut: { en: "%{host} does not let this computer in any more. Your mail is still here, as it was.", zh: "%{host} 不再认得这台电脑了。邮件还在这里，停在当时的样子。" }
-problem.uninvited: { en: "%{host} takes new people by invitation only. Ask whoever runs it for one.", zh: "%{host} 只接受受邀的新用户，找管理它的人要一个邀请码。" }
+problem.uninvited: { en: "%{host} takes new people by invitation only, so ask whoever runs it for one. If you are there already, sign in with a mailbox that you allowed to sign you in, or use a code.", zh: "%{host} 只接受受邀的新用户，找管理它的人要一个邀请码。已经在用的话，换一个允许登录的邮箱，或者用配对码。" }
 problem.wrongCode: { en: This code is wrong or no longer works. Try a new one., zh: 这个码不对，或者已经失效了，换一个新的再试。 }
 problem.tooOften: { en: "That was tried too often. Wait a minute, then try again.", zh: 试得太频繁了，过一分钟再试。 }
 problem.livesThere: { en: "%{host} has this mailbox already, from another device. To use it here too, remove your accounts under Settings › Accounts, then press “Add Email Account…” and “Sign In…”.", zh: "%{host} 上已经有这个邮箱了，是从别的设备搬过去的。想在这台电脑上也用它，先到“设置 › 邮箱”里移除现在的邮箱，再依次点“添加邮箱…”、“登录…”。" }

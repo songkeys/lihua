@@ -199,6 +199,7 @@ enum Request {
     MoveIn {
         server: String,
         code: Option<String>,
+        who: Who,
     },
     /// Unlinks it, and deletes the copy it has.
     Leave {
@@ -331,7 +332,7 @@ pub fn request(request: &str) -> Result<String, String> {
         }
         Request::Enter { server, account, code, who } => enter(&server, account, code, who),
         Request::Join { server, code } => moved(|dir| lihua_sync::join(dir, &server, &code)),
-        Request::MoveIn { server, code } => move_in(&here()?, &server, code),
+        Request::MoveIn { server, code, who } => move_in(&here()?, &server, code, who),
         Request::Leave { anyway } => leave(&here()?, anyway),
         Request::MoveOut => {
             let dir = here()?;
@@ -384,9 +385,9 @@ fn moved(come: impl FnOnce(&Path) -> lihua_sync::Result<()>) -> Result<Value, Pr
 
 /// Moves the mail of this computer to a server. What is here can be read
 /// meanwhile, and goes on as before if it does not work.
-fn move_in(dir: &Path, server: &str, code: Option<String>) -> Result<Value, Problem> {
+fn move_in(dir: &Path, server: &str, code: Option<String>, who: Who) -> Result<Value, Problem> {
     finish();
-    let moved = lihua_sync::move_in(dir, server, code, |event| tell(&event));
+    let moved = lihua_sync::move_in(dir, server, code, who, |event| tell(&event));
     reopen().and_then(|mailbox| moved.map(|()| mailbox).map_err(problem))
 }
 

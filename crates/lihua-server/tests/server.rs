@@ -93,11 +93,21 @@ async fn whoever_has_the_password_is_let_in() {
     hua.smtp.is(Manner::Takes);
     let phone = server.sign_in(&hua, Some(&code)).await.unwrap();
     assert!(phone.accounts().await.into_values().eq(["hua@lihua.example"]));
-    // The invitation was for one.
+    // The invitation was for one, and so is one that two come with at the same time.
     assert_eq!(kind(server.sign_in(&mei, Some(&code)).await.err().unwrap()), "wrongCode");
+    let Code { code, .. } = lihua_server::invite(dir.path()).unwrap();
+    let (tom, amy) = (Mailbox::new("tom@pens.example"), Mailbox::new("amy@pens.example"));
+    let (one, other) = tokio::join!(server.sign_in(&tom, Some(&code)), server.sign_in(&amy, Some(&code)));
+    assert!(one.is_ok() != other.is_ok(), "one of them is let in");
 
     // The same mailbox is the same person, on whatever device.
     let laptop = server.sign_in(&hua, None).await.unwrap();
+    // One that signs nobody in is as unknown here to whoever has no invitation.
+    let desk = Mailbox::new("desk@lihua.example");
+    laptop.post::<Added>("/v1/accounts", desk.sign_in()).await;
+    let logins = desk.smtp.logins();
+    assert_eq!(kind(server.sign_in(&desk, None).await.err().unwrap()), "uninvited");
+    assert_eq!(desk.smtp.logins(), logins);
     let Code { code, .. } = laptop.post("/v1/codes", ()).await;
     let join = || Join { code: code.to_uppercase().replace('-', " "), device: "Tablet".into() };
     let Entered { token } = server.guest().post("/v1/pair", join()).await;
@@ -124,7 +134,10 @@ async fn whoever_has_the_password_is_let_in() {
     server.stop().await;
     let server = Running::start(dir.path(), true).await;
     let tablet = Device { at: server.at, ..tablet };
-    assert!(tablet.accounts().await.into_values().eq(["hua@lihua.example"]));
+    assert_eq!(
+        BTreeSet::from_iter(tablet.accounts().await.into_values()),
+        BTreeSet::from([hua.email, desk.email].map(String::from))
+    );
     let phone = server.sign_in(&mei, None).await.unwrap();
     assert!(phone.accounts().await.into_values().eq(["mei@pens.example"]));
     server.stop().await;
@@ -304,10 +317,13 @@ async fn accounts_and_people_come_and_go() {
     assert!(matches!(&answers[0], Answer::Refused(_)), "it signs her in: {answers:?}");
     assert_eq!(come(&home, Who::Anybody).await.unwrap().accounts().await.len(), 1);
 
-    // Without the one that signed them in, another does, but not hers. Whoever comes
-    // with the removed one is a stranger.
+    // The one that signs them in stays as long as hers is the only other. Then another
+    // does that, but not hers. Whoever comes with the removed one is a stranger.
+    let remove = Command::RemoveAccount { id: second };
+    let (answers, _) = phone.order("cmd_last", remove.clone()).await;
+    assert!(matches!(&answers[0], Answer::Refused(_)), "nobody would get in: {answers:?}");
     phone.post::<Added>("/v1/accounts", club.sign_in()).await;
-    phone.order("cmd_remove", Command::RemoveAccount { id: second }).await;
+    phone.order("cmd_remove", remove).await;
     assert_eq!(come(&work, Who::Known).await.err(), Some(json!("stranger")));
     let laptop = come(&club, Who::Anybody).await.unwrap();
     let told = laptop.look(None).await.0;
