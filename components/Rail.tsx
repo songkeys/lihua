@@ -40,6 +40,7 @@ import { folderPages } from "../src/menus";
 import { keyOf, type Shortcut } from "../src/shortcuts";
 import { signIn } from "../src/signin";
 import { aloud, many, offline, spaced } from "../src/text";
+import { newer } from "../src/updates";
 import { openSettings } from "../src/windows";
 import { focus } from "../ui/focus";
 import { Icon } from "../ui/Icon";
@@ -100,11 +101,21 @@ export function Rail() {
           onPress={() => go("activity")}
         >
           <If when={asking().length || tidied().length}>
-            <View class="absolute top-[7px] left-[31px] size-2 rounded-full bg-primary" />
+            <Dot />
           </If>
         </Spot>
       </If>
-      <Spot icon="settings" label={t("settings")} shortcut="settings" onPress={() => openSettings()} />
+      <Spot
+        icon="settings"
+        label={t("settings")}
+        shortcut="settings"
+        said={newer() ? t(`update.${newer()!.is}`, { version: newer()!.version }) : undefined}
+        onPress={() => openSettings()}
+      >
+        <If when={newer()}>
+          <Dot />
+        </If>
+      </Spot>
       <Whose />
     </View>
   );
@@ -178,6 +189,9 @@ function Tab(props: { page: Page; icon: IconName; shortcut?: Shortcut; open?: bo
     </View>
   );
 }
+
+/** There is something behind it that the user does not know yet. */
+const Dot = () => <View class="absolute top-[7px] left-[31px] size-2 rounded-full bg-primary" />;
 
 /** What else stands on the rail. */
 function Spot(props: {

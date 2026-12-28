@@ -24,7 +24,7 @@ Lihua is a desk at a window, with a letter on it and a cat asleep under it. One 
 
 **The first minute is a letter too.** Before there is a mailbox, a letter from Lihua lies on the desk and says what this is, and one answers it on the blue sheet with one's own address. Whoever only wants to look gets a sample in which nothing is really sent.
 
-**Say it once, quietly.** A page without letters says so in a sentence and what comes next in another. Nothing congratulates, nothing sells.
+**Say it once, quietly.** A page without letters says so in a sentence and what comes next in another. Nothing congratulates, nothing sells. A new version comes without a word and takes over when the user quits. Whoever does not want to wait for that finds a dot on the settings, and the button for it there, under the sections.
 
 ## The desk
 
@@ -32,7 +32,7 @@ Where things lie is worked out in one place, [`src/desk.ts`](../src/desk.ts), fr
 
 | | |
 | --- | --- |
-| At the left, 72 wide | the rail: every place a letter can be in, the assistants, the settings, and the cat, behind which are the mailboxes. It is always the same, and counts nothing but new mail. A dot tells that an assistant did something, or waits for a word on a letter, since the user last looked |
+| At the left, 72 wide | the rail: every place a letter can be in, the assistants, the settings, and the cat, behind which are the mailboxes. It is always the same, and counts nothing but new mail. A dot tells that an assistant did something, or waits for a word on a letter, since the user last looked, or that there is a new version |
 | Beside it, 284 to 392 | the list, on the desk itself: a stamp and two lines for each letter. At its head stand the name of the page, a glass to search with and blue paper to write on. The glass opens into a field over the name. What is found takes the place of the list, and the open letter stays |
 | Then | the open letter. It is as high as what it says, and at most 860 wide |
 | Under it | the edge of the blue sheet it is answered on, along a line of holes. It opens there, and a long letter keeps two fifths of the room to be read by |

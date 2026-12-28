@@ -15,6 +15,7 @@ import { resizeText } from "./prefs";
 import { laidOut, openLink, turn, unsubscribe } from "./reader";
 import { choosing, keyOf, keysOf, type Shortcut } from "./shortcuts";
 import { many } from "./text";
+import { offer, SOURCE, version } from "./updates";
 import { inSettings, openSettings, paletteOpen, showMain } from "./windows";
 
 /** Names the key of a command: in the menu bar, where it also works from, only the one that always does. */
@@ -255,6 +256,7 @@ export const menuBar = () =>
         label: "Lihua",
         submenu: [
           { role: "about" },
+          ...(version ? [{ label: offer().label, disabled: mail.closing(), onSelect: offer().run }] : []),
           line,
           {
             label: t("settings…"),
@@ -367,7 +369,7 @@ export const menuBar = () =>
       },
       {
         label: t("menu.help"),
-        submenu: [{ label: t("menu.source"), onSelect: () => openUrl("https://github.com/songkeys/lihua") }],
+        submenu: [{ label: t("menu.source"), onSelect: () => openUrl(SOURCE) }],
       },
     ]);
     Menu.setDockMenu([{ label: t("menu.compose"), disabled: away, onSelect: () => compose() }]);

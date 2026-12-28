@@ -9,6 +9,7 @@ import type { Answer } from "./native";
 import { laidOut, turn, unsubscribe } from "./reader";
 import { keyOf, type Shortcut } from "./shortcuts";
 import { signIn } from "./signin";
+import { offer, version } from "./updates";
 import { openSettings } from "./windows";
 
 type Command = {
@@ -64,6 +65,7 @@ const also: Record<string, string> = {
   renameFolder: "label 改名 标签",
   deleteFolder: "remove label 标签",
   addAccount: "sign in log in 登录 绑定",
+  update: "upgrade version 升级 新版本",
   settings: "preferences 偏好 账号 语言 字号 快捷键",
   "go later": "snoozed 延后",
   "go done": "archive 归档 存档",
@@ -179,6 +181,7 @@ export function commands(them = mail.inHand()): Command[] {
     rarely("go activity", t("command.activity"), "bot", () => mail.go("activity"), keyOf("activity"));
   if (mail.counts().old) rarely("sweep", t("command.old"), "check-check", () => mail.sweep("old"));
   rarely("addAccount", t("account.add…"), "plus", () => signIn());
+  if (version) rarely("update", offer().label, "download", offer().run);
   often("settings", t("settings…"), "settings", () => openSettings(), keyOf("settings"));
   return out;
 }
