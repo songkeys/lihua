@@ -1,6 +1,7 @@
 <p align="center"><img src="assets/icon.svg" width="120" alt=""></p>
 <h1 align="center">Lihua</h1>
 <p align="center">一个你和 Agent 一起用的邮件客户端</p>
+<p align="center"><b>下载：<a href="https://github.com/songkeys/lihua/releases/latest/download/Lihua.dmg">Mac</a> · <a href="https://github.com/songkeys/lihua/releases/latest/download/Lihua-setup.exe">Windows</a> · <a href="https://github.com/songkeys/lihua/releases/latest">Linux</a></b></p>
 <p align="center"><a href="README.md">English</a> · 中文</p>
 
 <picture>
@@ -32,24 +33,29 @@ Agent 通过 `lihua` 命令使用同一份邮件。Claude Code、Codex，以及�
 
 ## 目前的进度
 
-还很早期。macOS、Windows 和 Linux 上都能运行，但真正天天用过的只有 macOS；另外两个系统上所有测试都能通过，窗口也看过，样子没问题，还装好后用测试邮箱登录过，收发过带附件的信。它用 IMAP 和 SMTP 登录，Gmail、iCloud、Fastmail、Yahoo、QQ 邮箱、163、飞书邮箱和大多数邮箱都可以，需要先让邮箱为它单独生成一个密码（授权码）。Outlook.com、Hotmail 和 Microsoft 365 则是在微软自己的页面上登录，Lihua 看不到你的密码。收发信在真实的服务器软件和仿 Gmail、仿 QQ 邮箱、仿微软的服务器上测过。真实的邮箱目前只试过 Gmail、iCloud 和 Outlook.com，还没有试过公司的 Microsoft 365；答复会议邀请也只在 Google 日历上试过。所以先别卸载你现在的客户端。
+还很早期。macOS、Windows 和 Linux 上都能运行，但真正天天用过的只有 macOS；另外两个系统上所有测试都能通过，窗口也看过，样子没问题，还装好后用测试邮箱登录过，收发过带附件的信。它用 IMAP 和 SMTP 登录，Gmail、iCloud、Fastmail、Yahoo、QQ 邮箱、163、飞书邮箱和大多数邮箱都可以，需要先让邮箱为它单独生成一个密码（授权码）。Outlook.com、Hotmail 和 Microsoft 365 则是在微软自己的页面上登录，Lihua 看不到你的密码。收发信在真实的服务器软件和仿 Gmail、仿 QQ 邮箱、仿微软的服务器上测过。真实的邮箱里，目前只有 Gmail 天天在用，Outlook.com 试过，iCloud 只试过收信，公司的 Microsoft 365 还没有试过；答复会议邀请也只在 Google 日历上试过。所以先别卸载你现在的客户端。
 
 还没有的：
 
 - Microsoft 365 里几个人共用的邮箱，以及世纪互联运营的中国版 Microsoft 365
-- 现成的安装包：目前要自己编译
 - 能装进手机的版本。它已经能在 iPhone、iPad 和安卓上跑，但目前只在模拟器里试过。关着的时候，手机只让它隔一阵收一次信
 - 更早的垃圾邮件和已删除的信：登录时各收最近的 500 封，之后拦下和删除的都会收进来，再早的要到邮箱网站上看
 - 写信时用颜色、字体和网络图片：别的客户端里写的草稿如果带着这些，在 Lihua 里一改就没有了
 - 从服务器搬回来：想重新只存在一台电脑上，目前要先解除连接，再重新添加邮箱
 
-## 试一下
+## 安装
 
-需要 [Rust](https://rustup.rs) 和 nightly 版的 [nsh](https://nsh.dev)（装好后运行 `nsh upgrade --nightly`），以及下面任意一种系统：
+- **Mac**（macOS 14 或更新，Apple 芯片和 Intel 都可以）：打开 [Lihua.dmg](https://github.com/songkeys/lihua/releases/latest/download/Lihua.dmg)，把 App 拖进“应用程序”。
+- **Windows**（10 或更新，64 位）：运行 [Lihua-setup.exe](https://github.com/songkeys/lihua/releases/latest/download/Lihua-setup.exe)。Windows 还不认识 Lihua，会拦一下：点“更多信息”，再点“仍要运行”。如果开着“智能应用控制”，就装不了。
+- **Linux**（Ubuntu 24.04、Debian 13、Fedora 43 或更新）：到[最新版本](https://github.com/songkeys/lihua/releases/latest)里按处理器选 `.deb` 或 `.rpm` 安装，也可以直接解压 `.tar.gz`。密码存在 GNOME Keyring 或 KWallet 里，大多数桌面都自带其中一个。
 
-- macOS 14 或更新
-- Windows 10 或更新，另外要装 Visual Studio Build Tools 和 Git Bash
-- GTK 4.14 或更新的 Linux，比如 Ubuntu 24.04，另外要装 `clang`、`libgtk-4-dev` 和 `libwebkitgtk-6.0-dev`
+以后会自动更新。只有用 `.deb` 和 `.rpm` 装的例外：有新版本时 Lihua 会告诉你，由你自己装。
+
+打开后桌上有一封欢迎信，点“先用示例邮件试试”，不登录也能试一圈。
+
+### 自己编译
+
+需要 [Rust](https://rustup.rs) 和 nightly 版的 [nsh](https://nsh.dev)（装好后运行 `nsh upgrade --nightly`）。Windows 上还要装 Visual Studio Build Tools 和 Git Bash，Linux 上还要装 `clang`、`libgtk-4-dev`（4.14 或更新）和 `libwebkitgtk-6.0-dev`。
 
 ```sh
 git clone https://github.com/songkeys/lihua
@@ -57,7 +63,7 @@ cd lihua
 scripts/package.sh --run
 ```
 
-这会把 Lihua 编译到 `.nsh/out` 并打开。第一次编译要等一阵，慢一点的电脑要半小时。打开后桌上有一封欢迎信，点“先用示例邮件试试”，不登录也能试一圈。
+这会把 Lihua 编译到 `.nsh/out` 并打开。第一次编译要等一阵，慢一点的电脑要半小时。有新版本发布时，它会自动换成那个版本；不想换，就在设置里关掉“自动更新”。
 
 ## 和 Agent 一起用
 
@@ -132,7 +138,7 @@ docker run -d --name lihua --restart unless-stopped -p 127.0.0.1:8420:8420 -v li
 
 有三样东西要到别处去取：有人从公司邮箱给你写信时，Lihua 从这家公司自己的网站上取它的图标；个人的头像从 Gravatar 取，很多人把头像公开放在那里，QQ 号邮箱的头像从 QQ 邮箱取；信里的网络图片和字体来自发件人存放它们的地方，对方能由此知道你什么时候看了信。Gravatar 收到的是邮箱地址的哈希值，能由此知道你和谁通信，所以它有单独的开关。设置里关掉“自动显示网络图片”，这三样就都不取了。
 
-App 每隔几小时还会问一下 GitHub 有没有新版本。GitHub 由此不会知道你是谁，也不会知道你的邮件，不想让它问也可以关掉。
+App 每隔几小时还会问一下 GitHub 有没有新版本。GitHub 会看到你的 IP 地址，但看不到任何和邮件有关的东西。这也可以关掉。
 
 ## 参与开发
 

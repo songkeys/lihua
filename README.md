@@ -1,6 +1,7 @@
 <p align="center"><img src="assets/icon.svg" width="120" alt=""></p>
 <h1 align="center">Lihua</h1>
 <p align="center">A mail client you share with your agents</p>
+<p align="center"><b>Download for <a href="https://github.com/songkeys/lihua/releases/latest/download/Lihua.dmg">Mac</a>, <a href="https://github.com/songkeys/lihua/releases/latest/download/Lihua-setup.exe">Windows</a> or <a href="https://github.com/songkeys/lihua/releases/latest">Linux</a></b></p>
 <p align="center">English · <a href="README.zh-CN.md">中文</a></p>
 
 <picture>
@@ -32,24 +33,29 @@ The name: for decades every Chinese student has written letters for a boy called
 
 ## Status
 
-It is young. It runs on macOS, Windows and Linux, but only on macOS has anybody lived with it so far. On the other two all tests pass, its windows look the way they should, and freshly installed copies have signed in to a test mailbox, sent mail and opened attachments. It signs in with IMAP and SMTP, which covers Gmail, iCloud, Fastmail, Yahoo, QQ Mail, 163, Feishu Mail and most others, with a password that the service makes for it alone. With Outlook.com, Hotmail and Microsoft 365 you sign in on Microsoft's own page instead, so Lihua never sees your password. Sync and sending are tested against real server software and against stand-ins for Gmail, QQ Mail and Microsoft. Of the services themselves only Gmail, iCloud and Outlook.com have been tried so far, and no company's mailbox at Microsoft 365. Of the calendars that get your answers to invitations it is only Google's. So keep your other client around.
+It is young. It runs on macOS, Windows and Linux, but only on macOS has anybody lived with it so far. On the other two all tests pass, its windows look the way they should, and freshly installed copies have signed in to a test mailbox, sent mail and opened attachments. It signs in with IMAP and SMTP, which covers Gmail, iCloud, Fastmail, Yahoo, QQ Mail, 163, Feishu Mail and most others, with a password that the service makes for it alone. With Outlook.com, Hotmail and Microsoft 365 you sign in on Microsoft's own page instead, so Lihua never sees your password. Sync and sending are tested against real server software and against stand-ins for Gmail, QQ Mail and Microsoft. Of the services themselves only Gmail is in daily use so far. Outlook.com has been tried, and iCloud has only received mail, but no company's mailbox at Microsoft 365 has been tried yet. Of the calendars that get your answers to invitations it is only Google's. So keep your other client around.
 
 What is missing:
 
 - mailboxes that several people share at Microsoft 365, and the Microsoft 365 that 21Vianet runs in China
-- a download; for now you build it yourself
 - a phone app to install. Lihua runs on iPhone, iPad and Android already, but so far only in simulators. While it is closed, the phone lets it look for mail only now and then
 - older spam and deleted mail. The newest 500 of each come along, and whatever is caught or deleted from then on. For those before, go to your mail service's website
 - colours, fonts and pictures from the web in what you write. A draft from another mail app that has any loses them once you change it here
 - the way back from a server. To keep your mail on one computer only again, you unlink that and add your accounts anew
 
-## Try it
+## Install
 
-You need [Rust](https://rustup.rs) and the nightly [nsh](https://nsh.dev) (install it, then run `nsh upgrade --nightly`), and one of these systems:
+- **Mac**, macOS 14 or later, with Apple silicon or Intel: open [Lihua.dmg](https://github.com/songkeys/lihua/releases/latest/download/Lihua.dmg) and drag the app to Applications.
+- **Windows** 10 or later, 64-bit: run [Lihua-setup.exe](https://github.com/songkeys/lihua/releases/latest/download/Lihua-setup.exe). Windows does not know Lihua yet and warns you: choose “More info”, then “Run anyway”. Where Smart App Control is on, it does not let Lihua in at all.
+- **Linux**, such as Ubuntu 24.04, Debian 13, Fedora 43 or later: install the `.deb` or `.rpm` for your processor from the [latest release](https://github.com/songkeys/lihua/releases/latest), or unpack the `.tar.gz`. Your passwords go to GNOME Keyring or KWallet, one of which most desktops have.
 
-- macOS 14 or later
-- Windows 10 or later, with the Visual Studio Build Tools and Git Bash
-- Linux with GTK 4.14 or later, such as Ubuntu 24.04, with `clang`, `libgtk-4-dev` and `libwebkitgtk-6.0-dev`
+New versions come by themselves, except on Linux from a `.deb` or `.rpm`: there Lihua tells you, and you install the next one.
+
+The letter that greets you lets you look around first, with sample mail and without an account.
+
+### Build it yourself
+
+You need [Rust](https://rustup.rs) and the nightly [nsh](https://nsh.dev) (install it, then run `nsh upgrade --nightly`). On Windows also the Visual Studio Build Tools and Git Bash, on Linux `clang`, `libgtk-4-dev` 4.14 or later and `libwebkitgtk-6.0-dev`.
 
 ```sh
 git clone https://github.com/songkeys/lihua
@@ -57,7 +63,7 @@ cd lihua
 scripts/package.sh --run
 ```
 
-This builds Lihua into `.nsh/out` and opens it. The first build takes a while, half an hour on a slow computer. The letter that greets you lets you look around first, with sample mail and without an account.
+This builds Lihua into `.nsh/out` and opens it. The first build takes a while, half an hour on a slow computer. The next release will take its place, unless you switch off “Update automatically” in the settings.
 
 ## Working with an agent
 
@@ -132,7 +138,7 @@ Every device has your mail in a SQLite database of its own. If you keep it on th
 
 Three things are asked for elsewhere. When somebody writes from a company, Lihua gets its logo from the company's own website. A person's picture comes from Gravatar, where many people keep one for all to see, or from QQ Mail if they write from a QQ number. Gravatar is asked with a hash of the address and can tell from that whom you write with, so it has a switch of its own. And a letter gets its pictures and web fonts from where the sender keeps them, so the sender can tell when you opened it. One switch in the settings turns off all three.
 
-Every few hours the app also asks GitHub whether there is a new version. That tells GitHub nothing about you or your mail, and it has a switch too.
+Every few hours the app also asks GitHub whether there is a new version. GitHub sees your IP address then, and nothing of your mail. That has a switch too.
 
 ## Working on it
 
