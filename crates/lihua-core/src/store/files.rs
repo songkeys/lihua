@@ -203,13 +203,9 @@ impl Store {
             }
         }
         // On a device an order may still have to take them along.
-        let (sent, queued) = if self.follows {
-            ("state = 'sent'", "UNION ALL SELECT 1 FROM queue WHERE instr(command, ?1)")
-        } else {
-            ("state = 'sent' AND rfc_id IS NOT NULL", "")
-        };
+        let queued = if self.follows { "UNION ALL SELECT 1 FROM queue WHERE instr(command, ?1)" } else { "" };
         let mut drafts = self.db.prepare(&format!(
-            "SELECT 1 FROM drafts WHERE NOT ({sent})
+            "SELECT 1 FROM drafts WHERE state <> 'sent'
                AND (id = ?1 OR EXISTS (SELECT 1 FROM json_each(files) WHERE value ->> 'id' = ?1)) {queued}"
         ))?;
         for file in fs::read_dir(self.dir.join("drafts")).into_iter().flatten().flatten() {

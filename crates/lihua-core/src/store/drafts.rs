@@ -311,42 +311,44 @@ impl Store {
         })
     }
 
-    /// The server has taken the message. Nothing that goes wrong with the copy
-    /// here makes that uncertain again.
-    pub fn draft_sent(&mut self, id: &str) -> Result<()> {
-        self.db.execute(
-            "UPDATE drafts SET state = 'sent', error = NULL, updated_at = ?2 WHERE id = ?1",
-            params![id, crate::now()],
-        )?;
+    /// The server has taken the message, under this Message-ID. Nothing that
+    /// goes wrong with the copy here makes that uncertain again.
+    pub fn draft_went_out(&mut self, id: &str, rfc_id: &str) -> Result<()> {
+        self.db.execute("UPDATE drafts SET rfc_id = ?2, error = NULL WHERE id = ?1", [id, rfc_id])?;
         Ok(())
     }
 
     /// Drafts that went out and are not filed yet.
     pub fn unfiled_drafts(&self) -> Result<Vec<Draft>> {
-        all(&self.db, "SELECT * FROM drafts WHERE state = 'sent' AND rfc_id IS NULL", [], read)
+        all(&self.db, "SELECT * FROM drafts WHERE state = 'sending' AND rfc_id IS NOT NULL", [], read)
     }
 
-    /// Files a draft that went out as the message it became.
+    /// Files a draft that went out as the message it became. It is a draft up to
+    /// that very moment, so a letter is never out of sight.
     pub fn file_draft(&mut self, id: &str, mail: &Incoming) -> Result<Arrived> {
         let draft = self.draft(id)?;
-        if draft.kind == DraftKind::Reply
-            && let Some(thread) = &draft.thread_id
-        {
-            let was = threads::state(&self.db, thread)?;
-            // What was answered is no longer thrown away, and the answer is found in Sent.
-            if was.place.is_thrown() {
-                threads::set_state(&self.db, thread, &was, &State { place: Place::Done, ..was.clone() })?;
+        let files = self.keep_files(&mail.id(&draft.account_id), mail)?;
+        self.write(|tx| {
+            if draft.kind == DraftKind::Reply
+                && let Some(thread) = &draft.thread_id
+            {
+                let was = threads::state(tx, thread)?;
+                // What was answered is no longer thrown away, and the answer is found in Sent.
+                if was.place.is_thrown() {
+                    threads::set_state(tx, thread, &was, &State { place: Place::Done, ..was.clone() })?;
+                }
             }
-        }
-        let flags = Flags { seen: true, flagged: false };
-        let arrived = self.arrive(&draft.account_id, &Letter { flags, ..Letter::new(Role::Sent, mail) })?;
-        self.db.execute(
-            "UPDATE drafts SET rfc_id = ?2, thread_id = ?3 WHERE id = ?1",
-            params![id, mail.rfc_id, arrived.thread_id],
-        )?;
-        // From what an agent did one gets to the letter that came of it.
-        self.db.execute("UPDATE activity SET thread_id = ?2 WHERE draft_id = ?1", [id, &arrived.thread_id])?;
-        Ok(arrived)
+            let flags = Flags { seen: true, flagged: false };
+            let letter = Letter { flags, ..Letter::new(Role::Sent, mail) };
+            let arrived = arrive::arrive(tx, &draft.account_id, &letter, &files)?;
+            tx.execute(
+                "UPDATE drafts SET state = 'sent', thread_id = ?2, updated_at = ?3 WHERE id = ?1",
+                params![id, arrived.thread_id, crate::now()],
+            )?;
+            // From what an agent did one gets to the letter that came of it.
+            tx.execute("UPDATE activity SET thread_id = ?2 WHERE draft_id = ?1", [id, &arrived.thread_id])?;
+            Ok(arrived)
+        })
     }
 
     /// There is no connection to send the message over. It goes back into the
@@ -395,7 +397,8 @@ impl Store {
             text: "Lihua stopped while this was being sent".into(),
         };
         self.write(|tx| {
-            let sql = "UPDATE drafts SET state = 'unsure', error = ? WHERE state = 'sending' RETURNING *";
+            let sql =
+                "UPDATE drafts SET state = 'unsure', error = ? WHERE state = 'sending' AND rfc_id IS NULL RETURNING *";
             all(tx, sql, [to_json(&error)?], read)?.iter().try_for_each(|draft| note_answer(tx, draft))
         })
     }

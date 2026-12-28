@@ -94,7 +94,7 @@ fn a_letter_that_could_be_taken_back_leaves_before_the_engine_stops() {
 
 #[test]
 #[cfg(unix)]
-fn a_letter_that_went_out_is_sent_even_if_it_cannot_be_filed() {
+fn a_letter_that_went_out_is_filed_as_soon_as_it_can_be() {
     use std::{fs, os::unix::fs::PermissionsExt};
     let dir = tempfile::tempdir().unwrap();
     let (mut store, account, _) = mailbox(dir.path());
@@ -107,8 +107,8 @@ fn a_letter_that_went_out_is_sent_even_if_it_cannot_be_filed() {
     fs::create_dir(&files).unwrap();
     fs::set_permissions(&files, fs::Permissions::from_mode(0o500)).unwrap();
     flush(dir.path(), &Machine::Own, Duration::ZERO).unwrap();
-    let sent = store.draft(&draft).unwrap();
-    assert_eq!((sent.state, sent.error, sent.thread_id), (DraftState::Sent, None, None));
+    let [unfiled] = &store.drafts().unwrap()[..] else { panic!("it is out of sight") };
+    assert_eq!((unfiled.state, &unfiled.error), (DraftState::Sending, &None));
     fs::set_permissions(&files, fs::Permissions::from_mode(0o700)).unwrap();
     flush(dir.path(), &Machine::Own, Duration::ZERO).unwrap();
     flush(dir.path(), &Machine::Own, Duration::ZERO).unwrap();

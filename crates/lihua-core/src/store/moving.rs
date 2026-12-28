@@ -159,7 +159,7 @@ impl Moving {
     /// letter, as the draft that it was. `None` if there is no such draft any
     /// more.
     pub fn unfile(&self, message_id: &str) -> Result<Option<String>> {
-        let sql = "UPDATE drafts SET rfc_id = NULL FROM messages m
+        let sql = "UPDATE drafts SET state = 'sending' FROM messages m
             WHERE m.id = ? AND m.account_id = drafts.account_id AND m.rfc_id = drafts.rfc_id RETURNING drafts.id";
         one(&self.store.db, sql, [message_id], |r| r.get(0))
     }

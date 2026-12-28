@@ -169,6 +169,7 @@ named! {
         Waiting = "waiting",
         Queued = "queued",
         Sending = "sending",
+        /// It is among the messages now.
         Sent = "sent",
         Failed = "failed",
         /// The connection broke while the server was taking it.

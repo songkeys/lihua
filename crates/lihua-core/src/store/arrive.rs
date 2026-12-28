@@ -52,12 +52,7 @@ impl Store {
     /// Files a message under its conversation and decides where that goes.
     pub fn arrive(&mut self, account_id: &str, letter: &Letter) -> Result<Arrived> {
         let files = self.keep_files(&letter.mail.id(account_id), letter.mail)?;
-        self.write(|tx| {
-            let mut changed = BTreeSet::new();
-            let arrived = file(tx, account_id, letter, &files, &mut changed)?;
-            changed.iter().try_for_each(|id| threads::refresh(tx, id))?;
-            Ok(arrived)
-        })
+        self.write(|tx| arrive(tx, account_id, letter, &files))
     }
 
     /// Files messages of which only the header was read: those that are here
@@ -124,7 +119,7 @@ impl Store {
     }
 
     /// Writes the files a message carries to disk.
-    fn keep_files(&self, message_id: &str, mail: &Incoming) -> Result<Vec<Attachment>> {
+    pub(super) fn keep_files(&self, message_id: &str, mail: &Incoming) -> Result<Vec<Attachment>> {
         let mut kept: Vec<Attachment> = vec![];
         for (i, file) in mail.files.iter().enumerate() {
             let path = self.place(message_id, i, &file.name);
@@ -135,6 +130,14 @@ impl Store {
         }
         Ok(kept)
     }
+}
+
+/// Files a message whose `files` are kept already.
+pub(super) fn arrive(db: &Connection, account_id: &str, letter: &Letter, files: &[Attachment]) -> Result<Arrived> {
+    let mut changed = BTreeSet::new();
+    let arrived = file(db, account_id, letter, files, &mut changed)?;
+    changed.iter().try_for_each(|id| threads::refresh(db, id))?;
+    Ok(arrived)
 }
 
 /// What the store has of a message.

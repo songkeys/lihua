@@ -225,7 +225,7 @@ fn an_answer_goes_to_the_organizers_calendar() {
     assert_eq!((said.guests.len(), &*said.guests[0].person.address), (1, ME));
     assert_eq!((said.answer, said.start), (Some(Answer::Accepted), NOW + 2 * HOUR));
 
-    mail.store.draft_sent(&draft.id).unwrap();
+    mail.store.draft_went_out(&draft.id, &sent.rfc_id).unwrap();
     mail.store.file_draft(&draft.id, &sent).unwrap();
     // The invitation says so, and is otherwise as it was and where it was.
     let answered = mail.store.thread(&thread.id).unwrap();
@@ -262,7 +262,7 @@ fn an_answer_counts_as_long_as_it_is_on_its_way() {
     mail.store.take_draft(&mail.account, lihua_core::now() + HOUR).unwrap().unwrap();
     mail.answer(&Actor::User, &thread, Answer::Declined);
     std::thread::sleep(std::time::Duration::from_millis(2));
-    mail.store.draft_sent(&first.id).unwrap();
+    mail.store.draft_went_out(&first.id, "1@lihua.example").unwrap();
 
     // What they say to the series is not what they say to one of its dates.
     let one = "DTSTART:20270309T150000Z\nRECURRENCE-ID:20270309T140000Z";

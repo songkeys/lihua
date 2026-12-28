@@ -74,9 +74,9 @@ impl Server {
     /// Takes the next letter whose time has come and sends it.
     fn send(&mut self) -> Option<Draft> {
         let draft = self.store.take_draft(&self.account, now() + 60_000).unwrap()?;
-        let raw = self.store.compose(&draft.id).unwrap().raw;
-        self.store.draft_sent(&draft.id).unwrap();
-        self.store.file_draft(&draft.id, &mime::read(&raw, now(), Held::Whole).unwrap()).unwrap();
+        let mail = self.store.compose(&draft.id).unwrap();
+        self.store.draft_went_out(&draft.id, &mail.rfc_id).unwrap();
+        self.store.file_draft(&draft.id, &mime::read(&mail.raw, now(), Held::Whole).unwrap()).unwrap();
         Some(draft)
     }
 

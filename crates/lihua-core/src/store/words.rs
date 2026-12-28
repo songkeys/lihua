@@ -58,8 +58,7 @@ impl Store {
     pub(super) fn forget_words(&mut self, before: i64) -> Result<()> {
         const DAY: i64 = 24 * 60 * 60 * 1000;
         // A draft that went out has become a message.
-        let sent = "DELETE FROM drafts WHERE state = 'sent' AND rfc_id IS NOT NULL AND updated_at < ?";
-        self.db.execute(sent, [before])?;
+        self.db.execute("DELETE FROM drafts WHERE state = 'sent' AND updated_at < ?", [before])?;
         let sql = "SELECT m.row, m.id FROM messages m JOIN bodies b ON b.row = m.row
             WHERE NOT m.lacking AND m.date < ? ORDER BY m.date LIMIT 500";
         // One that is nowhere on the mail server has no words any more.

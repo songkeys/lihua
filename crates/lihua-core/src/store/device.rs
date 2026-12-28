@@ -383,17 +383,17 @@ fn what_is_new(was: Option<&Row>, Changed { kind, id, now }: &Changed) -> Option
             get(now, "woken_at").is_i64().then(|| Event::Due { thread_id: id.clone() })
         }
         "draft" => {
-            // One that starts a conversation is in it a moment after it is sent.
-            let filed = |row: &Row| get(row, "state") == "sent" && get(row, "thread_id").is_string();
-            let stuck = |row: &Row| matches!(get(row, "state").as_str(), Some("failed" | "unsure"));
-            if filed(now) && !was.is_some_and(filed) {
-                return Some(Event::Sent { draft_id: id.clone(), thread_id: thread_id()? });
-            }
-            if !stuck(now) || was.is_some_and(|was| get(was, "state") == get(now, "state")) {
+            if was.is_some_and(|was| get(was, "state") == get(now, "state")) {
                 return None;
             }
-            let error = serde_json::from_value(get(now, "error").clone()).ok()?;
-            Some(Event::NotSent { draft_id: id.clone(), error })
+            match get(now, "state").as_str()? {
+                "sent" => Some(Event::Sent { draft_id: id.clone(), thread_id: thread_id()? }),
+                "failed" | "unsure" => {
+                    let error = serde_json::from_value(get(now, "error").clone()).ok()?;
+                    Some(Event::NotSent { draft_id: id.clone(), error })
+                }
+                _ => None,
+            }
         }
         _ => None,
     }

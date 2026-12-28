@@ -57,9 +57,9 @@ pub async fn send_due(shared: &Shared, account: &Account) -> Result<bool> {
         };
         let Some(draft) = take()? else { break };
         match send(shared, smtp.as_mut(), &draft).await {
-            Ok(()) => {
+            Ok(rfc_id) => {
                 // That much is certain, whatever becomes of the copy.
-                shared.store().draft_sent(&draft.id)?;
+                shared.store().draft_went_out(&draft.id, &rfc_id)?;
                 to_file |= file(shared, account, draft.id);
                 if let Some(smtp) = smtp {
                     smtp.quit().await;
@@ -98,7 +98,8 @@ pub async fn take_along(shared: &Shared, draft: &Draft) -> Result<(), Failure> {
     }
 }
 
-async fn send(shared: &Shared, smtp: Option<&mut Smtp>, draft: &Draft) -> Result<(), Failure> {
+/// Gives the Message-ID that the letter went out with.
+async fn send(shared: &Shared, smtp: Option<&mut Smtp>, draft: &Draft) -> Result<String, Failure> {
     take_along(shared, draft).await?;
     let mail = shared.store().compose(&draft.id).map_err(Error::Store)?;
     // What goes out is what is filed afterwards.
@@ -106,7 +107,7 @@ async fn send(shared: &Shared, smtp: Option<&mut Smtp>, draft: &Draft) -> Result
     if let Some(smtp) = smtp {
         smtp.send(&mail).await?;
     }
-    Ok(())
+    Ok(mail.rfc_id)
 }
 
 /// Files a letter that went out: in its conversation, and, if the server

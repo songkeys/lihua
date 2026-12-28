@@ -392,8 +392,8 @@ fn note_answers(db: &Connection, id: &str, lines: &mut [Line]) -> Result<()> {
     let which = |meeting: &Meeting| (meeting.uid.clone(), meeting.one, meeting.start);
     let mut said: HashMap<_, Option<Answer>> = HashMap::new();
     // In the order in which the user chose them, whenever each of them is sent.
-    let leaving = "SELECT message_id, answer FROM drafts WHERE thread_id = ? AND answer IS NOT NULL
-        AND (state IN ('queued', 'sending') OR state = 'sent' AND rfc_id IS NULL) ORDER BY rowid";
+    let leaving = "SELECT message_id, answer FROM drafts
+        WHERE thread_id = ? AND answer IS NOT NULL AND state IN ('queued', 'sending') ORDER BY rowid";
     for (asked, answer) in all(db, leaving, [id], |r| Ok((r.get::<_, Option<String>>(0)?, r.get(1)?)))? {
         let line = lines.iter().find(|line| Some(&line.id) == asked.as_ref());
         if let Some(meeting) = line.and_then(|line| line.meeting.as_ref()) {

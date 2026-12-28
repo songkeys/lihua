@@ -267,6 +267,7 @@ CREATE TABLE drafts (
   reason TEXT,
   feedback TEXT,
   error TEXT,
+  -- the Message-ID that it went out with, once it has
   rfc_id TEXT,
   updated_at INTEGER NOT NULL
 ) STRICT;

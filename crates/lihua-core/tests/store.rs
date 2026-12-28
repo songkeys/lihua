@@ -2,6 +2,7 @@
 
 use lihua_core::{
     Draft, DraftKind, DraftState, Held, Kind, Level, Person, Place, Problem, ProblemKind, Role, Store, Thread, Verb,
+    compose::Outgoing,
     mime,
     store::{
         Actor, Arrived, Change, Command, DraftCopy, Filter, Flag, Flags, Letter, ListEntry, Mailbox, Named, Outcome,
@@ -1097,10 +1098,13 @@ fn what_is_sent_joins_its_conversation() {
     mail.send_and_take(&draft);
     let outgoing = mail.store.compose(&draft).unwrap();
     assert_eq!(outgoing.recipients, ["mei@pens.example"]);
-    mail.store.draft_sent(&draft).unwrap();
+    mail.store.draft_went_out(&draft, &outgoing.rfc_id).unwrap();
+    // Until it is there it is on its way, whatever happens to Lihua now.
+    mail.store.recover_drafts().unwrap();
+    assert_eq!(mail.store.thread_drafts(&thread).unwrap()[0].state, DraftState::Sending);
     let copy = mime::read(&outgoing.raw, lihua_core::now(), Held::Whole).unwrap();
     let sent = mail.store.file_draft(&draft, &copy).unwrap();
-    assert_eq!(sent.thread_id, thread);
+    assert_eq!((sent.thread_id, mail.store.drafts().unwrap()), (thread.clone(), vec![]));
 
     let messages = mail.store.messages(&thread).unwrap();
     assert_eq!(messages.len(), 2);
@@ -1961,8 +1965,8 @@ fn what_was_answered_is_no_longer_thrown_away() {
     let post = |mail: &mut Mail, write: Write| {
         let draft = mail.write(&Actor::User, None, write).id;
         mail.send_and_take(&draft);
-        let raw = mail.store.compose(&draft).unwrap().raw;
-        mail.store.draft_sent(&draft).unwrap();
+        let Outgoing { raw, rfc_id, .. } = mail.store.compose(&draft).unwrap();
+        mail.store.draft_went_out(&draft, &rfc_id).unwrap();
         let copy = mime::read(&raw, lihua_core::now(), Held::Whole).unwrap();
         mail.store.file_draft(&draft, &copy).unwrap().thread_id
     };
