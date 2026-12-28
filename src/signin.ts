@@ -127,8 +127,8 @@ function signInForm(account: Account | null, moves: boolean) {
   /** It is done, and the stamp comes down on it. */
   const stamped = signal(false);
   /**
-   * What the focus goes to: the address, the servers, the button for the page a password is made on, and the password.
-   * Where the mail is to be kept, it is the place that is chosen.
+   * What the focus goes to: the address, the servers, the button for the page a password is made on, the password and the
+   * name. Where the mail is to be kept, it is the place that is chosen.
    */
   const at: {
     address?: InputRef;
@@ -136,6 +136,7 @@ function signInForm(account: Account | null, moves: boolean) {
     smtp?: InputRef;
     opener?: ViewRef;
     password?: InputRef;
+    name?: InputRef;
     place?: ViewRef;
   } = {};
 
@@ -147,7 +148,7 @@ function signInForm(account: Account | null, moves: boolean) {
 
   const address = () => email().trim();
   /** Whether they want to be somebody new there, although somebody has this mailbox already. */
-  const anew = linkedSignal(() => (keeper(), address(), false));
+  const anew = linkedSignal(() => (keeper(), address(), chosen(), false));
   const domain = () => address().split("@")[1]?.toLowerCase() ?? "";
   const complete = () => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address());
   /** Whether the address says which service it is. Any other may know the user by another name, or have moved. */
@@ -330,6 +331,7 @@ function signInForm(account: Account | null, moves: boolean) {
     });
     if (moves) void move();
     else if (all) void submit();
+    else requestAnimationFrame(() => at.name?.focus());
   }
 
   async function attempt(work: () => Promise<void>) {
@@ -360,13 +362,15 @@ function signInForm(account: Account | null, moves: boolean) {
     if (moves) {
       const host = hostOf(keeper()!.server);
       // It comes there with the first one.
-      if (problem.kind === "shut") return t("signin.move.shut", { email: accounts()[0].email, host });
+      if (problem.kind === "shut" || problem.kind === "livesThere")
+        return t(`signin.move.${problem.kind}`, { email: accounts()[0].email, host });
       const email = problem.kind === "password" && moving()?.account;
       if (!email) return message;
       const of = engine.provider(email);
       const service = of ? serviceOf(of) : (problem.host ?? "");
       return spaced(t("signin.move.refused", { service, email, host }));
     }
+    if (again && problem.kind === "stranger") return t("signin.again.stranger", { host: problem.host ?? "" });
     const of = provider();
     const service = of ? serviceOf(of) : (problem.host ?? "");
     /** Whether it is about a service whose servers are known, so that nothing is wrong with their names. */

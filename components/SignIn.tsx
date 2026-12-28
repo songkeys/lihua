@@ -555,6 +555,7 @@ function Signed(props: { form: SignInForm }) {
       when={chinese()}
       else={
         <Line
+          ref={(field) => (form.at.name = field)}
           says={t("signin.signed")}
           label={t("signin.signed.label")}
           placeholder={t("signin.signed.label")}
@@ -571,6 +572,7 @@ function Signed(props: { form: SignInForm }) {
           <Text class="font-letter text-lg text-blue-ink">{t("signin.signed")}</Text>
           {/* Without a width it has room for twenty digits, in every text size. */}
           <Input
+            ref={(field) => (form.at.name = field)}
             accessibilityLabel={t("signin.signed.label")}
             value={form.name()}
             onChange={(e) => form.name.set(e.value)}
