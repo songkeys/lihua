@@ -47,7 +47,7 @@ What is missing:
 
 - **Mac**, macOS 14 or later, with Apple silicon or Intel: open [Lihua.dmg](https://github.com/songkeys/lihua/releases/latest/download/Lihua.dmg) and drag the app to Applications.
 - **Windows** 10 or later, 64-bit: run [Lihua-setup.exe](https://github.com/songkeys/lihua/releases/latest/download/Lihua-setup.exe). Windows does not know Lihua yet and warns you: choose “More info”, then “Run anyway”. Where Smart App Control is on, it does not let Lihua in at all.
-- **Linux**, such as Ubuntu 24.04, Debian 13, Fedora 43 or later: install the `.deb` or `.rpm` for your processor from the [latest release](https://github.com/songkeys/lihua/releases/latest), or unpack the `.tar.gz`. Your passwords go to GNOME Keyring or KWallet, one of which most desktops have.
+- **Linux**, such as Ubuntu 24.04, Debian 13, Fedora 43 or later: install the `.deb` or `.rpm` for your processor from the [latest release](https://github.com/songkeys/lihua/releases/latest), or unpack the `.tar.gz` where GTK 4.14 and WebKitGTK 6.0 are installed. Your passwords go to GNOME Keyring or KWallet, one of which most desktops have.
 
 New versions come by themselves, except on Linux from a `.deb` or `.rpm`: there Lihua tells you, and you install the next one.
 

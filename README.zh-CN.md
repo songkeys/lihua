@@ -47,7 +47,7 @@ Agent 通过 `lihua` 命令使用同一份邮件。Claude Code、Codex，以及�
 
 - **Mac**（macOS 14 或更新，Apple 芯片和 Intel 都可以）：打开 [Lihua.dmg](https://github.com/songkeys/lihua/releases/latest/download/Lihua.dmg)，把 App 拖进“应用程序”。
 - **Windows**（10 或更新，64 位）：运行 [Lihua-setup.exe](https://github.com/songkeys/lihua/releases/latest/download/Lihua-setup.exe)。Windows 还不认识 Lihua，会拦一下：点“更多信息”，再点“仍要运行”。如果开着“智能应用控制”，就装不了。
-- **Linux**（Ubuntu 24.04、Debian 13、Fedora 43 或更新）：到[最新版本](https://github.com/songkeys/lihua/releases/latest)里按处理器选 `.deb` 或 `.rpm` 安装，也可以直接解压 `.tar.gz`。密码存在 GNOME Keyring 或 KWallet 里，大多数桌面都自带其中一个。
+- **Linux**（Ubuntu 24.04、Debian 13、Fedora 43 或更新）：到[最新版本](https://github.com/songkeys/lihua/releases/latest)里按处理器选 `.deb` 或 `.rpm` 安装，也可以直接解压 `.tar.gz`，那样要自己先装好 GTK 4.14 和 WebKitGTK 6.0。密码存在 GNOME Keyring 或 KWallet 里，大多数桌面都自带其中一个。
 
 以后会自动更新。只有用 `.deb` 和 `.rpm` 装的例外：有新版本时 Lihua 会告诉你，由你自己装。
 
