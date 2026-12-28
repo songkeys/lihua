@@ -1,11 +1,12 @@
 #!/bin/bash
-# Releases Lihua for the Mac in two steps, so that one can try it before anybody else has it:
+# Releases Lihua in two steps, so that one can try it before anybody else has it:
 #
-#   scripts/release.sh build <notes.md>   builds it, has Apple notarize it, and puts it on GitHub as a draft
+#   scripts/release.sh draft <notes.md>   signs what GitHub built of the newest commit, and puts it there as a draft
 #   scripts/release.sh publish            lets everybody have that. What is installed gets it by itself within hours
 #
-# The version is the one in nsh.json. It takes a Developer ID certificate, a login for notarytool (xcrun notarytool
-# store-credentials), the secret half of nsh.json's updater.publicKey in the keychain, and jq, rsvg-convert, uvx and gh.
+# The version is the one in nsh.json. It takes a Mac with a Developer ID certificate, a login for notarytool (xcrun
+# notarytool store-credentials), the secret half of nsh.json's updater.publicKey in the keychain, and jq, rsvg-convert,
+# uvx and gh.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -42,12 +43,13 @@ check() {
   grep -q "source=Notarized Developer ID" <<<"$verdict" || die "Gatekeeper stops the app: $verdict"
 }
 
-build() {
-  local notes=$1 identity file arch archive previous=()
-  [ -s "$notes" ] || die "say what is new in a file: $0 build <notes.md>"
+draft() {
+  local notes=$1 head identity file workflow run archive previous=()
+  [ -s "$notes" ] || die "say what is new in a file: $0 draft <notes.md>"
   [ -z "$(git status --porcelain)" ] || die "there are changes that are not committed"
   git fetch -q origin main
-  [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || die "this is not what is on main"
+  head=$(git rev-parse HEAD)
+  [ "$head" = "$(git rev-parse origin/main)" ] || die "this is not what is on main"
   for file in Cargo.toml ext/lihua-native/Cargo.toml; do
     grep -qx "version = \"$version\"" "$file" || die "$file has another version than nsh.json"
   done
@@ -56,14 +58,23 @@ build() {
   identity=$(security find-identity -v -p codesigning | sed -n "s/.*\"\(Developer ID Application: .* ($team)\)\"$/\1/p" | head -n 1)
   [ -n "$identity" ] || die "there is no Developer ID certificate of team $team in the keychain"
 
-  step "Building Lihua $version"
-  rm -rf "$out"
-  for arch in aarch64 x86_64; do
-    cargo build --release --locked -p lihua-cli --target $arch-apple-darwin
+  step "Waiting until GitHub has tested and built it"
+  for workflow in check package; do
+    run=$(gh run list --repo "$repo" --commit "$head" --workflow $workflow.yml --limit 1 --json databaseId --jq '.[].databaseId')
+    [ -n "$run" ] || die "GitHub has not begun with $workflow.yml"
+    gh run watch "$run" --repo "$repo" --interval 30 --exit-status >/dev/null ||
+      die "something is wrong with it: https://github.com/$repo/actions/runs/$run"
   done
-  mkdir -p bin
-  lipo -create -output bin/lihua target/{aarch64,x86_64}-apple-darwin/release/lihua
-  nsh package --target macos --arch universal --build "$(git rev-list --count HEAD)" --sign "$identity" --out "$out"
+  rm -rf "$out"
+  gh run download "$run" --repo "$repo" --dir "$out/built"
+  mv "$out"/built/*/* "$out"
+  rm -r "$out/built"
+  tar -xzf "$out/Lihua.app.tar.gz" -C "$out"
+  rm "$out/Lihua.app.tar.gz"
+
+  step "Signing the app"
+  codesign --force --options runtime --timestamp --sign "$identity" "$app/Contents/Resources/nsh/assets/bin/lihua" "$app"
+  codesign --verify --deep --strict "$app"
 
   step "Notarizing the app"
   ditto -c -k --keepParent "$app" "$out/Lihua.zip"
@@ -82,15 +93,14 @@ build() {
   check
 
   step "Packing what the installed ones get"
-  # They were made before Apple had seen the app.
-  for archive in "$out"/Lihua-"$version"-macos-*.tar.gz; do
-    COPYFILE_DISABLE=1 tar -czf "$archive" -C "$out" Lihua.app
-  done
+  # The same app for both kinds of Mac.
+  COPYFILE_DISABLE=1 tar -czf "$out/Lihua-$version-macos-aarch64.tar.gz" -C "$out" Lihua.app
+  cp "$out/Lihua-$version-macos-aarch64.tar.gz" "$out/Lihua-$version-macos-x86_64.tar.gz"
   # Whoever has the release before this one only gets what differs.
-  if gh release download --repo "$repo" --pattern 'Lihua-*-macos-*.tar.gz' --dir "$out/previous" 2>/dev/null; then
+  if gh release download --repo "$repo" --pattern 'Lihua-*-*-*.tar.gz' --pattern 'Lihua-*-*-*.zip' --dir "$out/previous" 2>/dev/null; then
     for archive in "$out"/previous/*; do previous+=(--previous "$archive"); done
   fi
-  nsh update-manifest "$out"/Lihua-"$version"-macos-*.tar.gz ${previous[@]+"${previous[@]}"} --out "$out" \
+  nsh update-manifest "$out"/Lihua-"$version"-*.tar.gz "$out"/Lihua-"$version"-*.zip ${previous[@]+"${previous[@]}"} --out "$out" \
     --key <(security find-generic-password -s "Lihua updates" -a lihua -w) \
     --base-url "https://github.com/$repo/releases/download/$tag"
   # A second Lihua on this Mac could be the one that opens.
@@ -98,9 +108,10 @@ build() {
 
   step "Putting it on GitHub, where only we see it"
   gh release delete "$tag" --repo "$repo" --yes 2>/dev/null || true
-  gh release create "$tag" --repo "$repo" --draft --target "$(git rev-parse HEAD)" --title "Lihua $version" \
-    --notes-file "$notes" "$dmg" "$out"/Lihua-"$version"-* "$out"/latest.json*
-  shasum -a 256 "$dmg"
+  gh release create "$tag" --repo "$repo" --draft --target "$head" --title "Lihua $version" --notes-file "$notes" "$out"/*
+  diff <(cd "$out" && shasum -a 256 -- * | sort) \
+    <(gh release view "$tag" --repo "$repo" --json assets --jq '.assets[] | "\(.digest | ltrimstr("sha256:"))  \(.name)"' | sort) ||
+    die "not everything got there as it is here"
 }
 
 publish() {
@@ -115,7 +126,7 @@ publish() {
 }
 
 case "${1:-}" in
-  build) build "${2:-}" ;;
+  draft) draft "${2:-}" ;;
   publish) publish ;;
-  *) die "usage: $0 build <notes.md> | publish" ;;
+  *) die "usage: $0 draft <notes.md> | publish" ;;
 esac

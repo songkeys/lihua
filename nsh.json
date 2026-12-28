@@ -22,10 +22,26 @@
       "path": "ext/lihua-native"
     }
   },
-  "macos": {
-    "assets": [
-      "bin"
-    ]
+  "assets": [
+    "bin"
+  ],
+  "store": {
+    "locales": {
+      "en-US": {
+        "subtitle": "Mail you share with your agents",
+        "description": "All your mailboxes come together in one inbox, and a letter you keep is in one of three places: Inbox, Later or Done.\n\nAgents work on the same mail through the lihua command. You decide how far they may go, and nothing is sent in your name until you say so.",
+        "keywords": "mail,email,imap,inbox,agent",
+        "marketingUrl": "https://lihua.app"
+      }
+    },
+    "linux": {
+      "license": "Apache-2.0",
+      "developer": "songkeys",
+      "categories": [
+        "Network",
+        "Email"
+      ]
+    }
   },
   "capabilities": {
     "application": true,

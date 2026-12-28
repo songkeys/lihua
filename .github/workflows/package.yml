@@ -1,0 +1,84 @@
+name: Package
+
+# What people install, for every system, as far as it gets without a key. scripts/release.sh makes a release of it.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths: [.github/workflows/package.yml, .nsh_version, nsh.json, rust-toolchain.toml, scripts/package.sh]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: package-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # macOS lets an app look as it did in the system whose SDK built it.
+          - for: macos
+            runner: xcode-27
+          - for: windows-x86_64
+            runner: windows-2025
+          # What is built on an older Linux runs on a newer one, but not the other way round.
+          - for: linux-x86_64
+            runner: ubuntu-24.04
+          - for: linux-aarch64
+            runner: ubuntu-24.04-arm
+    name: ${{ matrix.for }}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      # In the version that .nsh_version names. No release of this action reads that file yet.
+      - uses: native-shell/setup-nsh@main
+      # Nothing comes from a cache here: only the source goes into what people get.
+      - name: Build it for every Mac
+        if: runner.os == 'macOS'
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          scripts/package.sh --arch universal --build "$GITHUB_RUN_NUMBER"
+          tar -czf .nsh/out/Lihua.app.tar.gz -C .nsh/out Lihua.app
+      - name: Build it for Windows
+        if: runner.os == 'Windows'
+        run: scripts/package.sh --build "$GITHUB_RUN_NUMBER"
+      - name: Build it for Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang libgtk-4-dev libwebkitgtk-6.0-dev
+          for format in deb rpm; do scripts/package.sh --format $format --build "$GITHUB_RUN_NUMBER"; done
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: ${{ matrix.for }}
+          path: |
+            .nsh/out/Lihua.app.tar.gz
+            .nsh/out/Lihua-*
+            .nsh/out/*.deb
+            .nsh/out/*.rpm
+          if-no-files-found: error
+          retention-days: 7
+      # None of us has such a computer to try it on. What stays open for a while has opened.
+      - name: Install it and open it on Windows
+        if: runner.os == 'Windows'
+        run: |
+          .nsh/out/Lihua-setup.exe //VERYSILENT //SUPPRESSMSGBOXES
+          code=0
+          timeout 30 "$LOCALAPPDATA/Programs/Lihua/Lihua.exe" || code=$?
+          [ $code = 124 ]
+      - name: Install it and open it on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y xvfb ./.nsh/out/*.deb
+          code=0
+          timeout 30 xvfb-run -a dbus-run-session -- Lihua || code=$?
+          [ $code = 124 ]

@@ -8,11 +8,16 @@ on:
 permissions:
   contents: read
 
+# What came after it has everything in it.
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   style:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - run: cargo fmt --check
       - run: npx --yes prettier@3.10.3 --check "**/*.{ts,tsx}"
 
@@ -23,9 +28,9 @@ jobs:
         os: [macos-latest, ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       # Only main keeps caches. GitHub has room for ten gigabytes, and those of pull requests would push its own out.
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --workspace --all-targets -- -D warnings
@@ -41,8 +46,8 @@ jobs:
           GREENMAIL_OPTS: -Dgreenmail.setup.test.smtp -Dgreenmail.setup.test.imap -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.auth.disabled
         ports: ["3143:3143", "3025:3025"]
     steps:
-      - uses: actions/checkout@v7
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@v7.0.1
+      - uses: Swatinem/rust-cache@v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # GreenMail takes any password, and Dovecot does not.
@@ -62,11 +67,10 @@ jobs:
         os: [macos-latest, ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: native-shell/setup-nsh@v1
-        with:
-          version: v0.11.1
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@v7.0.1
+      # In the version that .nsh_version names. No release of this action reads that file yet.
+      - uses: native-shell/setup-nsh@main
+      - uses: Swatinem/rust-cache@v2.9.3
         id: cache
         with:
           workspaces: |
