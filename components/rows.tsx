@@ -8,7 +8,6 @@ import {
   accountOf,
   accounts,
   block,
-  codes,
   filed,
   finish,
   isOn,
@@ -231,10 +230,8 @@ export function ThreadRow(props: { thread: Thread; at: string }) {
   const person = () => human(thread().kind);
   const fresh = () => thread().unread && !outgoing();
   const name = () => `${person() ? "text-base" : "text-sm"} text-foreground ${oneLine}`;
-  /** The code somebody is probably waiting for now is ready to be copied here. */
-  const code = () => (codes().some(({ id }) => id === thread().id) ? thread().code : null);
   /** Whether buttons come up where the pointer is, which what is there otherwise makes room for. */
-  const quick = () => !code() && !picks().length;
+  const quick = () => !picks().length;
   /** What is taken back is there at once, but its words only once the rows that were there have made room for them. */
   const back = computed(() => returning()?.ids.includes(thread().id) ?? false);
   const comes = linkedSignal(back);
@@ -284,21 +281,16 @@ export function ThreadRow(props: { thread: Thread; at: string }) {
               <Icon name="bell-off" class="size-3" />
             </If>
             <View class="flex-1" />
-            <If when={!code()}>
-              {/* Where it was found, if that is not the inbox. */}
-              <If when={query() !== null ? lies(thread()) : undefined}>
-                {(icon) => <Icon name={icon()} class="size-3" />}
-              </If>
-              <Text class="text-xs text-muted-foreground transition-opacity duration-120 group-hover:opacity-0">
-                {props.at}
-              </Text>
+            {/* Where it was found, if that is not the inbox. */}
+            <If when={query() !== null ? lies(thread()) : undefined}>
+              {(icon) => <Icon name={icon()} class="size-3" />}
             </If>
+            <Text class="text-xs text-muted-foreground transition-opacity duration-120 group-hover:opacity-0">
+              {props.at}
+            </Text>
           </View>
           <About thread={thread()} fresh={fresh()} />
         </View>
-        <If when={code()}>
-          <Code thread={thread()} />
-        </If>
         <If when={quick()}>
           <Quick thread={thread()} />
         </If>
@@ -322,13 +314,17 @@ function About(props: { thread: Thread; fresh: boolean }) {
   return (
     <>
       {/* The words make room for the buttons, and are not seen to go on under them. */}
-      <View class="flex-row items-center gap-2.5 group-hover:pr-24">
+      <View class={`flex-row items-center gap-2.5 group-hover:pr-24 ${thread().code ? "pt-0.5" : ""}`}>
+        {/* At one place in every row, and clear of the buttons. */}
+        <If when={thread().code}>
+          <Code thread={thread()} />
+        </If>
         {/*
           What does not find at least a few words' room beside the subject falls out of sight below it. When a meeting
           is stays there, and what it is called makes room.
         */}
         <View
-          class={`-mr-2.5 min-w-0 flex-1 flex-row overflow-hidden ${meeting() ? "" : "flex-wrap"}`}
+          class={`-mr-2.5 min-w-0 flex-1 flex-row overflow-hidden ${meeting() ? "" : "flex-wrap"} ${thread().code ? "transition-opacity duration-120 group-hover:opacity-0" : ""}`}
           style={{ height: (person() ? 20 : 18) * fontScale() }}
         >
           <Text
@@ -404,20 +400,15 @@ export function Code(props: { thread: Thread; main?: boolean }) {
       role="button"
       accessibilityLabel={t("code.copy", { code: code(), name: face(props.thread) })}
       onPress={() => copyCode(props.thread.code!)}
-      class={`shrink-0 flex-row items-center gap-2 rounded-full transition-[background-color,transform] duration-120 active:scale-[0.97] ${focus} ${props.main ? "h-10 self-start bg-primary px-5 hover:bg-primary/90 active:bg-primary/80" : "-mr-1.5 h-8 bg-glass pr-3 pl-3.5 ring-1 ring-border hover:bg-glass-press"}`}
+      class={`shrink-0 flex-row items-center rounded-full transition-[background-color,transform] duration-120 active:scale-[0.97] ${focus} ${props.main ? "h-10 gap-2 self-start bg-primary px-5 hover:bg-primary/90 active:bg-primary/80" : "h-6 gap-1.5 bg-glass px-2.5 ring-1 ring-border hover:bg-glass-press"}`}
     >
-      <If when={props.main}>
-        <Icon name="copy" class="size-4 tint-primary-foreground" />
-      </If>
+      <Icon name="copy" class={props.main ? "size-4 tint-primary-foreground" : "size-3"} />
       <Text
-        class={`text-base font-semibold ${props.main ? "text-primary-foreground" : "text-foreground"}`}
+        class={`font-semibold ${props.main ? "text-base text-primary-foreground" : "text-[13px]/[18px] text-foreground"}`}
         style={{ fontVariant: ["tabular-nums"], letterSpacing: 0.6 }}
       >
         {props.main ? t("code.take", { code: code() }) : code()}
       </Text>
-      <If when={!props.main}>
-        <Icon name="copy" class="size-3.5" />
-      </If>
     </View>
   );
 }
