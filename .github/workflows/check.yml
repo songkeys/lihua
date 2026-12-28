@@ -67,11 +67,19 @@ jobs:
         with:
           version: v0.11.1
       - uses: Swatinem/rust-cache@v2
+        id: cache
         with:
           workspaces: |
             ext/lihua-native
             .nsh/rust -> ../../target
+          # What nsh builds around the app has lock files of its own. Without them each run would take the newest
+          # versions and build those.
+          cache-directories: .nsh/rust*/Cargo.lock
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      # They begin with the app's versions, and have to do so again when those have changed.
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: rm -f .nsh/rust*/Cargo.lock
+        shell: bash
       - run: nsh check
       - run: scripts/test.sh
         shell: bash
