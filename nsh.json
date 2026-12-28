@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "build": 1,
   "nsh": ">=0.11",
+  "singleInstance": true,
   "updater": {
     "github": "songkeys/lihua",
     "publicKey": "1xOSj7cVXLAjowOjInF7rhtT0GjxvqWT1EEWGZbkHEg="
