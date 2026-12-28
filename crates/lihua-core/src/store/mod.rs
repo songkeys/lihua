@@ -291,7 +291,8 @@ fn set_settings(db: &Connection, change: &Map<String, Value>) -> Result<()> {
 }
 
 fn update_account(db: &Connection, by: &By, id: &str, change: &Map<String, Value>) -> Result<()> {
-    let account = command::changed(&find_account(db, id)?, change)?;
+    let before = find_account(db, id)?;
+    let account = command::changed(&before, change)?;
     let mut aliases: Vec<String> = vec![];
     for alias in &account.aliases {
         let alias = alias.trim().to_lowercase();
@@ -301,7 +302,7 @@ fn update_account(db: &Connection, by: &By, id: &str, change: &Map<String, Value
         }
     }
     let others = "SELECT EXISTS (SELECT 1 FROM accounts WHERE signs_in AND id <> ?)";
-    if !account.signs_in && !db.query_row(others, [id], |r| r.get(0))? {
+    if before.signs_in && !account.signs_in && !db.query_row(others, [id], |r| r.get(0))? {
         return Err(Error::Refused("the user has to sign in with one of the accounts".into()));
     }
     db.execute(
@@ -333,12 +334,7 @@ fn update_account(db: &Connection, by: &By, id: &str, change: &Map<String, Value
 fn remove_account(db: &Connection, id: &str) -> Result<()> {
     db.execute("DELETE FROM search WHERE rowid IN (SELECT row FROM messages WHERE account_id = ?)", [id])?;
     db.execute("DELETE FROM accounts WHERE id = ?", [id])?;
-    // Without one to sign in with, the user would not get in from anywhere else.
-    db.execute(
-        "UPDATE accounts SET signs_in = 1 WHERE position = (SELECT min(position) FROM accounts)
-           AND NOT EXISTS (SELECT 1 FROM accounts WHERE signs_in)",
-        [],
-    )?;
+    let_one_sign_in(db, &[])?;
     // Also what the log says of letters that the mail service had cleared before.
     db.execute("DELETE FROM activity WHERE thread_id NOT IN (SELECT id FROM threads)", [])?;
     Ok(())
@@ -346,6 +342,20 @@ fn remove_account(db: &Connection, id: &str) -> Result<()> {
 
 fn find_account(db: &Connection, id: &str) -> Result<Account> {
     one(db, "SELECT * FROM accounts_now WHERE id = ?", [id], account)?.ok_or_else(|| Error::NotFound(id.to_owned()))
+}
+
+/// Without an account to sign in with, the user would not get in from anywhere
+/// else, so the oldest does that then. Somebody else signs in with those that
+/// are `taken`.
+fn let_one_sign_in(db: &Connection, taken: &[String]) -> Result<()> {
+    let taken = to_json(&taken)?;
+    db.execute("UPDATE accounts SET signs_in = 0 WHERE signs_in AND id IN (SELECT value FROM json_each(?))", [&taken])?;
+    db.execute(
+        "UPDATE accounts SET signs_in = 1 WHERE NOT EXISTS (SELECT 1 FROM accounts WHERE signs_in)
+           AND position = (SELECT min(position) FROM accounts WHERE id NOT IN (SELECT value FROM json_each(?)))",
+        [&taken],
+    )?;
+    Ok(())
 }
 
 fn account(row: &Row) -> rusqlite::Result<Account> {

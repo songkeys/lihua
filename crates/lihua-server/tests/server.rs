@@ -4,7 +4,7 @@ mod running;
 #[path = "../../lihua-sync/tests/support/mod.rs"]
 mod support;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use lihua_core::{
     DraftFile, DraftKind, Person,
@@ -269,7 +269,7 @@ async fn agents_have_a_door_of_their_own() {
 async fn accounts_and_people_come_and_go() {
     let dir = TempDir::new().unwrap();
     let server = Running::start(dir.path(), true).await;
-    let (home, work) = (Mailbox::new("hua@lihua.example"), Mailbox::new("hua@work.example"));
+    let [home, work, club] = ["hua@lihua.example", "hua@work.example", "hua@club.example"].map(Mailbox::new);
     let people = || std::fs::read_dir(dir.path().join("people")).unwrap().count();
     let come = async |mailbox: &Mailbox, who| {
         let enter = Enter { who, ..mailbox.enter("Laptop", None) };
@@ -303,13 +303,17 @@ async fn accounts_and_people_come_and_go() {
     let (answers, _) = phone.order("cmd_first", signs_in(&first, true)).await;
     assert!(matches!(&answers[0], Answer::Refused(_)), "it signs her in: {answers:?}");
     assert_eq!(come(&home, Who::Anybody).await.unwrap().accounts().await.len(), 1);
-    assert_eq!(mei.status(Method::DELETE, "/v1/person").await, StatusCode::NO_CONTENT);
 
-    // Without the one that signed them in, another does. Whoever has that mailbox next is a stranger.
+    // Without the one that signed them in, another does, but not hers. Whoever comes
+    // with the removed one is a stranger.
+    phone.post::<Added>("/v1/accounts", club.sign_in()).await;
     phone.order("cmd_remove", Command::RemoveAccount { id: second }).await;
     assert_eq!(come(&work, Who::Known).await.err(), Some(json!("stranger")));
-    let laptop = come(&home, Who::Anybody).await.unwrap();
-    assert!(laptop.accounts().await.into_values().eq([home.email]));
+    let laptop = come(&club, Who::Anybody).await.unwrap();
+    let told = laptop.look(None).await.0;
+    let on = told.iter().filter(|it| field(it, "signs_in") == 1).filter_map(|it| field(it, "email").as_str());
+    assert_eq!((on.collect(), laptop.accounts().await.len()), (BTreeSet::from([club.email]), 2));
+    assert_eq!(mei.status(Method::DELETE, "/v1/person").await, StatusCode::NO_CONTENT);
 
     assert_eq!(people(), 1);
     assert_eq!(laptop.status(Method::DELETE, "/v1/person").await, StatusCode::NO_CONTENT);
