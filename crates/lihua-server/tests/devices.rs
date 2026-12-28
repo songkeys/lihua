@@ -459,6 +459,10 @@ fn a_computer_moves_its_mail_to_a_server() {
     };
     assert!(matches!(go(laptop.dir(), &cut), Err(Error::Lost(..))));
     wire.mend();
+    // Another device finds nothing there yet, and does not take the place of what is on its way.
+    let phone = TempDir::new().unwrap();
+    let refused = lihua_sync::enter(phone.path(), &world.at.to_string(), &world.hua.enter("Phone", None));
+    assert!(matches!(&refused, Err(Error::Told(problem)) if problem.kind == ProblemKind::Stranger), "{refused:?}");
     // The computer goes on by itself.
     laptop.open();
     work.imap.put(&["INBOX"], &letter("2@pens.example", MEI, "Monday", "Or on Monday?"));
