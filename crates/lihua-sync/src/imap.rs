@@ -444,13 +444,14 @@ impl Imap {
             // As one searches on its web page, which is quick and knows whole words.
             return self.find(&format!("UID {first}:{last} X-GM-RAW {}", string(&for_gmail(says)))).await;
         }
-        let found = self.find(&format!("UID {first}:{last} {}", keys(says))).await?;
+        let keys = keys(says).ok_or_else(|| Error::Blind(self.host.clone(), "names of files"))?;
+        let found = self.find(&format!("UID {first}:{last} {keys}")).await?;
         // Some name every letter, whatever they are asked. Such a one finds in this
         // letter also what is nowhere.
         if let Some(uid) = found.first()
             && !self.find(&format!("UID {uid} BODY \"qzxvkjwq\"")).await?.is_empty()
         {
-            return Err(Error::Blind(self.host.clone()));
+            return Err(Error::Blind(self.host.clone(), "words in letters"));
         }
         Ok(found)
     }
@@ -738,9 +739,10 @@ fn for_gmail(says: &Says) -> String {
     }
 }
 
-/// The same as search keys.
-fn keys(says: &Says) -> String {
-    let either = |keys: Vec<String>| keys.into_iter().reduce(|a, b| format!("OR {a} {b}")).unwrap_or_default();
+/// The same as search keys, if there are any for it.
+fn keys(says: &Says) -> Option<String> {
+    let each = |these: &[Says]| these.iter().map(keys).collect::<Option<Vec<_>>>();
+    let either = |keys: Vec<String>| keys.into_iter().reduce(|a, b| format!("OR {a} {b}"));
     match says {
         Says::This(field, words) => {
             let names: &[_] = match field {
@@ -752,15 +754,14 @@ fn keys(says: &Says) -> String {
                 Field::Sender => &["FROM"],
                 Field::Recipients => &["TO", "CC"],
                 Field::People => &["FROM", "TO", "CC"],
-                // Nobody can ask for that.
-                Field::Files => return "NOT ALL".into(),
+                Field::Files => return None,
             };
             let words = string(words);
             either(names.iter().map(|name| format!("{name} {words}")).collect())
         }
-        Says::All(these) => format!("({})", these.iter().map(keys).collect::<Vec<_>>().join(" ")),
-        Says::Any(these) => either(these.iter().map(keys).collect()),
-        Says::Not(this) => format!("NOT {}", keys(this)),
+        Says::All(these) => Some(format!("({})", each(these)?.join(" "))),
+        Says::Any(these) => either(each(these)?),
+        Says::Not(this) => Some(format!("NOT {}", keys(this)?)),
     }
 }
 

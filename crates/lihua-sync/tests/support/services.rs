@@ -138,6 +138,11 @@ impl Imap {
         self.with(|state| state.make(name));
     }
 
+    /// Shows apps this mailbox no more, as somebody may choose in its settings.
+    pub fn close(&self, name: &str) {
+        self.with(|state| state.mailboxes.retain(|mailbox| mailbox.name != name));
+    }
+
     /// Puts a message into mailboxes. On Gmail it is in All Mail as well, unless
     /// it is thrown away.
     pub fn put(&self, mailboxes: &[&str], raw: &str) {

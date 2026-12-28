@@ -80,9 +80,9 @@ pub enum Error {
     /// with it.
     #[error("{0} shows apps only the mail of the last 30 days, so what is older in this folder would be lost with it")]
     HidesOld(String),
-    /// It is a mail service that finds no letter by its words.
-    #[error("{0} does not look for words in letters")]
-    Blind(String),
+    /// It is a mail service that finds no letter by these.
+    #[error("{0} does not look for {1}")]
+    Blind(String, &'static str),
     #[error("the connection to {0} broke: {1}")]
     Lost(String, String),
     #[error("this message is no longer on the server")]
@@ -120,7 +120,7 @@ impl From<&Error> for Problem {
             Error::Gone => (ProblemKind::Gone, None, None),
             Error::NotLihua(host) => (ProblemKind::NotLihua, Some(host), None),
             Error::Told(problem) => return problem.clone(),
-            Error::Blind(_) | Error::Store(_) => (ProblemKind::Other, None, None),
+            Error::Blind(..) | Error::Store(_) => (ProblemKind::Other, None, None),
         };
         Problem { kind, host: host.cloned(), said: said.cloned(), text: error.to_string() }
     }

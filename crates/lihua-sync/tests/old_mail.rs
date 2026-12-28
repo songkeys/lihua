@@ -12,7 +12,7 @@ use lihua_core::{
 use lihua_sync::{Machine, download, flush, search};
 use support::{
     Desk, MEI, Wire, aged, letter, order, post,
-    services::{Imap, Service, TRASH},
+    services::{ALL_MAIL, Imap, Service, TRASH},
     undo_send,
 };
 
@@ -331,6 +331,9 @@ fn at_a_server_the_mail_service_looks_through_old_letters() {
     let asked = gmail.commands("UID SEARCH").len();
     assert_eq!(found(&gmails, "from:mei").0.len(), 4);
     assert_eq!(gmail.commands("UID SEARCH").len(), asked);
+    gmail.close(ALL_MAIL);
+    assert!(flush(gmails.dir(), &gmails.machine, Duration::from_secs(20)).unwrap());
+    assert_eq!(found(&gmails, "vermilion").0, ["Paper", "Ink"], "they are in the inbox too");
 
     // These do not look at the words. Nobody signs in to the one that says who it
     // is, and the other is found out.
@@ -340,5 +343,9 @@ fn at_a_server_the_mail_service_looks_through_old_letters() {
         assert_eq!(found(&desk, "vermilion"), (vec!["Paper".into()], Some(why.clone())));
         assert_eq!(found(&desk, "ink"), (vec!["Ink".into()], Some(why)));
         assert_eq!(imap.commands("LOGIN").len(), before + logins);
+        if service == Service::Yahoo {
+            let why = found(&desk, "tins OR filename:ink").1.unwrap();
+            assert!(why.ends_with("does not look for names of files"), "only Gmail can: {why}");
+        }
     }
 }

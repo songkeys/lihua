@@ -102,7 +102,7 @@ It speaks plain HTTP, so put something in front of it that speaks HTTPS, such as
 
 Whoever is new on your server needs an invitation, which `lihua server invite` makes. Start it with `--open`, and it takes in everybody who has a mailbox, as lihua.app does.
 
-The server keeps what letters say, and their files, for 30 days; `--keep` changes that. Of older ones it knows who wrote, when, about what and how they begin. Your devices have all the words, and get the files when you open them. When an agent searches at the server, your mail service looks through the older ones. Gmail does that well. QQ Mail, Exmail, NetEase and Alibaba Mail cannot, by what others report, and the agent is told so.
+The server keeps what letters say, and their files, for 30 days; `--keep` changes that. Of older ones it knows who wrote, when, about what and how they begin. Your devices have all the words, and get the files when you open them. When an agent searches at the server, your mail service looks through the older ones. Gmail does that well. QQ Mail, Exmail and NetEase cannot, by what others report, and the agent is told so.
 
 This part is new. Its tests pass on Linux too, and it has been tried over the internet at lihua.app, but so far only with test mailboxes.
 

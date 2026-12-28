@@ -55,13 +55,14 @@ async fn look(shared: &Shared, question: &Question, found: &mut Vec<Named>) -> R
     // letter whatever it is asked, and the other none. Tencent also limits how
     // often one may sign in, so nobody does for this.
     if imap.may_hide_old {
-        return Err(Error::Blind(imap.host));
+        return Err(Error::Blind(imap.host, "words in letters"));
     }
     imap.login(server, &shared.password(&account).await?).await?;
+    // On Gmail whatever is not thrown away is in All Mail too, if apps may see that.
+    let all_mail = imap.is_gmail() && mailboxes.iter().any(|mailbox| mailbox.role == Role::Archive);
     for (id, first, last) in &question.mailboxes {
         let Some(mailbox) = mailboxes.iter().find(|mailbox| mailbox.id == *id) else { continue };
-        // On Gmail whatever is not thrown away is in All Mail too.
-        if imap.is_gmail() && mailbox.role != Role::Archive && !mailbox.role.is_thrown() {
+        if all_mail && mailbox.role != Role::Archive && !mailbox.role.is_thrown() {
             continue;
         }
         if mailbox.uid_validity == Some(imap.look_into(&mailbox.name).await?.uid_validity) {
