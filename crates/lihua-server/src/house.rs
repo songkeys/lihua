@@ -299,7 +299,7 @@ impl House {
         self.people.with(move |people| people.move_out(&person)).await?;
         self.homes.write().unwrap().remove(&home.id);
         let (engine, dir) = (home.stop(), home.dir.clone());
-        home.store.close().await;
+        home.close().await;
         away(move || {
             engine.map(|engine| engine.join());
             Ok(fs::remove_dir_all(dir)?)
