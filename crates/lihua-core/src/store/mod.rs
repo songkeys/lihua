@@ -48,6 +48,7 @@ pub use words::Words;
 
 use crate::{Account, Counts, Error, Level, Look, Result, Server, Settings, ids, now};
 
+/// Lihua 0.1.0 went out with 16. Whoever changes this writes the step from the one before too.
 const SCHEMA: i64 = 16;
 
 /// Whose mail a store holds.
