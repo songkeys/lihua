@@ -30,6 +30,16 @@ test("a letter that is dealt with gives way to the next, and is open again once 
   expect(isOpen(app, "Come to Beijing")).toBe(true);
 });
 
+test("a sign-in code is copied in the list, and its letter put away there like any other", async () => {
+  const app = await start();
+  const letter = row("Your sign-in code");
+  await app.hover(letter);
+  await app.press(`${letter} >> label:/^Copy code 482 913/`);
+  expect(app.clipboard()).toBe("482913");
+  await app.press(`${letter} >> label:Done`);
+  expect(placeOf("Your sign-in code")).toBe("done");
+});
+
 test("a letter that comes up by itself is not read before the user turns to it", async () => {
   const app = await start();
   const thread = (subject: string) =>
