@@ -329,7 +329,17 @@ impl Connection {
             Service::QqMail => "* OK [CAPABILITY IMAP4 IMAP4rev1 ID AUTH=PLAIN AUTH=LOGIN] QQMail XMIMAP4Server ready",
         })?;
         loop {
-            let line = self.line()?;
+            let mut line = self.line()?;
+            // The words one searches for come as literals.
+            while line.contains(" SEARCH ")
+                && let Some(length) = line.strip_suffix('}').and_then(|line| line.rsplit_once('{')?.1.parse().ok())
+            {
+                self.say("+ go ahead")?;
+                let mut words = vec![0; length];
+                self.stream.read_exact(&mut words).ok()?;
+                line.push_str(&String::from_utf8(words).unwrap());
+                line.push_str(&self.line()?);
+            }
             let (tag, command) = line.split_once(' ')?;
             self.state.lock().unwrap().said.push(command.to_owned());
             let end = self.answer(command)?;
@@ -396,7 +406,7 @@ impl Connection {
             // Whatever is in no other mailbox goes with it.
             "DELETE" => state.lock().unwrap().mailboxes.retain(|m| m.name != quoted[0]),
             "SELECT" if quoted[0].starts_with("Shared/") => end = "NO Permission denied".into(),
-            "SELECT" => {
+            "SELECT" | "EXAMINE" => {
                 let mut state = state.lock().unwrap();
                 self.open = Some(quoted[0].to_owned());
                 self.told = state.mailbox(quoted[0]).holds.len();
@@ -409,6 +419,23 @@ impl Connection {
                 }
             }
             "IDLE" => self.idle()?,
+            "UID" if rest.starts_with("SEARCH ") => {
+                let mut state = state.lock().unwrap();
+                let holds = self.holds(&mut state)?;
+                let set = rest.split_once("UID ")?.1.split(' ').next()?;
+                let mut found = state.named(&holds, set, true);
+                match service {
+                    Service::Gmail => {
+                        let query = rest.split_once('}')?.1;
+                        found.retain(|(_, _, mail)| finds(&state.mails[*mail].raw.to_lowercase(), &mut &*query));
+                    }
+                    // Tencent does not look at the words, and does not say so. That
+                    // Yahoo is no better is made up: some other service may be like it.
+                    Service::QqMail | Service::Yahoo => {}
+                }
+                let uids: String = found.iter().map(|(_, uid, _)| format!(" {uid}")).collect();
+                self.say(&format!("* SEARCH{uids}"))?;
+            }
             "APPEND" => {
                 let length: usize = rest.rsplit_once('{')?.1.trim_end_matches('}').parse().ok()?;
                 self.say("+ go ahead")?;
@@ -569,6 +596,32 @@ impl State {
             ranges.iter().any(|(from, to)| (*from..=*to).contains(&it))
         };
         numbered.filter(is_named).filter(|(_, _, mail)| self.mails[*mail].shown != Shown::NotYet).collect()
+    }
+}
+
+/// Whether Gmail's own search finds a letter: `{"ink" "nibs"} -("see you" "tea")`
+/// is one of two, and not both of the others. Takes what it has read from the
+/// query.
+fn finds(raw: &str, query: &mut &str) -> bool {
+    *query = query.trim_start();
+    let (sign, rest) = query.split_at(1);
+    *query = rest;
+    match sign {
+        "-" => !finds(raw, query),
+        "\"" => {
+            let (words, rest) = rest.split_once('"').unwrap();
+            *query = rest;
+            raw.contains(&words.to_lowercase())
+        }
+        "(" | "{" => {
+            let mut found = vec![];
+            while !query.starts_with([')', '}']) {
+                found.push(finds(raw, query));
+            }
+            *query = &query[1..];
+            if sign == "(" { !found.contains(&false) } else { found.contains(&true) }
+        }
+        _ => panic!("what is {sign}{rest}?"),
     }
 }
 

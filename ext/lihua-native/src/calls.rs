@@ -149,7 +149,8 @@ impl Search {
         let store = store.as_ref().and_then(|store| store.as_ref()).ok_or("no mailbox is open")?;
         let Search { text, account, deleted, limit } = self;
         let search = |text| {
-            let search = store::Search { text, account_id: account.as_deref(), deleted: *deleted, limit: *limit };
+            let (account_id, deleted, limit) = (account.as_deref(), *deleted, *limit);
+            let search = store::Search { text, account_id, deleted, limit, named: &[] };
             store.search(&Actor::User, search)
         };
         // The last word may be on its way to one that can be read, as `has:pd` is.

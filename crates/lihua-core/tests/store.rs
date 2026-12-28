@@ -608,6 +608,50 @@ fn a_server_forgets_what_old_letters_say() {
 }
 
 #[test]
+fn a_mail_service_is_asked_what_old_letters_say() {
+    let mut mail = mail();
+    let [inbox, archive] = mail.mailboxes([Role::Inbox, Role::Archive]);
+    let (now, mut subjects) = (lihua_core::now(), vec![]);
+    for (days, uid, role, from) in [
+        (50, 5, Role::Archive, "tom@pens.example"),
+        (40, 7, Role::Archive, "mei@pens.example"),
+        (35, 2, Role::Inbox, "mei@pens.example"),
+        (1, 9, Role::Inbox, "tom@pens.example"),
+    ] {
+        mail.clock = now - days * DAY;
+        let at = (if role == Role::Inbox { inbox } else { archive }, uid);
+        mail.receive_in(role, Some(at), &format!("day-{days}"), from, "", "Vermilion, two bottles");
+        subjects.push(format!("About day-{days}"));
+    }
+    mail.store.tidy(Some(now - 30 * DAY)).unwrap();
+
+    // Only where such letters are that may be meant.
+    let asked = |mail: &Mail, actor: &Actor, text: &str| -> Vec<Vec<_>> {
+        let questions = mail.store.questions(actor, Search { text, ..Search::default() }).unwrap();
+        questions.into_iter().map(|question| question.mailboxes).collect()
+    };
+    assert_eq!(asked(&mail, &agent(), "bottles"), [[(archive, 5, 7), (inbox, 2, 2)]]);
+    assert_eq!(asked(&mail, &agent(), "bottles from:tom"), [[(archive, 5, 5)]]);
+    assert_eq!(asked(&mail, &agent(), "bottles in:inbox older_than:36d"), Vec::<Vec<_>>::new());
+    assert_eq!(asked(&mail, &agent(), "from:mei subject:day"), Vec::<Vec<_>>::new());
+
+    // What it names is found with all others, if the rest is right as well.
+    let named = [(archive, vec![5, 7, 70]), (inbox, vec![2])];
+    let found = |mail: &Mail, text: &str| -> Vec<String> {
+        let search = Search { text, limit: 9, named: &named, ..Search::default() };
+        mail.store.search(&agent(), search).unwrap().threads.into_iter().map(|thread| thread.subject).collect()
+    };
+    subjects.reverse();
+    assert_eq!(found(&mail, "bottles"), subjects);
+    assert_eq!(found(&mail, "bottles from:mei"), subjects[1..3]);
+    assert_eq!(found(&mail, "bottles -subject:40 in:done"), subjects[3..]);
+
+    let closed = mail.account_with("agentLevel", json!("off"));
+    mail.order::<Value>(&Actor::User, closed);
+    assert_eq!((asked(&mail, &agent(), "bottles").len(), found(&mail, "bottles").len()), (0, 0));
+}
+
+#[test]
 fn files_of_one_name_are_kept_apart() {
     let mut mail = mail();
     let part = |name: &str, text: &str| {

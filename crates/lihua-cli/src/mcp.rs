@@ -39,6 +39,10 @@ The user's mail, as Lihua keeps it for them. Start with `status`: it says what y
 - Letters you write are drafts. `send_draft` hands one to the user unless they let you send by yourself. If they send it back, `status` shows what they want changed. One that it no longer names was sent, or they did without it: write no other in its place.
 - Answers name shell commands: `lihua send drf_x` is `send_draft` here, `lihua undo cmd_x` is `undo`.";
 
+/// And what a server adds.
+const AT_A_SERVER: &str = "
+- These are the tools of the user's server. If you also have the `lihua` command, or the same tools on the user's own computer, use those: all mail is there in full, and searching it is quicker.";
+
 #[derive(Clone)]
 enum Lihua {
     /// For the agent that has started this command.
@@ -535,8 +539,9 @@ fn as_content(id: &str, mime: &str, content: Vec<u8>) -> ContentBlock {
 #[tool_handler]
 impl ServerHandler for Lihua {
     fn get_info(&self) -> ServerConfig {
+        let more = if matches!(self, Lihua::Server) { AT_A_SERVER } else { "" };
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("lihua", env!("CARGO_PKG_VERSION")))
-            .with_instructions(INSTRUCTIONS)
+            .with_instructions(format!("{INSTRUCTIONS}{more}"))
     }
 }

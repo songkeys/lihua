@@ -24,6 +24,7 @@ mod pictures;
 pub mod protocol;
 pub mod providers;
 mod remote;
+mod search;
 mod sign_in;
 mod smtp;
 mod unsubscribe;
@@ -41,8 +42,8 @@ use std::{
 };
 
 use lihua_core::{
-    Event, Held, Problem, Store, now,
-    store::{Actor, Answer, By, Command, Order},
+    Event, Held, Problem, Results, Store, now,
+    store::{Actor, Answer, By, Command, Order, Search},
 };
 use serde::de::DeserializeOwned;
 use serde_json::json;
@@ -61,6 +62,7 @@ pub use join::{about, device, enter, join, leave, let_agent_in, move_in, move_ou
 pub use machine::{Key, Machine};
 pub use net::{Error, Result};
 pub use pictures::fetch_picture;
+pub use search::Asked;
 pub use sign_in::{SignIn, check, keep_account, remove_account, sign_in};
 pub use unsubscribe::{Unsubscribed, unsubscribe};
 
@@ -236,6 +238,26 @@ pub fn order<T: DeserializeOwned>(store: &mut Store, actor: &Actor, command: Com
         }
     }
     Ok(answer)
+}
+
+/// Searches the mail that is here. A server does not have what old letters say,
+/// so the mail services look through those. Gives also what came of asking them.
+pub fn search(
+    store: &Store,
+    machine: &Machine,
+    actor: &Actor,
+    search: Search,
+) -> lihua_core::Result<(Results, Vec<Asked>)> {
+    let questions = match machine {
+        Machine::Own => vec![],
+        Machine::Serving { .. } => store.questions(actor, search)?,
+    };
+    if questions.is_empty() {
+        return Ok((store.search(actor, search)?, vec![]));
+    }
+    let shared = Shared::new(Store::open(store.dir())?, machine.clone(), |_| {});
+    let (named, asked) = block_on(search::ask(&shared, questions));
+    Ok((store.search(actor, Search { named: &named, ..search })?, asked))
 }
 
 /// Fetches those of these messages of which not everything is here.

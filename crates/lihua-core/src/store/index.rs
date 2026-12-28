@@ -1,7 +1,11 @@
 //! What a letter is found by: the words one sees in it, who else is on it and
 //! what its files are called.
 
-use std::{collections::HashMap, sync::LazyLock};
+use std::{
+    collections::{BTreeSet, HashMap},
+    iter, slice,
+    sync::LazyLock,
+};
 
 use rusqlite::{Connection, params};
 
@@ -9,10 +13,20 @@ use super::{all, json, threads};
 use crate::{Person, Result, body};
 
 /// Traditional Chinese characters, each before the simplified one that stands
-/// for it. From OpenCC, under the Apache License 2.0.
-static SIMPLIFIED: LazyLock<HashMap<char, char>> = LazyLock::new(|| {
+/// for it. That may be itself: 后 stands for 後 and for 后. From OpenCC, under the
+/// Apache License 2.0.
+fn signs() -> impl Iterator<Item = (char, char)> {
     let mut signs = include_str!("simplified.txt").chars();
-    std::iter::from_fn(|| signs.next().zip(signs.next())).collect()
+    iter::from_fn(move || signs.next().zip(signs.next()))
+}
+
+static SIMPLIFIED: LazyLock<HashMap<char, char>> = LazyLock::new(|| signs().collect());
+
+/// The other way round.
+static TRADITIONAL: LazyLock<HashMap<char, Vec<char>>> = LazyLock::new(|| {
+    let mut all: HashMap<char, Vec<char>> = HashMap::new();
+    signs().for_each(|(traditional, simplified)| all.entry(simplified).or_default().push(traditional));
+    all
 });
 
 /// Whether a character is a word of its own: nothing marks where words end in
@@ -29,6 +43,21 @@ pub(super) fn usual(c: char) -> char {
         '\u{3400}'..='\u{9fff}' => SIMPLIFIED.get(&c).copied().unwrap_or(c),
         _ => c,
     }
+}
+
+/// All the ways in which somebody may have written this, in simplified or in
+/// traditional characters. The index has no need of them, but a mail service
+/// finds a letter only as it was written.
+pub(super) fn written(text: &str) -> BTreeSet<String> {
+    /// So many are enough for a word. In a sentence the first will do for the rest.
+    const MOST: usize = 16;
+    let mut all = vec![String::new()];
+    for c in text.chars().map(usual) {
+        let signs = TRADITIONAL.get(&c).map_or(slice::from_ref(&c), Vec::as_slice);
+        let signs = if all.len() * signs.len() > MOST { &signs[..1] } else { signs };
+        all = all.iter().flat_map(|start| signs.iter().map(move |sign| format!("{start}{sign}"))).collect();
+    }
+    all.into_iter().chain([text.chars().map(usual).collect(), text.to_owned()]).collect()
 }
 
 /// Puts the characters that stand alone each on their own. A query is spaced the

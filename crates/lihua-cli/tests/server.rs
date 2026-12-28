@@ -151,11 +151,11 @@ fn an_agent_works_in_the_mail_of_a_server() {
     let (refused, why) = call("write_draft", json!({ "reply_to": thread, "body": "Here", "attach": [key] }));
     assert!(refused && why[0]["text"].as_str().unwrap().contains("cannot see your files"), "{why}");
 
-    // What an old letter says is not here. It is told so, and can read it all the same.
-    let search = |query: &str| call("search_mail", json!({ "query": query })).1[0]["text"].as_str().unwrap().to_owned();
-    let nothing = search("bottles");
-    assert!(nothing.starts_with("Nothing here.\n\nWhat letters say is kept here since "), "{nothing}");
-    let (_, shown) = call("read_thread", json!({ "id": id("thr_", &search("subject:ink")) }));
+    // What an old letter says is not here. The mail service finds it, and it can be read all the same.
+    let (_, found) = call("search_mail", json!({ "query": "bottles" }));
+    let found = found[0]["text"].as_str().unwrap();
+    assert!(found.contains("What letters say is kept here since ") && found.contains("The mail service"), "{found}");
+    let (_, shown) = call("read_thread", json!({ "id": id("thr_", found) }));
     assert!(shown[0]["text"].as_str().unwrap().contains("two bottles"), "{shown}");
 
     // The time it means is the time where the user is, by what their devices say.

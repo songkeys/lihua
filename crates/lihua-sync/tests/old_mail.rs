@@ -7,9 +7,9 @@ use std::{thread::sleep, time::Duration};
 
 use lihua_core::{
     Account, Draft, DraftState, Held, Message, Person, Place, mime,
-    store::{Change, Command, Write},
+    store::{Actor, Change, Command, Search, Write},
 };
-use lihua_sync::{Machine, download, flush};
+use lihua_sync::{Machine, download, flush, search};
 use support::{
     Desk, MEI, Wire, aged, letter, order, post,
     services::{Imap, Service, TRASH},
@@ -277,4 +277,66 @@ fn a_server_reads_old_letters_only_for_devices() {
     reads_no_more();
     assert!(!qq.commands("")[before..].iter().any(|said| reads(said)));
     assert_eq!([29, 44, 46, 60].map(|day| says(&desk, day)), ["Day 29", "", "", ""]);
+}
+
+/// What letters are about that are found, the newest first, and why not all old
+/// ones were looked through.
+fn found(desk: &Desk, text: &str) -> (Vec<String>, Option<String>) {
+    let search = search(&desk.store, &desk.machine, &Actor::User, Search { text, limit: 25, ..Search::default() });
+    let (results, asked) = search.unwrap();
+    (
+        results.threads.into_iter().map(|thread| thread.subject).collect(),
+        asked.into_iter().find_map(|asked| asked.trouble),
+    )
+}
+
+#[test]
+fn at_a_server_the_mail_service_looks_through_old_letters() {
+    let letters = [
+        (2, "Paper", "The vermilion is sold out"),
+        (40, "Ink", "Vermilion, two bottles"),
+        (41, "Tea", "Jasmine, two tins"),
+        (42, "朱砂", "兩瓶都寄到了"),
+    ];
+    let desk = |test: &str, service: Service| {
+        let imap = Imap::new(service);
+        for (days, subject, says) in letters {
+            let id = format!("{days}@pens.example");
+            imap.put(&["INBOX"], &aged(days, &letter(&id, MEI, subject, says)));
+        }
+        let mut desk = Desk::through(test, imap.at, imap.at);
+        desk.serve(30);
+        assert!(flush(desk.dir(), &desk.machine, Duration::from_secs(20)).unwrap());
+        assert_eq!(["Paper", "Ink"].map(|about| message(&desk, about).held), [Held::Whole, Held::Nothing]);
+        (imap, desk)
+    };
+
+    let (gmail, gmails) = desk("asked-gmail", Service::Gmail);
+    for (text, subjects) in [
+        ("vermilion", &["Paper", "Ink"][..]),
+        ("\"two bottles\" OR jasmine", &["Ink", "Tea"]),
+        ("two -tins", &["Ink"]),
+        ("two subject:ink", &["Ink"]),
+        ("two newer_than:7d", &[]),
+        ("两瓶", &["朱砂"]),
+        // Whatever somebody writes stays what is looked for.
+        ("\"two\r\nL9 LOGOUT\"", &[]),
+        ("\"two\r\nbottles\"", &["Ink"]),
+    ] {
+        assert_eq!(found(&gmails, text), (subjects.iter().map(ToString::to_string).collect(), None), "{text}");
+    }
+    // Nobody has to be asked what is known here.
+    let asked = gmail.commands("UID SEARCH").len();
+    assert_eq!(found(&gmails, "from:mei").0.len(), 4);
+    assert_eq!(gmail.commands("UID SEARCH").len(), asked);
+
+    // These do not look at the words. Nobody signs in to the one that says who it
+    // is, and the other is found out.
+    for (test, service, logins) in [("asked-qq", Service::QqMail, 0), ("asked-yahoo", Service::Yahoo, 2)] {
+        let (imap, desk) = desk(test, service);
+        let (before, why) = (imap.commands("LOGIN").len(), "127.0.0.1 does not look for words in letters".to_owned());
+        assert_eq!(found(&desk, "vermilion"), (vec!["Paper".into()], Some(why.clone())));
+        assert_eq!(found(&desk, "ink"), (vec!["Ink".into()], Some(why)));
+        assert_eq!(imap.commands("LOGIN").len(), before + logins);
+    }
 }

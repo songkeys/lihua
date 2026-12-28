@@ -9,6 +9,7 @@ use lihua_core::{
     Person, Place, Thread,
     store::{Actor, Outcome},
 };
+use lihua_sync::Asked;
 
 fn paint(code: &str, text: impl Display) -> String {
     format!("\x1b[{code}m{text}\x1b[0m")
@@ -213,12 +214,23 @@ pub fn reach(accounts: &[Account], zone: &TimeZone, keeps_since: Option<i64>) ->
     let at = accounts.iter().filter_map(|account| account.reaches).max()?;
     let day = |at| written(at, zone, "%Y-%m-%d");
     Some(dim(match keeps_since.filter(|since| at < *since) {
-        Some(since) => format!(
-            "What letters say is kept here since {}. Look for older ones by sender or subject; reading one fetches it.",
-            day(since)
-        ),
+        Some(since) => {
+            format!("What letters say is kept here since {}; an older one is fetched when it is read.", day(since))
+        }
         None => format!("Mail from before {} is still being fetched.", day(at)),
     }))
+}
+
+/// How far a search went in what is not here.
+pub fn asked(asked: &[Asked], accounts: &[Account]) -> Option<String> {
+    let looked = asked.iter().any(|asked| asked.trouble.is_none());
+    let looked = looked.then(|| "The mail service looked through older ones. It may know whole words only.".into());
+    let not = asked.iter().filter_map(|Asked { account_id, trouble }| {
+        let label = label(accounts, account_id);
+        Some(format!("In older ones of {label} only sender and subject were searched: {}.", trouble.as_ref()?))
+    });
+    let lines: Vec<String> = looked.into_iter().chain(not).collect();
+    (!lines.is_empty()).then(|| dim(lines.join("\n")))
 }
 
 /// A letter that has just come.

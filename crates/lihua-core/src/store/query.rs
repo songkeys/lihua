@@ -5,7 +5,7 @@ use jiff::{Timestamp, ToSpan, civil::Date, tz::TimeZone};
 use rusqlite::types::Value;
 
 use super::{
-    index::{spaced, stands_alone},
+    index::{spaced, stands_alone, written},
     passage::Sought,
 };
 use crate::{Error, Result, now};
@@ -43,6 +43,16 @@ const OPERATORS: [&str; 20] = [
 
 /// How many words may stand between those that belong together.
 const NEAR: usize = 15;
+
+/// What a letter has to say, for a mail service that looks for it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Says {
+    /// These words, one after the other.
+    This(String),
+    All(Vec<Says>),
+    Any(Vec<Says>),
+    Not(Box<Says>),
+}
 
 /// Words that have to stand together in a letter.
 #[derive(Clone, Debug, PartialEq)]
@@ -95,6 +105,16 @@ impl Term {
             together(words)
         };
         format!("({})", self.ways.iter().map(way).collect::<Vec<_>>().join(" OR "))
+    }
+
+    /// The same for a mail service, which knows only whole words, as they were
+    /// written.
+    fn says(&self) -> Says {
+        let one = |words: &String| Says::Any(written(words).into_iter().map(Says::This).collect());
+        if self.ways.is_empty() {
+            return one(&self.text);
+        }
+        Says::Any(self.ways.iter().map(|way| Says::All(way.iter().map(one).collect())).collect())
     }
 
     /// What of it is to be shown. Of Chinese words each two characters are, since
@@ -333,12 +353,34 @@ impl Query {
         self.with.iter().flatten().any(|term| !term.ways.is_empty()).then(|| self.join(Term::apart)).flatten()
     }
 
+    /// What may stand anywhere in a letter, and what somebody has said the place
+    /// of, all of it or some.
+    fn parted(&self) -> (Vec<&Vec<Term>>, Vec<&Vec<Term>>) {
+        self.with.iter().partition(|any| any.iter().all(|term| term.columns.is_empty()))
+    }
+
     /// The same where it says what it is about and who wrote it, for whole words
     /// only if they are to be `whole`. Nothing if there are no words to go by.
     pub fn heading(&self, whole: bool) -> Option<String> {
-        let words: Vec<_> = self.with.iter().filter(|any| any.iter().all(|term| term.columns.is_empty())).collect();
+        let words = self.parted().0;
         let one = |term: &Term| if whole { phrase(&term.text) } else { term.words() };
         (!words.is_empty()).then(|| format!("{HEAD}({})", joined(words, one)))
+    }
+
+    /// What nobody knows here of a letter whose words are not here, if that
+    /// matters.
+    pub fn says(&self) -> Option<Says> {
+        let words = self.parted().0;
+        let not = self.without.iter().filter(|term| term.columns.is_empty());
+        let all = words.iter().map(|any| Says::Any(any.iter().map(Term::says).collect()));
+        let all = all.chain(not.map(|term| Says::Not(Box::new(term.says()))));
+        (!words.is_empty()).then(|| Says::All(all.collect()))
+    }
+
+    /// And what is known of it all the same, as FTS5 reads it.
+    pub fn known(&self) -> Option<String> {
+        let known = self.parted().1;
+        (!known.is_empty()).then(|| joined(known, Term::matched))
     }
 
     /// Each word that may stand anywhere, and how it is matched by itself.
@@ -466,6 +508,25 @@ mod tests {
         let two = "(NEAR(\"新  加\" \"坡  机  票\", 15) OR NEAR(\"新  加  坡\" \"机  票\", 15))";
         assert_eq!(parse("新加坡机票").unwrap().matched().unwrap(), format!("({two})"));
         assert_eq!(parse("subject:收据epic").unwrap().apart().unwrap(), "(subject : ((\"收  据\" AND \"epic\"*)))");
+    }
+
+    #[test]
+    fn a_mail_service_is_asked_for_what_only_it_knows() {
+        fn this(words: &str) -> Says {
+            Says::This(words.into())
+        }
+        let any = |all: &[&str]| Says::Any(all.iter().map(|words| this(words)).collect());
+        let query = parse("invoice OR 发票 from:mei tea OR subject:ink -\"see you\" -to:tom").unwrap();
+        let either = Says::Any(vec![any(&["invoice"]), any(&["发票", "發票", "髮票"])]);
+        assert_eq!(query.says().unwrap(), Says::All(vec![either, Says::Not(Box::new(any(&["see you"])))]));
+        assert_eq!(query.known().unwrap(), "(sender : \"mei\"*) AND (\"tea\"* OR subject : \"ink\"*)");
+        assert_eq!((parse("from:mei -tea").unwrap().says(), parse("tea").unwrap().known()), (None, None));
+
+        // Nobody knows where one word ends and the other begins, nor who wrote them.
+        let ways = [[&["新加"][..], &["坡会議", "坡会议", "坡會議"]], [&["新加坡"], &["会議", "会议", "會議"]]];
+        let ways = ways.iter().map(|way| Says::All(way.iter().map(|words| any(words)).collect())).collect();
+        assert_eq!(parse("新加坡会議").unwrap().says().unwrap(), Says::All(vec![Says::Any(vec![Says::Any(ways)])]));
+        assert!(written(&"里面的发票".repeat(40)).len() < 20, "a sentence is not written in thousands of ways");
     }
 
     #[test]

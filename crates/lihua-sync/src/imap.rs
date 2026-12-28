@@ -14,7 +14,7 @@ use imap_proto::{
 use lihua_core::{
     Endpoint, Security, Server,
     mime::HEADER,
-    store::{self, Flag},
+    store::{self, Flag, Says},
 };
 use tokio::{
     io::AsyncWriteExt,
@@ -135,11 +135,16 @@ pub async fn answers(at: &Endpoint) -> Result<()> {
 impl Imap {
     pub async fn connect(server: &Server, password: &str, machine: &Machine) -> Result<Imap> {
         let mut imap = Imap::greet(&server.imap, machine).await?;
-        if imap.has("LOGINDISABLED") {
+        imap.login(server, password).await?;
+        Ok(imap)
+    }
+
+    pub async fn login(&mut self, server: &Server, password: &str) -> Result<()> {
+        if self.has("LOGINDISABLED") {
             return Err(takes_no_password(&server.imap));
         }
         let quoted = |text: &str| quoted(&text.replace('\\', r"\\").replace('"', r#"\""#));
-        match imap.run(&format!("LOGIN {} {}", quoted(&server.username), quoted(password)), |_| {}).await {
+        match self.run(&format!("LOGIN {} {}", quoted(&server.username), quoted(password)), |_| {}).await {
             Err(Error::Refused(host, said)) => {
                 // These say that the server is in trouble, not the password.
                 let busy = ["[UNAVAILABLE]", "[INUSE]", "[LIMIT]", "[SERVERBUG]"].iter().any(|c| said.contains(c));
@@ -148,18 +153,18 @@ impl Imap {
             other => other?,
         }
         // It may offer more to a user it knows.
-        imap.learn().await?;
-        if imap.has("ID") {
+        self.learn().await?;
+        if self.has("ID") {
             // NetEase (163, 126, yeah.net) opens no mailbox for a client that
             // does not say who it is.
             let version = env!("CARGO_PKG_VERSION");
-            imap.run(&format!(r#"ID ("name" "Lihua" "version" "{version}" "vendor" "Lihua")"#), |_| {}).await?;
+            self.run(&format!(r#"ID ("name" "Lihua" "version" "{version}" "vendor" "Lihua")"#), |_| {}).await?;
         }
-        Ok(imap)
+        Ok(())
     }
 
     /// Connects as far as knowing what the server offers.
-    async fn greet(at: &Endpoint, machine: &Machine) -> Result<Imap> {
+    pub async fn greet(at: &Endpoint, machine: &Machine) -> Result<Imap> {
         let tcp = net::connect(at, machine).await?;
         let stream: Stream = if at.security == Security::Tls { net::secure(tcp, at).await? } else { Box::new(tcp) };
         let (client, host) = (Client::new(stream), at.host.clone());
@@ -258,11 +263,18 @@ impl Imap {
         written.await.map_err(|e| Error::Lost(self.host.clone(), e.to_string()))
     }
 
+    /// Sends a command. Each line of it but the first begins with a literal, for
+    /// which the server has to be ready.
     async fn send(&mut self, command: &str) -> Result<RequestId> {
         self.sent += 1;
-        let id = format!("L{}", self.sent);
-        self.write(format!("{id} {command}\r\n").as_bytes()).await?;
-        Ok(RequestId(id))
+        let id = RequestId(format!("L{}", self.sent));
+        for (i, line) in format!("{} {command}", id.0).split("\r\n").enumerate() {
+            if i > 0 {
+                self.go_ahead(&id).await?;
+            }
+            self.write(format!("{line}\r\n").as_bytes()).await?;
+        }
+        Ok(id)
     }
 
     /// Sends a command and shows every response to `each`, up to and with the
@@ -377,10 +389,19 @@ impl Imap {
 
     /// Opens a mailbox, or opens it anew to hear what has changed.
     pub async fn open(&mut self, name: &str) -> Result<Opened> {
+        self.enter("SELECT", name).await
+    }
+
+    /// Opens a mailbox in which nothing is to change.
+    pub async fn look_into(&mut self, name: &str) -> Result<Opened> {
+        self.enter("EXAMINE", name).await
+    }
+
+    async fn enter(&mut self, how: &str, name: &str) -> Result<Opened> {
         self.opened = None;
         let mut opened = Opened::default();
         let condstore = if self.has("CONDSTORE") { " (CONDSTORE)" } else { "" };
-        self.run(&format!("SELECT {}{condstore}", quoted(name)), |response| match response {
+        self.run(&format!("{how} {}{condstore}", quoted(name)), |response| match response {
             Response::MailboxData(MailboxDatum::Exists(count)) => opened.exists = *count,
             Response::Data { outcome, .. } | Response::Done { outcome, .. } => match outcome.code {
                 Some(ResponseCode::UidValidity(validity)) => opened.uid_validity = validity,
@@ -415,6 +436,36 @@ impl Imap {
             found.extend(self.fetch(&format!("UID FETCH {set} (UID FLAGS)")).await?);
         }
         Ok(found.into_iter().map(|mail| mail.uid).collect())
+    }
+
+    /// The messages between two uids that say this.
+    pub async fn search(&mut self, first: u32, last: u32, says: &Says) -> Result<Vec<u32>> {
+        if self.is_gmail() {
+            // As one searches on its web page, which is quick and knows whole words.
+            return self.find(&format!("UID {first}:{last} X-GM-RAW {}", string(&for_gmail(says)))).await;
+        }
+        let found = self.find(&format!("UID {first}:{last} {}", keys(says))).await?;
+        // Some name every letter, whatever they are asked. Such a one finds in this
+        // letter also what is nowhere.
+        if let Some(uid) = found.first()
+            && !self.find(&format!("UID {uid} BODY \"qzxvkjwq\"")).await?.is_empty()
+        {
+            return Err(Error::Blind(self.host.clone()));
+        }
+        Ok(found)
+    }
+
+    async fn find(&mut self, what: &str) -> Result<Vec<u32>> {
+        // Not every server takes this where it says nothing.
+        let charset = if what.is_ascii() { "" } else { "CHARSET UTF-8 " };
+        let mut found = vec![];
+        self.run(&format!("UID SEARCH {charset}{what}"), |response| {
+            if let Response::MailboxData(MailboxDatum::Search(uids)) = response {
+                found.extend_from_slice(uids);
+            }
+        })
+        .await?;
+        Ok(found)
     }
 
     /// Asks about every message between two places. A server with a limit may
@@ -654,6 +705,43 @@ impl Imap {
 /// needs a backslash there has one.
 fn quoted(name: &str) -> String {
     format!("\"{name}\"")
+}
+
+/// Any words as an argument, those of somebody else too: they stay in it.
+fn string(words: &str) -> String {
+    let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+    if words.chars().all(|c| matches!(c, ' '..='~') && c != '"' && c != '\\') {
+        return quoted(&words);
+    }
+    format!("{{{}}}\r\n{words}", words.len())
+}
+
+/// What to look for, the way one writes it in Gmail's own search.
+fn for_gmail(says: &Says) -> String {
+    let all = |all: &[Says]| all.iter().map(for_gmail).collect::<Vec<_>>().join(" ");
+    match says {
+        Says::This(words) => quoted(words),
+        Says::All(these) => format!("({})", all(these)),
+        Says::Any(these) => format!("{{{}}}", all(these)),
+        Says::Not(this) => format!("-{}", for_gmail(this)),
+    }
+}
+
+/// The same as search keys.
+fn keys(says: &Says) -> String {
+    let either = |keys: Vec<String>| keys.into_iter().reduce(|a, b| format!("OR {a} {b}")).unwrap_or_default();
+    match says {
+        Says::This(words) => {
+            // TEXT is also what the servers on its way have written into a letter.
+            // They write ASCII. Other words take a round trip each time.
+            let parts: &[_] = if words.is_ascii() { &["BODY", "SUBJECT", "FROM", "TO", "CC"] } else { &["TEXT"] };
+            let words = string(words);
+            either(parts.iter().map(|part| format!("{part} {words}")).collect())
+        }
+        Says::All(these) => format!("({})", these.iter().map(keys).collect::<Vec<_>>().join(" ")),
+        Says::Any(these) => either(these.iter().map(keys).collect()),
+        Says::Not(this) => format!("NOT {}", keys(this)),
+    }
 }
 
 /// Uids as ranges without gaps: `4:7` and `9`.

@@ -241,7 +241,8 @@ pub fn search(session: &mut Session, search: Search) -> Result {
         return refuse("say what to look for; a list shows what is in a place");
     }
     let what = store::Search { text: &text, account_id: account.as_deref(), limit, ..Default::default() };
-    let Results { best, threads, elsewhere, instead } = session.store.search(&session.actor, what)?;
+    let (results, asked) = lihua_sync::search(&session.store, &session.machine, &session.actor, what)?;
+    let Results { best, threads, elsewhere, instead } = results;
     session.store.note_readings(&session.actor, vec![Reading::Search(text)])?;
     let mut parts: Vec<_> =
         instead.iter().map(|text| print::dim(format!("Nothing says that. Found for: {text}"))).collect();
@@ -256,6 +257,7 @@ pub fn search(session: &mut Session, search: Search) -> Result {
     let mut accounts = session.accounts()?;
     accounts.retain(|it| account.as_ref().is_none_or(|id| it.id == *id));
     parts.extend(print::reach(&accounts, &session.zone, session.machine.keeps_since()));
+    parts.extend(print::asked(&asked, &accounts));
     let text = if search.show.ids {
         ids(best.iter().chain(&threads))
     } else {

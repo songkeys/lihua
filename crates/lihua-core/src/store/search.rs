@@ -1,15 +1,16 @@
-//! Search over everything on this machine.
+//! Search over everything on this machine, and what mail services have to be
+//! asked where that is not enough.
 
 use std::collections::HashSet;
 
-use rusqlite::{params, params_from_iter, types::Value};
+use rusqlite::{Row, params, params_from_iter, types::Value};
 use strsim::osa_distance;
 
 use super::{
     Actor, Store, all, one,
     passage::{self, Sought},
-    query::{Conditions, Query},
-    threads,
+    query::{Conditions, Query, Says},
+    threads, to_json,
 };
 use crate::{Found, Kind, Level, Result, Results, Thread, body, now};
 
@@ -22,10 +23,27 @@ pub struct Search<'a> {
     /// the text does not say where.
     pub deleted: bool,
     pub limit: u32,
+    /// The letters that mail services have found, by their mailboxes and uids:
+    /// what old ones say may not be known here.
+    pub named: &'a [(i64, Vec<u32>)],
+}
+
+/// Which of an account's letters say something, for its mail service to answer:
+/// their words are not here.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Question {
+    pub account_id: String,
+    pub says: Says,
+    /// The mailboxes they are in, each with the first uid and the last. The one
+    /// with most of them comes first.
+    pub mailboxes: Vec<(i64, u32, u32)>,
 }
 
 const DELETED: &str = "t.place IN ('spam', 'trash')";
 const OTHER: &str = "t.place NOT IN ('spam', 'trash')";
+
+/// What a message says, as FTS5 reads it.
+const SAYS: &str = "m.row IN (SELECT rowid FROM search WHERE search MATCH ?)";
 
 /// With more messages than this to look at, going through the conversations from
 /// the newest finds enough of them sooner than looking at every message would.
@@ -45,11 +63,42 @@ struct Which {
     thread: Conditions,
     message: Conditions,
     few: bool,
+    /// Where one looks, and where one does not.
+    here: Option<&'static str>,
+    there: Option<&'static str>,
 }
 
 impl Which {
+    /// All but what they have to say.
+    fn of(query: &Query, actor: &Actor, search: &Search) -> Which {
+        let (here, there) = match (query.place_given, search.deleted) {
+            (true, _) => (None, None),
+            (false, true) => (Some(DELETED), Some(OTHER)),
+            (false, false) => (Some(OTHER), Some(DELETED)),
+        };
+        let mut which = Which { thread: query.thread.clone(), message: query.message.clone(), few: false, here, there };
+        if let Some(id) = search.account_id {
+            which.thread.require("", "t.account_id = ?", [Value::Text(id.into())]);
+        }
+        if actor.agent().is_some() {
+            which.thread.require("", threads::OPEN_TO_AGENTS, []);
+        }
+        if let Some(words) = query.unwanted() {
+            which.message.require("NOT ", SAYS, [Value::Text(words)]);
+        }
+        which
+    }
+
     fn messages(&self) -> Option<String> {
         (!self.message.sql.is_empty()).then(|| self.message.sql.join(" AND "))
+    }
+
+    /// The same for each message together with its conversation.
+    fn both(&self) -> Conditions {
+        let mut both = self.message.clone();
+        both.sql.extend(self.thread.sql.iter().cloned().chain(self.here.map(Into::into)));
+        both.values.extend(self.thread.values.iter().cloned());
+        both
     }
 
     fn at(&self, place: Option<&str>) -> Conditions {
@@ -74,15 +123,49 @@ impl Store {
         self.find(actor, search, MANY)
     }
 
-    fn find(&self, actor: &Actor, search: Search, many: usize) -> Result<Results> {
-        let zone = self.zone()?;
+    /// What the mail services have to be asked for a search to find all there is:
+    /// letters it may be about are here without their words.
+    pub fn questions(&self, actor: &Actor, search: Search) -> Result<Vec<Question>> {
+        self.check(actor, Level::Read, search.account_id)?;
+        let query = self.query(search.text)?;
+        let Some(says) = query.says() else { return Ok(vec![]) };
+        let mut which = Which::of(&query, actor, &search);
+        which.message.require("", "m.lacking", []);
+        if let Some(known) = query.known() {
+            which.message.require("", SAYS, [Value::Text(known)]);
+        }
+        let Conditions { sql, values } = which.both();
+        let sql = format!(
+            "SELECT m.account_id, l.mailbox_id, min(l.uid), max(l.uid) FROM messages m
+               JOIN threads t ON t.id = m.thread_id JOIN locations l ON l.message_id = m.id
+             WHERE {} GROUP BY l.mailbox_id ORDER BY m.account_id, count(*) DESC",
+            sql.join(" AND ")
+        );
+        let read = |r: &Row| Ok((r.get::<_, String>(0)?, (r.get(1)?, r.get(2)?, r.get(3)?)));
+        let mailboxes = all(&self.db, &sql, params_from_iter(values), read)?;
+        let question = |mailboxes: &[(String, _)]| Question {
+            account_id: mailboxes[0].0.clone(),
+            says: says.clone(),
+            mailboxes: mailboxes.iter().map(|(_, mailbox)| *mailbox).collect(),
+        };
+        Ok(mailboxes.chunk_by(|a, b| a.0 == b.0).map(question).collect())
+    }
+
+    fn query(&self, text: &str) -> Result<Query> {
         let own: Vec<String> = all(&self.db, "SELECT lower(address) FROM own", [], |r| r.get(0))?;
-        let mut query = Query::parse(search.text, &zone, &own)?;
+        Query::parse(text, &self.zone()?, &own)
+    }
+
+    fn find(&self, actor: &Actor, search: Search, many: usize) -> Result<Results> {
+        let mut query = self.query(search.text)?;
         if query.is_empty() {
             return Ok(Results::default());
         }
         let mut instead = None;
         let mut matching = self.matching(query.matched())?;
+        if let Some(count) = &mut matching {
+            *count += self.named(&query, search.named)?;
+        }
         if matching == Some(0) && query.apart().is_some() {
             matching = self.matching(query.apart())?;
         }
@@ -91,7 +174,7 @@ impl Store {
         if matching == Some(0) && actor.agent().is_none() {
             instead = self.respelled(&query, search.text)?;
             if let Some(text) = &instead {
-                query = Query::parse(text, &zone, &own)?;
+                query = self.query(text)?;
                 matching = self.matching(query.matched())?;
             }
         }
@@ -99,33 +182,14 @@ impl Store {
             return Ok(Results::default());
         }
 
-        let mut which = Which {
-            thread: query.thread.clone(),
-            message: query.message.clone(),
-            few: matching.is_some_and(|count| count <= many),
-        };
-        if let Some(id) = search.account_id {
-            which.thread.require("", "t.account_id = ?", [Value::Text(id.into())]);
-        }
-        if actor.agent().is_some() {
-            which.thread.require("", threads::OPEN_TO_AGENTS, []);
-        }
-        if let Some(words) = query.unwanted() {
-            let has = "m.row IN (SELECT rowid FROM search WHERE search MATCH ?)";
-            which.message.require("NOT ", has, [Value::Text(words)]);
-        }
-        if matching.is_some() {
+        let mut which = Which::of(&query, actor, &search);
+        if let Some(count) = matching {
+            which.few = count <= many;
             which.message.require("", "m.row IN matching", []);
         }
-        let (here, there) = match (query.place_given, search.deleted) {
-            (true, _) => (None, None),
-            (false, true) => (Some(DELETED), Some(OTHER)),
-            (false, false) => (Some(OTHER), Some(DELETED)),
-        };
-
         let sought = query.sought();
-        let mut threads = self.newest(&which, here, &sought, search.limit)?;
-        let mut best = if threads.len() > GLANCE { self.best(&query, &which, here)? } else { vec![] };
+        let mut threads = self.newest(&which, &sought, search.limit)?;
+        let mut best = if threads.len() > GLANCE { self.best(&query, &which)? } else { vec![] };
         if best.iter().all(|(id, _)| threads.iter().take(TOP).any(|thread| thread.id == *id)) {
             best.clear();
         }
@@ -137,7 +201,7 @@ impl Store {
         Ok(Results {
             best: best.collect::<Result<_>>()?,
             threads,
-            elsewhere: there.map_or(Ok(0), |place| self.count(&which, place))?,
+            elsewhere: which.there.map_or(Ok(0), |place| self.count(&which, place))?,
             instead,
         })
     }
@@ -153,12 +217,30 @@ impl Store {
         Ok(Some(self.db.prepare_cached(matching)?.execute([words])?))
     }
 
+    /// Adds what mail services have found, as far as it is right by all that is
+    /// known here, and gives how much that is.
+    fn named(&self, query: &Query, named: &[(i64, Vec<u32>)]) -> Result<usize> {
+        let known = query.known();
+        let also = known.as_ref().map(|_| format!("AND {SAYS}")).unwrap_or_default();
+        let sql = format!(
+            "INSERT OR IGNORE INTO matching SELECT m.row FROM locations l JOIN messages m ON m.id = l.message_id
+             WHERE l.mailbox_id = ? AND l.uid IN (SELECT value FROM json_each(?)) {also}"
+        );
+        let mut count = 0;
+        for (mailbox, uids) in named {
+            let values = [Value::Integer(*mailbox), Value::Text(to_json(uids)?)];
+            count +=
+                self.db.execute(&sql, params_from_iter(values.into_iter().chain(known.clone().map(Value::Text))))?;
+        }
+        Ok(count)
+    }
+
     /// The newest conversations, each with the newest of its messages that match.
-    fn newest(&self, which: &Which, place: Option<&str>, sought: &[Sought], limit: u32) -> Result<Vec<Thread>> {
+    fn newest(&self, which: &Which, sought: &[Sought], limit: u32) -> Result<Vec<Thread>> {
         let found_in = which.messages().map_or("NULL".into(), |matches| {
             format!("(SELECT m.id FROM messages m WHERE m.thread_id = t.id AND {matches} ORDER BY m.date DESC LIMIT 1)")
         });
-        let Conditions { sql, values } = which.at(place);
+        let Conditions { sql, values } = which.at(which.here);
         let values = which.message.values.iter().cloned().chain(values).chain([Value::Integer(limit.into())]);
         let zone = self.zone()?;
         let threads = all(
@@ -188,11 +270,9 @@ impl Store {
     /// The letters that are about what is looked for, and do not only mention
     /// it: first those from people, and new ones. Of several with the same
     /// subject, one. Gives a conversation and the letter in it for each.
-    fn best(&self, query: &Query, which: &Which, place: Option<&str>) -> Result<Vec<(String, String)>> {
+    fn best(&self, query: &Query, which: &Which) -> Result<Vec<(String, String)>> {
         let (Some(words), Some(whole)) = (query.heading(false), query.heading(true)) else { return Ok(vec![]) };
-        let mut conditions = which.message.clone();
-        conditions.sql.extend(which.thread.sql.iter().cloned().chain(place.map(Into::into)));
-        conditions.values.extend(which.thread.values.iter().cloned());
+        let conditions = which.both();
         let sql = format!(
             "SELECT t.id, m.id, m.date, m.kind, t.sent_at IS NOT NULL, t.pinned,
                m.row IN (SELECT rowid FROM search WHERE search MATCH ?), t.subject

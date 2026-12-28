@@ -23,9 +23,9 @@ use std::{
 
 use lihua_core::{
     Draft, DraftKind, DraftState, Event, Held, Place, ProblemKind, Role,
-    store::{Change, Command},
+    store::{Actor, Change, Command, Search},
 };
-use lihua_sync::{Error, Machine, check, download, flush};
+use lihua_sync::{Error, Machine, check, download, flush, search};
 use support::{
     Client, Desk, MEI, Manner, Wire, aged, id_of, imap_server, letter, letter_of, order, post, reply, undo_send,
 };
@@ -530,6 +530,38 @@ fn a_large_message_comes_in_two_parts() {
         assert_eq!(std::fs::metadata(path).unwrap().len(), 20_000 * 57);
     }
     assert_eq!(desk.other.uids("INBOX", "UNSEEN").len(), 2);
+}
+
+#[test]
+fn a_mail_server_looks_through_old_letters() {
+    let Some(mut desk) = Desk::new("asked") else { return };
+    desk.serve(30);
+    let archive = desk.other.mailbox_or_new("Archive");
+    for (mailbox, subject, says) in [
+        ("INBOX", "Ink", "Vermilion, two bottles"),
+        ("INBOX", "Tea", "Jasmine, two tins"),
+        (&archive, "Seal", "两瓶朱砂都寄到了"),
+        (&archive, "Vermilion", "See the file"),
+    ] {
+        let headers = "MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\nSubject:";
+        let raw = letter(&format!("{subject}@pens.example"), MEI, subject, says).replacen("Subject:", headers, 1);
+        desk.other.append_at(mailbox, "", "\"01-Feb-2020 10:00:00 +0000\" ", &aged(2_000, &raw));
+    }
+    assert!(flush(desk.dir(), &desk.machine, Duration::from_secs(20)).unwrap());
+    for (text, subjects) in [
+        ("vermilion", &["Ink", "Vermilion"][..]),
+        ("bottles OR jasmine", &["Ink", "Tea"]),
+        ("mei@pens.example two -tins", &["Ink"]),
+        ("朱砂兩瓶", &["Seal"]),
+        ("砚台", &[]),
+    ] {
+        let what = Search { text, limit: 25, ..Search::default() };
+        let (results, asked) = search(&desk.store, &desk.machine, &Actor::User, what).unwrap();
+        assert_eq!(asked.into_iter().find_map(|asked| asked.trouble), None, "{text}");
+        let mut found: Vec<_> = results.threads.into_iter().map(|thread| thread.subject).collect();
+        found.sort();
+        assert_eq!(found, subjects, "{text}");
+    }
 }
 
 #[test]
