@@ -139,8 +139,12 @@ impl House {
                 match self.people.with(move |people| people.invitation(&id)).await? {
                     None if moving.is_some() => return Err(Failure::LivesHere),
                     None => {
-                        // Whatever address of theirs they came with.
-                        self.keep(&home, SignIn { id: Some(known), ..account }).await?;
+                        // Only the password may be new. By what address and servers this device came
+                        // is no reason to change those that all of them use.
+                        let id = known.clone();
+                        let theirs = home.store.with(move |store| store.account(&id)).await?;
+                        let server = theirs.server.unwrap_or(account.server);
+                        self.keep(&home, SignIn { id: Some(known), server, ..account }).await?;
                         return self.people.with(move |people| people.let_in(&person, false, &device)).await;
                     }
                     // It may still be on its way from a computer, and only they can say whether it is not.
