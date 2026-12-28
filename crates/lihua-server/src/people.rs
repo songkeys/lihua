@@ -215,6 +215,18 @@ impl People {
         Ok(taken.query_map([person], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Whether nothing would sign somebody in any more once one of their accounts,
+    /// or a new one, is at these servers.
+    pub fn shuts_out(&self, person: &str, account: Option<&str>, server: &Server) -> Result<bool> {
+        if !matches!(self.whose(server)?, Whose::Theirs { person: other, .. } if other != person) {
+            return Ok(false);
+        }
+        let taken = self.taken(person)?;
+        let mut mine = self.db.prepare("SELECT account FROM mailboxes WHERE person = ?")?;
+        let mine: Vec<String> = mine.query_map([person], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        Ok(mine.iter().all(|id| Some(&**id) == account || taken.contains(id)))
+    }
+
     /// Makes a token for a device or an agent. It is told now and never again.
     pub fn let_in(&mut self, person: &str, agent: bool, name: &str) -> Result<String> {
         let token = format!("{}_{}", if agent { "lha" } else { "lhd" }, random(40));

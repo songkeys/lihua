@@ -7,7 +7,7 @@ mod support;
 use std::collections::{BTreeMap, BTreeSet};
 
 use lihua_core::{
-    DraftFile, DraftKind, Person,
+    DraftFile, DraftKind, Person, Server,
     store::{Answer, Change, Changed, Command, Order, Page, Write},
 };
 use lihua_sync::{
@@ -102,10 +102,14 @@ async fn whoever_has_the_password_is_let_in() {
     assert!(one.is_ok() != other.is_ok(), "one of them is let in");
 
     // The same mailbox is the same person, on whatever device and by whatever address of theirs.
-    let alias = Enter { email: "letters@lihua.example".into(), ..hua.enter("Phone", None) };
+    // Their letters still leave by the server they chose.
+    let other = Server { smtp: mei.server().smtp, ..hua.server() };
+    let alias = Enter { email: "letters@lihua.example".into(), server: Some(other), ..hua.enter("Phone", None) };
     let Entered { token } = server.guest().post("/v1/sign-in", alias).await;
     let laptop = Device { token, ..phone.clone() };
     assert!(laptop.accounts().await.into_values().eq(["hua@lihua.example"]));
+    let account = laptop.look(None).await.0.into_iter().rfind(|it| it.kind == "account").unwrap();
+    assert_eq!(field(&account, "server"), &json!(hua.server()));
     // One that signs nobody in is as unknown here to whoever has no invitation.
     let desk = Mailbox::new("desk@lihua.example");
     laptop.post::<Added>("/v1/accounts", desk.sign_in()).await;
@@ -337,6 +341,12 @@ async fn accounts_and_people_come_and_go() {
     let told = laptop.look(None).await.0;
     let on = told.iter().filter(|it| field(it, "signs_in") == 1).filter_map(|it| field(it, "email").as_str());
     assert_eq!((on.collect(), laptop.accounts().await.len()), (BTreeSet::from([club.email]), 2));
+
+    // Mei does not give hers up for one that signs Hua in. Nothing would let her in any more.
+    let hers = mei.accounts().await.into_keys().next().unwrap();
+    mei.order("cmd_only", Command::RemoveAccount { id: hers }).await;
+    let refused = mei.try_ask::<Added>(Method::POST, "/v1/accounts", club.sign_in()).await.err().unwrap();
+    assert_eq!(refused.0, StatusCode::BAD_REQUEST);
     assert_eq!(mei.status(Method::DELETE, "/v1/person").await, StatusCode::NO_CONTENT);
 
     assert_eq!(people(), 1);
