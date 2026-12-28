@@ -78,7 +78,7 @@
   },
   "tailwind": {
     "fontFamily": {
-      "letter": "ui-serif, 'Songti SC', 'Noto Serif', 'Liberation Serif', 'Noto Serif CJK SC', 'Noto Serif SC', serif"
+      "letter": "'Sitka Text', ui-serif, 'Songti SC', 'Noto Serif', 'Liberation Serif', 'Noto Serif CJK SC', 'Noto Serif SC', serif"
     }
   }
 }
