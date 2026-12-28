@@ -23,20 +23,28 @@ pub struct Search<'a> {
     /// the text does not say where.
     pub deleted: bool,
     pub limit: u32,
-    /// The letters that mail services have found, by their mailboxes and uids:
-    /// what old ones say may not be known here.
-    pub named: &'a [(i64, Vec<u32>)],
+    /// What mail services have answered, if they were asked.
+    pub named: &'a [Named],
 }
 
-/// Which of an account's letters say something, for its mail service to answer:
-/// their words are not here.
+/// What a mail service is asked: which letters have these words. They are old
+/// ones, whose words are not here.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Question {
     pub account_id: String,
-    pub says: Says,
-    /// Where to look for them, each with the first uid and the last. The mailbox
-    /// with most of them comes first.
+    /// Each with a number, to be answered for itself.
+    pub says: Vec<(usize, Says)>,
+    /// Where to look, each with the first uid and the last. The mailbox with most
+    /// of the letters comes first.
     pub mailboxes: Vec<(i64, u32, u32)>,
+}
+
+/// The letters in a mailbox that have the words with this number.
+#[derive(Clone, Debug)]
+pub struct Named {
+    pub number: usize,
+    pub mailbox_id: i64,
+    pub uids: Vec<u32>,
 }
 
 const DELETED: &str = "t.place IN ('spam', 'trash')";
@@ -86,6 +94,10 @@ impl Which {
         if let Some(words) = query.unwanted() {
             which.message.require("NOT ", SAYS, [Value::Text(words)]);
         }
+        if !search.named.is_empty() {
+            let unwanted = "m.row IN (SELECT row FROM named WHERE number >= ?)";
+            which.message.require("NOT ", unwanted, [Value::Integer(query.each().len() as i64)]);
+        }
         which
     }
 
@@ -128,7 +140,10 @@ impl Store {
     pub fn questions(&self, actor: &Actor, search: Search) -> Result<Vec<Question>> {
         self.check(actor, Level::Read, search.account_id)?;
         let query = self.query(search.text)?;
-        let Some(says) = query.says() else { return Ok(vec![]) };
+        let says = query.unknown();
+        if says.is_empty() {
+            return Ok(vec![]);
+        }
         let mut which = Which::of(&query, actor, &search);
         which.message.require("", "m.lacking", []);
         if let Some(known) = query.known() {
@@ -168,8 +183,11 @@ impl Store {
         }
         let mut instead = None;
         let mut matching = self.matching(query.matched())?;
-        if let Some(count) = &mut matching {
-            *count += self.named(&query, search.named)?;
+        if !search.named.is_empty() {
+            self.keep(search.named)?;
+            if let Some(count) = &mut matching {
+                *count += self.named(&query)?;
+            }
         }
         if matching == Some(0) && query.apart().is_some() {
             matching = self.matching(query.apart())?;
@@ -222,22 +240,31 @@ impl Store {
         Ok(Some(self.db.prepare_cached(matching)?.execute([words])?))
     }
 
-    /// Adds the letters without their words that mail services have found, as far
-    /// as they are right by what is known of them here, and gives how many.
-    fn named(&self, query: &Query, named: &[(i64, Vec<u32>)]) -> Result<usize> {
-        let known = query.known();
-        let also = known.as_ref().map(|_| format!("AND {SAYS}")).unwrap_or_default();
-        let sql = format!(
-            "INSERT OR IGNORE INTO matching SELECT m.row FROM locations l JOIN messages m ON m.id = l.message_id
-             WHERE l.mailbox_id = ? AND l.uid IN (SELECT value FROM json_each(?)) AND m.lacking {also}"
-        );
-        let mut count = 0;
-        for (mailbox, uids) in named {
-            let values = [Value::Integer(*mailbox), Value::Text(to_json(uids)?)];
-            count +=
-                self.db.execute(&sql, params_from_iter(values.into_iter().chain(known.clone().map(Value::Text))))?;
+    /// Writes down which messages mail services have named. Those whose words are
+    /// here have been looked through already, and better.
+    fn keep(&self, named: &[Named]) -> Result<()> {
+        self.db.execute_batch(
+            "CREATE TEMP TABLE IF NOT EXISTS named (number INTEGER, row INTEGER, PRIMARY KEY (number, row)) WITHOUT ROWID;
+             DELETE FROM named",
+        )?;
+        let mut keep = self.db.prepare_cached(
+            "INSERT OR IGNORE INTO named SELECT ?, m.row FROM locations l JOIN messages m ON m.id = l.message_id
+             WHERE l.mailbox_id = ? AND l.uid IN (SELECT value FROM json_each(?)) AND m.lacking",
+        )?;
+        for Named { number, mailbox_id, uids } in named {
+            keep.execute(params![number, mailbox_id, to_json(uids)?])?;
         }
-        Ok(count)
+        Ok(())
+    }
+
+    /// Adds the messages that have each of the words either by what is known here
+    /// or by what mail services have said, and gives how many there are.
+    fn named(&self, query: &Query) -> Result<usize> {
+        let each = query.each();
+        let has = "SELECT * FROM (SELECT rowid FROM search WHERE search MATCH ? UNION SELECT row FROM named WHERE number = ?)";
+        let sql = format!("INSERT OR IGNORE INTO matching {}", vec![has; each.len()].join(" INTERSECT "));
+        let values = each.into_iter().zip(0..).flat_map(|(words, number)| [Value::Text(words), Value::Integer(number)]);
+        Ok(self.db.prepare_cached(&sql)?.execute(params_from_iter(values))?)
     }
 
     /// The newest conversations, each with the newest of its messages that match.

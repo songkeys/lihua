@@ -545,6 +545,7 @@ fn a_mail_server_looks_through_old_letters() {
     ] {
         let headers = "MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\nSubject:";
         let raw = letter(&format!("{subject}@pens.example"), MEI, subject, says).replacen("Subject:", headers, 1);
+        let raw = raw.replacen("hua@lihua.example", &desk.account().email, 1);
         desk.other.append_at(mailbox, "", "\"01-Feb-2020 10:00:00 +0000\" ", &aged(2_000, &raw));
     }
     assert!(flush(desk.dir(), &desk.machine, Duration::from_secs(20)).unwrap());
@@ -553,7 +554,8 @@ fn a_mail_server_looks_through_old_letters() {
         ("bottles OR jasmine", &["Ink", "Tea"]),
         ("mei@pens.example two -tins", &["Ink"]),
         ("tins OR subject:ink two", &["Ink", "Tea"]),
-        ("bottles OR subject:jasmine OR with:tom@pens.example", &["Ink"]),
+        // The user's own address, which is on all of them.
+        ("asked", &[]),
         ("朱砂兩瓶", &["Seal"]),
         ("砚台", &[]),
     ] {

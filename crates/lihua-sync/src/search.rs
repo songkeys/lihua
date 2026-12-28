@@ -2,7 +2,7 @@
 
 use std::{rc::Rc, time::Duration};
 
-use lihua_core::store::Question;
+use lihua_core::store::{Named, Question, Says};
 use tokio::{task::spawn_local, time::timeout};
 
 use crate::{
@@ -19,9 +19,6 @@ pub struct Asked {
     pub account_id: String,
     pub trouble: Option<String>,
 }
-
-/// The uids of letters in a mailbox.
-type Named = (i64, Vec<u32>);
 
 /// Asks them all at once. Gives what they have found, and what came of each.
 pub async fn ask(shared: &Rc<Shared>, questions: Vec<Question>) -> (Vec<Named>, Vec<Asked>) {
@@ -55,13 +52,26 @@ async fn look(shared: &Shared, question: &Question, found: &mut Vec<Named>) -> R
     // letter whatever it is asked, and the other none. Tencent also limits how
     // often one may sign in, so nobody does for this.
     if imap.may_hide_old {
-        return Err(Error::Blind(imap.host, "words in letters"));
+        return Err(Error::Blind(imap.host));
     }
     imap.login(server, &shared.password(&account).await?).await?;
+    let mut looks_at_words = imap.is_gmail();
     for (id, first, last) in &question.mailboxes {
         let Some(mailbox) = mailboxes.iter().find(|mailbox| mailbox.id == *id) else { continue };
-        if mailbox.uid_validity == Some(imap.look_into(&mailbox.name).await?.uid_validity) {
-            found.push((*id, imap.search(*first, *last, &question.says).await?));
+        if mailbox.uid_validity != Some(imap.look_into(&mailbox.name).await?.uid_validity) {
+            continue;
+        }
+        for (number, says) in &question.says {
+            let uids = imap.search(*first, *last, says).await?;
+            // Some others name every letter as well. Such a one finds in this letter
+            // also what is nowhere.
+            if !looks_at_words && let Some(uid) = uids.first() {
+                looks_at_words = imap.search(*uid, *uid, &Says::This("qzxvkjwq".into())).await?.is_empty();
+                if !looks_at_words {
+                    return Err(Error::Blind(imap.host));
+                }
+            }
+            found.push(Named { number: *number, mailbox_id: *id, uids });
         }
     }
     imap.logout().await;

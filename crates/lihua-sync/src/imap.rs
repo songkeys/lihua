@@ -14,7 +14,7 @@ use imap_proto::{
 use lihua_core::{
     Endpoint, Security, Server,
     mime::HEADER,
-    store::{self, Field, Flag, Says},
+    store::{self, Flag, Says},
 };
 use tokio::{
     io::AsyncWriteExt,
@@ -438,29 +438,15 @@ impl Imap {
         Ok(found.into_iter().map(|mail| mail.uid).collect())
     }
 
-    /// The messages between two uids that say this.
+    /// The messages between two uids that have these words.
     pub async fn search(&mut self, first: u32, last: u32, says: &Says) -> Result<Vec<u32>> {
-        if self.is_gmail() {
-            // As one searches on its web page, which is quick and knows whole words.
-            return self.find(&format!("UID {first}:{last} X-GM-RAW {}", string(&for_gmail(says)))).await;
-        }
-        let keys = keys(says).ok_or_else(|| Error::Blind(self.host.clone(), "names of files"))?;
-        let found = self.find(&format!("UID {first}:{last} {keys}")).await?;
-        // Some name every letter, whatever they are asked. Such a one finds in this
-        // letter also what is nowhere.
-        if let Some(uid) = found.first()
-            && !self.find(&format!("UID {uid} BODY \"qzxvkjwq\"")).await?.is_empty()
-        {
-            return Err(Error::Blind(self.host.clone(), "words in letters"));
-        }
-        Ok(found)
-    }
-
-    async fn find(&mut self, what: &str) -> Result<Vec<u32>> {
+        // Gmail finds a phrase only the way one searches on its web page. That looks
+        // at whoever is on a letter too, as its BODY does.
+        let what = if self.is_gmail() { format!("X-GM-RAW {}", string(&for_gmail(says))) } else { keys(says) };
         // Not every server takes this where it says nothing.
         let charset = if what.is_ascii() { "" } else { "CHARSET UTF-8 " };
         let mut found = vec![];
-        self.run(&format!("UID SEARCH {charset}{what}"), |response| {
+        self.run(&format!("UID SEARCH {charset}UID {first}:{last} {what}"), |response| {
             if let Response::MailboxData(MailboxDatum::Search(uids)) = response {
                 found.extend_from_slice(uids);
             }
@@ -721,47 +707,18 @@ fn string(words: &str) -> String {
 fn for_gmail(says: &Says) -> String {
     let all = |all: &[Says]| all.iter().map(for_gmail).collect::<Vec<_>>().join(" ");
     match says {
-        Says::This(field, words) => {
-            let names: &[_] = match field {
-                Field::Any => return quoted(words),
-                Field::Subject => &["subject"],
-                Field::Sender => &["from"],
-                Field::Recipients => &["to", "cc"],
-                Field::People => &["from", "to", "cc"],
-                Field::Files => &["filename"],
-            };
-            let these: Vec<_> = names.iter().map(|name| format!("{name}:{}", quoted(words))).collect();
-            format!("{{{}}}", these.join(" "))
-        }
+        Says::This(words) => quoted(words),
         Says::All(these) => format!("({})", all(these)),
         Says::Any(these) => format!("{{{}}}", all(these)),
-        Says::Not(this) => format!("-{}", for_gmail(this)),
     }
 }
 
-/// The same as search keys, if there are any for it.
-fn keys(says: &Says) -> Option<String> {
-    let each = |these: &[Says]| these.iter().map(keys).collect::<Option<Vec<_>>>();
-    let either = |keys: Vec<String>| keys.into_iter().reduce(|a, b| format!("OR {a} {b}"));
+/// The same as search keys.
+fn keys(says: &Says) -> String {
     match says {
-        Says::This(field, words) => {
-            let names: &[_] = match field {
-                // TEXT is also what the servers on its way have written into a
-                // letter. They write ASCII. Other words take a round trip each time.
-                Field::Any if !words.is_ascii() => &["TEXT"],
-                Field::Any => &["BODY", "SUBJECT", "FROM", "TO", "CC"],
-                Field::Subject => &["SUBJECT"],
-                Field::Sender => &["FROM"],
-                Field::Recipients => &["TO", "CC"],
-                Field::People => &["FROM", "TO", "CC"],
-                Field::Files => return None,
-            };
-            let words = string(words);
-            either(names.iter().map(|name| format!("{name} {words}")).collect())
-        }
-        Says::All(these) => Some(format!("({})", each(these)?.join(" "))),
-        Says::Any(these) => either(each(these)?),
-        Says::Not(this) => Some(format!("NOT {}", keys(this)?)),
+        Says::This(words) => format!("BODY {}", string(words)),
+        Says::All(these) => format!("({})", these.iter().map(keys).collect::<Vec<_>>().join(" ")),
+        Says::Any(these) => these.iter().map(keys).reduce(|a, b| format!("OR {a} {b}")).unwrap_or_default(),
     }
 }
 

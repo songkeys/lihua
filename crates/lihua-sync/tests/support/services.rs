@@ -599,21 +599,13 @@ impl State {
     }
 }
 
-/// Whether Gmail's own search finds a letter: `{"ink" subject:"nibs"} -("see you"
-/// "tea")` is one of two, and not both of the others. Takes what it has read from
-/// the query.
+/// Whether Gmail's own search finds a letter: `{"ink" ("see you" "tea")}` is the
+/// first or both of the others. Takes what it has read from the query.
 fn finds(raw: &str, query: &mut &str) -> bool {
     *query = query.trim_start();
-    if let Some((name, rest)) = query.split_once(':')
-        && name.chars().all(|c| c.is_ascii_lowercase())
-    {
-        *query = rest;
-        return finds(field(raw, name), query);
-    }
     let (sign, rest) = query.split_at(1);
     *query = rest;
     match sign {
-        "-" => !finds(raw, query),
         "\"" => {
             let (words, rest) = rest.split_once('"').unwrap();
             *query = rest;

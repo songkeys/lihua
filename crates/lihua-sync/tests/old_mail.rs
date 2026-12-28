@@ -325,9 +325,9 @@ fn at_a_server_the_mail_service_looks_through_old_letters() {
         ("\"two\r\nL9 LOGOUT\"", &[]),
         ("\"two\r\nbottles\"", &["Ink"]),
     ] {
-        let asked = gmail.commands("UID SEARCH").len();
+        let looked = gmail.commands("EXAMINE").len();
         assert_eq!(found(&gmails, text), (subjects.iter().map(ToString::to_string).collect(), None), "{text}");
-        assert!(gmail.commands("UID SEARCH").len() < asked + 2, "All Mail has them, and so has the inbox");
+        assert!(gmail.commands("EXAMINE").len() < looked + 2, "All Mail has them, and so has the inbox");
     }
     // Nobody has to be asked what is known here.
     let asked = gmail.commands("UID SEARCH").len();
@@ -342,9 +342,5 @@ fn at_a_server_the_mail_service_looks_through_old_letters() {
         assert_eq!(found(&desk, "vermilion"), (vec!["Paper".into()], Some(why.clone())));
         assert_eq!(found(&desk, "ink"), (vec!["Ink".into()], Some(why)));
         assert_eq!(imap.commands("LOGIN").len(), before + logins);
-        if service == Service::Yahoo {
-            let why = found(&desk, "tins OR filename:ink").1.unwrap();
-            assert!(why.ends_with("does not look for names of files"), "only Gmail can: {why}");
-        }
     }
 }

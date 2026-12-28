@@ -4,8 +4,8 @@ use lihua_core::{
     Draft, DraftKind, DraftState, Held, Kind, Level, Person, Place, Problem, ProblemKind, Role, Store, Thread, Verb,
     mime,
     store::{
-        Actor, Arrived, Change, Command, DraftCopy, Filter, Flag, Flags, Letter, ListEntry, Mailbox, Outcome, Part,
-        Reading, Search, Sending, ServerChange, Standing, Sweep, ThreadRef, View, Want, Write,
+        Actor, Arrived, Change, Command, DraftCopy, Filter, Flag, Flags, Letter, ListEntry, Mailbox, Named, Outcome,
+        Part, Reading, Search, Sending, ServerChange, Standing, Sweep, ThreadRef, View, Want, Write,
     },
 };
 use serde::de::DeserializeOwned;
@@ -635,22 +635,25 @@ fn a_mail_service_is_asked_what_old_letters_say() {
     assert_eq!(asked(&mail, &agent(), "bottles in:inbox older_than:36d"), Vec::<Vec<_>>::new());
     assert_eq!(asked(&mail, &agent(), "from:mei subject:day"), Vec::<Vec<_>>::new());
 
-    // What it names is found with all others, if the rest is right as well, and if
-    // nobody can tell without it.
-    let named = [(archive, vec![5, 7, 70]), (inbox, vec![2, 9])];
-    let found = |mail: &Mail, text: &str| -> Vec<String> {
+    // What it says of one of the words goes together with what is known here of the
+    // others, and does not matter where theirs are here.
+    let found = |mail: &Mail, text: &str, number: usize| -> Vec<String> {
+        let named = [(archive, vec![5, 7, 70]), (inbox, vec![2, 9])];
+        let named = named.map(|(mailbox_id, uids)| Named { number, mailbox_id, uids });
         let search = Search { text, limit: 9, named: &named, ..Search::default() };
         mail.store.search(&agent(), search).unwrap().threads.into_iter().map(|thread| thread.subject).collect()
     };
     subjects.reverse();
-    assert_eq!(found(&mail, "bottles"), subjects);
-    assert_eq!(found(&mail, "bottles from:mei"), subjects[1..3]);
-    assert_eq!(found(&mail, "bottles -subject:40 in:done"), subjects[3..]);
-    assert_eq!(found(&mail, "jars"), subjects[1..]);
+    assert_eq!(found(&mail, "bottles", 0), subjects);
+    assert_eq!(found(&mail, "jars", 0), subjects[1..]);
+    assert_eq!(found(&mail, "about bottles from:mei", 1), subjects[1..3]);
+    assert_eq!(found(&mail, "jars OR subject:day in:done", 0), subjects[2..]);
+    assert_eq!(found(&mail, "about -bottles", 1), [""; 0]);
+    assert_eq!(found(&mail, "about -jars", 1), subjects[..1]);
 
     let closed = mail.account_with("agentLevel", json!("off"));
     mail.order::<Value>(&Actor::User, closed);
-    assert_eq!((asked(&mail, &agent(), "bottles").len(), found(&mail, "bottles").len()), (0, 0));
+    assert_eq!((asked(&mail, &agent(), "bottles").len(), found(&mail, "bottles", 0).len()), (0, 0));
 }
 
 #[test]
