@@ -56,10 +56,9 @@ export function Welcome() {
   /** The cat lies as far to the right as the paper hides it, and is as large as the buttons leave room for its tail. */
   const cat = () => {
     const right = doorstep().alone + letter() + EDGE;
-    const size = Math.min(
-      desk().fold * 1.4,
-      (right - doorstep().alone - margin() - wide() - 20) / (CAT.right + CAT.tail),
-    );
+    // There is no letter yet when the window opens, and no room beside it either.
+    const room = Math.max(0, right - doorstep().alone - margin() - wide() - 20);
+    const size = Math.min(desk().fold * 1.4, room / (CAT.right + CAT.tail));
     return { size, at: { x: right - CAT.right * size, y: top() + high() - CAT.down * size } };
   };
   return (
