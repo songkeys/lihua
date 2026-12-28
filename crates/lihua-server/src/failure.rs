@@ -23,6 +23,10 @@ pub enum Failure {
     Slower,
     /// Somebody's mail is here already, so that of a computer cannot move here.
     LivesHere,
+    /// Somebody has this mailbox here, but it signs nobody in.
+    Shut,
+    /// Nobody has it here, though the user has been here before.
+    Stranger,
     /// A computer with another version wants to move its mail here.
     OtherVersion,
     /// The feed has never said where the device goes on from.
@@ -74,6 +78,8 @@ impl IntoResponse for Failure {
             Failure::WrongCode => (StatusCode::FORBIDDEN, "this code is not good, or not any more; make a new one"),
             Failure::Slower => (StatusCode::TOO_MANY_REQUESTS, "too many tries; wait a minute"),
             Failure::LivesHere => (StatusCode::CONFLICT, "this server has the mail of this mailbox already"),
+            Failure::Shut => (StatusCode::FORBIDDEN, "this mailbox is here, but signing in with it is not allowed"),
+            Failure::Stranger => (StatusCode::FORBIDDEN, "nobody has this mailbox here"),
             Failure::OtherVersion => {
                 (StatusCode::CONFLICT, "this server runs another version of Lihua; both have to be the same")
             }
@@ -92,6 +98,8 @@ impl IntoResponse for Failure {
             Failure::WrongCode => Some(ProblemKind::WrongCode),
             Failure::Slower => Some(ProblemKind::TooOften),
             Failure::LivesHere => Some(ProblemKind::LivesThere),
+            Failure::Shut => Some(ProblemKind::Shut),
+            Failure::Stranger => Some(ProblemKind::Stranger),
             Failure::OtherVersion => Some(ProblemKind::OtherVersion),
             Failure::Mail(problem) => Some(problem.kind),
             _ => None,

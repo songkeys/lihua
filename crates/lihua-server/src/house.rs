@@ -12,7 +12,7 @@ use governor::{DefaultKeyedRateLimiter, Quota, RateLimiter};
 use lihua_core::{Result, Server, Store, ids, now};
 use lihua_sync::{
     Key, Machine, SignIn, check, keep_account,
-    protocol::{Code, Enter},
+    protocol::{Code, Enter, Who},
     providers,
 };
 use tokio::sync::{Mutex, Semaphore, watch};
@@ -23,7 +23,7 @@ use crate::{
     desk::{Desk, away},
     failure::Failure,
     home::Home,
-    people::{Bearer, Invitation, Pass, People},
+    people::{Bearer, Invitation, Pass, People, Whose},
 };
 
 /// How long somebody has for typing a code on their other device.
@@ -117,7 +117,7 @@ impl House {
     /// Lets in whoever has the password of a mailbox: the person who signs in
     /// with it, or somebody new. Gives a token for their device.
     pub async fn sign_in(&self, enter: Enter) -> Result<String, Failure> {
-        let Enter { email, name, password, server, code, device, moving } = enter;
+        let Enter { email, name, password, server, code, device, moving, who } = enter;
         if moving.is_some_and(|schema| schema != Store::SCHEMA) {
             return Err(Failure::OtherVersion);
         }
@@ -127,17 +127,18 @@ impl House {
         let server = server.ok_or_else(|| Failure::Refused(format!("say which servers {email} is at")))?;
         self.may_try(&server)?;
         let at = (server.imap.host.clone(), server.username.clone());
-        let (given, identity) = (code.clone(), at.clone());
-        let (known, invited) = self
+        let (given, mailbox) = (code.clone(), at.clone());
+        let (whose, invited) = self
             .people
             .with(move |people| {
                 let invited = given.map_or(Ok(None), |code| people.pass(&code))? == Some(Pass::Invitation);
-                Ok((people.with_identity(&identity.0, &identity.1)?, invited))
+                Ok((people.whose(&mailbox.0, &mailbox.1)?, invited))
             })
             .await?;
         // Without a word to the mail server: nobody tries passwords through
         // here who has no business here.
-        if known.is_none() && !self.open && !invited {
+        let is_new = whose == Whose::Nobodys || whose == Whose::Shut && who == Who::New;
+        if is_new && !self.open && !invited {
             return Err(if code.is_some() { Failure::WrongCode } else { Failure::Uninvited });
         }
         let account = SignIn { id: None, email, name, password, server };
@@ -150,18 +151,24 @@ impl House {
 
         let _door = self.door.lock().await;
         let mut invitation = Invitation::of(code.as_deref());
-        if let Some(person) = self.people.with(move |people| people.with_identity(&at.0, &at.1)).await? {
-            let (home, id) = (self.home(&person)?, person.clone());
-            match self.people.with(move |people| people.invitation(&id)).await? {
-                None if moving.is_some() => return Err(Failure::LivesHere),
-                None => {
-                    self.keep(&home, account).await?;
-                    return self.people.with(move |people| people.let_in(&person, false, &device)).await;
+        match self.people.with(move |people| people.whose(&at.0, &at.1)).await? {
+            Whose::Theirs(person) => {
+                let (home, id) = (self.home(&person)?, person.clone());
+                match self.people.with(move |people| people.invitation(&id)).await? {
+                    None if moving.is_some() => return Err(Failure::LivesHere),
+                    None => {
+                        self.keep(&home, account).await?;
+                        return self.people.with(move |people| people.let_in(&person, false, &device)).await;
+                    }
+                    // Their mail never got here. They begin anew.
+                    Some(theirs) => invitation = theirs,
                 }
-                // Their mail never got here. They begin anew.
-                Some(theirs) => invitation = theirs,
+                self.move_out(&home).await?;
             }
-            self.move_out(&home).await?;
+            Whose::Shut if moving.is_some() => return Err(Failure::LivesHere),
+            Whose::Shut if who != Who::New => return Err(Failure::Shut),
+            Whose::Nobodys if who == Who::Known => return Err(Failure::Stranger),
+            Whose::Shut | Whose::Nobodys => {}
         }
         let id = ids::fresh("per");
         let dir = self.dir.join("people").join(&id);
@@ -191,13 +198,13 @@ impl House {
         invitation: Invitation,
         device: String,
     ) -> Result<String, Failure> {
-        let (host, user) = (account.server.imap.host.clone(), account.server.username.clone());
         self.keep(home, account).await?;
+        let accounts = home.store.with(|store| store.accounts()).await?;
         let person = home.id.clone();
         self.people
             .with(move |people| {
                 people.move_in(&person, &invitation)?;
-                people.identify(&person, Some((&host, &user)))?;
+                people.identify(&person, &accounts)?;
                 people.let_in(&person, false, &device)
             })
             .await
@@ -207,6 +214,8 @@ impl House {
     pub async fn settle(&self, home: &Arc<Home>) -> Result<(), Failure> {
         let person = home.id.clone();
         self.people.with(move |people| people.settle(&person)).await?;
+        // The accounts of a computer brought their own ids.
+        self.identify(home).await?;
         let (home, machine) = (home.clone(), self.machine.clone());
         away(move || Ok(home.look_after(&machine)?)).await
     }
@@ -232,16 +241,12 @@ impl House {
         self.tries.check_key(&mailbox).map_err(|_| Failure::Slower)
     }
 
-    /// After somebody's accounts have changed: they sign in with the first of
-    /// them. Whoever gets an address after them does not get their mail.
+    /// After somebody's accounts have changed: only those that are left sign them
+    /// in. Whoever gets an address after them does not get their mail.
     pub async fn identify(&self, home: &Home) -> Result<(), Failure> {
         let accounts = home.store.with(|store| store.accounts()).await?;
-        let first = accounts.into_iter().find_map(|account| account.server);
         let person = home.id.clone();
-        let identify = move |people: &mut People| {
-            people.identify(&person, first.as_ref().map(|server| (&*server.imap.host, &*server.username)))
-        };
-        self.people.with(identify).await
+        self.people.with(move |people| people.identify(&person, &accounts)).await
     }
 
     /// Makes a code for another device of somebody.

@@ -101,7 +101,7 @@ docker build -t lihua .
 docker run -d --name lihua --restart unless-stopped -p 127.0.0.1:8420:8420 -v lihua:/data lihua
 ```
 
-它只提供 HTTP，前面要放一个处理 HTTPS 的反向代理，比如 Caddy 或 `tailscale serve`。然后在 App 里添加第一个邮箱：在那张信纸上点“存到服务器上…”，选“自己的服务器”，填它的地址。邮件已经在 Lihua 里的话，用“设置 › 设备”里的“搬到服务器…”，整个搬过去。连接别的设备也在这一页。
+它只提供 HTTP，前面要放一个处理 HTTPS 的反向代理，比如 Caddy 或 `tailscale serve`。然后在 App 里添加第一个邮箱：在那张信纸上点“存到服务器上…”，选“自己的服务器”，填它的地址。邮件已经在 Lihua 里的话，用“设置 › 设备”里的“搬到服务器…”，整个搬过去。换一台设备时，用最早添加的那个邮箱登录，或者在这一页拿一个配对码。
 
 自己搭的服务器，新用户要有邀请码，用 `lihua server invite` 生成；启动时加上 `--open`，就和 lihua.app 一样对所有人开放。
 

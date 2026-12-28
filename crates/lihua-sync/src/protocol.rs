@@ -26,8 +26,8 @@ pub struct About {
     pub open: bool,
 }
 
-/// Somebody comes with a mailbox and its password. The first mailbox they
-/// brought is the one that lets them in from then on.
+/// Somebody comes with a mailbox and its password. The first one they brought
+/// signs them in from then on, and any other that they have allowed to.
 #[derive(Deserialize, Serialize)]
 pub struct Enter {
     pub email: String,
@@ -43,6 +43,21 @@ pub struct Enter {
     /// over next. This is [`Store::SCHEMA`] there.
     #[serde(default)]
     pub moving: Option<i64>,
+    #[serde(default)]
+    pub who: Who,
+}
+
+/// Whom somebody takes themselves for who comes with a mailbox.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Who {
+    /// They have not said. If nobody has the mailbox, they are new.
+    #[default]
+    Anybody,
+    /// They have been there before.
+    Known,
+    /// They are new, even if somebody has the mailbox who signs in with another.
+    New,
 }
 
 /// A further device of somebody who is there already, with a code that was

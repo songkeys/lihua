@@ -12,6 +12,7 @@ signin.hail: { en: "Dear Lihua,", zh: 李华： }
 signin.mine: { en: My email is, zh: 我的邮箱是 }
 signin.example: { en: you@example.com, zh: 比如 you@example.com }
 signin.hint: { en: "Gmail, iCloud, Yahoo and most others.\nOutlook and Microsoft 365 are not possible yet.", zh: "QQ、网易、Gmail、iCloud，公司和学校的邮箱也行。\nOutlook 和 Microsoft 365 暂时还不行。" }
+signin.hint.returning: { en: "The one you added first,\nor another that you allowed to sign you in.", zh: "填你最早添加的那个邮箱，\n或者后来允许登录的邮箱。" }
 signin.here: { en: This account is here already., zh: 这个邮箱已经在这里了。 }
 signin.unsupported: { en: "%{service} is not possible yet. It lets apps in by a way of its own, which Lihua still has to learn.", zh: "%{service} 暂时还不行。它让应用登录的办法很特别，李华还没学会。" }
 signin.unknown: { en: "There is no server called %{host}. Check its name, and whether you are online.", zh: "找不到 %{host} 这台服务器。检查一下名字，也看看网络是否正常。" }
@@ -35,6 +36,8 @@ signin.kept: { en: "Lihua keeps a copy on this computer. Everything stays in you
 signin.kept.server: { en: "%{host} gets and keeps your mail.", zh: "%{host} 替你收信、存信。" }
 signin.kept.server…: { en: Keep It on a Server…, zh: 存到服务器上… }
 signin.kept.change…: { en: Change…, zh: 更改… }
+signin.elsewhere: { en: "Used Lihua on another device?", zh: 在别的设备上用过李华？ }
+signin.elsewhere…: { en: Sign In…, zh: 登录… }
 signin.place: { en: Where to keep mail, zh: 邮件存在哪儿 }
 
 signin.continue: { en: Continue, zh: 继续 }
@@ -49,6 +52,7 @@ signin.stamped: { en: Done, zh: 加好了 }
 signin.stamped.again: { en: Done, zh: 登录好了 }
 signin.stamped.move: { en: Done, zh: 搬好了 }
 signin.done: { en: "%{email} is here", zh: "%{email} 加好了" }
+signin.done.returning: { en: "You are signed in to %{host}", zh: "已经登录 %{host}" }
 signin.done.again: { en: "Signed in to %{email} again", zh: "%{email} 重新登录好了" }
 signin.another…: { en: Add Another…, zh: 再加一个… }
 
@@ -60,6 +64,9 @@ signin.refused.length: { en: "%{service} did not take it. What goes here is the 
 signin.refused.plain: { en: "%{service} did not take this password. Look for a typo. If you sign in there with another name, enter it under Server settings. Some services want a separate password for apps, which is made in the settings on their website.", zh: "%{service} 没有接受这个密码。看看有没有打错；要是登录名不是邮箱地址，就填到“服务器设置”里。有的邮箱还要给应用单独设一个密码，在它网页版的设置里。" }
 signin.noServer: { en: Fill in the addresses of both servers first., zh: 先把收信和寄信的服务器都填上。 }
 
+signin.title.returning: { en: Sign in, zh: 登录 }
+signin.stamped.returning: { en: Done, zh: 登录好了 }
+signin.anew: { en: Start Fresh with Just This Mailbox, zh: 只用这个邮箱，从头开始 }
 signin.title.again: { en: Sign in again, zh: 重新登录 }
 signin.again…: { en: Sign In Again…, zh: 重新登录… }
 signin.expired: { en: "%{service} no longer takes the old %{code}. Enter a new one.", zh: "%{service} 不再接受原来的%{code}了，重新填一个。" }
@@ -79,6 +86,7 @@ signin.address.note: { en: "Or paste the link from Settings › Devices on anoth
 signin.invitation: { en: My invitation is, zh: 我的邀请码是 }
 signin.invitation.note: { en: You need it only the first time you use this server., zh: 第一次用这台服务器才要填。 }
 signin.before: { en: "If you have used this server before, sign in with the mailbox you added first, or use a code.", zh: 以前用过这台服务器的话，用最早添加的那个邮箱登录，或者用配对码。 }
+signin.returning: { en: "A device that is linked already can give you a code instead.", zh: 也可以在已经登录的设备上拿一个配对码，不用输密码。 }
 signin.useCode…: { en: Use a Code…, zh: 用配对码… }
 signin.code: { en: Enter the code, zh: 输入配对码 }
 signin.code.label: { en: "Code, 10 letters and digits", zh: 配对码，10 位字母和数字 }

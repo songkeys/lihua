@@ -22,9 +22,11 @@ import {
   type Lihua,
   type Mailbox,
   type Moving,
+  type Problem,
   type Provider,
   Refusal,
   type Server,
+  type Who,
 } from "./native";
 import { chinese, hostOf, offline, spaced } from "./text";
 import { openSettings, settingsOpen, showMain } from "./windows";
@@ -36,6 +38,7 @@ export type Place = "official" | "own" | "here";
 
 /** The address of the server that we run. */
 const official = "https://lihua.app";
+export const isOfficial = (server: string) => hostOf(server) === hostOf(official);
 
 /** The services most people have, to finish an address with. */
 const usual = {
@@ -91,6 +94,7 @@ onHappened((event) => event.type === "moving" && moving.set(event));
 function signInForm(account: Account | null, moves: boolean) {
   /** Nobody has mail here yet, so where it is to be kept is still open. */
   const first = () => !account && mailbox() !== "own";
+  const again = account !== null || forgotten();
   /** Where the sheet begins. */
   const start: Page = moves ? "place" : "account";
   const page = signal<Page>(start);
@@ -99,6 +103,10 @@ function signInForm(account: Account | null, moves: boolean) {
   const typed = signal("");
   /** The server that the user comes to with their mailbox. Without one, it is added to what is here. */
   const keeper = signal<Lihua | null>(null);
+  /** Whether they have been there before, with this device or another. */
+  const returning = signal(!account && again);
+  /** Whether they want to be somebody new there, although somebody has this mailbox already. */
+  const anew = signal(false);
   const invitation = signal("");
   const code = signal("");
 
@@ -116,8 +124,8 @@ function signInForm(account: Account | null, moves: boolean) {
   const doing = signal<"asking" | "linking" | "looking" | "checking" | "moving" | null>(null);
   /** The user is done with a page and waits for what comes of it. */
   const working = signal(false);
-  /** What went wrong, and how a mail server put it. */
-  const error = signal<{ text: string; said?: string | null } | null>(null);
+  /** What went wrong, in words for the user and the way it was told. */
+  const error = signal<{ text: string; problem: Problem | null } | null>(null);
   /** It is done, and the stamp comes down on it. */
   const stamped = signal(false);
   /**
@@ -133,8 +141,7 @@ function signInForm(account: Account | null, moves: boolean) {
     place?: ViewRef;
   } = {};
 
-  const again = account !== null || forgotten();
-  if (!account && forgotten()) {
+  if (returning()) {
     const { server } = following()!;
     keeper.set({ server, open: true });
     void engine.about(server).then(keeper.set, () => {});
@@ -165,7 +172,8 @@ function signInForm(account: Account | null, moves: boolean) {
   const go = () => {
     if (page() === "code") return t("signin.link");
     if (page() === "move") return t("signin.move");
-    return t(page() === "place" || !known() ? "signin.continue" : again ? "signin.go" : "signin.add");
+    if (page() === "place" || !known()) return t("signin.continue");
+    return t(again || returning() ? "signin.go" : "signin.add");
   };
 
   /** What may be missing from the end of the address. */
@@ -187,6 +195,7 @@ function signInForm(account: Account | null, moves: boolean) {
   const write = (text: string) =>
     batch(() => {
       const before = { address: address(), domain: domain() };
+      anew.set(false);
       error.set(null);
       email.set(text.replaceAll("。", "."));
       if (domain() !== before.domain) {
@@ -209,13 +218,15 @@ function signInForm(account: Account | null, moves: boolean) {
     moves,
     again,
     first,
-    start,
+    atStart,
     /** Whether the password stays on this computer. */
     alone: () => !keeper() && !following(),
     page,
     place,
     typed,
     keeper,
+    returning,
+    anew,
     invitation,
     code,
     email,
@@ -252,6 +263,8 @@ function signInForm(account: Account | null, moves: boolean) {
     focus,
     show,
     back,
+    comeBack,
+    begin,
     keep,
     link,
     move,
@@ -278,11 +291,45 @@ function signInForm(account: Account | null, moves: boolean) {
     focus();
   }
 
+  /** Whether there is nothing to go back to on the sheet. */
+  function atStart() {
+    return page() === start && (again || !returning());
+  }
+
   /** Goes back one step: to where the sheet began, from there to where the user was. What is under way goes on. */
   function back() {
     if (working()) return;
-    if (page() !== start) show(start);
-    else putAway();
+    if (atStart()) return putAway();
+    if (page() === start) stay();
+    show(start);
+  }
+
+  /** Asks for what signs the user in where the mail of their other devices is. */
+  function comeBack() {
+    batch(() => {
+      returning.set(true);
+      place.set("official");
+      keeper.set({ server: official, open: true });
+      show("account");
+    });
+  }
+
+  /** Has the mail kept on this computer after all. */
+  function stay() {
+    returning.set(false);
+    place.set("here");
+    keeper.set(null);
+  }
+
+  /** Has them start afresh there with this mailbox. Whoever has said that they were there before gives a name first. */
+  function begin() {
+    const all = !returning();
+    batch(() => {
+      anew.set(true);
+      returning.set(false);
+      error.set(null);
+    });
+    if (all) void submit();
   }
 
   async function attempt(work: () => Promise<void>) {
@@ -292,13 +339,12 @@ function signInForm(account: Account | null, moves: boolean) {
     try {
       await work();
     } catch (e) {
-      const refusal = e instanceof Refusal && e;
-      const text = refusal ? why(refusal) : (e as Error).message;
-      const refused = refusal && refusal.problem.kind === "password";
-      error.set({ text, said: refused ? refusal.problem.said : null });
+      const text = e instanceof Refusal ? why(e) : (e as Error).message;
+      const problem = e instanceof Refusal ? e.problem : null;
+      error.set({ text, problem });
       // Nobody sees that on a sheet that was put away meanwhile.
       if (signingIn() !== form) complain(text, { label: t("look"), run: () => lay(form) });
-      else if (refused) {
+      else if (problem?.kind === "password") {
         // Whatever comes now takes its place.
         at.password?.focus();
         at.password?.setSelection(0, password().length);
@@ -356,7 +402,7 @@ function signInForm(account: Account | null, moves: boolean) {
   function keep() {
     return attempt(async () => {
       if (place() === "here") {
-        keeper.set(null);
+        stay();
         return show("account");
       }
       const [server, code] = (place() === "official" ? official : typed().trim()).split("#");
@@ -429,8 +475,10 @@ function signInForm(account: Account | null, moves: boolean) {
       server: server()!,
     };
     const to = keeper();
-    await done(await (to ? engine.enter(to.server, who, invitation().trim() || null) : engine.signIn(who)));
+    const as: Who = anew() ? "new" : returning() ? "known" : "anybody";
+    await done(await (to ? engine.enter(to.server, who, invitation().trim() || null, as) : engine.signIn(who)));
     if (again) toast(spaced(t("signin.done.again", { email: who.email })));
+    else if (returning()) toast(t("signin.done.returning", { host: hostOf(to!.server) }));
     else toast(t("signin.done", { email: who.email }), { label: t("signin.another…"), run: () => signIn() }, 10_000);
   }
 

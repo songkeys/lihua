@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { copyLink, letIn, moveOut, pairing, unlink } from "../../src/devices";
 import { cutOff, following } from "../../src/mail";
 import type { Following, Token } from "../../src/native";
-import { moveMail, signIn } from "../../src/signin";
+import { isOfficial, moveMail, signIn } from "../../src/signin";
 import { aloud, clock, hostOf, lastUsed, offline, trouble } from "../../src/text";
 import { Button } from "../../ui/Button";
 import { Group, Setting } from "../../ui/Form";
@@ -83,6 +83,8 @@ function Linked(props: { to: Following }) {
 /** What to do on the other device, and the code for it. */
 function Pairing(props: { code: string; until: number; server: string }) {
   let place!: ViewRef;
+  // There is no address of it to fill in, so the code is as good as a link.
+  const official = () => isOfficial(props.server);
   // It takes more room than the button did, and what it does not have lies below what is in view.
   effect(() => {
     place.reveal({ vertical: "nearest" });
@@ -92,14 +94,18 @@ function Pairing(props: { code: string; until: number; server: string }) {
     <View ref={place} class="-mb-8 gap-3 pb-8">
       <View class="gap-0.5">
         <Text class="text-base text-foreground">{t("devices.another")}</Text>
-        <Text class="text-sm text-faint">{t("devices.another.how", { host: hostOf(props.server) })}</Text>
+        <Text class="text-sm text-faint">
+          {t(official() ? "devices.another.official" : "devices.another.how", { host: hostOf(props.server) })}
+        </Text>
       </View>
       <View class="flex-row flex-wrap items-center gap-x-4 gap-y-3 rounded-[10px] border border-border bg-well px-4 py-3.5">
         <View class="shrink grow basis-52 gap-0.5">
           <Text class="select-text font-mono text-2xl tracking-wide text-foreground">{props.code}</Text>
           <Text class="text-sm text-faint">{t("devices.code.note", { time: clock(props.until) })}</Text>
         </View>
-        <Button icon="copy" label={t("devices.copyLink")} onPress={() => copyLink(props.server, props.code)} />
+        <If when={!official()}>
+          <Button icon="copy" label={t("devices.copyLink")} onPress={() => copyLink(props.server, props.code)} />
+        </If>
       </View>
     </View>
   );

@@ -192,20 +192,22 @@ async fn commands(
     Device { home, .. }: Device,
     Json(Orders { orders, zone }): Json<Orders>,
 ) -> Answer<Answers> {
+    let person = home.id.clone();
+    let taken = house.people.with(move |people| people.taken(&person)).await?;
     let (orders, (answers, at)) = home
         .store
         .with(move |store| {
             if let Some(zone) = zone {
                 store.set_zone(&zone)?;
             }
-            let carried = store.carry(&orders)?;
+            let carried = store.carry(&orders, &taken)?;
             Ok((orders, carried))
         })
         .await?;
     home.changed();
     for (order, answer) in orders.iter().zip(&answers) {
         match (order.command["do"].as_str(), answer) {
-            (Some("removeAccount"), Carried::Done(_)) => house.identify(&home).await?,
+            (Some("updateAccount" | "removeAccount"), Carried::Done(_)) => house.identify(&home).await?,
             (Some("forgetAgent"), Carried::Done(_)) => {
                 let (person, name) = (home.id.clone(), order.command["name"].as_str().unwrap_or_default().to_owned());
                 house.people.with(move |people| people.revoke_agent(&person, &name)).await?;

@@ -117,6 +117,7 @@ devices.used: { en: "Last used %{ago}", zh: "%{ago}用过" }
 devices.another…: { en: Link Another Device…, zh: 连接另一台设备… }
 devices.another: { en: Link another device, zh: 连接另一台设备 }
 devices.another.how: { en: "On the other device, add your email and press “Keep It on a Server…”. Enter %{host} as its address, then press “Use a Code…” and enter this one. Or paste the link as the address, and no code is needed.", zh: "在另一台设备上添加邮箱时，点“存到服务器上…”，服务器地址填 %{host}，再点“用配对码…”，输入这个码。也可以把链接粘贴到服务器地址里，就不用输码了。" }
+devices.another.official: { en: "Open Lihua on the other device and press “Add Email Account…”, “Sign In…” and “Use a Code…”, one after the other. Then enter this one.", zh: "在另一台设备上打开李华，依次点“添加邮箱…”、“登录…”、“用配对码…”，输入这个码。" }
 devices.code.note: { en: "Good for one device, until %{time}", zh: "只能用一次，%{time} 前有效" }
 devices.copyLink: { en: Copy Link, zh: 复制链接 }
 devices.remove: { en: Remove, zh: 移除 }
@@ -160,11 +161,15 @@ account.color.note: { en: Shows which account an email came to, zh: 用来认出
 account.agents: { en: Limit AI assistants, zh: 限制 AI 助手 }
 account.agents.note: { en: The most they may do with this account, zh: 在这个邮箱里，最多可以做到哪一步 }
 account.agents.none: { en: No limit, zh: 不限制 }
+account.signsIn: { en: Allow signing in with it, zh: 允许用它登录 }
+account.signsIn.note: { en: "Signing in to %{host} with it on another device shows all of your accounts there. Leave it off if others use this one too", zh: "在别的设备上用它登录 %{host}，就能看到你所有的邮箱。和别人共用的邮箱不要打开" }
+account.signsIn.alone: { en: "You sign in to %{host} with this one. To turn it off, allow another one first", zh: "你现在用它登录 %{host}。要关掉它，先给另一个邮箱打开" }
 account.remove: { en: Remove Account, zh: 移除邮箱 }
 account.remove…: { en: Remove Account…, zh: 移除邮箱… }
 account.remove.title: { en: "Remove %{email}?", zh: "移除 %{email}？" }
 account.remove.note: { en: Its mail and drafts are deleted from this computer. What is in the mailbox itself stays there., zh: 它的邮件和草稿会从这台电脑上删除，邮箱网站上的信不受影响。 }
 account.remove.note.server: { en: "Its mail and drafts are deleted from %{host} and from all your devices. What is in the mailbox itself stays there.", zh: "它的邮件和草稿会从 %{host} 和你的所有设备上删除，邮箱网站上的信不受影响。" }
+account.remove.next: { en: " From then on you sign in to %{host} with %{email}.", zh: "以后用 %{email} 登录 %{host}。" }
 
 swipes.note: { en: "Push an email in the list aside with two fingers. Pushed further, it does something else.", zh: 在列表里用双指把信往旁边扫。扫得远一点，就做另一件事。 }
 swipes.note.near: { en: Push an email in the list aside with two fingers., zh: 在列表里用双指把信往旁边扫。 }

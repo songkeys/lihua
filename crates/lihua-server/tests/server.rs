@@ -10,7 +10,9 @@ use lihua_core::{
     DraftFile, DraftKind, Person,
     store::{Answer, Change, Changed, Command, Order, Page, Write},
 };
-use lihua_sync::protocol::{Added, Answers, Code, Entered, Join, Letters, NewAgent, Orders, Tokens, Wanted};
+use lihua_sync::protocol::{
+    Added, Answers, Code, Enter, Entered, Join, Letters, NewAgent, Orders, Tokens, Wanted, Who,
+};
 use reqwest::{Method, StatusCode};
 use running::{Device, Mailbox, Running};
 use serde_json::{Value, json};
@@ -266,24 +268,49 @@ async fn agents_have_a_door_of_their_own() {
 #[tokio::test(flavor = "multi_thread")]
 async fn accounts_and_people_come_and_go() {
     let dir = TempDir::new().unwrap();
-    let server = Running::new(dir.path()).await;
+    let server = Running::start(dir.path(), true).await;
     let (home, work) = (Mailbox::new("hua@lihua.example"), Mailbox::new("hua@work.example"));
-    let Code { code, .. } = lihua_server::invite(dir.path()).unwrap();
-    let phone = server.sign_in(&home, Some(&code)).await.unwrap();
-    let Added { id: second, .. } = phone.post("/v1/accounts", work.sign_in()).await;
-    let mut accounts = phone.accounts().await;
-    assert_eq!((accounts.remove(&second).as_deref(), accounts.len()), (Some(work.email), 1));
-    // It is not what they sign in with.
-    assert_eq!(server.sign_in(&work, None).await.err().unwrap().0, StatusCode::FORBIDDEN);
-
-    // Until the first one is gone. Whoever has that mailbox next is a stranger.
-    let first = accounts.into_keys().next().unwrap();
-    phone.order("cmd_remove", Command::RemoveAccount { id: first }).await;
-    assert_eq!(server.sign_in(&home, None).await.err().unwrap().0, StatusCode::FORBIDDEN);
-    let laptop = server.sign_in(&work, None).await.unwrap();
-    assert!(laptop.accounts().await.into_values().eq([work.email]));
-
     let people = || std::fs::read_dir(dir.path().join("people")).unwrap().count();
+    let come = async |mailbox: &Mailbox, who| {
+        let enter = Enter { who, ..mailbox.enter("Laptop", None) };
+        let entered = server.guest().try_ask::<Entered>(Method::POST, "/v1/sign-in", enter).await;
+        entered.map(|Entered { token }| Device { at: server.at, token }).map_err(|(_, why)| why["kind"].clone())
+    };
+    // Whoever has been here before is not made somebody new without a word.
+    assert_eq!(come(&home, Who::Known).await.err(), Some(json!("stranger")));
+    let phone = come(&home, Who::Anybody).await.unwrap();
+    let Added { id: second, .. } = phone.post("/v1/accounts", work.sign_in()).await;
+    let first = phone.accounts().await.into_keys().find(|id| *id != second).unwrap();
+    assert_eq!(phone.accounts().await[&second], work.email);
+
+    // Only the first mailbox signs them in, until they allow another one to.
+    let signs_in = |account: &str, on: bool| {
+        let change = [("signsIn".to_owned(), json!(on))].into_iter().collect();
+        Command::UpdateAccount { id: account.into(), change }
+    };
+    assert_eq!(come(&work, Who::Anybody).await.err(), Some(json!("shut")));
+    let (answers, _) = phone.order("cmd_none", signs_in(&first, false)).await;
+    assert!(matches!(&answers[0], Answer::Refused(_)), "nobody would get in: {answers:?}");
+    phone.order("cmd_both", signs_in(&second, true)).await;
+    assert_eq!(come(&work, Who::Known).await.unwrap().accounts().await.len(), 2);
+    phone.order("cmd_second", signs_in(&first, false)).await;
+    assert_eq!(come(&home, Who::Anybody).await.err(), Some(json!("shut")));
+    assert_eq!(people(), 1);
+
+    // Mei has the first one too, and comes with it for herself. It is hers from then on.
+    let mei = come(&home, Who::New).await.unwrap();
+    assert!(mei.accounts().await.into_values().eq([home.email]));
+    let (answers, _) = phone.order("cmd_first", signs_in(&first, true)).await;
+    assert!(matches!(&answers[0], Answer::Refused(_)), "it signs her in: {answers:?}");
+    assert_eq!(come(&home, Who::Anybody).await.unwrap().accounts().await.len(), 1);
+    assert_eq!(mei.status(Method::DELETE, "/v1/person").await, StatusCode::NO_CONTENT);
+
+    // Without the one that signed them in, another does. Whoever has that mailbox next is a stranger.
+    phone.order("cmd_remove", Command::RemoveAccount { id: second }).await;
+    assert_eq!(come(&work, Who::Known).await.err(), Some(json!("stranger")));
+    let laptop = come(&home, Who::Anybody).await.unwrap();
+    assert!(laptop.accounts().await.into_values().eq([home.email]));
+
     assert_eq!(people(), 1);
     assert_eq!(laptop.status(Method::DELETE, "/v1/person").await, StatusCode::NO_CONTENT);
     assert_eq!((people(), phone.status(Method::GET, "/v1/changes").await), (0, StatusCode::UNAUTHORIZED));

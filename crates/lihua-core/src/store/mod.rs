@@ -48,8 +48,8 @@ pub use words::Words;
 
 use crate::{Account, Counts, Error, Level, Look, Result, Server, Settings, ids, now};
 
-/// Lihua 0.1.0 went out with 16. Whoever changes this writes the step from the one before too.
-const SCHEMA: i64 = 16;
+/// Lihua 0.1.0 went out with 17. Whoever changes this writes the step from the one before too.
+const SCHEMA: i64 = 17;
 
 /// Whose mail a store holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -199,7 +199,8 @@ impl Store {
             )?;
             let position: u32 = tx.query_row("SELECT coalesce(max(position) + 1, 0) FROM accounts", [], |r| r.get(0))?;
             tx.execute(
-                "INSERT INTO accounts (id, position, email, name, label, color, server) VALUES (?1, ?2, ?3, ?4, ?5, ?2, ?6)",
+                "INSERT INTO accounts (id, position, email, name, label, color, server, signs_in)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?2, ?6, NOT EXISTS (SELECT 1 FROM accounts))",
                 params![id, position, email, name.trim(), label.trim(), server.map(|s| serde_json::to_string(&s)).transpose()?],
             )?;
             Ok(())
@@ -299,9 +300,13 @@ fn update_account(db: &Connection, by: &By, id: &str, change: &Map<String, Value
             aliases.push(alias);
         }
     }
+    let others = "SELECT EXISTS (SELECT 1 FROM accounts WHERE signs_in AND id <> ?)";
+    if !account.signs_in && !db.query_row(others, [id], |r| r.get(0))? {
+        return Err(Error::Refused("the user has to sign in with one of the accounts".into()));
+    }
     db.execute(
-        "UPDATE accounts SET name = ?2, label = ?3, color = ?4, signature = ?5, agent_level = ?6, server = ?7, aliases = ?8
-         WHERE id = ?1",
+        "UPDATE accounts SET name = ?2, label = ?3, color = ?4, signature = ?5, agent_level = ?6, server = ?7, aliases = ?8,
+           signs_in = ?9 WHERE id = ?1",
         params![
             id,
             account.name,
@@ -310,7 +315,8 @@ fn update_account(db: &Connection, by: &By, id: &str, change: &Map<String, Value
             account.signature,
             account.agent_level,
             account.server.as_ref().map(to_json).transpose()?,
-            to_json(&aliases)?
+            to_json(&aliases)?,
+            account.signs_in
         ],
     )?;
     // Nothing leaves from an address that was taken off.
@@ -327,6 +333,12 @@ fn update_account(db: &Connection, by: &By, id: &str, change: &Map<String, Value
 fn remove_account(db: &Connection, id: &str) -> Result<()> {
     db.execute("DELETE FROM search WHERE rowid IN (SELECT row FROM messages WHERE account_id = ?)", [id])?;
     db.execute("DELETE FROM accounts WHERE id = ?", [id])?;
+    // Without one to sign in with, the user would not get in from anywhere else.
+    db.execute(
+        "UPDATE accounts SET signs_in = 1 WHERE position = (SELECT min(position) FROM accounts)
+           AND NOT EXISTS (SELECT 1 FROM accounts WHERE signs_in)",
+        [],
+    )?;
     // Also what the log says of letters that the mail service had cleared before.
     db.execute("DELETE FROM activity WHERE thread_id NOT IN (SELECT id FROM threads)", [])?;
     Ok(())
@@ -346,6 +358,7 @@ fn account(row: &Row) -> rusqlite::Result<Account> {
         signature: row.get("signature")?,
         aliases: json(row, "aliases")?,
         agent_level: row.get("agent_level")?,
+        signs_in: row.get("signs_in")?,
         server: json_or_none(row, "server")?,
         synced_at: row.get("synced_at")?,
         error: json_or_none(row, "error")?,
