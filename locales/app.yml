@@ -417,6 +417,7 @@ menu.main: { en: Main Window, zh: 主窗口 }
 menu.help: { en: Help, zh: 帮助 }
 menu.close: { en: Close Window, zh: 关闭窗口 }
 menu.source: { en: Lihua on GitHub, zh: 李华的 GitHub 页面 }
+menu.report: { en: Report a Problem, zh: 反馈问题 }
 
 palette.placeholder: { en: "What to do, or an email to find", zh: 想做什么，或者找哪封信 }
 palette.app: { en: Lihua, zh: 李华 }

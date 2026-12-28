@@ -369,7 +369,10 @@ export const menuBar = () =>
       },
       {
         label: t("menu.help"),
-        submenu: [{ label: t("menu.source"), onSelect: () => openUrl(SOURCE) }],
+        submenu: [
+          { label: t("menu.source"), onSelect: () => openUrl(SOURCE) },
+          { label: t("menu.report"), onSelect: () => openUrl(`${SOURCE}/issues`) },
+        ],
       },
     ]);
     Menu.setDockMenu([{ label: t("menu.compose"), disabled: away, onSelect: () => compose() }]);
