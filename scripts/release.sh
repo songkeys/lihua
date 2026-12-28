@@ -108,7 +108,9 @@ draft() {
 
   step "Putting it on GitHub, where only we see it"
   gh release delete "$tag" --repo "$repo" --yes 2>/dev/null || true
-  gh release create "$tag" --repo "$repo" --draft --target "$head" --title "Lihua $version" --notes-file "$notes" "$out"/*
+  gh release create "$tag" --repo "$repo" --draft --target "$head" --title "Lihua $version" --notes-file "$notes"
+  # One after the other. Side by side the large ones take the whole line, and GitHub gives up on a small one.
+  for file in "$out"/*; do gh release upload "$tag" "$file" --repo "$repo"; done
   diff <(cd "$out" && shasum -a 256 -- * | sort) \
     <(gh release view "$tag" --repo "$repo" --json assets --jq '.assets[] | "\(.digest | ltrimstr("sha256:"))  \(.name)"' | sort) ||
     die "not everything got there as it is here"
