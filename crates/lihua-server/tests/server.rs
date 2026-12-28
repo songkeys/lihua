@@ -342,11 +342,12 @@ async fn accounts_and_people_come_and_go() {
     let on = told.iter().filter(|it| field(it, "signs_in") == 1).filter_map(|it| field(it, "email").as_str());
     assert_eq!((on.collect(), laptop.accounts().await.len()), (BTreeSet::from([club.email]), 2));
 
-    // Mei does not give hers up for one that signs Hua in. Nothing would let her in any more.
+    // Nothing would let Mei in any more if one that signs Hua in took the place of hers, or were her only one.
+    let refused = async |new| mei.try_ask::<Added>(Method::POST, "/v1/accounts", new).await.err().unwrap().0;
+    assert_eq!(refused(SignIn { email: home.email.into(), ..club.sign_in() }).await, StatusCode::BAD_REQUEST);
     let hers = mei.accounts().await.into_keys().next().unwrap();
     mei.order("cmd_only", Command::RemoveAccount { id: hers }).await;
-    let refused = mei.try_ask::<Added>(Method::POST, "/v1/accounts", club.sign_in()).await.err().unwrap();
-    assert_eq!(refused.0, StatusCode::BAD_REQUEST);
+    assert_eq!(refused(club.sign_in()).await, StatusCode::BAD_REQUEST);
     assert_eq!(mei.status(Method::DELETE, "/v1/person").await, StatusCode::NO_CONTENT);
 
     assert_eq!(people(), 1);

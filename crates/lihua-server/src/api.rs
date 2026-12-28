@@ -313,11 +313,7 @@ async fn add_account(State(house): Here, Device { home, .. }: Device, Json(new):
     house.may_try(&new.server)?;
     let new = house.check(new).await?;
     let door = house.door.lock().await;
-    let (person, id, server) = (home.id.clone(), new.id.clone(), new.server.clone());
-    if house.people.with(move |people| people.shuts_out(&person, id.as_deref(), &server)).await? {
-        return Err(Failure::Refused("somebody else signs in with this mailbox, so add one of your own first".into()));
-    }
-    let id = house.keep(&home, new).await?;
+    let id = house.keep(&home, new, &door).await?;
     let at = house.identify(&home, &door).await?;
     Ok(Json(Added { id, at }))
 }

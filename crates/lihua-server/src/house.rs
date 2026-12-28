@@ -144,7 +144,7 @@ impl House {
                         let id = known.clone();
                         let theirs = home.store.with(move |store| store.account(&id)).await?;
                         let server = theirs.server.unwrap_or(account.server);
-                        self.keep(&home, SignIn { id: Some(known), server, ..account }).await?;
+                        self.keep(&home, SignIn { id: Some(known), server, ..account }, &door).await?;
                         return self.people.with(move |people| people.let_in(&person, false, &device)).await;
                     }
                     // It may still be on its way from a computer, and only they can say whether it is not.
@@ -163,7 +163,7 @@ impl House {
         let home = away(move || Ok(Home::open(&id, dir)?)).await?;
         self.homes.write().unwrap().insert(home.id.clone(), home.clone());
         let token = async {
-            let token = self.move_in(&home, account, invitation, device).await?;
+            let token = self.move_in(&home, account, invitation, device, &door).await?;
             if moving.is_none() {
                 self.settle(&home, &door).await?;
             }
@@ -200,8 +200,9 @@ impl House {
         account: SignIn,
         invitation: Invitation,
         device: String,
+        door: &MutexGuard<'_, ()>,
     ) -> Result<String, Failure> {
-        self.keep(home, account).await?;
+        self.keep(home, account, door).await?;
         let accounts = home.store.with(|store| store.accounts()).await?;
         let person = home.id.clone();
         self.people
@@ -232,16 +233,19 @@ impl House {
 
     /// Keeps an account whose password was tried, with that password: the one that
     /// is meant, or that has the address already, or a new one. Gives its id.
-    pub async fn keep(&self, home: &Home, mut account: SignIn) -> Result<String, Failure> {
+    pub async fn keep(&self, home: &Home, mut account: SignIn, _door: &MutexGuard<'_, ()>) -> Result<String, Failure> {
+        if account.id.is_none() {
+            let email = account.email.trim().to_lowercase();
+            let accounts = home.store.with(|store| store.accounts()).await?;
+            account.id = accounts.into_iter().find(|known| known.email == email).map(|known| known.id);
+        }
+        let (person, id, server) = (home.id.clone(), account.id.clone(), account.server.clone());
+        if self.people.with(move |people| people.shuts_out(&person, id.as_deref(), &server)).await? {
+            let why = "somebody else signs in with this mailbox, so add one of your own first";
+            return Err(Failure::Refused(why.into()));
+        }
         let machine = self.machine.clone();
-        let kept = home.store.with(move |store| {
-            if account.id.is_none() {
-                let email = account.email.trim().to_lowercase();
-                account.id = store.accounts()?.into_iter().find(|known| known.email == email).map(|known| known.id);
-            }
-            Ok(keep_account(store, &machine, &account)?)
-        });
-        let id = kept.await?;
+        let id = home.store.with(move |store| Ok(keep_account(store, &machine, &account)?)).await?;
         home.changed();
         home.refresh();
         Ok(id)
