@@ -403,6 +403,9 @@ pub struct Serving {
     /// fetches the rest from the mail server when somebody wants it
     #[arg(long, value_name = "DAYS", default_value_t = 30, env = "LIHUA_KEEP", value_parser = clap::value_parser!(u32).range(1..))]
     pub keep: u32,
+    /// The folder with the pages to show in a browser, index.html first
+    #[arg(long, value_name = "FOLDER", env = "LIHUA_PAGES")]
+    pub pages: Option<PathBuf>,
     /// What to log, by where it comes from, for example warn,lihua=debug
     #[arg(long, value_name = "LEVELS", default_value = "warn,lihua=info", env = "LIHUA_LOG")]
     pub log: Targets,

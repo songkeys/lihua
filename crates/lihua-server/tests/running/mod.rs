@@ -40,7 +40,8 @@ impl Running {
         // The HTTP client wants it, though nothing here is encrypted.
         #[expect(deprecated, reason = "it is the one Lihua uses")]
         let _ = rustls::crypto::ring::default_provider().install_default();
-        let options = Options { dir: dir.into(), key: None, room, anywhere: true, keep_days: 30 };
+        let pages = Some(dir.join("pages"));
+        let options = Options { dir: dir.into(), key: None, room, anywhere: true, keep_days: 30, pages };
         let house = House::open(&options).unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (at, (stop, stopped)) = (listener.local_addr().unwrap(), oneshot::channel());

@@ -10,6 +10,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,targe
 FROM debian:trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl tzdata && rm -rf /var/lib/apt/lists/*
 COPY --from=build /lihua /usr/local/bin/
+# The front page of lihua.app, which is shown only there: LIHUA_PAGES=/srv/lihua
+COPY site docs/images/inbox-*.webp assets/cat*.webp assets/lihua.svg assets/icon.svg /srv/lihua/
 RUN useradd --uid 10001 --no-create-home lihua && install -d -o lihua -g lihua -m 700 /data
 USER lihua
 ENV LIHUA_DATA_DIR=/data LIHUA_LISTEN=0.0.0.0:8420

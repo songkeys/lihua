@@ -38,6 +38,8 @@ pub struct Options {
     pub anywhere: bool,
     /// For how many days it keeps what letters say, and their files.
     pub keep_days: u32,
+    /// The folder with the pages a browser is shown.
+    pub pages: Option<PathBuf>,
 }
 
 /// The agent a request to `/mcp` comes from, and the mail it is let to. It is
