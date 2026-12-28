@@ -185,18 +185,19 @@ impl People {
     pub fn identify(&mut self, person: &str, accounts: &[Account]) -> Result<Vec<String>> {
         self.write(|tx| {
             tx.execute("DELETE FROM mailboxes WHERE person = ?", [person])?;
+            // Of two accounts for the same mailbox, whoever signs in signs in to the first.
             let sql = "INSERT INTO mailboxes SELECT ?1, ?2, ?3, ?4, ?5 AND NOT EXISTS (
-                SELECT 1 FROM mailboxes WHERE host = ?3 AND user = ?4 AND signs_in) RETURNING signs_in";
-            let mut doors = vec![];
-            // Of two that are the same mailbox the later one does, so that the first can go.
-            for Account { id, server, signs_in, .. } in accounts.iter().rev() {
-                let Some([host, user]) = server.as_ref().map(mailbox) else { continue };
-                if tx.query_row(sql, params![person, id, host, user, signs_in], |r| r.get(0))? {
-                    doors.push(id.clone());
+                SELECT 1 FROM mailboxes WHERE host = ?3 AND user = ?4 AND signs_in)";
+            for Account { id, server, signs_in, .. } in accounts {
+                if let Some([host, user]) = server.as_ref().map(mailbox) {
+                    tx.execute(sql, params![person, id, host, user, signs_in])?;
                 }
             }
-            Ok(doors)
-        })
+            Ok(())
+        })?;
+        let taken = self.taken(person)?;
+        let doors = accounts.iter().filter(|it| it.signs_in && !taken.contains(&it.id));
+        Ok(doors.map(|it| it.id.clone()).collect())
     }
 
     /// The ids of somebody's accounts that sign somebody else in.
