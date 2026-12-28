@@ -6,6 +6,7 @@ import {
   type JSX,
   linkedSignal,
   type Point,
+  platform,
   Scroll,
   type ScrollRef,
   Text,
@@ -34,6 +35,11 @@ export type Act = {
  */
 type Side = { near?: Act; far?: Act };
 export type Sides = { right: Side; left: Side };
+/**
+ * Whether there is a further on. Windows does not say when the fingers leave the touchpad, and lets what they pushed glide
+ * on. So nothing tells a flick from a long push there, and it would throw letters away.
+ */
+export const goesFar = platform.os !== "windows";
 
 /** From here on it does the near one, and from there on the far one. */
 const NEAR = 64;
@@ -125,7 +131,11 @@ export function Swipe(props: { id: string; sides: Sides; children?: JSX.Element 
   /** What is asked once it is back. */
   let ask: (() => void) | undefined;
 
-  const both = () => !!room(props.sides.left) && !!room(props.sides.right);
+  const sides = (): Sides => {
+    const { right, left } = props.sides;
+    return goesFar ? props.sides : { right: { near: right.near }, left: { near: left.near } };
+  };
+  const both = () => !!room(sides().left) && !!room(sides().right);
   const go = (to: number, animated = true) => scroll.scrollTo({ x: -to, animated });
   /**
    * Shows what letting go would do now. How far they went says it best. But NSH moves it too when they go up or down,
@@ -140,7 +150,7 @@ export function Swipe(props: { id: string; sides: Sides; children?: JSX.Element 
       if (to !== side && !turned) [turned, way, seen] = [true, shown, -SEEN];
     }
     const went = to === "left" ? -way : way;
-    const { near, far } = props.sides[to];
+    const { near, far } = sides()[to];
     const stage = out && home ? 0 : far && went >= FAR && seen >= SEEN ? 2 : near && went >= NEAR && seen >= 0 ? 1 : 0;
     if (stage > (push()?.stage ?? 0)) Haptics.selection();
     const first = near ?? far;
@@ -164,7 +174,7 @@ export function Swipe(props: { id: string; sides: Sides; children?: JSX.Element 
     // One that bounces turns back with them at its end. Any other stands there until they are back.
     if (both()) way = Math.max(-OUT, Math.min(OUT, way));
     const to = way < 0 ? "left" : "right";
-    if (Math.abs(way) >= NEAR && room(props.sides[to])) side ??= to;
+    if (Math.abs(way) >= NEAR && room(sides()[to])) side ??= to;
   };
   const feel = (e: WheelEvent) => {
     const went = aim(e);
@@ -255,7 +265,7 @@ export function Swipe(props: { id: string; sides: Sides; children?: JSX.Element 
       scrollable={open()}
       scrollbar={false}
       accessible={false}
-      contentInset={{ left: room(props.sides.right), right: room(props.sides.left) }}
+      contentInset={{ left: room(sides().right), right: room(sides().left) }}
       // One that bounces turns back with them at once, however far they were past its end. But it also gives a little to
       // a side that has nothing, so a row with only one does not.
       bounces={both()}
