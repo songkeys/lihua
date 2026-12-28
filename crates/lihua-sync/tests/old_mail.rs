@@ -317,6 +317,8 @@ fn at_a_server_the_mail_service_looks_through_old_letters() {
         ("\"two bottles\" OR jasmine", &["Ink", "Tea"]),
         ("two -tins", &["Ink"]),
         ("two subject:ink", &["Ink"]),
+        ("tins OR subject:vermilion OR from:tom", &["Tea"]),
+        ("tins OR subject:ink OR from:tom two", &["Ink", "Tea"]),
         ("two newer_than:7d", &[]),
         ("两瓶", &["朱砂"]),
         // Whatever somebody writes stays what is looked for.

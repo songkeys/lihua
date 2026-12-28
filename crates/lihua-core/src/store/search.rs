@@ -217,14 +217,14 @@ impl Store {
         Ok(Some(self.db.prepare_cached(matching)?.execute([words])?))
     }
 
-    /// Adds what mail services have found, as far as it is right by all that is
-    /// known here, and gives how much that is.
+    /// Adds the letters without their words that mail services have found, as far
+    /// as they are right by what is known of them here, and gives how many.
     fn named(&self, query: &Query, named: &[(i64, Vec<u32>)]) -> Result<usize> {
         let known = query.known();
         let also = known.as_ref().map(|_| format!("AND {SAYS}")).unwrap_or_default();
         let sql = format!(
             "INSERT OR IGNORE INTO matching SELECT m.row FROM locations l JOIN messages m ON m.id = l.message_id
-             WHERE l.mailbox_id = ? AND l.uid IN (SELECT value FROM json_each(?)) {also}"
+             WHERE l.mailbox_id = ? AND l.uid IN (SELECT value FROM json_each(?)) AND m.lacking {also}"
         );
         let mut count = 0;
         for (mailbox, uids) in named {

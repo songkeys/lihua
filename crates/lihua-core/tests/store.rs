@@ -635,8 +635,9 @@ fn a_mail_service_is_asked_what_old_letters_say() {
     assert_eq!(asked(&mail, &agent(), "bottles in:inbox older_than:36d"), Vec::<Vec<_>>::new());
     assert_eq!(asked(&mail, &agent(), "from:mei subject:day"), Vec::<Vec<_>>::new());
 
-    // What it names is found with all others, if the rest is right as well.
-    let named = [(archive, vec![5, 7, 70]), (inbox, vec![2])];
+    // What it names is found with all others, if the rest is right as well, and if
+    // nobody can tell without it.
+    let named = [(archive, vec![5, 7, 70]), (inbox, vec![2, 9])];
     let found = |mail: &Mail, text: &str| -> Vec<String> {
         let search = Search { text, limit: 9, named: &named, ..Search::default() };
         mail.store.search(&agent(), search).unwrap().threads.into_iter().map(|thread| thread.subject).collect()
@@ -645,6 +646,7 @@ fn a_mail_service_is_asked_what_old_letters_say() {
     assert_eq!(found(&mail, "bottles"), subjects);
     assert_eq!(found(&mail, "bottles from:mei"), subjects[1..3]);
     assert_eq!(found(&mail, "bottles -subject:40 in:done"), subjects[3..]);
+    assert_eq!(found(&mail, "jars"), subjects[1..]);
 
     let closed = mail.account_with("agentLevel", json!("off"));
     mail.order::<Value>(&Actor::User, closed);

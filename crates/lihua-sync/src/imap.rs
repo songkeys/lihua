@@ -14,7 +14,7 @@ use imap_proto::{
 use lihua_core::{
     Endpoint, Security, Server,
     mime::HEADER,
-    store::{self, Flag, Says},
+    store::{self, Field, Flag, Says},
 };
 use tokio::{
     io::AsyncWriteExt,
@@ -720,7 +720,18 @@ fn string(words: &str) -> String {
 fn for_gmail(says: &Says) -> String {
     let all = |all: &[Says]| all.iter().map(for_gmail).collect::<Vec<_>>().join(" ");
     match says {
-        Says::This(words) => quoted(words),
+        Says::This(field, words) => {
+            let names: &[_] = match field {
+                Field::Any => return quoted(words),
+                Field::Subject => &["subject"],
+                Field::Sender => &["from"],
+                Field::Recipients => &["to", "cc"],
+                Field::People => &["from", "to", "cc"],
+                Field::Files => &["filename"],
+            };
+            let these: Vec<_> = names.iter().map(|name| format!("{name}:{}", quoted(words))).collect();
+            format!("{{{}}}", these.join(" "))
+        }
         Says::All(these) => format!("({})", all(these)),
         Says::Any(these) => format!("{{{}}}", all(these)),
         Says::Not(this) => format!("-{}", for_gmail(this)),
@@ -731,12 +742,21 @@ fn for_gmail(says: &Says) -> String {
 fn keys(says: &Says) -> String {
     let either = |keys: Vec<String>| keys.into_iter().reduce(|a, b| format!("OR {a} {b}")).unwrap_or_default();
     match says {
-        Says::This(words) => {
-            // TEXT is also what the servers on its way have written into a letter.
-            // They write ASCII. Other words take a round trip each time.
-            let parts: &[_] = if words.is_ascii() { &["BODY", "SUBJECT", "FROM", "TO", "CC"] } else { &["TEXT"] };
+        Says::This(field, words) => {
+            let names: &[_] = match field {
+                // TEXT is also what the servers on its way have written into a
+                // letter. They write ASCII. Other words take a round trip each time.
+                Field::Any if !words.is_ascii() => &["TEXT"],
+                Field::Any => &["BODY", "SUBJECT", "FROM", "TO", "CC"],
+                Field::Subject => &["SUBJECT"],
+                Field::Sender => &["FROM"],
+                Field::Recipients => &["TO", "CC"],
+                Field::People => &["FROM", "TO", "CC"],
+                // Nobody can ask for that.
+                Field::Files => return "NOT ALL".into(),
+            };
             let words = string(words);
-            either(parts.iter().map(|part| format!("{part} {words}")).collect())
+            either(names.iter().map(|name| format!("{name} {words}")).collect())
         }
         Says::All(these) => format!("({})", these.iter().map(keys).collect::<Vec<_>>().join(" ")),
         Says::Any(these) => either(these.iter().map(keys).collect()),

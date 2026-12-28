@@ -40,7 +40,7 @@ pub use files::LARGEST_FILE;
 pub use folders::FolderChange;
 pub use moving::{Moving, Rows};
 pub use people::{Contact, Correspondent, Standing};
-pub use query::Says;
+pub use query::{Field, Says};
 pub use search::{Question, Search};
 pub use server::{Flag, Flags, ListEntry, Location, Mailbox, ServerChange, Want};
 pub use threads::{Change, Filter, Part, Sweep, ThreadRef, View};

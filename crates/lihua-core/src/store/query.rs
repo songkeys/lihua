@@ -10,12 +10,8 @@ use super::{
 };
 use crate::{Error, Result, now};
 
-/// The columns of the index: where a letter says what it is about, and who is
-/// on it.
+/// Where a letter says what it is about, as columns of the index.
 const HEAD: &str = "{subject sender files} : ";
-const SENDER: &str = "sender : ";
-const RECIPIENTS: &str = "recipients : ";
-const PEOPLE: &str = "{sender recipients} : ";
 
 /// Whatever else stands before a colon is text.
 const OPERATORS: [&str; 20] = [
@@ -44,11 +40,37 @@ const OPERATORS: [&str; 20] = [
 /// How many words may stand between those that belong together.
 const NEAR: usize = 15;
 
+/// Where in a letter words have to stand.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Field {
+    Any,
+    Subject,
+    Sender,
+    Recipients,
+    /// Whoever wrote it or got it.
+    People,
+    Files,
+}
+
+impl Field {
+    /// The same as columns of the index, the way FTS5 reads them.
+    fn columns(self) -> &'static str {
+        match self {
+            Field::Any => "",
+            Field::Subject => "subject : ",
+            Field::Sender => "sender : ",
+            Field::Recipients => "recipients : ",
+            Field::People => "{sender recipients} : ",
+            Field::Files => "files : ",
+        }
+    }
+}
+
 /// What a letter has to say, for a mail service that looks for it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Says {
     /// These words, one after the other.
-    This(String),
+    This(Field, String),
     All(Vec<Says>),
     Any(Vec<Says>),
     Not(Box<Says>),
@@ -58,8 +80,7 @@ pub enum Says {
 #[derive(Clone, Debug, PartialEq)]
 struct Term {
     text: String,
-    /// The columns they have to be in, as FTS5 reads them, or nothing for any.
-    columns: &'static str,
+    field: Field,
     /// Whether the last may go on: a word is looked for while it is being typed.
     begins: bool,
     /// The ways to take it for several words, for nobody puts spaces between
@@ -71,18 +92,22 @@ struct Term {
 impl Term {
     /// A word matches words that start with it; a phrase or a single letter
     /// matches as it is.
-    fn new(columns: &'static str, text: &str) -> Option<Term> {
+    fn new(field: Field, text: &str) -> Option<Term> {
         let text = text.replace('"', " ").trim().to_owned();
         let begins = text.chars().nth(1).is_some()
             && !text.contains(char::is_whitespace)
             && text.ends_with(|c: char| c.is_alphanumeric() && !stands_alone(c));
         let ways = ways(&text);
-        text.contains(char::is_alphanumeric).then_some(Term { text, columns, begins, ways })
+        text.contains(char::is_alphanumeric).then_some(Term { text, field, begins, ways })
+    }
+
+    fn is_anywhere(&self) -> bool {
+        self.field == Field::Any
     }
 
     /// As FTS5 reads it.
     fn matched(&self) -> String {
-        format!("{}{}", self.columns, self.words())
+        format!("{}{}", self.field.columns(), self.words())
     }
 
     fn words(&self) -> String {
@@ -91,7 +116,7 @@ impl Term {
 
     /// The same with its words anywhere in a letter.
     fn apart(&self) -> String {
-        format!("{}{}", self.columns, self.read(|words| format!("({})", words.join(" AND "))))
+        format!("{}{}", self.field.columns(), self.read(|words| format!("({})", words.join(" AND "))))
     }
 
     fn read(&self, together: impl Fn(Vec<String>) -> String) -> String {
@@ -110,7 +135,8 @@ impl Term {
     /// The same for a mail service, which knows only whole words, as they were
     /// written.
     fn says(&self) -> Says {
-        let one = |words: &String| Says::Any(written(words).into_iter().map(Says::This).collect());
+        let this = |words| Says::This(self.field, words);
+        let one = |words: &String| Says::Any(written(words).into_iter().map(this).collect());
         if self.ways.is_empty() {
             return one(&self.text);
         }
@@ -232,13 +258,13 @@ impl Query {
             Some((operator, "")) if OPERATORS.contains(&&*operator.to_lowercase()) => {}
             Some((operator, value))
                 if !value.is_empty() && self.operator(not, &operator.to_lowercase(), value, zone, own)? => {}
-            _ => self.word(not, "", term),
+            _ => self.word(not, Field::Any, term),
         }
         Ok(())
     }
 
-    fn word(&mut self, not: &str, columns: &'static str, text: &str) {
-        let Some(term) = Term::new(columns, text) else { return };
+    fn word(&mut self, not: &str, field: Field, text: &str) {
+        let Some(term) = Term::new(field, text) else { return };
         if not.is_empty() {
             self.with.push(vec![term]);
         } else {
@@ -248,16 +274,16 @@ impl Query {
 
     /// Whoever wrote it or whom it went to. The user is found by looking at the
     /// letters themselves, since the index leaves them out.
-    fn person(&mut self, not: &str, columns: &'static str, who: &str, own: &[String]) {
+    fn person(&mut self, not: &str, field: Field, who: &str, own: &[String]) {
         let who = who.to_lowercase();
         if !own.iter().any(|address| address.contains(&who)) {
-            return self.word(not, columns, &who);
+            return self.word(not, field, &who);
         }
         let like = Value::Text(format!("%{}%", who.replace(['%', '_'], "")));
         let (sender, recipients) = ("lower(m.from_name || ' ' || m.from_address) LIKE ?", "lower(m.recipients) LIKE ?");
-        match columns {
-            SENDER => self.message.require(not, sender, [like]),
-            RECIPIENTS => self.message.require(not, recipients, [like]),
+        match field {
+            Field::Sender => self.message.require(not, sender, [like]),
+            Field::Recipients => self.message.require(not, recipients, [like]),
             _ => self.message.require(not, &format!("{sender} OR {recipients}"), [like.clone(), like]),
         }
     }
@@ -275,16 +301,16 @@ impl Query {
     fn operator(&mut self, not: &str, operator: &str, value: &str, zone: &TimeZone, own: &[String]) -> Result<bool> {
         match (operator, &*value.to_lowercase()) {
             ("from", "me") => self.message.require(not, "m.outgoing", []),
-            ("from", _) => self.person(not, SENDER, value, own),
+            ("from", _) => self.person(not, Field::Sender, value, own),
             ("to" | "cc", "me") => self.message.require(
                 not,
                 "EXISTS (SELECT 1 FROM own WHERE lower(m.recipients) LIKE '%' || own.address || '%')",
                 [],
             ),
-            ("to" | "cc", _) => self.person(not, RECIPIENTS, value, own),
-            ("with", _) => self.person(not, PEOPLE, value, own),
-            ("subject", _) => self.word(not, "subject : ", value),
-            ("filename" | "file", _) => self.word(not, "files : ", value),
+            ("to" | "cc", _) => self.person(not, Field::Recipients, value, own),
+            ("with", _) => self.person(not, Field::People, value, own),
+            ("subject", _) => self.word(not, Field::Subject, value),
+            ("filename" | "file", _) => self.word(not, Field::Files, value),
             ("account", name) => {
                 self.thread.require(
                     not,
@@ -353,16 +379,10 @@ impl Query {
         self.with.iter().flatten().any(|term| !term.ways.is_empty()).then(|| self.join(Term::apart)).flatten()
     }
 
-    /// What may stand anywhere in a letter, and what somebody has said the place
-    /// of, all of it or some.
-    fn parted(&self) -> (Vec<&Vec<Term>>, Vec<&Vec<Term>>) {
-        self.with.iter().partition(|any| any.iter().all(|term| term.columns.is_empty()))
-    }
-
     /// The same where it says what it is about and who wrote it, for whole words
     /// only if they are to be `whole`. Nothing if there are no words to go by.
     pub fn heading(&self, whole: bool) -> Option<String> {
-        let words = self.parted().0;
+        let words: Vec<_> = self.with.iter().filter(|any| any.iter().all(Term::is_anywhere)).collect();
         let one = |term: &Term| if whole { phrase(&term.text) } else { term.words() };
         (!words.is_empty()).then(|| format!("{HEAD}({})", joined(words, one)))
     }
@@ -370,8 +390,8 @@ impl Query {
     /// What nobody knows here of a letter whose words are not here, if that
     /// matters.
     pub fn says(&self) -> Option<Says> {
-        let words = self.parted().0;
-        let not = self.without.iter().filter(|term| term.columns.is_empty());
+        let words: Vec<_> = self.with.iter().filter(|any| any.iter().any(Term::is_anywhere)).collect();
+        let not = self.without.iter().filter(|term| term.is_anywhere());
         let all = words.iter().map(|any| Says::Any(any.iter().map(Term::says).collect()));
         let all = all.chain(not.map(|term| Says::Not(Box::new(term.says()))));
         (!words.is_empty()).then(|| Says::All(all.collect()))
@@ -379,13 +399,13 @@ impl Query {
 
     /// And what is known of it all the same, as FTS5 reads it.
     pub fn known(&self) -> Option<String> {
-        let known = self.parted().1;
+        let known: Vec<_> = self.with.iter().filter(|any| !any.iter().any(Term::is_anywhere)).collect();
         (!known.is_empty()).then(|| joined(known, Term::matched))
     }
 
     /// Each word that may stand anywhere, and how it is matched by itself.
     pub fn words(&self) -> impl Iterator<Item = (&str, String)> {
-        let anywhere = self.with.iter().flatten().filter(|term| term.columns.is_empty());
+        let anywhere = self.with.iter().flatten().filter(|term| term.is_anywhere());
         anywhere.map(|term| (&*term.text, term.matched()))
     }
 
@@ -402,8 +422,8 @@ impl Query {
     /// What is to be shown where it stands. Whoever is on a letter is seen
     /// anyway.
     pub fn sought(&self) -> Vec<Sought> {
-        let people = [SENDER, RECIPIENTS, PEOPLE];
-        self.with.iter().flatten().filter(|term| !people.contains(&term.columns)).flat_map(Term::sought).collect()
+        let people = [Field::Sender, Field::Recipients, Field::People];
+        self.with.iter().flatten().filter(|term| !people.contains(&term.field)).flat_map(Term::sought).collect()
     }
 }
 
@@ -512,14 +532,14 @@ mod tests {
 
     #[test]
     fn a_mail_service_is_asked_for_what_only_it_knows() {
-        fn this(words: &str) -> Says {
-            Says::This(words.into())
-        }
-        let any = |all: &[&str]| Says::Any(all.iter().map(|words| this(words)).collect());
+        let this = |field, words: &str| Says::This(field, words.into());
+        let any = |all: &[&str]| Says::Any(all.iter().map(|words| this(Field::Any, words)).collect());
         let query = parse("invoice OR 发票 from:mei tea OR subject:ink -\"see you\" -to:tom").unwrap();
         let either = Says::Any(vec![any(&["invoice"]), any(&["发票", "發票", "髮票"])]);
-        assert_eq!(query.says().unwrap(), Says::All(vec![either, Says::Not(Box::new(any(&["see you"])))]));
-        assert_eq!(query.known().unwrap(), "(sender : \"mei\"*) AND (\"tea\"* OR subject : \"ink\"*)");
+        let here_or_there = Says::Any(vec![any(&["tea"]), Says::Any(vec![this(Field::Subject, "ink")])]);
+        let not = Says::Not(Box::new(any(&["see you"])));
+        assert_eq!(query.says().unwrap(), Says::All(vec![either, here_or_there, not]));
+        assert_eq!(query.known().unwrap(), "(sender : \"mei\"*)");
         assert_eq!((parse("from:mei -tea").unwrap().says(), parse("tea").unwrap().known()), (None, None));
 
         // Nobody knows where one word ends and the other begins, nor who wrote them.

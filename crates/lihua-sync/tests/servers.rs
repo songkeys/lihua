@@ -552,6 +552,8 @@ fn a_mail_server_looks_through_old_letters() {
         ("vermilion", &["Ink", "Vermilion"][..]),
         ("bottles OR jasmine", &["Ink", "Tea"]),
         ("mei@pens.example two -tins", &["Ink"]),
+        ("tins OR subject:ink two", &["Ink", "Tea"]),
+        ("bottles OR subject:jasmine OR with:tom@pens.example OR filename:two", &["Ink"]),
         ("朱砂兩瓶", &["Seal"]),
         ("砚台", &[]),
     ] {
