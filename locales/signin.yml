@@ -86,7 +86,7 @@ signin.address: { en: Address of the server, zh: 服务器地址 }
 signin.address.note: { en: "Or paste the link from Settings › Devices on another device.", zh: 也可以粘贴另一台设备“设置 › 设备”里的链接。 }
 signin.invitation: { en: My invitation is, zh: 我的邀请码是 }
 signin.invitation.note: { en: You need it only the first time you use this server., zh: 第一次用这台服务器才要填。 }
-signin.before: { en: "If you have used this server before, sign in with the mailbox you added first or another that you allowed to sign you in, or use a code.", zh: 以前用过这台服务器的话，用最早添加的那个邮箱或者后来允许登录的邮箱登录，也可以用配对码。 }
+signin.before: { en: "If you have used this server before, sign in with the mailbox you added first, or with the one you allowed in its place. You can also use a code.", zh: 以前用过这台服务器的话，用最早添加的那个邮箱登录；在设置里改过，就用改过的那个。也可以用配对码。 }
 signin.returning: { en: "A device that is linked already can give you a code instead.", zh: 也可以在已经登录的设备上拿一个配对码，不用输密码。 }
 signin.useCode…: { en: Use a Code…, zh: 用配对码… }
 signin.code: { en: Enter the code, zh: 输入配对码 }
