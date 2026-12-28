@@ -10,7 +10,6 @@ use serde_json::Value;
 use super::{
     Actor, By, Command, Store, agents, all, attempt,
     command::carry_out,
-    let_one_sign_in,
     mirror::{self, KINDS, Kind, Row},
     one, to_json,
 };
@@ -225,15 +224,11 @@ impl Store {
             }
         }
         let ready = lacking.as_ref().map_or(orders, |(n, _)| &orders[..*n]);
-        let removes = ready.iter().any(|order| order.command["do"] == "removeAccount");
         let (mut answers, at) = self.write(|tx| {
             let answers = ready.iter().map(|order| carry_one(tx, order, taken)).collect::<Result<Vec<_>>>()?;
-            if removes {
-                let_one_sign_in(tx, taken)?;
-            }
             Ok((answers, last_change(tx)?))
         })?;
-        if removes {
+        if ready.iter().any(|order| order.command["do"] == "removeAccount") {
             let _ = self.clear_files();
         }
         answers.extend(lacking.map(|(_, files)| Answer::Needs(files)));
@@ -370,13 +365,22 @@ fn carry_one(db: &Connection, order: &Order, taken: &[String]) -> Result<Answer>
         return Ok(Answer::Refused("this server cannot do that; it may be an older version".into()));
     };
     // The mailbox that somebody signs in with says who they are.
-    if let Command::UpdateAccount { id, change } = &command {
-        if change.contains_key("server") {
-            return Ok(Answer::Refused("sign in to the account again to change its servers".into()));
+    let refused = match &command {
+        Command::UpdateAccount { change, .. } if change.contains_key("server") => {
+            Some("sign in to the account again to change its servers")
         }
-        if change.get("signsIn") == Some(&Value::Bool(true)) && taken.contains(id) {
-            return Ok(Answer::Refused("somebody else signs in with this mailbox".into()));
+        Command::UpdateAccount { id, change } if change.get("signsIn") == Some(&Value::Bool(true)) => {
+            taken.contains(id).then_some("somebody else signs in with this mailbox")
         }
+        Command::RemoveAccount { id } if !taken.contains(id) => {
+            let others = all(db, "SELECT id FROM accounts WHERE id <> ?", [id], |r| r.get::<_, String>(0))?;
+            let shut = !others.is_empty() && others.iter().all(|other| taken.contains(other));
+            shut.then_some("somebody else signs in with all the others, so add one of your own first")
+        }
+        _ => None,
+    };
+    if let Some(why) = refused {
+        return Ok(Answer::Refused(why.into()));
     }
     let actor = order.agent.clone().map_or(Actor::User, Actor::Agent);
     if let Some(name) = actor.agent() {

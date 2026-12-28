@@ -226,16 +226,20 @@ test("the mail of this computer moves to a server, and nothing can be done with 
   const before = inbox();
   await expect(app.press(row("Come to Beijing"))).rejects.toThrow("is covered");
   for (const key of ["escape", "e", "mod+k"]) await app.keyboard.press(key);
-  answers[0]({ problem: { kind: "livesThere", host: "mail.paperboat.example", said: null, text: "" } });
-  await app.waitFor("text:/has this mailbox already/");
+  // Somebody has the first mailbox there, who may be the user on another device or not.
+  answers[0]({ problem: { kind: "shut", host: "mail.paperboat.example", said: null, text: "" } });
+  await app.waitFor(`text:/has ${engine.accounts()[0].email} too/`);
   expect([app.shows("id:hold"), inbox()]).toEqual([false, before]);
 
-  await app.press("label:Move My Mail");
+  await app.press("label:Move Anyway");
   await app.waitUntil(() => answers.length === 2);
   answers[1]({ answer: { mailbox: "own" } });
   await app.waitFor("text:Your mail is on mail.paperboat.example now");
   const once = { do: "moveIn", server: paperboat, code: "BCDFG-HJKMN" };
-  expect(moved).toEqual([once, once]);
+  expect(moved).toEqual([
+    { ...once, who: "anybody" },
+    { ...once, who: "new" },
+  ]);
   await app.waitUntil(() => !app.shows("label:My invitation is"));
   await app.press(row("Come to Beijing"));
 });

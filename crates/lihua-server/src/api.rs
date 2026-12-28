@@ -13,7 +13,7 @@ use axum::{
 };
 use lihua_core::{
     Held, Store,
-    store::{Actor, Answer as Carried, Page, Rows},
+    store::{Actor, Answer as Carried, Order, Page, Rows},
 };
 use lihua_sync::{
     SignIn, Unsubscribed as Asked,
@@ -174,7 +174,7 @@ async fn changes(
 ) -> Answer<Page> {
     if !home.is_looked_after() {
         // A computer asks this once it has handed over everything.
-        house.settle(&home).await?;
+        house.settle(&home, &house.door.lock().await).await?;
     }
     let mut news = News::of(&house, &home, wait);
     loop {
@@ -192,9 +192,14 @@ async fn commands(
     Device { home, .. }: Device,
     Json(Orders { orders, zone }): Json<Orders>,
 ) -> Answer<Answers> {
+    let on_accounts = |order: &Order| matches!(order.command["do"].as_str(), Some("updateAccount" | "removeAccount"));
+    let door = if orders.iter().any(on_accounts) { Some(house.door.lock().await) } else { None };
     let person = home.id.clone();
-    let taken = house.people.with(move |people| people.taken(&person)).await?;
-    let (orders, (answers, at)) = home
+    let taken = match &door {
+        Some(_) => house.people.with(move |people| people.taken(&person)).await?,
+        None => vec![],
+    };
+    let (orders, (answers, mut at)) = home
         .store
         .with(move |store| {
             if let Some(zone) = zone {
@@ -204,15 +209,14 @@ async fn commands(
             Ok((orders, carried))
         })
         .await?;
+    if let Some(door) = door {
+        at = house.identify(&home, &door).await?;
+    }
     home.changed();
     for (order, answer) in orders.iter().zip(&answers) {
-        match (order.command["do"].as_str(), answer) {
-            (Some("updateAccount" | "removeAccount"), Carried::Done(_)) => house.identify(&home).await?,
-            (Some("forgetAgent"), Carried::Done(_)) => {
-                let (person, name) = (home.id.clone(), order.command["name"].as_str().unwrap_or_default().to_owned());
-                house.people.with(move |people| people.revoke_agent(&person, &name)).await?;
-            }
-            _ => {}
+        if order.command["do"] == "forgetAgent" && matches!(answer, Carried::Done(_)) {
+            let (person, name) = (home.id.clone(), order.command["name"].as_str().unwrap_or_default().to_owned());
+            house.people.with(move |people| people.revoke_agent(&person, &name)).await?;
         }
     }
     Ok(Json(Answers { answers, at }))
@@ -307,15 +311,11 @@ async fn take_part(
 /// Adds a mailbox, or signs in to one again.
 async fn add_account(State(house): Here, Device { home, .. }: Device, Json(new): Json<SignIn>) -> Answer<Added> {
     house.may_try(&new.server)?;
-    let machine = house.machine.clone();
-    let sign_in = move |store: &mut Store| {
-        let id = lihua_sync::sign_in(store, &machine, &new)?;
-        Ok(Added { id, at: store.last_change()? })
-    };
-    let added = home.errand(sign_in).await?;
-    home.refresh();
-    house.identify(&home).await?;
-    Ok(Json(added))
+    let new = house.check(new).await?;
+    let door = house.door.lock().await;
+    let id = house.keep(&home, new).await?;
+    let at = house.identify(&home, &door).await?;
+    Ok(Json(Added { id, at }))
 }
 
 async fn unsubscribe(

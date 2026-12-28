@@ -550,7 +550,7 @@ export const engine = {
   /** The same with a code from a device that is linked already. */
   join: (server: string, code: string) => request<Mailbox>("join", { server, code }),
   /** Moves the mail to a server that this computer has had to itself. All else has to wait meanwhile. */
-  moveIn: (server: string, code: string | null) => request<Mailbox>("moveIn", { server, code }),
+  moveIn: (server: string, code: string | null, who: Who) => request<Mailbox>("moveIn", { server, code, who }),
   /** Unlinks it and deletes what it has: once the server has heard of everything, or `anyway`. */
   leave: (anyway: boolean) => request<Mailbox>("leave", { anyway }),
   /** The same after the server has deleted everything too. */

@@ -199,13 +199,20 @@ impl Store {
             )?;
             let position: u32 = tx.query_row("SELECT coalesce(max(position) + 1, 0) FROM accounts", [], |r| r.get(0))?;
             tx.execute(
-                "INSERT INTO accounts (id, position, email, name, label, color, server, signs_in)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?2, ?6, NOT EXISTS (SELECT 1 FROM accounts))",
+                "INSERT INTO accounts (id, position, email, name, label, color, server) VALUES (?1, ?2, ?3, ?4, ?5, ?2, ?6)",
                 params![id, position, email, name.trim(), label.trim(), server.map(|s| serde_json::to_string(&s)).transpose()?],
             )?;
-            Ok(())
+            let_one_sign_in(tx)
         })?;
         self.account(&id)
+    }
+
+    /// Notes with which accounts the user signs in, as their server has settled
+    /// it.
+    pub fn sign_in_with(&mut self, accounts: &[String]) -> Result<()> {
+        let sql = "UPDATE accounts SET signs_in = id IN (SELECT value FROM json_each(?))";
+        self.db.execute(sql, [to_json(&accounts)?])?;
+        Ok(())
     }
 
     /// Keeps an account's password, which the caller has sealed.
@@ -334,7 +341,7 @@ fn update_account(db: &Connection, by: &By, id: &str, change: &Map<String, Value
 fn remove_account(db: &Connection, id: &str) -> Result<()> {
     db.execute("DELETE FROM search WHERE rowid IN (SELECT row FROM messages WHERE account_id = ?)", [id])?;
     db.execute("DELETE FROM accounts WHERE id = ?", [id])?;
-    let_one_sign_in(db, &[])?;
+    let_one_sign_in(db)?;
     // Also what the log says of letters that the mail service had cleared before.
     db.execute("DELETE FROM activity WHERE thread_id NOT IN (SELECT id FROM threads)", [])?;
     Ok(())
@@ -345,15 +352,12 @@ fn find_account(db: &Connection, id: &str) -> Result<Account> {
 }
 
 /// Without an account to sign in with, the user would not get in from anywhere
-/// else, so the oldest does that then. Somebody else signs in with those that
-/// are `taken`.
-fn let_one_sign_in(db: &Connection, taken: &[String]) -> Result<()> {
-    let taken = to_json(&taken)?;
-    db.execute("UPDATE accounts SET signs_in = 0 WHERE signs_in AND id IN (SELECT value FROM json_each(?))", [&taken])?;
+/// else, so the oldest does that then.
+fn let_one_sign_in(db: &Connection) -> Result<()> {
     db.execute(
-        "UPDATE accounts SET signs_in = 1 WHERE NOT EXISTS (SELECT 1 FROM accounts WHERE signs_in)
-           AND position = (SELECT min(position) FROM accounts WHERE id NOT IN (SELECT value FROM json_each(?)))",
-        [&taken],
+        "UPDATE accounts SET signs_in = 1 WHERE position = (SELECT min(position) FROM accounts)
+           AND NOT EXISTS (SELECT 1 FROM accounts WHERE signs_in)",
+        [],
     )?;
     Ok(())
 }

@@ -1,5 +1,5 @@
 // Signing in to a mailbox, and moving the mail to a server: what is asked on the sheet for it, and what comes of it.
-import { batch, computed, type InputRef, reduceMotion, signal, type ViewRef } from "nsh";
+import { batch, computed, type InputRef, linkedSignal, reduceMotion, signal, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { complain, toast } from "../ui/Toast";
 import { close, forget, onDesk, tidy } from "./letters";
@@ -105,8 +105,6 @@ function signInForm(account: Account | null, moves: boolean) {
   const keeper = signal<Lihua | null>(null);
   /** Whether they have been there before, with this device or another. */
   const returning = signal(!account && again);
-  /** Whether they want to be somebody new there, although somebody has this mailbox already. */
-  const anew = signal(false);
   const invitation = signal("");
   const code = signal("");
 
@@ -148,6 +146,8 @@ function signInForm(account: Account | null, moves: boolean) {
   }
 
   const address = () => email().trim();
+  /** Whether they want to be somebody new there, although somebody has this mailbox already. */
+  const anew = linkedSignal(() => (keeper(), address(), false));
   const domain = () => address().split("@")[1]?.toLowerCase() ?? "";
   const complete = () => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address());
   /** Whether the address says which service it is. Any other may know the user by another name, or have moved. */
@@ -195,7 +195,6 @@ function signInForm(account: Account | null, moves: boolean) {
   const write = (text: string) =>
     batch(() => {
       const before = { address: address(), domain: domain() };
-      anew.set(false);
       error.set(null);
       email.set(text.replaceAll("。", "."));
       if (domain() !== before.domain) {
@@ -321,7 +320,7 @@ function signInForm(account: Account | null, moves: boolean) {
     keeper.set(null);
   }
 
-  /** Has them start afresh there with this mailbox. Whoever has said that they were there before gives a name first. */
+  /** Has them be somebody new there with this mailbox. Whoever has said that they were there before gives a name first. */
   function begin() {
     const all = !returning();
     batch(() => {
@@ -329,7 +328,8 @@ function signInForm(account: Account | null, moves: boolean) {
       returning.set(false);
       error.set(null);
     });
-    if (all) void submit();
+    if (moves) void move();
+    else if (all) void submit();
   }
 
   async function attempt(work: () => Promise<void>) {
@@ -358,11 +358,14 @@ function signInForm(account: Account | null, moves: boolean) {
   /** What most likely went wrong, and what to try. */
   function why({ problem, message }: Refusal) {
     if (moves) {
+      const host = hostOf(keeper()!.server);
+      // It comes there with the first one.
+      if (problem.kind === "shut") return t("signin.move.shut", { email: accounts()[0].email, host });
       const email = problem.kind === "password" && moving()?.account;
       if (!email) return message;
       const of = engine.provider(email);
       const service = of ? serviceOf(of) : (problem.host ?? "");
-      return spaced(t("signin.move.refused", { service, email, host: hostOf(keeper()!.server) }));
+      return spaced(t("signin.move.refused", { service, email, host }));
     }
     const of = provider();
     const service = of ? serviceOf(of) : (problem.host ?? "");
@@ -431,7 +434,7 @@ function signInForm(account: Account | null, moves: boolean) {
       settingsOpen.set(false);
       tidy();
       forget();
-      await done(await closed(engine.moveIn(server, invitation().trim() || null)));
+      await done(await closed(engine.moveIn(server, invitation().trim() || null, anew() ? "new" : "anybody")));
       const another = { label: t("devices.another…"), run: () => openSettings("devices") };
       toast(t("signin.moved", { host: hostOf(server) }), another, 10_000);
     });

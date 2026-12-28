@@ -101,7 +101,7 @@ docker build -t lihua .
 docker run -d --name lihua --restart unless-stopped -p 127.0.0.1:8420:8420 -v lihua:/data lihua
 ```
 
-It speaks plain HTTP, so put something in front of it that speaks HTTPS, such as Caddy or `tailscale serve`. Then add your first mailbox in the app: "Keep It on a Server…" on the sheet for it leads to "Your own server", where you type its address. If your mail is in Lihua already, "Move to a Server…" under Settings › Devices takes all of it there. On your next device you sign in with the mailbox you added first, or with a code from the same page.
+It speaks plain HTTP, so put something in front of it that speaks HTTPS, such as Caddy or `tailscale serve`. Then add your first mailbox in the app: "Keep It on a Server…" on the sheet for it leads to "Your own server", where you type its address. If your mail is in Lihua already, "Move to a Server…" under Settings › Devices takes all of it there. On your next device you sign in with the mailbox you added first or another that you have allowed to, or with a code from the same page.
 
 Whoever is new on your server needs an invitation, which `lihua server invite` makes. Start it with `--open`, and it takes in everybody who has a mailbox, as lihua.app does.
 

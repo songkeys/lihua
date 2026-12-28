@@ -7,7 +7,7 @@ import { person } from "../../src/letters";
 import { accounts, agents, attempt, cutOff, following, removeAccount, settings } from "../../src/mail";
 import { type Account, engine, type Problem } from "../../src/native";
 import { signIn } from "../../src/signin";
-import { curable, fullDay, hostOf, offline, spaced, trouble } from "../../src/text";
+import { curable, fullDay, hostOf, offline, trouble } from "../../src/text";
 import { Button, IconButton } from "../../ui/Button";
 import { confirm } from "../../ui/confirm";
 import { focus } from "../../ui/focus";
@@ -215,7 +215,7 @@ function Details(props: { of: Account }) {
       </If>
       <View class="flex-row flex-wrap gap-2 border-t border-border pt-4">
         {/* Where another password may help. As long as all is well nobody has to. */}
-        <If when={account().error && !refused(account())}>
+        <If when={!cutOff() && account().error && !refused(account())}>
           <Button label={t("signin.again…")} of={account().label} onPress={() => signIn(account())} />
         </If>
         <Button
@@ -286,9 +286,8 @@ async function askToRemove({ id, email }: Account) {
   const server = following()?.server;
   const host = server && hostOf(server);
   const others = accounts().filter((one) => one.id !== id);
-  /** Which one is to sign the user in from then on, as none of the others does. */
-  const next = !others.some(({ signsIn }) => signsIn) && others[0];
   let note = host ? t("account.remove.note.server", { host }) : t("account.remove.note");
-  if (host && next) note += spaced(t("account.remove.next", { host, email: next.email }));
+  // Which one, the server says: somebody else may sign in with the oldest of them.
+  if (host && others.length && !others.some(({ signsIn }) => signsIn)) note += t("account.remove.next", { host });
   if (await confirm(t("account.remove.title", { email }), note, t("account.remove"))) void removeAccount(id);
 }
