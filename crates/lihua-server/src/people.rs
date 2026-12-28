@@ -2,12 +2,12 @@
 
 use std::{path::Path, time::Duration};
 
-use lihua_core::{Error, Result, ids, now};
+use lihua_core::{Account, Error, Result, ids, now};
 use lihua_sync::protocol::Token;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
 use sha2::{Digest, Sha256};
 
-const SCHEMA: i64 = 2;
+const SCHEMA: i64 = 3;
 const TABLES: &str = "
 CREATE TABLE people (
   -- it is also the name of the folder with their mail
@@ -18,13 +18,19 @@ CREATE TABLE people (
   coming BLOB
 ) STRICT, WITHOUT ROWID;
 
--- The mailbox somebody signs in with: whoever has its password is them.
-CREATE TABLE identities (
-  person TEXT PRIMARY KEY REFERENCES people ON DELETE CASCADE,
+-- Whose mailboxes are here: a user name at a host. Whoever has the password of
+-- one that signs somebody in is them, so it does that for one person only.
+CREATE TABLE mailboxes (
+  person TEXT NOT NULL REFERENCES people ON DELETE CASCADE,
+  -- the id of the account
+  account TEXT NOT NULL,
   host TEXT NOT NULL,
   user TEXT NOT NULL,
-  UNIQUE (host, user)
+  signs_in INTEGER NOT NULL,
+  PRIMARY KEY (person, account)
 ) STRICT, WITHOUT ROWID;
+CREATE INDEX mailboxes_by_name ON mailboxes (host, user);
+CREATE UNIQUE INDEX doors ON mailboxes (host, user) WHERE signs_in;
 
 -- What lets a device or an agent in. Of the token itself there is only a hash.
 CREATE TABLE tokens (
@@ -60,6 +66,16 @@ pub struct Bearer {
     pub person: String,
     pub agent: bool,
     pub name: String,
+}
+
+/// Whose a mailbox is.
+#[derive(Debug, PartialEq)]
+pub enum Whose {
+    /// This person signs in with it.
+    Theirs(String),
+    /// Somebody has it here, but it signs nobody in.
+    Shut,
+    Nobodys,
 }
 
 /// What a code is good for.
@@ -149,23 +165,38 @@ impl People {
         Ok(())
     }
 
-    /// Who signs in with a mailbox: a user name at a host.
-    pub fn with_identity(&self, host: &str, user: &str) -> Result<Option<String>> {
-        let sql = "SELECT person FROM identities WHERE host = lower(?) AND user = lower(?)";
-        Ok(self.db.query_row(sql, [host, user], |r| r.get(0)).optional()?)
+    pub fn whose(&self, host: &str, user: &str) -> Result<Whose> {
+        // Of somebody whose mail never gets here there is nothing to sign in to.
+        let sql = "SELECT person, signs_in FROM mailboxes JOIN people ON id = person
+            WHERE host = lower(?1) AND user = lower(?2) AND (signs_in OR coming IS NULL) ORDER BY signs_in DESC";
+        let whose = self.db.query_row(sql, [host, user], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+        Ok(whose
+            .map_or(Whose::Nobodys, |(person, signs_in)| if signs_in { Whose::Theirs(person) } else { Whose::Shut }))
     }
 
-    /// Has a person sign in with this mailbox from now on, or with none. One
-    /// that is somebody else's stays theirs.
-    pub fn identify(&mut self, person: &str, mailbox: Option<(&str, &str)>) -> Result<()> {
+    /// Notes the mailboxes somebody has now, and which of them sign them in. One
+    /// that signs somebody else in goes on doing that.
+    pub fn identify(&mut self, person: &str, accounts: &[Account]) -> Result<()> {
         self.write(|tx| {
-            tx.execute("DELETE FROM identities WHERE person = ?", [person])?;
-            if let Some((host, user)) = mailbox {
-                let sql = "INSERT INTO identities VALUES (?1, lower(?2), lower(?3)) ON CONFLICT DO NOTHING";
-                tx.execute(sql, [person, host, user])?;
+            tx.execute("DELETE FROM mailboxes WHERE person = ?", [person])?;
+            let sql = "INSERT INTO mailboxes SELECT ?1, ?2, lower(?3), lower(?4), ?5 AND NOT EXISTS (
+                SELECT 1 FROM mailboxes WHERE host = lower(?3) AND user = lower(?4) AND signs_in)";
+            for Account { id, server, signs_in, .. } in accounts {
+                if let Some(server) = server {
+                    tx.execute(sql, params![person, id, server.imap.host, server.username, signs_in])?;
+                }
             }
             Ok(())
         })
+    }
+
+    /// The ids of somebody's accounts that sign somebody else in.
+    pub fn taken(&self, person: &str) -> Result<Vec<String>> {
+        let mut taken = self.db.prepare_cached(
+            "SELECT mine.account FROM mailboxes mine JOIN mailboxes other USING (host, user)
+             WHERE mine.person = ?1 AND other.signs_in AND other.person <> ?1",
+        )?;
+        Ok(taken.query_map([person], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Makes a token for a device or an agent. It is told now and never again.
@@ -267,6 +298,10 @@ fn typed(code: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::slice;
+
+    use lihua_core::{Endpoint, Security, Server, Store};
+
     use super::*;
 
     #[test]
@@ -300,16 +335,35 @@ mod tests {
     fn a_mailbox_lets_one_person_in() {
         let dir = tempfile::tempdir().unwrap();
         let mut people = People::open(dir.path()).unwrap();
-        for person in ["per_hua", "per_mei"] {
-            people.move_in(person, &Invitation::default()).unwrap();
-        }
-        let (host, hua) = ("imap.lihua.example", "hua@lihua.example");
-        people.identify("per_hua", Some((host, "Hua@lihua.example"))).unwrap();
-        people.identify("per_mei", Some((host, hua))).unwrap();
-        assert_eq!(people.with_identity("IMAP.lihua.example", hua).unwrap().as_deref(), Some("per_hua"));
-        assert_eq!(people.with_identity("imap.thief.example", hua).unwrap(), None);
-        people.identify("per_hua", None).unwrap();
-        assert_eq!(people.with_identity(host, hua).unwrap(), None);
+        let mut store = Store::open(dir.path().join("mail")).unwrap();
+        let mut account = |user: &str, signs_in| {
+            let at = |port| Endpoint { host: "imap.lihua.example".into(), port, security: Security::Tls };
+            let server = Server { username: user.into(), imap: at(993), smtp: at(465), keeps_sent: true };
+            Account { signs_in, ..store.add_account(user, "", "", Some(server)).unwrap() }
+        };
+        let hua = account("Hua@lihua.example", true);
+        // The two of them share this one.
+        let desk = account("desk@lihua.example", false);
+        let open = Account { signs_in: true, ..desk.clone() };
+        let whose = |people: &People, user: &str| people.whose("IMAP.lihua.example", user).unwrap();
+
+        people.move_in("per_hua", &Invitation::default()).unwrap();
+        people.identify("per_hua", &[hua.clone(), desk]).unwrap();
+        let theirs = |person: &str| Whose::Theirs(person.into());
+        assert_eq!(whose(&people, "hua@lihua.example"), theirs("per_hua"));
+        assert_eq!(people.whose("imap.thief.example", "hua@lihua.example").unwrap(), Whose::Nobodys);
+        assert_eq!(whose(&people, "desk@lihua.example"), Whose::Nobodys, "their mail is still to come");
+        people.settle("per_hua").unwrap();
+        assert_eq!(whose(&people, "desk@lihua.example"), Whose::Shut);
+
+        people.move_in("per_mei", &Invitation::default()).unwrap();
+        people.identify("per_mei", slice::from_ref(&open)).unwrap();
+        assert_eq!(people.taken("per_hua").unwrap(), slice::from_ref(&open.id));
+        people.identify("per_hua", &[hua, open]).unwrap();
+        assert_eq!(whose(&people, "desk@lihua.example"), theirs("per_mei"));
+        people.move_out("per_mei").unwrap();
+        assert_eq!(whose(&people, "desk@lihua.example"), Whose::Shut);
+        assert!(people.taken("per_hua").unwrap().is_empty());
     }
 
     #[test]

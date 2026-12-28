@@ -172,6 +172,28 @@ test("a link from another device is all it takes", async () => {
   expect(asked).toEqual([{ do: "join", server: paperboat, code: "ABCDE-FGHJK" }]);
 });
 
+test("whoever was here before is not somebody new without a word when their mailbox lets nobody in", async () => {
+  const entered: Request[] = [];
+  const app = await greet((request) => {
+    entered.push(request);
+    if (request.who === "new") return { answer: engine.openSample(false, "Hello", "Hello") };
+    return { problem: { kind: "shut", host: "lihua.app", said: null, text: "" } };
+  });
+  await app.press("Add Email Account…");
+  await app.press("label:Sign In…");
+  await app.type("label:My email is", "hua@gmail.com");
+  await app.type("label:app password", "abcdefghijklmnop");
+  await app.press("label:Sign In");
+  await app.waitFor("text:/it is not allowed to sign you in/");
+  await app.press("label:Start Fresh with Just This Mailbox");
+  await app.press("label:Add Account");
+  await app.waitFor(row("Come to Beijing"));
+  expect(entered.map((request) => [request.do, request.server, request.who])).toEqual([
+    ["enter", "https://lihua.app", "known"],
+    ["enter", "https://lihua.app", "new"],
+  ]);
+});
+
 test("the mail of this computer moves to a server, and nothing can be done with it meanwhile", async () => {
   const moved: Request[] = [];
   const answers: ((answer: object) => void)[] = [];

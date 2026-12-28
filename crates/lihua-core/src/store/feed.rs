@@ -212,8 +212,9 @@ impl Store {
 
     /// Carries out what a device hands over, one after the other but at one
     /// moment: a letter that was sent and taken back does not leave in between.
-    /// Gives the answers, and the number of the last change after that.
-    pub fn carry(&mut self, orders: &[Order]) -> Result<(Vec<Answer>, i64)> {
+    /// Somebody else signs in with the accounts that are `taken`. Gives the
+    /// answers, and the number of the last change after that.
+    pub fn carry(&mut self, orders: &[Order], taken: &[String]) -> Result<(Vec<Answer>, i64)> {
         let mut lacking = None;
         for (n, order) in orders.iter().enumerate() {
             let files = self.lacks(order)?;
@@ -224,7 +225,7 @@ impl Store {
         }
         let ready = lacking.as_ref().map_or(orders, |(n, _)| &orders[..*n]);
         let (mut answers, at) = self.write(|tx| {
-            let answers = ready.iter().map(|order| carry_one(tx, order)).collect::<Result<Vec<_>>>()?;
+            let answers = ready.iter().map(|order| carry_one(tx, order, taken)).collect::<Result<Vec<_>>>()?;
             Ok((answers, last_change(tx)?))
         })?;
         if ready.iter().any(|order| order.command["do"] == "removeAccount") {
@@ -353,7 +354,7 @@ fn answer_to(db: &Connection, id: &str) -> Result<Option<Value>> {
 }
 
 /// Carries out an order, unless that was done before.
-fn carry_one(db: &Connection, order: &Order) -> Result<Answer> {
+fn carry_one(db: &Connection, order: &Order, taken: &[String]) -> Result<Answer> {
     if let Some(answer) = answer_to(db, &order.id)? {
         return Ok(Answer::Done(answer));
     }
@@ -364,10 +365,13 @@ fn carry_one(db: &Connection, order: &Order) -> Result<Answer> {
         return Ok(Answer::Refused("this server cannot do that; it may be an older version".into()));
     };
     // The mailbox that somebody signs in with says who they are.
-    if let Command::UpdateAccount { change, .. } = &command
-        && change.contains_key("server")
-    {
-        return Ok(Answer::Refused("sign in to the account again to change its servers".into()));
+    if let Command::UpdateAccount { id, change } = &command {
+        if change.contains_key("server") {
+            return Ok(Answer::Refused("sign in to the account again to change its servers".into()));
+        }
+        if change.get("signsIn") == Some(&Value::Bool(true)) && taken.contains(id) {
+            return Ok(Answer::Refused("somebody else signs in with this mailbox".into()));
+        }
     }
     let actor = order.agent.clone().map_or(Actor::User, Actor::Agent);
     if let Some(name) = actor.agent() {

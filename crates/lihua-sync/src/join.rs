@@ -11,7 +11,7 @@ use crate::{
     Error, Machine, Result, Shared, SignIn, block_on, flush,
     follow::Follower,
     keychain, outbox, own,
-    protocol::{About, Added, Code, Enter, Entered, Join, NewAgent, Token, Tokens},
+    protocol::{About, Added, Code, Enter, Entered, Join, NewAgent, Token, Tokens, Who},
     remote::Remote,
 };
 
@@ -55,7 +55,8 @@ pub fn move_in(dir: &Path, server: &str, code: Option<String>, tell: impl Fn(Eve
         let first = accounts.next().ok_or_else(|| Refusal::Refused("there is no mail on this computer yet".into()))?;
         let SignIn { email, name, password, server: at, .. } = first;
         let moving = Some(Store::SCHEMA);
-        let enter = Enter { email, name, password, server: Some(at), code, device: device(), moving };
+        let who = Who::Anybody;
+        let enter = Enter { email, name, password, server: Some(at), code, device: device(), moving, who };
         let Entered { token } = server.errand("v1/sign-in", &enter).await?;
         let link = Link { server: server.address(), token };
         let server = Remote::new(&link)?;

@@ -9,7 +9,10 @@ use lihua_server::{
     Caller, House, Options,
     axum::{Extension, Router, routing::post},
 };
-use lihua_sync::{SignIn, protocol::Enter};
+use lihua_sync::{
+    SignIn,
+    protocol::{Enter, Who},
+};
 use reqwest::{Client, Method, StatusCode};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -90,6 +93,7 @@ impl Mailbox {
             code: code.map(str::to_owned),
             device: device.into(),
             moving: None,
+            who: Who::Anybody,
         }
     }
 }

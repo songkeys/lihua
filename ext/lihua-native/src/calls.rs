@@ -11,7 +11,11 @@ use lihua_core::{
     store::{self, Actor, Change, Command, Filter, Part, Sweep, View, Whose},
     when,
 };
-use lihua_sync::{Face, Machine, SignIn, Unsubscribed, protocol::Enter, providers};
+use lihua_sync::{
+    Face, Machine, SignIn, Unsubscribed,
+    protocol::{Enter, Who},
+    providers,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -183,6 +187,7 @@ enum Request {
         server: String,
         account: SignIn,
         code: Option<String>,
+        who: Who,
     },
     /// The same with a code from a device that is linked already.
     Join {
@@ -324,7 +329,7 @@ pub fn request(request: &str) -> Result<String, String> {
         Request::About { server } => {
             told(lihua_sync::about(&server).map(|(server, about)| json!({ "server": server, "open": about.open })))
         }
-        Request::Enter { server, account, code } => enter(&server, account, code),
+        Request::Enter { server, account, code, who } => enter(&server, account, code, who),
         Request::Join { server, code } => moved(|dir| lihua_sync::join(dir, &server, &code)),
         Request::MoveIn { server, code } => move_in(&here()?, &server, code),
         Request::Leave { anyway } => leave(&here()?, anyway),
@@ -357,9 +362,10 @@ fn sign_in(new: &SignIn) -> Result<Value, Problem> {
     moved(|_| Ok(()))
 }
 
-fn enter(server: &str, account: SignIn, code: Option<String>) -> Result<Value, Problem> {
+fn enter(server: &str, account: SignIn, code: Option<String>, who: Who) -> Result<Value, Problem> {
     let SignIn { email, name, password, server: at, .. } = account;
-    let with = Enter { email, name, password, server: Some(at), code, device: lihua_sync::device(), moving: None };
+    let device = lihua_sync::device();
+    let with = Enter { email, name, password, server: Some(at), code, device, moving: None, who };
     moved(|dir| lihua_sync::enter(dir, server, &with))
 }
 

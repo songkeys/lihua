@@ -162,7 +162,7 @@ impl Device {
     /// Hands over what is queued, and hears the answers.
     fn hand_over(&mut self, server: &mut Server) -> Vec<Answer> {
         let queued = self.store.queued().unwrap();
-        let (answers, at) = server.store.carry(&queued).unwrap();
+        let (answers, at) = server.store.carry(&queued, &[]).unwrap();
         self.store.answered(&queued, &answers, at).unwrap();
         answers
     }
@@ -330,7 +330,7 @@ fn the_server_asks_for_the_files_it_lacks() {
     assert_eq!(server.send().unwrap().files, [file]);
     // It is not asked for again when the answer was lost and the letter is gone.
     fs::remove_file(kept).unwrap();
-    assert!(matches!(server.store.carry(&handed_over).unwrap().0[..], [Answer::Done(_), Answer::Done(_)]));
+    assert!(matches!(server.store.carry(&handed_over, &[]).unwrap().0[..], [Answer::Done(_), Answer::Done(_)]));
 }
 
 #[test]
@@ -447,7 +447,7 @@ fn an_agent_is_known_from_its_first_order() {
     let mut server = server();
     let order =
         Order { id: crate::ids::fresh("cmd"), agent: Some("codex".into()), age: 0, command: json!({ "do": "meet" }) };
-    assert!(matches!(server.store.carry(&[order]).unwrap().0[..], [Answer::Done(_)]));
+    assert!(matches!(server.store.carry(&[order], &[]).unwrap().0[..], [Answer::Done(_)]));
     assert!(server.store.met("codex").unwrap().is_some());
 }
 
@@ -491,7 +491,7 @@ fn a_server_that_was_put_back_to_an_earlier_day_is_followed_from_there() {
     device.listen_to_all(&server);
     let change = letter(&server.account, "Tea at five?");
     device.order::<Draft>(Command::Write { over: Some(tea.version), write: change });
-    server.store.carry(&device.store.queued().unwrap()).unwrap();
+    server.store.carry(&device.store.queued().unwrap(), &[]).unwrap();
     device.listen_to_all(&server);
     device.order::<()>(Command::Discard { draft: menu.version });
 
@@ -820,7 +820,7 @@ fn live_through(seeds: impl IntoIterator<Item = u64>) {
                     let _ = device.store.note_readings(&Actor::Agent("codex".into()), top);
                 }
                 // The line breaks before the answer has come.
-                6 if dice.one_in(3) => _ = server.store.carry(&device.store.queued().unwrap()).unwrap(),
+                6 if dice.one_in(3) => _ = server.store.carry(&device.store.queued().unwrap(), &[]).unwrap(),
                 6 => _ = device.hand_over(&mut server),
                 7 => _ = device.listen(&server, 1 + dice.roll(20)),
                 _ => match dice.roll(9) {

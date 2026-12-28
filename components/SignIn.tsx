@@ -121,11 +121,12 @@ function Asks(props: {
 }) {
   const { form } = props;
   const done = () => form.stamped();
-  const what = form.moves ? ".move" : form.again ? ".again" : "";
+  const what = () => (form.moves ? ".move" : form.again ? ".again" : form.returning() ? ".returning" : "");
   const says = () => {
-    if (done()) return t(`signin.stamped${what}`);
+    if (done()) return t(`signin.stamped${what()}`);
     return form.doing() ? t(`signin.${form.doing()!}`) : form.go();
   };
+  const problem = () => form.error()?.problem ?? null;
   /** Whether a password is still to be had. The page where it is made is what to press then. */
   const later = () =>
     form.page() === "account" && form.known() && !props.ready && Boolean(form.provider()?.passwordPage);
@@ -134,7 +135,7 @@ function Asks(props: {
     <View class="flex-1 pb-6 text-pretty">
       {/* Once it is stamped it leaves by itself. */}
       <Crown margin={LEFT} onClose={() => done() || putAway()}>
-        <Kind icon={form.moves ? "server" : "mail"}>{t(`signin.title${what}`)}</Kind>
+        <Kind icon={form.moves ? "server" : "mail"}>{t(`signin.title${what()}`)}</Kind>
       </Crown>
       <View class={`min-h-[70px] pt-1.5 ${sides}`}>
         <Text
@@ -161,7 +162,7 @@ function Asks(props: {
         <If when={!done()}>
           <Button
             kind="clear"
-            label={t(form.page() === form.start ? "cancel" : "back")}
+            label={t(form.atStart() ? "cancel" : "back")}
             disabled={form.working()}
             onPress={form.back}
           />
@@ -176,7 +177,15 @@ function Asks(props: {
             </Lead>
             <View class="min-w-0 flex-1 gap-1">
               <Text class="select-text text-sm font-medium text-blue-ink">{error().text}</Text>
-              <If when={error().said}>{(said) => <Said of={said()} />}</If>
+              <If when={problem()?.kind === "password" ? problem()!.said : null}>{(said) => <Said of={said()} />}</If>
+              <If when={problem()?.kind === "shut" || problem()?.kind === "stranger"}>
+                <View class="flex-row flex-wrap gap-x-4 gap-y-1">
+                  <If when={problem()?.kind === "shut"}>
+                    <Link label={t("signin.useCode…")} onPress={() => form.show("code")} />
+                  </If>
+                  <Link label={t("signin.anew")} onPress={form.begin} />
+                </View>
+              </If>
             </View>
           </View>
         )}
@@ -295,7 +304,7 @@ const Link = (props: { label: string; onPress: () => void }) => (
 
 function Mailbox(props: { form: SignInForm }) {
   const { form } = props;
-  const invited = () => form.keeper()?.open === false;
+  const invited = () => form.keeper()?.open === false && !form.returning();
   return (
     <Asks
       form={form}
@@ -370,7 +379,7 @@ function About(props: { form: SignInForm }) {
     if (provider) return { text: serviceOf(provider), icon: "circle-check" };
     if (form.lost() && form.byHand()) return { text: t("signin.server.note") };
     if (form.lost()) return { text: t("signin.lost", { domain: form.domain() }), icon: "circle-alert", bad: true };
-    return { text: form.account ? "" : t("signin.hint") };
+    return { text: form.account ? "" : t(form.returning() ? "signin.hint.returning" : "signin.hint") };
   };
   return (
     <If
@@ -481,7 +490,7 @@ function Password(props: { form: SignInForm }) {
         <If when={!form.lost() && !(page() && form.sure())}>
           <ServerFields form={form} />
         </If>
-        <If when={!form.account}>
+        <If when={!form.account && !form.returning()}>
           <Signed form={form} />
         </If>
       </View>
@@ -583,28 +592,46 @@ function Kept(props: { form: SignInForm }) {
   const show = (page: "code" | "place") => () => !form.working() && form.show(page);
   return (
     <View class="gap-4">
-      <If when={keeper()}>
-        <View class="gap-2">
-          <Text class="text-sm text-blue-ink/85">{t("signin.before")}</Text>
-          <Link label={t("signin.useCode…")} onPress={show("code")} />
-        </View>
+      <If when={keeper() && !form.anew()}>
+        <Aside
+          icon="monitor-smartphone"
+          says={t(form.returning() ? "signin.returning" : "signin.before")}
+          leads={t("signin.useCode…")}
+          onPress={show("code")}
+        />
       </If>
       <If when={form.first()}>
-        <View class="flex-row items-start gap-2">
-          <Lead class="text-sm">
-            <Icon name={keeper() ? "server" : "laptop"} class="tint-blue-ink" />
-          </Lead>
-          <View class="min-w-0 flex-1 flex-row flex-wrap gap-x-2">
-            <Text class="min-w-0 shrink text-sm text-blue-ink/85">
-              {keeper() ? t("signin.kept.server", { host: hostOf(keeper()!.server) }) : t("signin.kept")}
-            </Text>
-            <Link label={t(keeper() ? "signin.kept.change…" : "signin.kept.server…")} onPress={show("place")} />
-          </View>
-        </View>
+        <Aside
+          icon={keeper() ? "server" : "laptop"}
+          says={keeper() ? t("signin.kept.server", { host: hostOf(keeper()!.server) }) : t("signin.kept")}
+          leads={t(keeper() ? "signin.kept.change…" : "signin.kept.server…")}
+          onPress={show("place")}
+        />
+        <If when={!keeper()}>
+          <Aside
+            icon="monitor-smartphone"
+            says={t("signin.elsewhere")}
+            leads={t("signin.elsewhere…")}
+            onPress={() => !form.working() && form.comeBack()}
+          />
+        </If>
       </If>
     </View>
   );
 }
+
+/** What else there is to know, and where that leads. */
+const Aside = (props: { icon: IconName; says: string; leads: string; onPress: () => void }) => (
+  <View class="flex-row items-start gap-2">
+    <Lead class="text-sm">
+      <Icon name={props.icon} class="tint-blue-ink" />
+    </Lead>
+    <View class="min-w-0 flex-1 flex-row flex-wrap gap-x-2">
+      <Text class="min-w-0 shrink text-sm text-blue-ink/85">{props.says}</Text>
+      <Link label={props.leads} onPress={props.onPress} />
+    </View>
+  </View>
+);
 
 /** Asks where the mail is to be kept, as an RSS reader does: on a server, or on this computer alone. */
 function Where(props: { form: SignInForm }) {
@@ -613,7 +640,7 @@ function Where(props: { form: SignInForm }) {
   return (
     <Asks form={form} title={t("signin.place")} ready={place() !== "own" || typed().trim() !== ""} onGo={form.keep}>
       <RadioGroup axis="vertical" accessibilityLabel={t("signin.place")} class="mt-2 gap-2.5">
-        <If when={!form.moves}>
+        <If when={!form.moves && !form.returning()}>
           <Choice form={form} place="here" icon="laptop" />
         </If>
         <Choice form={form} place="official" icon="cloud" />

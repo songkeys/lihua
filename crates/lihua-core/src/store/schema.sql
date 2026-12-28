@@ -9,6 +9,8 @@ CREATE TABLE accounts (
   -- other addresses its mail comes to, and may be written from
   aliases TEXT NOT NULL DEFAULT '[]',
   agent_level TEXT NOT NULL DEFAULT 'send',
+  -- whether the user signs in to their server with it
+  signs_in INTEGER NOT NULL DEFAULT 0,
   server TEXT,
   synced_at INTEGER,
   error TEXT,
@@ -189,7 +191,7 @@ CREATE TABLE wants (
 -- how far back all of its mail is here, as long as there is older mail to come,
 -- and how much older spam and deleted mail stays on the server.
 CREATE VIEW accounts_now AS
-  SELECT id, position, email, name, label, color, signature, aliases, agent_level, server, synced_at,
+  SELECT id, position, email, name, label, color, signature, aliases, agent_level, signs_in, server, synced_at,
     coalesce(error, (SELECT w.error FROM wants w WHERE w.tries > 1
       AND (SELECT account_id FROM messages WHERE id = w.message_id) = accounts.id LIMIT 1)) AS error,
     (SELECT max(date) FROM (

@@ -376,6 +376,10 @@ named! {
         /// The Lihua server has the mail of this mailbox already, so that of a
         /// computer cannot move there.
         LivesThere = "livesThere",
+        /// The Lihua server has this mailbox, but it signs nobody in.
+        Shut = "shut",
+        /// Nobody has this mailbox there, though the user has been there before.
+        Stranger = "stranger",
         /// It runs a version of Lihua that keeps mail differently.
         OtherVersion = "otherVersion",
         Other = "other",
@@ -449,6 +453,9 @@ pub struct Account {
     pub aliases: Vec<String>,
     /// The most any agent may do with this account.
     pub agent_level: Level,
+    /// Whether the user signs in to their server with it. Whoever has its
+    /// password then sees all of the accounts.
+    pub signs_in: bool,
     /// `None` for an account of the sample mailbox: nothing leaves the machine.
     pub server: Option<Server>,
     pub synced_at: Option<i64>,

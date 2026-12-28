@@ -7,7 +7,7 @@ import { person } from "../../src/letters";
 import { accounts, agents, attempt, cutOff, following, removeAccount, settings } from "../../src/mail";
 import { type Account, engine, type Problem } from "../../src/native";
 import { signIn } from "../../src/signin";
-import { curable, fullDay, hostOf, offline, trouble } from "../../src/text";
+import { curable, fullDay, hostOf, offline, spaced, trouble } from "../../src/text";
 import { Button, IconButton } from "../../ui/Button";
 import { confirm } from "../../ui/confirm";
 import { focus } from "../../ui/focus";
@@ -15,6 +15,7 @@ import { Field, Setting } from "../../ui/Form";
 import { Icon } from "../../ui/Icon";
 import { Lead } from "../../ui/Lead";
 import { Select } from "../../ui/Select";
+import { Switch } from "../../ui/Switch";
 import { complain } from "../../ui/Toast";
 import { levels } from "./Assistants";
 
@@ -154,6 +155,7 @@ const Again = (props: { account?: Account }) => (
 
 function Details(props: { of: Account }) {
   const account = () => props.of;
+  const alone = () => account().signsIn && !accounts().some((one) => one.signsIn && one.id !== account().id);
   const edit = (what: Partial<Account>) => attempt(() => engine.updateAccount(account().id, what));
   return (
     <View class="pb-5 pl-6">
@@ -195,6 +197,21 @@ function Details(props: { of: Account }) {
             onChange={(agentLevel) => edit({ agentLevel })}
           />
         </Setting>
+      </If>
+      <If when={accounts().length > 1 ? following() : null}>
+        {(to) => (
+          <Setting
+            label={t("account.signsIn")}
+            note={t(alone() ? "account.signsIn.alone" : "account.signsIn.note", { host: hostOf(to().server) })}
+          >
+            <Switch
+              label={t("account.signsIn")}
+              checked={account().signsIn}
+              disabled={alone()}
+              onChange={(signsIn) => edit({ signsIn })}
+            />
+          </Setting>
+        )}
       </If>
       <View class="flex-row flex-wrap gap-2 border-t border-border pt-4">
         {/* Where another password may help. As long as all is well nobody has to. */}
@@ -267,6 +284,11 @@ function Colors(props: { value: number; onChange: (color: number) => void }) {
 
 async function askToRemove({ id, email }: Account) {
   const server = following()?.server;
-  const note = server ? t("account.remove.note.server", { host: hostOf(server) }) : t("account.remove.note");
+  const host = server && hostOf(server);
+  const others = accounts().filter((one) => one.id !== id);
+  /** Which one is to sign the user in from then on, as none of the others does. */
+  const next = !others.some(({ signsIn }) => signsIn) && others[0];
+  let note = host ? t("account.remove.note.server", { host }) : t("account.remove.note");
+  if (host && next) note += spaced(t("account.remove.next", { host, email: next.email }));
   if (await confirm(t("account.remove.title", { email }), note, t("account.remove"))) void removeAccount(id);
 }

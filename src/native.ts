@@ -57,6 +57,8 @@ export type SignIn = { id: string | null; email: string; name: string; password:
 
 /** A Lihua server, and whether it takes new people without an invitation. */
 export type Lihua = { server: string; open: boolean };
+/** Whom the user takes themselves for who comes there: if they have not said, they are new where nobody knows them. */
+export type Who = "anybody" | "known" | "new";
 /** The Lihua server that this computer has a copy of. */
 export type Following = {
   /** Its address, with a slash at the end. */
@@ -110,6 +112,8 @@ export type Problem = {
     | "wrongCode"
     | "tooOften"
     | "livesThere"
+    | "shut"
+    | "stranger"
     | "otherVersion"
     | "other";
   host: string | null;
@@ -135,6 +139,8 @@ export type Account = {
   folders: string[];
   labels: boolean;
   agentLevel: Level;
+  /** Whether the user signs in to their Lihua server with it, and then has all of the accounts there. */
+  signsIn: boolean;
   server: Server | null;
   syncedAt: number | null;
   error: Problem | null;
@@ -539,7 +545,8 @@ export const engine = {
   /** Asks for a Lihua server at an address, the way somebody types it. */
   about: (server: string) => request<Lihua>("about", { server }),
   /** Links this computer to a server, with a mailbox and its password. Somebody new may need an invitation. */
-  enter: (server: string, account: SignIn, code: string | null) => request<Mailbox>("enter", { server, account, code }),
+  enter: (server: string, account: SignIn, code: string | null, who: Who) =>
+    request<Mailbox>("enter", { server, account, code, who }),
   /** The same with a code from a device that is linked already. */
   join: (server: string, code: string) => request<Mailbox>("join", { server, code }),
   /** Moves the mail to a server that this computer has had to itself. All else has to wait meanwhile. */
