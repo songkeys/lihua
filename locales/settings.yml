@@ -167,6 +167,7 @@ account.remove.note: { en: Its mail and drafts are deleted from this computer. W
 account.remove.note.server: { en: "Its mail and drafts are deleted from %{host} and from all your devices. What is in the mailbox itself stays there.", zh: "它的邮件和草稿会从 %{host} 和你的所有设备上删除，邮箱网站上的信不受影响。" }
 
 swipes.note: { en: "Push an email in the list aside with two fingers. Pushed further, it does something else.", zh: 在列表里用双指把信往旁边扫。扫得远一点，就做另一件事。 }
+swipes.note.near: { en: Push an email in the list aside with two fingers., zh: 在列表里用双指把信往旁边扫。 }
 swipes.right: { en: Swipe right, zh: 往右扫 }
 swipes.right.far: { en: Swipe further right, zh: 往右扫远一点 }
 swipes.left: { en: Swipe left, zh: 往左扫 }

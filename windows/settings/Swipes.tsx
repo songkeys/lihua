@@ -5,6 +5,7 @@ import { type Push, swipes } from "../../src/prefs";
 import { Group, Setting } from "../../ui/Form";
 import { Icon } from "../../ui/Icon";
 import { Select } from "../../ui/Select";
+import { goesFar } from "../../ui/Swipe";
 
 const names: Record<Push, TranslationKey> = {
   done: "act.done",
@@ -19,10 +20,10 @@ const names: Record<Push, TranslationKey> = {
 
 /** What two fingers do to a letter in the list. */
 export function Swipes() {
-  const ways = Object.keys(swipes) as (keyof typeof swipes)[];
+  const ways = (Object.keys(swipes) as (keyof typeof swipes)[]).filter((way) => goesFar || !way.endsWith("far"));
   const pushes = Object.keys(names) as Push[];
   return (
-    <Group note={t("swipes.note")}>
+    <Group note={t(goesFar ? "swipes.note" : "swipes.note.near")}>
       <Each of={ways}>
         {(way) => {
           const [push, set] = swipes[way()];
