@@ -300,7 +300,7 @@ impl People {
 /// What a mailbox is known by: a host, and a user name there. Behind any port but
 /// the two for IMAP may be another service, with other people.
 fn mailbox(Server { username, imap: Endpoint { host, port, .. }, .. }: &Server) -> [String; 2] {
-    let host = if [143, 993].contains(port) { host.clone() } else { format!("{host}:{port}") };
+    let host = if [143, 993].contains(port) { host.clone() } else { format!("[{host}]:{port}") };
     [host, username.clone()].map(|name| name.to_ascii_lowercase())
 }
 
