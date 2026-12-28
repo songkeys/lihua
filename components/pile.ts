@@ -89,9 +89,13 @@ export function foresee() {
       const id = which();
       if (!id || onTheWay()) return;
       const timer = setTimeout(() => {
-        const open = unfolded(id);
         const others = ahead().filter(({ thread }) => thread.id !== id);
-        ready.set(laidOut(open.main) ? [...others, open] : others);
+        try {
+          const open = unfolded(id);
+          ready.set(laidOut(open.main) ? [...others, open] : others);
+        } catch {
+          // It is gone, and the list has not heard of that yet.
+        }
       }, still);
       return () => clearTimeout(timer);
     });
