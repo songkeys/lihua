@@ -147,3 +147,13 @@ These rules keep an honest agent within what the user allowed, and a misled one 
 ## Sending
 
 A draft goes from editing to queued, waits out the time the user has to take it back, and is then sent once. When the user quits, their letter leaves first, then the app does, and a system that shuts down waits for both; a Lihua server only has to hear of it. What an agent sends by itself waits its whole minute, if need be until Lihua runs again. The moment the server has taken it, that is written down, and only then is the letter filed. It is a draft until it is in its conversation, so it is never out of sight in between. If the connection breaks while the server is taking it, nobody can know whether it went out, so it stops at "unsure" and the user decides. Neither Lihua nor an agent sends such a letter again.
+
+## New versions
+
+A new version is a release on GitHub with a manifest beside it, `latest.json`. The app asks for that soon after it starts and every four hours, unless the user wants to look for themselves. What is newer is loaded, checked and unpacked at once, and takes the place of the app when the user quits. The [updater of Native Shell](https://nsh.dev/docs/app-updates) does the work, and `src/updates.ts` says when.
+
+**The manifest is signed** with a key of our own, and the app takes nothing that is not. On a Mac the updater only looks whether a new app is signed, not by whom. So whoever got into the account at GitHub could otherwise put a program of theirs in the place of everybody's mail app.
+
+**A release is tried before anybody has it.** `scripts/release.sh build` makes one app for both kinds of Mac, has Apple notarize it, packs the download and what the installed ones get, and leaves all that at GitHub as a draft. `scripts/release.sh publish` lets everybody have it. It runs on the computer that has the keys, so they are nowhere else.
+
+**What is installed has mail in it.** The store of 0.1.0 has schema 16. Whoever changes that writes the step from the one before as well, or the next version stands before a store that it cannot open.
