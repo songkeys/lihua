@@ -198,8 +198,11 @@ test("whoever was here before is not somebody new without a word when their mail
 test("the mail of this computer moves to a server, and nothing can be done with it meanwhile", async () => {
   const moved: Request[] = [];
   const answers: ((answer: object) => void)[] = [];
+  let there = false;
   const app = await greet((request) => {
-    if (request.do === "about") return { answer: { server: paperboat, open: false } };
+    if (request.do === "about" && there) return { answer: { server: paperboat, open: false } };
+    if (request.do === "about")
+      return { problem: { kind: "unreachable", host: "mail.paperboat.example", said: null, text: "" } };
     if (request.do === "moveIn") {
       moved.push(request);
       return new Promise((answer) => answers.push(answer));
@@ -219,6 +222,9 @@ test("the mail of this computer moves to a server, and nothing can be done with 
   await app.press("Move to a Server…");
   await app.press("text:Your own server");
   await app.type("label:Address of the server", "mail.paperboat.example");
+  await app.press("label:Continue");
+  await app.waitFor("text:/mail.paperboat.example does not answer/");
+  there = true;
   await app.press("label:Continue");
   await app.type("label:My invitation is", "BCDFG-HJKMN");
   await app.press("label:Move My Mail");

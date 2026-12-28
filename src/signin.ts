@@ -359,7 +359,7 @@ function signInForm(account: Account | null, moves: boolean) {
 
   /** What most likely went wrong, and what to try. */
   function why({ problem, message }: Refusal) {
-    if (moves) {
+    if (page() === "move") {
       const host = hostOf(keeper()!.server);
       // It comes there with the first one.
       if (problem.kind === "shut" || problem.kind === "livesThere")
