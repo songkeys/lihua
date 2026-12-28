@@ -188,7 +188,8 @@ impl People {
             let sql = "INSERT INTO mailboxes SELECT ?1, ?2, ?3, ?4, ?5 AND NOT EXISTS (
                 SELECT 1 FROM mailboxes WHERE host = ?3 AND user = ?4 AND signs_in) RETURNING signs_in";
             let mut doors = vec![];
-            for Account { id, server, signs_in, .. } in accounts {
+            // Of two that are the same mailbox the later one does, so that the first can go.
+            for Account { id, server, signs_in, .. } in accounts.iter().rev() {
                 let Some([host, user]) = server.as_ref().map(mailbox) else { continue };
                 if tx.query_row(sql, params![person, id, host, user, signs_in], |r| r.get(0))? {
                     doors.push(id.clone());
