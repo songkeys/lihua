@@ -1,5 +1,5 @@
 // How the app writes times, names and sizes.
-import { locale, localeSettings, network } from "nsh";
+import { locale, localeSettings, network, platform } from "nsh";
 import { t } from "nsh/i18n";
 import type { Kind, Message, Person, Problem, Thread } from "./native";
 
@@ -172,10 +172,12 @@ export const initial = (name: string) => (name.match(/[\p{L}\p{N}]/u)?.[0] ?? "Â
 export const coming = ({ held }: Message) => t(held === "nothing" ? "rest.letter" : "rest.coming");
 
 /** What went wrong with a server, as the user would say it. */
-export const explain = (problem: Problem) =>
-  problem.kind === "other"
-    ? problem.text
-    : t(`problem.${problem.kind}`, { host: problem.host ?? "", said: problem.said ?? "" });
+export function explain(problem: Problem) {
+  if (problem.kind === "other") return problem.text;
+  // On Linux it is a program of its own that keeps passwords, and not everybody has one.
+  const kind = problem.kind === "keychain" && platform.os === "linux" ? "keychain.linux" : problem.kind;
+  return t(`problem.${kind}`, { host: problem.host ?? "", said: problem.said ?? "" });
+}
 
 /** Whether it is only that there is no connection now. Lihua tries again by itself. */
 export const offline = ({ kind }: Problem) =>

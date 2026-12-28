@@ -1954,6 +1954,7 @@ dependencies = [
  "reqwest",
  "rustls",
  "rustls-platform-verifier",
+ "secret-service",
  "serde",
  "serde_json",
  "sha2 0.10.9",
