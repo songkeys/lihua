@@ -142,6 +142,8 @@ impl House {
                         self.keep(&home, account).await?;
                         return self.people.with(move |people| people.let_in(&person, false, &device)).await;
                     }
+                    // It may still be on its way from a computer, and only they can say whether it is not.
+                    Some(_) if moving.is_none() && who != Who::New => return Err(Failure::Stranger),
                     // Their mail never got here. They begin anew.
                     Some(theirs) => invitation = theirs,
                 }
