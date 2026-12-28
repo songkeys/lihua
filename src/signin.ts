@@ -370,7 +370,9 @@ function signInForm(account: Account | null, moves: boolean) {
       const service = of ? serviceOf(of) : (problem.host ?? "");
       return spaced(t("signin.move.refused", { service, email, host }));
     }
-    if (again && problem.kind === "stranger") return t("signin.again.stranger", { host: problem.host ?? "" });
+    // Where new people need an invitation, that is what whoever is not known hears.
+    if (again && (problem.kind === "stranger" || problem.kind === "uninvited"))
+      return t("signin.again.stranger", { host: problem.host ?? "" });
     const of = provider();
     const service = of ? serviceOf(of) : (problem.host ?? "");
     /** Whether it is about a service whose servers are known, so that nothing is wrong with their names. */

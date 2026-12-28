@@ -3,7 +3,7 @@
 use std::{path::Path, time::Duration};
 
 use lihua_core::{Account, Endpoint, Error, Result, Server, ids, now};
-use lihua_sync::protocol::Token;
+use lihua_sync::protocol::{Entered, Token};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
 use sha2::{Digest, Sha256};
 
@@ -220,13 +220,13 @@ impl People {
     }
 
     /// Makes a token for a device or an agent. It is told now and never again.
-    pub fn let_in(&mut self, person: &str, agent: bool, name: &str) -> Result<String> {
+    pub fn let_in(&mut self, person: &str, agent: bool, name: &str) -> Result<Entered> {
         let token = format!("{}_{}", if agent { "lha" } else { "lhd" }, random(40));
         self.db.execute(
             "INSERT INTO tokens VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL)",
             params![hash(&token), ids::fresh("tok"), person, agent, name.trim(), now()],
         )?;
-        Ok(token)
+        Ok(Entered { token, person: person.to_owned() })
     }
 
     pub fn who(&mut self, token: &str) -> Result<Option<Bearer>> {
@@ -336,8 +336,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut people = People::open(dir.path()).unwrap();
         people.move_in("per_hua", &Invitation::default()).unwrap();
-        let phone = people.let_in("per_hua", false, "Phone").unwrap();
-        let codex = people.let_in("per_hua", true, "codex").unwrap();
+        let phone = people.let_in("per_hua", false, "Phone").unwrap().token;
+        let codex = people.let_in("per_hua", true, "codex").unwrap().token;
         assert!(phone.starts_with("lhd_") && codex.starts_with("lha_") && codex.len() == 44, "{codex}");
         let bearer = people.who(&phone).unwrap().unwrap();
         assert_eq!((&*bearer.person, bearer.agent, &*bearer.name), ("per_hua", false, "Phone"));
@@ -353,7 +353,7 @@ mod tests {
         people.revoke_agent("per_hua", "codex").unwrap();
         assert_eq!(people.who(&codex).unwrap(), None);
 
-        let phone = people.let_in("per_hua", false, "Phone").unwrap();
+        let phone = people.let_in("per_hua", false, "Phone").unwrap().token;
         people.move_out("per_hua").unwrap();
         assert_eq!((people.who(&phone).unwrap(), people.all().unwrap()), (None, vec![]));
     }

@@ -25,6 +25,8 @@ const TABLES: &str = "
 CREATE TABLE link (
   server TEXT NOT NULL,
   token TEXT NOT NULL,
+  -- whose mail it is there
+  person TEXT NOT NULL,
   -- how far its feed was read, and once that was to the end, the last change
   -- there was then
   cursor TEXT,
@@ -68,11 +70,13 @@ CREATE TABLE stale (
 /// The most of a queue that goes into one request, in bytes.
 const REQUEST: u32 = 4 << 20;
 
-/// The server that a store is a copy of, and what lets a device in there.
+/// The server that a store is a copy of, what lets a device in there, and whose
+/// mail that leads to.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Link {
     pub server: String,
     pub token: String,
+    pub person: String,
 }
 
 /// How far a copy can be relied on.
@@ -99,14 +103,12 @@ impl Store {
         Err(Error::Refused("this computer keeps mail of its own; remove the accounts here first".into()))
     }
 
-    /// Makes this store the copy of what a server has. One that is a copy
-    /// already goes on with what lets it in from now on: if that is another
-    /// server, or somebody else there, the feed is another one too, and nothing
-    /// of the old one stays.
+    /// Makes this store the copy of what a server has of somebody. One that is a
+    /// copy of that already goes on with what lets it in from now on.
     pub fn follow(&mut self, link: &Link) -> Result<()> {
         self.may_follow()?;
         if self.follows {
-            let Link { server, token } = link;
+            let Link { server, token, .. } = link;
             self.db.execute("UPDATE link SET server = ?1, token = ?2, trouble = NULL", [server, token])?;
             return Ok(());
         }
@@ -120,7 +122,9 @@ impl Store {
         if !self.follows {
             return Ok(None);
         }
-        one(&self.db, "SELECT server, token FROM link", [], |r| Ok(Link { server: r.get(0)?, token: r.get(1)? }))
+        one(&self.db, "SELECT server, token, person FROM link", [], |r| {
+            Ok(Link { server: r.get(0)?, token: r.get(1)?, person: r.get(2)? })
+        })
     }
 
     /// Notes when the server was last heard, if it was since the last time, and
@@ -272,9 +276,9 @@ impl Store {
 }
 
 /// Makes a store what a copy is.
-pub(super) fn begin(db: &Connection, Link { server, token }: &Link) -> Result<()> {
+pub(super) fn begin(db: &Connection, Link { server, token, person }: &Link) -> Result<()> {
     db.execute_batch(TABLES)?;
-    db.execute("INSERT INTO link (server, token) VALUES (?1, ?2)", [server, token])?;
+    db.execute("INSERT INTO link (server, token, person) VALUES (?1, ?2, ?3)", [server, token, person])?;
     KINDS.iter().try_for_each(|kind| Ok(db.execute_batch(&triggers(kind))?))
 }
 
