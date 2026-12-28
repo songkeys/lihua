@@ -4,7 +4,7 @@ import { t } from "nsh/i18n";
 import { Stamp } from "../../components/Stamp";
 import { choosePicture, OWN, onStamp, removePicture } from "../../src/faces";
 import { person } from "../../src/letters";
-import { accounts, agents, attempt, cutOff, following, removeAccount, settings } from "../../src/mail";
+import { accounts, agents, attempt, cutOff, drafts, following, removeAccount, settings } from "../../src/mail";
 import { type Account, engine, type Problem } from "../../src/native";
 import { signIn } from "../../src/signin";
 import { curable, fullDay, hostOf, offline, trouble } from "../../src/text";
@@ -66,6 +66,13 @@ const Yourself = () => (
 
 /** Whether it takes the user to get it going again. A server that cannot be heard does not say so. */
 const refused = ({ error }: Account) => !cutOff() && error !== null && curable(error);
+
+/** Whether a letter of it does not leave because of its server for outgoing mail. All that comes in still may. */
+const stays = ({ id }: Account) =>
+  drafts().some(
+    ({ accountId, state, error }) =>
+      accountId === id && state !== "unsure" && error && (curable(error) || offline(error)),
+  );
 
 /** One mailbox: whose it is and how it is. What can be changed about it unfolds under that. */
 function Mailbox(props: { account: Account }) {
@@ -215,7 +222,7 @@ function Details(props: { of: Account }) {
       </If>
       <View class="flex-row flex-wrap gap-2 border-t border-border pt-4">
         {/* Where another password may help. As long as all is well nobody has to. */}
-        <If when={!cutOff() && account().error && !refused(account())}>
+        <If when={!cutOff() && (account().error || stays(account())) && !refused(account())}>
           <Button label={t("signin.again…")} of={account().label} onPress={() => signIn(account())} />
         </If>
         <Button
