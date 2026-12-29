@@ -4,7 +4,9 @@
 //! commands hide refusals: a search the server refused would look like an
 //! empty mailbox, and sync would conclude that all mail is gone.
 
-use std::{borrow::Cow, collections::HashSet, future::Future, time::Duration};
+mod news;
+
+use std::{borrow::Cow, collections::HashSet, future::Future, mem, time::Duration};
 
 use async_imap::{Client, imap_proto};
 use imap_proto::{
@@ -12,9 +14,9 @@ use imap_proto::{
     StatusAttribute, rfc4315::UidSetMember,
 };
 use lihua_core::{
-    Endpoint, Security, Server,
+    Endpoint, Role, Security, Server,
     mime::HEADER,
-    store::{self, Flag, Says},
+    store::{self, Flag, ListEntry, Says},
 };
 use tokio::{
     io::AsyncWriteExt,
@@ -22,8 +24,11 @@ use tokio::{
 };
 
 use crate::{
-    Machine,
+    Machine, Shared,
+    account::{Folder, PAGE, POLL},
+    mailboxes,
     net::{self, Error, Result, Stream, answer, greeting, takes_no_password},
+    service::{Fetched, Flags, Listed, News, Opened, Service, Ways},
 };
 
 /// How long a server that waited with us may take to say it stopped.
@@ -46,66 +51,10 @@ pub struct Imap {
     pub read: u64,
 }
 
-/// What the server says about a mailbox when it is opened, or listed.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Opened {
-    pub uid_validity: u32,
-    pub uid_next: u32,
-    pub exists: u32,
-    pub mod_seq: Option<i64>,
-}
-
-#[derive(Debug)]
-pub struct Listed {
-    pub name: String,
-    pub delimiter: Option<String>,
-    pub attributes: Vec<NameAttribute<'static>>,
-    /// How it is now, from a server that says so without opening it.
-    pub status: Option<Opened>,
-}
-
-/// What the server says about a message, as far as it was asked.
-#[derive(Debug, Default)]
-pub struct Fetched {
-    pub uid: u32,
-    /// Its place in the mailbox, counted from 1.
-    pub number: u32,
-    pub flags: Flags,
-    /// When the server got it.
-    pub received: Option<i64>,
-    pub size: u32,
-    /// On Gmail, the labels it has.
-    pub labels: Vec<String>,
-    /// Its header or all of it, or a part.
-    pub text: Option<Vec<u8>>,
-}
-
-impl Fetched {
-    /// It is no mail: it only waits to be removed, or was never sent. In All
-    /// Mail nothing but a label says the latter.
-    pub fn hidden(&self) -> bool {
-        self.flags.hidden() || self.labels.iter().any(|label| label == "\\Draft")
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Flags {
-    /// Those that mean something in the store too.
-    pub kept: store::Flags,
-    pub deleted: bool,
-    pub draft: bool,
-}
-
-impl Flags {
-    fn read(flags: &[Cow<str>]) -> Flags {
-        let has = |flag: &str| flags.iter().any(|f| f.eq_ignore_ascii_case(flag));
-        let kept = store::Flags { seen: has(name(Flag::Seen)), flagged: has(name(Flag::Flagged)) };
-        Flags { kept, deleted: has("\\Deleted"), draft: has("\\Draft") }
-    }
-
-    fn hidden(self) -> bool {
-        self.deleted || self.draft
-    }
+fn read(flags: &[Cow<str>]) -> Flags {
+    let has = |flag: &str| flags.iter().any(|f| f.eq_ignore_ascii_case(flag));
+    let kept = store::Flags { seen: has(name(Flag::Seen)), flagged: has(name(Flag::Flagged)) };
+    Flags { kept, deleted: has("\\Deleted"), draft: has("\\Draft") }
 }
 
 /// What a flag is called on the wire.
@@ -306,9 +255,252 @@ impl Imap {
         }
     }
 
-    /// Every mailbox there is. Where the server can, it also says how each of
-    /// them is now (RFC 5819), which saves opening those that are as they were.
-    pub async fn list(&mut self) -> Result<Vec<Listed>> {
+    /// Makes a mailbox, and says what it is for, if anything, where the server
+    /// listens.
+    async fn create(&mut self, name: &str, attribute: Option<&str>) -> Result<()> {
+        let mut command = format!("CREATE {}", quoted(name));
+        if let Some(attribute) = attribute.filter(|_| self.has("CREATE-SPECIAL-USE")) {
+            command.push_str(&format!(" (USE ({attribute}))"));
+        }
+        self.run(&command, |_| {}).await?;
+        self.subscribe(name, true).await
+    }
+
+    /// Other clients list the mailboxes the user is subscribed to.
+    async fn subscribe(&mut self, name: &str, on: bool) -> Result<()> {
+        let command = if on { "SUBSCRIBE" } else { "UNSUBSCRIBE" };
+        match self.run(&format!("{command} {}", quoted(name)), |_| {}).await {
+            Err(Error::Refused(..)) => Ok(()),
+            other => other,
+        }
+    }
+
+    /// Why a folder cannot be called what the user wants.
+    fn unfit(&self, listed: &[Listed]) -> Error {
+        let delimiter = listed.iter().find_map(|m| m.delimiter.as_deref()).unwrap_or_default();
+        Error::Refused(self.host.clone(), format!("no name can have a {delimiter:?} in it there"))
+    }
+
+    /// Opens a mailbox in which nothing is to change.
+    pub async fn look_into(&mut self, name: &str) -> Result<Opened> {
+        self.enter("EXAMINE", name).await
+    }
+
+    async fn enter(&mut self, how: &str, name: &str) -> Result<Opened> {
+        self.opened = None;
+        let mut opened = Opened::default();
+        let condstore = if self.has("CONDSTORE") { " (CONDSTORE)" } else { "" };
+        self.run(&format!("{how} {}{condstore}", quoted(name)), |response| match response {
+            Response::MailboxData(MailboxDatum::Exists(count)) => opened.exists = *count,
+            Response::Data { outcome, .. } | Response::Done { outcome, .. } => match outcome.code {
+                Some(ResponseCode::UidValidity(validity)) => opened.uid_validity = validity,
+                Some(ResponseCode::UidNext(next)) => opened.uid_next = next,
+                Some(ResponseCode::HighestModSeq(seq)) if seq > 0 => opened.mod_seq = Some(seq as i64),
+                _ => {}
+            },
+            _ => {}
+        })
+        .await?;
+        self.opened = Some(name.to_owned());
+        Ok(opened)
+    }
+
+    /// The messages with these numbers, with their flags and dates.
+    async fn page(&mut self, from: u32, to: u32) -> Result<Vec<Fetched>> {
+        self.fetch_range("FETCH", from, &to.to_string(), "(UID FLAGS INTERNALDATE)", |mail| mail.number).await
+    }
+
+    /// The messages from this uid on, with their flags: all of them, or only
+    /// those that are new or have changed `since` (CONDSTORE). Whatever the
+    /// uid, all of them include the last message of the mailbox.
+    async fn flags(&mut self, from: u32, since: Option<i64>) -> Result<Vec<Fetched>> {
+        let since = since.map(|mod_seq| format!(" (CHANGEDSINCE {mod_seq})")).unwrap_or_default();
+        self.fetch_range("UID FETCH", from, "*", &format!("(UID FLAGS){since}"), |mail| mail.uid).await
+    }
+
+    /// The messages between two uids that have these words.
+    pub async fn search(&mut self, first: u32, last: u32, says: &Says) -> Result<Vec<u32>> {
+        // Gmail finds a phrase only the way one searches on its web page. That looks
+        // at whoever is on a letter too, as its BODY does.
+        let what = if self.is_gmail() { format!("X-GM-RAW {}", string(&for_gmail(says))) } else { keys(says) };
+        // Not every server takes this where it says nothing.
+        let charset = if what.is_ascii() { "" } else { "CHARSET UTF-8 " };
+        let mut found = vec![];
+        self.run(&format!("UID SEARCH {charset}UID {first}:{last} {what}"), |response| {
+            if let Response::MailboxData(MailboxDatum::Search(uids)) = response {
+                found.extend_from_slice(uids);
+            }
+        })
+        .await?;
+        Ok(found)
+    }
+
+    /// Asks about every message between two places. A server with a limit may
+    /// answer for the newest only, and has to be asked again for the others.
+    async fn fetch_range(
+        &mut self,
+        command: &str,
+        from: u32,
+        to: &str,
+        what: &str,
+        place: fn(&Fetched) -> u32,
+    ) -> Result<Vec<Fetched>> {
+        let mut found = self.fetch(&format!("{command} {from}:{to} {what}")).await?;
+        let mut answers = found.len();
+        while self.limit().is_some_and(|limit| answers >= limit as usize)
+            && let Some(first) = found.first().map(place).filter(|first| *first > from)
+        {
+            let older = self.fetch(&format!("{command} {from}:{} {what}", first - 1)).await?;
+            answers = older.len();
+            found.extend(older);
+            in_order(&mut found);
+        }
+        Ok(found)
+    }
+
+    /// Downloads messages without marking them read: all of them, or the
+    /// `length` bytes from `start` on.
+    async fn parts(&mut self, uids: &[u32], part: Option<(u32, u32)>) -> Result<Vec<Fetched>> {
+        let part = part.map(|(start, length)| format!("<{start}.{length}>")).unwrap_or_default();
+        self.texts(uids, &format!("UID BODY.PEEK[]{part}")).await
+    }
+
+    async fn texts(&mut self, uids: &[u32], what: &str) -> Result<Vec<Fetched>> {
+        let mut found = vec![];
+        for set in self.sets(uids) {
+            found.extend(self.fetch(&format!("UID FETCH {set} ({what})")).await?);
+        }
+        // News about other messages looks much the same, but has no text.
+        found.retain(|mail| mail.text.is_some());
+        Ok(found)
+    }
+
+    /// Runs a command that asks about messages. Lowest uid first.
+    async fn fetch(&mut self, command: &str) -> Result<Vec<Fetched>> {
+        let mut found = vec![];
+        self.run(command, |response| {
+            let Response::Fetch(number, values) = response else { return };
+            let mut mail = Fetched { number: *number, ..Fetched::default() };
+            for value in values {
+                match value {
+                    AttributeValue::Uid(uid) => mail.uid = *uid,
+                    AttributeValue::Flags(flags) => mail.flags = read(flags),
+                    AttributeValue::InternalDate(date) => mail.received = timestamp(date),
+                    AttributeValue::Rfc822Size(size) => mail.size = *size,
+                    // In quotes, a backslash comes as two.
+                    AttributeValue::GmailLabels(labels) => {
+                        mail.labels = labels.iter().map(|label| label.replace(r"\\", r"\")).collect();
+                    }
+                    AttributeValue::BodySection { data, .. } => {
+                        mail.text = Some(data.as_deref().unwrap_or_default().to_vec());
+                    }
+                    _ => {}
+                }
+            }
+            if mail.uid > 0 {
+                found.push(mail);
+            }
+        })
+        .await?;
+        let texts = found.iter().filter_map(|mail| mail.text.as_ref());
+        self.read += (texts.map(Vec::len).sum::<usize>() + 100 * found.len()) as u64;
+        in_order(&mut found);
+        Ok(found)
+    }
+
+    /// Uids as sets for a command. Tencent reads a set only up to its first
+    /// comma, so there each range needs a command of its own.
+    fn sets(&self, uids: &[u32]) -> Vec<String> {
+        let ranges = ranges(uids);
+        if self.tencent { ranges } else { vec![ranges.join(",")] }
+    }
+
+    async fn send_on(&mut self, how: &str, uids: &[u32], to: &str) -> Result<Vec<(u32, u32)>> {
+        let mut new = vec![];
+        for set in self.sets(uids) {
+            self.run(&format!("UID {how} {set} {}", quoted(to)), |response| {
+                if let Response::Data { outcome, .. } | Response::Done { outcome, .. } = response
+                    && let Some(ResponseCode::CopyUid(_, from, to)) = &outcome.code
+                {
+                    new.extend(spread(from).zip(spread(to)));
+                }
+            })
+            .await?;
+        }
+        Ok(new)
+    }
+
+    /// Waits until the server is ready for the rest of a command.
+    async fn go_ahead(&mut self, id: &RequestId) -> Result<()> {
+        loop {
+            let answer = self.next(|response| match response {
+                Response::Continue(_) => Some(None),
+                Response::Done { tag, outcome, .. } if tag == id => Some(Some(said(outcome))),
+                _ => None,
+            });
+            match answer.await? {
+                Some(None) => return Ok(()),
+                Some(Some(said)) => return Err(Error::Refused(self.host.clone(), said)),
+                None => {}
+            }
+        }
+    }
+
+    /// Waits until something happens in the mailbox that is open, or `until`
+    /// is over. True when something happened.
+    async fn idle(&mut self, until: impl Future<Output = ()>) -> Result<bool> {
+        let id = self.send("IDLE").await?;
+        self.go_ahead(&id).await?;
+        tokio::pin!(until);
+        let lost = |why: &str| Error::Lost(self.host.clone(), why.to_owned());
+        let news = loop {
+            // Nothing comes for minutes here, and that is as it should be.
+            let response = tokio::select! {
+                response = self.client.read_response() => response,
+                () = &mut until => break false,
+            };
+            let response = response.map_err(|e| lost(&e.to_string()))?.ok_or_else(|| lost("the server closed it"))?;
+            match response.parsed() {
+                Response::MailboxData(MailboxDatum::Exists(_)) | Response::Expunge(_) | Response::Fetch(..) => {
+                    break true;
+                }
+                Response::Data { status: Status::Bye, outcome } => return Err(lost(&said(outcome))),
+                // Some servers end it themselves after a while.
+                Response::Done { tag, .. } if *tag == id => return Ok(false),
+                _ => {}
+            }
+        };
+        let end = async {
+            self.write(b"DONE\r\n").await?;
+            self.finish(&id, |_| {}).await
+        };
+        match timeout(GOODBYE, end).await {
+            Ok(end) => end.map(|()| news),
+            Err(_) => Err(Error::Lost(self.host.clone(), "it stopped answering".into())),
+        }
+    }
+}
+
+impl Service for Imap {
+    fn host(&self) -> &str {
+        &self.host
+    }
+
+    fn ways(&self) -> Ways {
+        Ways { gmail: self.is_gmail(), tencent: self.tencent, may_hide_old: self.may_hide_old }
+    }
+
+    fn asks_every(&self) -> Option<Duration> {
+        (!self.can_idle()).then_some(POLL)
+    }
+
+    fn take_read(&mut self) -> u64 {
+        mem::take(&mut self.read)
+    }
+
+    /// Where the server can, it also says how each of them is now (RFC 5819), which
+    /// saves opening those that are as they were.
+    async fn list(&mut self) -> Result<Vec<Listed>> {
         let mut found: Vec<Listed> = vec![];
         let mut asked = vec![];
         // Many say what a mailbox is for without being asked. But Gmail stops
@@ -354,83 +546,84 @@ impl Imap {
         Ok(found)
     }
 
-    /// Makes a mailbox, and says what it is for, if anything, where the server
-    /// listens.
-    pub async fn create(&mut self, name: &str, attribute: Option<&str>) -> Result<()> {
-        let mut command = format!("CREATE {}", quoted(name));
-        if let Some(attribute) = attribute.filter(|_| self.has("CREATE-SPECIAL-USE")) {
-            command.push_str(&format!(" (USE ({attribute}))"));
+    fn entries(&self, listed: &[Listed]) -> Vec<ListEntry> {
+        mailboxes::entries(listed, self.is_gmail())
+    }
+
+    async fn make_for(&mut self, role: Role, listed: &[Listed]) -> Result<Option<String>> {
+        let (name, attribute) = mailboxes::new(role);
+        let mut made = self.create(name, Some(attribute)).await;
+        // Some want every mailbox under the inbox. Tencent may have made it
+        // before, and only hide it.
+        if matches!(made, Err(Error::Refused(..))) && !self.tencent {
+            made = self.create(&mailboxes::under_inbox(name, listed), Some(attribute)).await;
         }
-        self.run(&command, |_| {}).await?;
-        self.subscribe(name, true).await
+        match made {
+            Err(Error::Refused(_, said)) => Ok((!self.tencent).then_some(said)),
+            made => made.map(|()| None),
+        }
     }
 
-    /// Gives a mailbox that is not open another name.
-    pub async fn rename(&mut self, name: &str, to: &str) -> Result<()> {
-        self.run(&format!("RENAME {} {}", quoted(name), quoted(to)), |_| {}).await?;
+    async fn make(&mut self, folder: &str, listed: &[Listed]) -> Result<String> {
+        let (place, other) = mailboxes::places(folder, listed).ok_or_else(|| self.unfit(listed))?;
+        match (self.create(&place, None).await, other) {
+            (Err(Error::Refused(..)), Some(other)) => self.create(&other, None).await.map(|()| other),
+            (made, _) => made.map(|()| place),
+        }
+    }
+
+    async fn rename(&mut self, name: &str, folder: &str, listed: &[Listed]) -> Result<String> {
+        let to = mailboxes::renamed(name, folder, listed).ok_or_else(|| self.unfit(listed))?;
+        self.run(&format!("RENAME {} {}", quoted(name), quoted(&to)), |_| {}).await?;
         self.subscribe(name, false).await?;
-        self.subscribe(to, true).await
+        self.subscribe(&to, true).await?;
+        Ok(to)
     }
 
-    /// Deletes a mailbox that is not open, with all that is in it.
-    pub async fn delete(&mut self, name: &str) -> Result<()> {
+    fn place(&self, name: Option<&str>, folder: &str, listed: &[Listed]) -> Option<String> {
+        match name {
+            Some(name) => mailboxes::renamed(name, folder, listed),
+            None => mailboxes::places(folder, listed).map(|(place, _)| place),
+        }
+    }
+
+    async fn delete(&mut self, name: &str) -> Result<()> {
         self.run(&format!("DELETE {}", quoted(name)), |_| {}).await?;
         self.subscribe(name, false).await
     }
 
-    /// Other clients list the mailboxes the user is subscribed to.
-    async fn subscribe(&mut self, name: &str, on: bool) -> Result<()> {
-        let command = if on { "SUBSCRIBE" } else { "UNSUBSCRIBE" };
-        match self.run(&format!("{command} {}", quoted(name)), |_| {}).await {
-            Err(Error::Refused(..)) => Ok(()),
-            other => other,
-        }
-    }
-
-    /// Opens a mailbox, or opens it anew to hear what has changed.
-    pub async fn open(&mut self, name: &str) -> Result<Opened> {
+    async fn open(&mut self, name: &str) -> Result<Opened> {
         self.enter("SELECT", name).await
     }
 
-    /// Opens a mailbox in which nothing is to change.
-    pub async fn look_into(&mut self, name: &str) -> Result<Opened> {
-        self.enter("EXAMINE", name).await
+    fn opened(&self) -> Option<&str> {
+        self.opened.as_deref()
     }
 
-    async fn enter(&mut self, how: &str, name: &str) -> Result<Opened> {
-        self.opened = None;
-        let mut opened = Opened::default();
-        let condstore = if self.has("CONDSTORE") { " (CONDSTORE)" } else { "" };
-        self.run(&format!("{how} {}{condstore}", quoted(name)), |response| match response {
-            Response::MailboxData(MailboxDatum::Exists(count)) => opened.exists = *count,
-            Response::Data { outcome, .. } | Response::Done { outcome, .. } => match outcome.code {
-                Some(ResponseCode::UidValidity(validity)) => opened.uid_validity = validity,
-                Some(ResponseCode::UidNext(next)) => opened.uid_next = next,
-                Some(ResponseCode::HighestModSeq(seq)) if seq > 0 => opened.mod_seq = Some(seq as i64),
-                _ => {}
-            },
-            _ => {}
-        })
-        .await?;
-        self.opened = Some(name.to_owned());
-        Ok(opened)
+    async fn news(&mut self, shared: &Shared, folder: &mut Folder, opened: Opened) -> Result<News> {
+        let known = shared.store().uids(folder.mailbox.id)?;
+        self.look(folder, opened, &known).await
     }
 
-    /// The messages with these numbers, with their flags and dates.
-    pub async fn page(&mut self, from: u32, to: u32) -> Result<Vec<Fetched>> {
-        self.fetch_range("FETCH", from, &to.to_string(), "(UID FLAGS INTERNALDATE)", |mail| mail.number).await
+    async fn older(&mut self, folder: &mut Folder, opened: Opened) -> Result<Vec<u32>> {
+        // What was deleted since has moved the others up. So this may show some
+        // for the second time, but none are left out.
+        let last = folder.mailbox.older.min(opened.exists);
+        let first = last.saturating_sub(PAGE - 1).max(1);
+        let page = if last > 0 { self.page(first, last).await? } else { vec![] };
+        folder.mailbox.older = first - 1;
+        Ok(page.iter().filter(|mail| !mail.hidden()).map(|mail| mail.uid).collect())
     }
 
-    /// The messages from this uid on, with their flags: all of them, or only
-    /// those that are new or have changed `since` (CONDSTORE). Whatever the
-    /// uid, all of them include the last message of the mailbox.
-    pub async fn flags(&mut self, from: u32, since: Option<i64>) -> Result<Vec<Fetched>> {
-        let since = since.map(|mod_seq| format!(" (CHANGEDSINCE {mod_seq})")).unwrap_or_default();
-        self.fetch_range("UID FETCH", from, "*", &format!("(UID FLAGS){since}"), |mail| mail.uid).await
+    async fn all(&mut self) -> Result<Vec<Fetched>> {
+        self.flags(1, None).await
     }
 
-    /// Which of these messages the server lists.
-    pub async fn listed(&mut self, uids: &[u32]) -> Result<Vec<u32>> {
+    async fn oldest(&mut self) -> Result<Option<i64>> {
+        Ok(self.page(1, 1).await?.iter().find_map(|mail| mail.received))
+    }
+
+    async fn listed(&mut self, uids: &[u32]) -> Result<Vec<u32>> {
         let mut found = vec![];
         for set in self.sets(uids) {
             found.extend(self.fetch(&format!("UID FETCH {set} (UID FLAGS)")).await?);
@@ -438,67 +631,22 @@ impl Imap {
         Ok(found.into_iter().map(|mail| mail.uid).collect())
     }
 
-    /// The messages between two uids that have these words.
-    pub async fn search(&mut self, first: u32, last: u32, says: &Says) -> Result<Vec<u32>> {
-        // Gmail finds a phrase only the way one searches on its web page. That looks
-        // at whoever is on a letter too, as its BODY does.
-        let what = if self.is_gmail() { format!("X-GM-RAW {}", string(&for_gmail(says))) } else { keys(says) };
-        // Not every server takes this where it says nothing.
-        let charset = if what.is_ascii() { "" } else { "CHARSET UTF-8 " };
-        let mut found = vec![];
-        self.run(&format!("UID SEARCH {charset}UID {first}:{last} {what}"), |response| {
-            if let Response::MailboxData(MailboxDatum::Search(uids)) = response {
-                found.extend_from_slice(uids);
-            }
-        })
-        .await?;
-        Ok(found)
-    }
-
-    /// Asks about every message between two places. A server with a limit may
-    /// answer for the newest only, and has to be asked again for the others.
-    async fn fetch_range(
-        &mut self,
-        command: &str,
-        from: u32,
-        to: &str,
-        what: &str,
-        place: fn(&Fetched) -> u32,
-    ) -> Result<Vec<Fetched>> {
-        let mut found = self.fetch(&format!("{command} {from}:{to} {what}")).await?;
-        let mut answers = found.len();
-        while self.limit().is_some_and(|limit| answers >= limit as usize)
-            && let Some(first) = found.first().map(place).filter(|first| *first > from)
-        {
-            let older = self.fetch(&format!("{command} {from}:{} {what}", first - 1)).await?;
-            answers = older.len();
-            found.extend(older);
-            in_order(&mut found);
-        }
-        Ok(found)
-    }
-
-    /// What there is to know about messages before they are downloaded.
-    pub async fn summaries(&mut self, uids: &[u32]) -> Result<Vec<Fetched>> {
+    async fn summaries(&mut self, uids: &[u32]) -> Result<Vec<Fetched>> {
         let labels = if self.is_gmail() { " X-GM-LABELS" } else { "" };
         let what = format!("UID FLAGS INTERNALDATE RFC822.SIZE{labels} BODY.PEEK[HEADER.FIELDS ({HEADER})]");
         self.texts(uids, &what).await
     }
 
-    /// Downloads messages without marking them read: all of them, or the
-    /// `length` bytes from `start` on.
-    pub async fn bodies(&mut self, uids: &[u32], part: Option<(u32, u32)>) -> Result<Vec<Fetched>> {
-        let part = part.map(|(start, length)| format!("<{start}.{length}>")).unwrap_or_default();
-        self.texts(uids, &format!("UID BODY.PEEK[]{part}")).await
+    async fn bodies(&mut self, uids: &[u32], most: Option<u32>) -> Result<Vec<Fetched>> {
+        self.parts(uids, most.map(|most| (0, most))).await
     }
 
-    /// Downloads all of a message, in parts, for it may have large files. `None`
-    /// when it is not there.
-    pub async fn whole(&mut self, uid: u32) -> Result<Option<Vec<u8>>> {
+    /// It comes in parts.
+    async fn whole(&mut self, uid: u32) -> Result<Option<Vec<u8>>> {
         const PART: u32 = 1 << 20;
         let mut raw = vec![];
         loop {
-            let part = self.bodies(&[uid], Some((raw.len() as u32, PART))).await?.pop();
+            let part = self.parts(&[uid], Some((raw.len() as u32, PART))).await?.pop();
             let part = part.and_then(|mail| mail.text).unwrap_or_default();
             raw.extend_from_slice(&part);
             if part.len() < PART as usize {
@@ -507,57 +655,7 @@ impl Imap {
         }
     }
 
-    async fn texts(&mut self, uids: &[u32], what: &str) -> Result<Vec<Fetched>> {
-        let mut found = vec![];
-        for set in self.sets(uids) {
-            found.extend(self.fetch(&format!("UID FETCH {set} ({what})")).await?);
-        }
-        // News about other messages looks much the same, but has no text.
-        found.retain(|mail| mail.text.is_some());
-        Ok(found)
-    }
-
-    /// Runs a command that asks about messages. Lowest uid first.
-    async fn fetch(&mut self, command: &str) -> Result<Vec<Fetched>> {
-        let mut found = vec![];
-        self.run(command, |response| {
-            let Response::Fetch(number, values) = response else { return };
-            let mut mail = Fetched { number: *number, ..Fetched::default() };
-            for value in values {
-                match value {
-                    AttributeValue::Uid(uid) => mail.uid = *uid,
-                    AttributeValue::Flags(flags) => mail.flags = Flags::read(flags),
-                    AttributeValue::InternalDate(date) => mail.received = timestamp(date),
-                    AttributeValue::Rfc822Size(size) => mail.size = *size,
-                    // In quotes, a backslash comes as two.
-                    AttributeValue::GmailLabels(labels) => {
-                        mail.labels = labels.iter().map(|label| label.replace(r"\\", r"\")).collect();
-                    }
-                    AttributeValue::BodySection { data, .. } => {
-                        mail.text = Some(data.as_deref().unwrap_or_default().to_vec());
-                    }
-                    _ => {}
-                }
-            }
-            if mail.uid > 0 {
-                found.push(mail);
-            }
-        })
-        .await?;
-        let texts = found.iter().filter_map(|mail| mail.text.as_ref());
-        self.read += (texts.map(Vec::len).sum::<usize>() + 100 * found.len()) as u64;
-        in_order(&mut found);
-        Ok(found)
-    }
-
-    /// Uids as sets for a command. Tencent reads a set only up to its first
-    /// comma, so there each range needs a command of its own.
-    fn sets(&self, uids: &[u32]) -> Vec<String> {
-        let ranges = ranges(uids);
-        if self.tencent { ranges } else { vec![ranges.join(",")] }
-    }
-
-    pub async fn mark(&mut self, uids: &[u32], flag: Flag, on: bool) -> Result<()> {
+    async fn mark(&mut self, uids: &[u32], flag: Flag, on: bool) -> Result<()> {
         let sign = if on { '+' } else { '-' };
         for set in self.sets(uids) {
             self.run(&format!("UID STORE {set} {sign}FLAGS.SILENT ({})", name(flag)), |_| {}).await?;
@@ -565,25 +663,18 @@ impl Imap {
         Ok(())
     }
 
-    /// Copies messages, and says which uid each has got, as far as the server
-    /// tells.
-    pub async fn copy(&mut self, uids: &[u32], to: &str) -> Result<Vec<(u32, u32)>> {
-        self.transfer("COPY", uids, to).await
-    }
-
-    /// Moves messages, and says which uid each has got, as far as the server
-    /// tells.
-    pub async fn relocate(&mut self, uids: &[u32], to: &str) -> Result<Vec<(u32, u32)>> {
-        if self.has("MOVE") {
-            return self.transfer("MOVE", uids, to).await;
+    async fn transfer(&mut self, uids: &[u32], to: &str, stay: bool) -> Result<Vec<(u32, u32)>> {
+        if self.has("MOVE") && !stay {
+            return self.send_on("MOVE", uids, to).await;
         }
-        let new = self.transfer("COPY", uids, to).await?;
-        self.remove(uids).await?;
+        let new = self.send_on("COPY", uids, to).await?;
+        if !stay {
+            self.remove(uids).await?;
+        }
         Ok(new)
     }
 
-    /// Deletes messages for good.
-    pub async fn remove(&mut self, uids: &[u32]) -> Result<()> {
+    async fn remove(&mut self, uids: &[u32]) -> Result<()> {
         for set in self.sets(uids) {
             self.run(&format!("UID STORE {set} +FLAGS.SILENT (\\Deleted)"), |_| {}).await?;
             // Without UIDPLUS they stay behind, marked as deleted: a bare
@@ -595,24 +686,8 @@ impl Imap {
         Ok(())
     }
 
-    async fn transfer(&mut self, how: &str, uids: &[u32], to: &str) -> Result<Vec<(u32, u32)>> {
-        let mut new = vec![];
-        for set in self.sets(uids) {
-            self.run(&format!("UID {how} {set} {}", quoted(to)), |response| {
-                if let Response::Data { outcome, .. } | Response::Done { outcome, .. } = response
-                    && let Some(ResponseCode::CopyUid(_, from, to)) = &outcome.code
-                {
-                    new.extend(spread(from).zip(spread(to)));
-                }
-            })
-            .await?;
-        }
-        Ok(new)
-    }
-
-    /// Puts a message into a mailbox with these flags, and says which uid it has
-    /// got, if the server tells.
-    pub async fn append(&mut self, mailbox: &str, flags: &str, raw: &[u8]) -> Result<Option<u32>> {
+    async fn append(&mut self, mailbox: &str, is_draft: bool, raw: &[u8]) -> Result<Option<u32>> {
+        let flags = if is_draft { "\\Draft \\Seen" } else { "\\Seen" };
         let id = self.send(&format!("APPEND {} ({flags}) {{{}}}", quoted(mailbox), raw.len())).await?;
         self.go_ahead(&id).await?;
         self.write(raw).await?;
@@ -629,58 +704,15 @@ impl Imap {
         Ok(uid)
     }
 
-    /// Waits until the server is ready for the rest of a command.
-    async fn go_ahead(&mut self, id: &RequestId) -> Result<()> {
-        loop {
-            let answer = self.next(|response| match response {
-                Response::Continue(_) => Some(None),
-                Response::Done { tag, outcome, .. } if tag == id => Some(Some(said(outcome))),
-                _ => None,
-            });
-            match answer.await? {
-                Some(None) => return Ok(()),
-                Some(Some(said)) => return Err(Error::Refused(self.host.clone(), said)),
-                None => {}
-            }
+    async fn rest(&mut self, until: impl Future<Output = ()>) -> Result<bool> {
+        if self.can_idle() {
+            return self.idle(until).await;
         }
+        until.await;
+        Ok(false)
     }
 
-    /// Waits until something happens in the mailbox that is open, or `until`
-    /// is over. True when something happened.
-    pub async fn idle(&mut self, until: impl Future<Output = ()>) -> Result<bool> {
-        let id = self.send("IDLE").await?;
-        self.go_ahead(&id).await?;
-        tokio::pin!(until);
-        let lost = |why: &str| Error::Lost(self.host.clone(), why.to_owned());
-        let news = loop {
-            // Nothing comes for minutes here, and that is as it should be.
-            let response = tokio::select! {
-                response = self.client.read_response() => response,
-                () = &mut until => break false,
-            };
-            let response = response.map_err(|e| lost(&e.to_string()))?.ok_or_else(|| lost("the server closed it"))?;
-            match response.parsed() {
-                Response::MailboxData(MailboxDatum::Exists(_)) | Response::Expunge(_) | Response::Fetch(..) => {
-                    break true;
-                }
-                Response::Data { status: Status::Bye, outcome } => return Err(lost(&said(outcome))),
-                // Some servers end it themselves after a while.
-                Response::Done { tag, .. } if *tag == id => return Ok(false),
-                _ => {}
-            }
-        };
-        let end = async {
-            self.write(b"DONE\r\n").await?;
-            self.finish(&id, |_| {}).await
-        };
-        match timeout(GOODBYE, end).await {
-            Ok(end) => end.map(|()| news),
-            Err(_) => Err(Error::Lost(self.host.clone(), "it stopped answering".into())),
-        }
-    }
-
-    /// Says goodbye, without waiting long for an answer.
-    pub async fn logout(mut self) {
+    async fn leave(mut self) {
         tokio::select! {
             _ = self.run("LOGOUT", |_| {}) => {}
             () = sleep(Duration::from_secs(2)) => {}

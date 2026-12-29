@@ -10,9 +10,9 @@ use tracing::warn;
 use super::{BATCH, DAY, Session, Signal};
 use crate::{
     Shared,
-    imap::{Imap, Opened},
     net::{Error, Result},
     outbox,
+    service::{Opened, Service},
     smtp::Failure,
 };
 
@@ -53,11 +53,11 @@ pub(super) fn is_ripe(signal: &Signal, at: i64) -> bool {
     signal.leaving.get() || at <= lihua_core::now()
 }
 
-impl Session<'_> {
+impl<S: Service> Session<'_, S> {
     /// Asks which drafts are in a mailbox that was just opened, and queues what is
     /// new.
     pub(super) async fn look_at_drafts(&mut self, i: usize, opened: Opened) -> Result<()> {
-        let mails = if opened.exists > 0 { self.imap.flags(1, None).await? } else { vec![] };
+        let mails = if opened.exists > 0 { self.service.all().await? } else { vec![] };
         // Not every program marks its drafts as such, and some leave the old
         // versions of one there, marked as deleted.
         let listed: HashSet<u32> = mails.iter().filter(|mail| !mail.flags.deleted).map(|mail| mail.uid).collect();
@@ -72,7 +72,7 @@ impl Session<'_> {
         // them anew. Their Message-IDs tell.
         if lost.iter().any(|copy| copy.uid.is_none()) {
             for uids in new.clone().chunks(BATCH) {
-                for mail in self.fetch(i, uids, false, Imap::summaries).await?.0 {
+                for mail in self.fetch(i, uids, false, S::summaries).await?.0 {
                     let header = mail.text.as_deref().and_then(|header| mime::read(header, 0, Held::Nothing));
                     let is_it = |copy: &mut DraftCopy| {
                         copy.uid.is_none() && header.as_ref().is_some_and(|header| header.rfc_id == copy.rfc_id)
@@ -88,9 +88,9 @@ impl Session<'_> {
         // As long as it counts more than it lists, nothing is gone. And what QQ
         // Mail does not list may be back any moment.
         let is_whole = mails.len() >= opened.exists as usize;
-        if !is_whole || self.imap.tencent {
+        if !is_whole || self.service.ways().tencent {
             lost.clear();
-        } else if self.imap.may_hide_old {
+        } else if self.service.ways().may_hide_old {
             let shown = lihua_core::now() - IN_SIGHT;
             let store = self.shared.store();
             lost.retain(|copy| store.draft(&copy.draft_id).map_or(true, |draft| draft.updated_at > shown));
@@ -110,7 +110,7 @@ impl Session<'_> {
     pub(super) async fn take_in_draft(&mut self, i: usize) -> Result<()> {
         let Some(uid) = self.folders[i].queue.pop() else { return Ok(()) };
         let mailbox = self.folders[i].mailbox.id;
-        let raw = match self.imap.whole(uid).await {
+        let raw = match self.service.whole(uid).await {
             Err(Error::Refused(..)) => None,
             raw => raw?,
         };
@@ -181,9 +181,10 @@ impl Session<'_> {
         let why = |(Failure::Waits(error) | Failure::NotSent(error) | Failure::Unsure(error))| error;
         outbox::take_along(self.shared, draft).await.map_err(why)?;
         let is_there = self.folders.iter().any(|folder| folder.mailbox.role == Role::Drafts);
-        if self.imap.is_gmail() && !is_there {
+        if self.service.ways().gmail && !is_there {
             // It has one. The user does not want to see it in mail programs.
-            return Err(Error::Hidden(self.imap.host.clone(), "for drafts".into(), "its settings hide it".into()));
+            let host = self.service.host().to_owned();
+            return Err(Error::Hidden(host, "for drafts".into(), "its settings hide it".into()));
         }
         let i = self.folder_for(Role::Drafts).await?;
         let (copy, raw) = self.shared.store().copy(draft)?;
@@ -191,7 +192,7 @@ impl Session<'_> {
         // If the connection breaks now, the next one looks whether it is there.
         folder.mailbox.count = None;
         self.shared.store().mailbox_read(&folder.mailbox)?;
-        match self.imap.append(&folder.mailbox.name, "\\Draft \\Seen", &raw).await {
+        match self.service.append(&folder.mailbox.name, true, &raw).await {
             Ok(Some(uid)) => self.shared.store().copy_is_at(&copy, (folder.mailbox.id, uid))?,
             Ok(None) => folder.due = Instant::now(),
             Err(error) => {
@@ -210,18 +211,18 @@ impl Session<'_> {
             return Ok(());
         }
         let mut uids: Vec<u32> = copies.iter().filter_map(|copy| copy.uid).collect();
-        if self.imap.is_gmail() {
+        if self.service.ways().gmail {
             // Old versions would pile up in Trash: what is deleted there from any
             // other mailbox goes to that one. It lets nobody move a draft, but a
             // copy in Trash takes the place of all others.
             let trash = self.folder_for(Role::Trash).await?;
-            let copied = self.imap.copy(&uids, &self.folders[trash].mailbox.name).await?;
-            self.imap.remove(&uids).await?;
+            let copied = self.service.transfer(&uids, &self.folders[trash].mailbox.name, true).await?;
+            self.service.remove(&uids).await?;
             uids = copied.into_iter().map(|(_, uid)| uid).collect();
             self.enter(trash).await?;
         }
         if !uids.is_empty() {
-            self.imap.remove(&uids).await?;
+            self.service.remove(&uids).await?;
         }
         Ok(self.shared.store().forget_copies(copies)?)
     }

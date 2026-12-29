@@ -9,6 +9,7 @@ use crate::{
     Shared,
     imap::Imap,
     net::{Error, Result},
+    service::Service,
 };
 
 /// How long whoever searches waits for one of them.
@@ -74,6 +75,6 @@ async fn look(shared: &Shared, question: &Question, found: &mut Vec<Named>) -> R
             found.push(Named { number: *number, mailbox_id: *id, uids });
         }
     }
-    imap.logout().await;
+    imap.leave().await;
     Ok(())
 }
