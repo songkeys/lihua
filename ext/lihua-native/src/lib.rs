@@ -1,6 +1,7 @@
 //! Lihua's engine as the app sees it. Calls go in and results come out as
 //! JSON; `src/native.ts` has their types.
 
+mod apps;
 mod calls;
 mod command;
 #[cfg(target_os = "macos")]
@@ -81,6 +82,18 @@ impl Mail {
     }
 }
 
+/// The other apps on this computer.
+#[module]
+pub struct Apps;
+
+#[module]
+impl Apps {
+    /// Who opens links with these schemes, as JSON.
+    pub async fn openers(schemes: Vec<String>) -> Result<String, String> {
+        blocking(move || json!(apps::openers(schemes)).to_string()).await.map_err(|e| e.to_string())
+    }
+}
+
 /// Opens the mailbox in `dir` and starts keeping it in step with its servers.
 fn open(dir: &Path) -> lihua_core::Result<()> {
     #[cfg(target_os = "macos")]
@@ -105,4 +118,5 @@ fn open(dir: &Path) -> lihua_core::Result<()> {
 #[native_module("lihua-native")]
 fn native(registry: &mut Registry) {
     registry.module::<Mail>();
+    registry.module::<Apps>();
 }

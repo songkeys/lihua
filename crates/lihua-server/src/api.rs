@@ -8,7 +8,7 @@ use axum::{
     extract::{DefaultBodyLimit, FromRequestParts, Path, Query, Request, State},
     http::{StatusCode, request::Parts},
     middleware::{self, Next},
-    response::{IntoResponse, Response},
+    response::{Html, IntoResponse, Response},
     routing::{delete, get, post},
 };
 use lihua_core::{
@@ -53,6 +53,8 @@ type Done = Result<StatusCode, Failure>;
 pub fn router(house: Arc<House>, agents: Router) -> Router {
     let words = Router::new()
         .route("/", get(async || "This is a Lihua server. Enter its address in the Lihua app.\n"))
+        // Hands the link of a letter on to the app.
+        .route("/open", get(async || Html(include_str!("open.html"))))
         .route("/v1", get(about))
         .route("/v1/sign-in", post(sign_in))
         .route("/v1/pair", post(pair))

@@ -188,6 +188,16 @@ act.machine: { en: This Is Automated, zh: 这是自动发的 }
 unsubscribed: { en: Unsubscribed, zh: 已退订 }
 act.copyText: { en: Copy Text, zh: 复制正文 }
 act.copyAddress: { en: Copy Address, zh: 复制地址 }
+act.copyLink: { en: Copy Link, zh: 复制链接 }
+
+ask: { en: Ask an AI Assistant, zh: 交给 AI 助手 }
+ask.one: { en: "Ask %{name}", zh: "交给 %{name}" }
+ask.paste: { en: then paste, zh: 再粘贴 }
+ask.copy: { en: Copy for an AI Assistant, zh: 复制给 AI 助手 }
+ask.copied: { en: "Copied. Paste it in %{name}", zh: "已复制，到 %{name} 里粘贴" }
+ask.settings…: { en: Set Up AI Assistants…, zh: 设置 AI 助手… }
+ask.words: { en: "First read this email of mine with `%{command}`. ", zh: "先用 `%{command}` 读一下我的这封信。" }
+ask.words.several: { en: "First read these %{count} emails of mine with `%{command}`. ", zh: "先用 `%{command}` 读一下我的这 %{count} 封信。" }
 
 said.changed: { en: "This email has changed in the meantime, so it was left as it is", zh: 这封信刚刚有变化，先没有动它 }
 said.changed.unsent: { en: "This draft has just changed, so it was not sent. Read it again, then press Send", zh: 这封草稿刚刚有改动，所以没有发。再看一遍，然后点发送 }
@@ -324,6 +334,7 @@ picture.coming: { en: Fetching this picture…, zh: 正在取这张图片… }
 picture.lost: { en: This picture cannot be had right now., zh: 现在取不到这张图片。 }
 link.open: { en: Open Link, zh: 打开链接 }
 link.copy: { en: Copy Link, zh: 复制链接 }
+link.gone: { en: The email that this link leads to is not here, zh: 这个链接指向的信不在这里 }
 file.fetching: { en: "Fetching %{name}…", zh: "正在下载 %{name}…" }
 file.coming: { en: Adding…, zh: 正在添加… }
 file.open: { en: Open, zh: 打开 }

@@ -141,3 +141,45 @@ test("what an assistant read is told too, and every name leads to what it stands
   await app.press("label:/^Jonas Weber, jonas@/");
   expect(app.shows("label:Write to Them")).toBe(true);
 });
+
+test("an assistant is asked about letters in its own app, which is told how to read them", async () => {
+  const here = JSON.stringify(["orca", "claude"].map((scheme) => ({ scheme, icon: null })));
+  const app = await start(undefined, undefined, { "lihua-native": { "Apps.openers": async () => here } });
+  const ask = async (name: string) => {
+    await app.press("label:Ask an AI Assistant");
+    await app.press(`label:/^Ask ${name}/`);
+    // Until the menu is gone.
+    await app.wait(200);
+  };
+  await app.press(row("Invoice 118"));
+  const { id } = engine
+    .threads({ view: "inbox", account: null, limit: 100 })
+    .find((one) => one.subject === "Invoice 118")!;
+  const words = `First read this email of mine with \`lihua --demo show ${id}\`. `;
+  await ask("Claude");
+  expect(app.openedUrls()).toEqual([`claude://code/new?q=${encodeURIComponent(words)}`]);
+  // That one takes no words from outside.
+  await ask("Orca");
+  expect([app.openedUrls().at(-1), app.clipboard()]).toEqual(["orca://", words]);
+  expect(app.shows("text:Copied. Paste it in Orca")).toBe(true);
+  engine.setSettings({ agents: false });
+  await app.waitUntil(() => !app.shows("label:Ask an AI Assistant"));
+});
+
+test("it is known which apps this computer has", async () => {
+  const known = await engine.openers(["https", "lihua-nobody"]);
+  expect(known.map(({ scheme }) => scheme)).toEqual(["https"]);
+});
+
+test("a link leads to its letter or draft", async () => {
+  const app = await start();
+  const { id, threadId } = draftTo("Invoice 118");
+  await app.openWithUrl(`lihua://${threadId}.1`);
+  expect([isOpen(app, "Invoice 118"), app.shows("label:Send")]).toEqual([true, false]);
+  await app.openWithUrl("lihua://");
+  expect([isOpen(app, "Invoice 118"), app.shows("text:/^The email that this link/")]).toEqual([true, false]);
+  await app.openWithUrl("lihua://thr_nobody");
+  expect(app.shows("text:The email that this link leads to is not here")).toBe(true);
+  await app.openWithUrl(`lihua://${id}`);
+  expect(app.shows("label:Send")).toBe(true);
+});

@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Lihua</title>
+<style>
+  :root {
+    color-scheme: light dark;
+  }
+  body {
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 1.25rem;
+    min-height: 100dvh;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 2rem 1.25rem;
+    background: light-dark(#e2ebf3, #1a2532);
+    color: light-dark(#152439, #f0f3f4);
+    font: 1rem/1.55 system-ui, "PingFang SC", "Segoe UI", sans-serif;
+    text-align: center;
+    text-wrap: balance;
+  }
+  p {
+    margin: 0;
+    color: light-dark(#46586f, #cdd7e2);
+  }
+  a {
+    color: inherit;
+    text-underline-offset: 0.2em;
+  }
+  .button {
+    padding: 0.6rem 1.35rem;
+    border-radius: 999px;
+    background: light-dark(#1751b3, #a9ceff);
+    color: light-dark(#fff, #10213b);
+    font-weight: 600;
+    text-decoration: none;
+  }
+  :focus-visible {
+    outline: 2px solid light-dark(#1751b3, #a9ceff);
+    outline-offset: 3px;
+  }
+  html[lang="en"] [lang="zh"],
+  html[lang="zh"] [lang="en"] {
+    display: none;
+  }
+</style>
+<a class="button" id="open" href="lihua://"><span lang="en">Open in Lihua</span><span lang="zh">在李华里打开</span></a>
+<p lang="en">No Lihua here yet? <a href="https://github.com/songkeys/lihua">Get it</a></p>
+<p lang="zh">还没有李华？<a href="https://github.com/songkeys/lihua">去下载</a></p>
+<script>
+  if (navigator.language.startsWith("zh")) {
+    document.documentElement.lang = "zh";
+    document.title = "李华";
+  }
+  // Which letter it is stands behind the #, so the server never hears of it.
+  const go = () => {
+    open.href = `lihua://${location.hash.slice(1)}`;
+    location.href = open.href;
+  };
+  const open = document.getElementById("open");
+  addEventListener("hashchange", go);
+  go();
+</script>
+</html>

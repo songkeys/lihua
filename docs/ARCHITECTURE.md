@@ -144,6 +144,10 @@ An agent is a name with a level: read, triage, draft or send. Each account can s
 
 These rules keep an honest agent within what the user allowed, and a misled one from doing lasting harm through Lihua. They do not contain a hostile program running as the same user, which could read the database directly.
 
+**The user hands letters to an agent by their ids.** `src/assistants.ts` knows the links that open the agents' apps, and the system says which of them it has an app for. What goes along is one line that names the command to read the letters with. Nothing of what they say is in it, and none of these apps sends it before the user does. A link in a letter can only lead to a page, an address or a telephone number, so nobody can write one that hands an agent a task when it is pressed.
+
+**A conversation or a draft has a link** by its id: `lihua://thr_…`, which shows it and does nothing else. Most agents only make links of the web's own, so they write `https://lihua.app/open#thr_…`. That page is part of every server and goes on to the app. What stands behind the `#` stays in the browser.
+
 ## Sending
 
 A draft goes from editing to queued, waits out the time the user has to take it back, and is then sent once. When the user quits, their letter leaves first, then the app does, and a system that shuts down waits for both; a Lihua server only has to hear of it. What an agent sends by itself waits its whole minute, if need be until Lihua runs again. The moment the server has taken it, that is written down, and only then is the letter filed. It is a draft until it is in its conversation, so it is never out of sight in between. If the connection breaks while the server is taking it, nobody can know whether it went out, so it stops at "unsure" and the user decides. Neither Lihua nor an agent sends such a letter again.

@@ -58,6 +58,7 @@ const english: Record<string, string> = {
   参加: "Accept",
   发件人和收件人: "Everybody on this email",
   更多操作: "More actions",
+  "交给 AI 助手": "Ask an AI Assistant",
   文件夹: "Folders",
   笔友: "Pen pals",
   "新建文件夹…": "New Folder…",
@@ -232,6 +233,9 @@ const scenes: Record<string, Scene> = {
     await press(app, "escape");
     await point(app, `label:${say("更多操作")} >> nth=0`);
     await take("menu-more");
+    await press(app, "escape");
+    await point(app, `label:${say("交给 AI 助手")}`);
+    await take("menu-ask");
     await press(app, "escape");
     await app.rightClick("label:/Your letter made my week/");
     await take("menu-letter");

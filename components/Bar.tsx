@@ -1,6 +1,7 @@
 import { effect, Text, View, type ViewRef } from "nsh";
 import { titleBar } from "nsh/desktop";
 import { t } from "nsh/i18n";
+import { askItems, readable } from "../src/assistants";
 import { desk, TOP } from "../src/desk";
 import { MORE } from "../src/folders";
 import { askLater, asking, buttonFor, laterName, stand } from "../src/later";
@@ -129,6 +130,11 @@ function Acts() {
       </If>
       <If when={!all(({ place }) => place === "trash")}>
         <Act icon="trash-2" label={t("act.trash")} shortcut={keyOf("trash")} onPress={() => trash()} />
+      </If>
+      <If when={readable(inHand())}>
+        <MenuButton items={() => askItems(inHand())}>
+          {(open) => <Act icon="bot" label={t("ask")} on={open()} />}
+        </MenuButton>
       </If>
       <MenuButton items={() => threadItems(inHand(), { reading: !picks().length, rest: true })}>
         {(open) => <Act ref={(view) => (more = view)} icon="ellipsis" label={t("act.more")} on={open()} />}

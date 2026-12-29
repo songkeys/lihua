@@ -3,10 +3,12 @@ import { Clipboard, effect, openUrl } from "nsh";
 import { Menu, type MenuItem } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { type Item, type Items, menuOpen } from "../ui/Menu";
+import { askItems, readable } from "./assistants";
 import { pages } from "./commands";
 import { askFolder, askName, askNew, drop } from "./folders";
 import { askLater, laterName } from "./later";
 import { answer, compose, forward, writing } from "./letters";
+import { linkTo } from "./links";
 import * as mail from "./mail";
 import { defers, filed, fromOthers, strange } from "./mail";
 import type { Message, Thread } from "./native";
@@ -196,6 +198,7 @@ const ownItems = (message: Message): Item[] => [
     : []),
   { label: t("act.copyText"), icon: "copy", onSelect: () => Clipboard.writeText(message.text) },
   { label: t("act.copyAddress"), icon: "at-sign", onSelect: () => Clipboard.writeText(message.from.address) },
+  { label: t("act.copyLink"), icon: "link", onSelect: () => Clipboard.writeText(linkTo(message.threadId)) },
 ];
 
 /** What can be done with one letter of a conversation, or only the `rest` of it, beside its buttons. */
@@ -349,6 +352,7 @@ export const menuBar = () =>
           { label: t("act.forward"), shortcut: key("forward", true), disabled: none, onSelect: () => forward() },
           line,
           ...inWords(threadItems(them, { reading: mail.conversation() !== null, bar: true }), none),
+          ...(readable(them) ? [line, { label: t("ask"), disabled: none, submenu: inWords(askItems(them)) }] : []),
         ],
       },
       {

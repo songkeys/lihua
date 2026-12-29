@@ -1,5 +1,18 @@
 // Menus in the look of the app's other panels: what can be done, from a button or under the pointer.
-import { cleanup, computed, effect, type JSX, keymap, Overlay, type Point, signal, Text, untracked, View } from "nsh";
+import {
+  cleanup,
+  computed,
+  effect,
+  Image,
+  type JSX,
+  keymap,
+  Overlay,
+  type Point,
+  signal,
+  Text,
+  untracked,
+  View,
+} from "nsh";
 import { Menu, MenuItem, MenuSeparator } from "nsh/base";
 import { aloud } from "../src/text";
 import { Icon } from "./Icon";
@@ -11,6 +24,8 @@ export type Item = {
   icon?: IconName;
   /** The colour of an account, in the place of an icon. */
   dot?: string;
+  /** An app's own icon there, a PNG as base 64. */
+  picture?: string;
   /** What else there is to know, at the end of the line. */
   aside?: string;
   shortcut?: string;
@@ -142,7 +157,7 @@ function Lines(props: { of: Items }) {
 }
 
 function Line(props: Item) {
-  const { label, icon, dot, aside, shortcut, checked, destructive, onSelect } = props;
+  const { label, icon, dot, picture, aside, shortcut, checked, destructive, onSelect } = props;
   return (
     <MenuItem
       role={checked === undefined ? undefined : "menuitemradio"}
@@ -157,6 +172,9 @@ function Line(props: Item) {
         </If>
         <If when={dot}>
           <View class={`size-2 rounded-full ${dot}`} />
+        </If>
+        <If when={picture}>
+          <Image src={`data:image/png;base64,${picture}`} class="-m-0.5 size-5" />
         </If>
       </View>
       <Text class={`min-w-0 shrink grow truncate text-sm ${destructive ? "text-destructive" : "text-foreground"}`}>

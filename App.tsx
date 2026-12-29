@@ -21,10 +21,12 @@ import { ThreadList } from "./components/ThreadList";
 import { Viewer } from "./components/Viewer";
 import { greeted, Welcome } from "./components/Welcome";
 import { alerts } from "./src/alerts";
+import { followAssistants } from "./src/assistants";
 import { desk, TOP } from "./src/desk";
 import { bindKeys } from "./src/keys";
 import { asking } from "./src/later";
 import { alone, followDrafts, onDesk } from "./src/letters";
+import { followLinks } from "./src/links";
 import { greeting, mailbox, page, picks, query, start } from "./src/mail";
 import { menuBar } from "./src/menus";
 import { loadPrefs } from "./src/prefs";
@@ -139,6 +141,8 @@ mount(() => {
   alerts();
   tray();
   followDrafts();
+  followAssistants();
+  followLinks();
   keepUp();
   return (
     <>

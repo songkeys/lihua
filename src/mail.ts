@@ -74,7 +74,7 @@ const FEW: Record<Part, number> = { people: 30, invitations: 4, screener: 3, not
 const SPARE = 2;
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-const stored = <T>(value: T) => signal<T>(value, { equals: same });
+export const stored = <T>(value: T) => signal<T>(value, { equals: same });
 
 /** Keeps the old object of whatever did not change, so its row is left alone. */
 function keep<T extends { id: string }>(old: readonly T[], next: T[]) {

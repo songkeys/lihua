@@ -70,6 +70,8 @@ claude mcp add lihua -- ~/.local/bin/lihua mcp    # on Windows: lihua mcp
 
 After that, ask your agent what needs you today, or to tell Tom that Thursday works. What it writes waits for you in the app: send it, change it, or send it back with a word on what to change. The robot at the left of the window has a page about every agent: what it read, what it did, and why.
 
+The robot over an email hands that one to an agent. It opens Claude, ChatGPT, T3 Code, Grok Bot, Grok Build, GitHub Copilot, Antigravity, Conductor, Zed or Claude Code with a line that says how to read the email, and you write the rest. Orca, Hermes, OpenClaw and OpenCode take nothing from other apps, so you paste that line there. Every conversation also has a link, under Copy Link, and agents give it along with what they tell you.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/answer-dark.webp">
   <img src="docs/images/answer-light.webp" alt="A letter on white paper, and under it on blue paper the answer Claude Code drafted, with what to do about it: send, edit, or have it rewritten">

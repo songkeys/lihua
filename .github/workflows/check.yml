@@ -85,5 +85,8 @@ jobs:
         run: rm -f .nsh/rust*/Cargo.lock
         shell: bash
       - run: nsh check
+      # A desktop has a list of what opens what. These computers have browsers, but nothing that says so.
+      - if: runner.os == 'Linux'
+        run: mkdir -p ~/.config && echo x-scheme-handler/https=firefox.desktop >> ~/.config/mimeapps.list
       - run: scripts/test.sh
         shell: bash
