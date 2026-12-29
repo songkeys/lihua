@@ -778,7 +778,14 @@ fn settle_some(db: &Connection, account_id: &str) -> Result<usize> {
         let is_in = |role| roles.iter().any(|(at, _)| *at == role);
         let leaving = "SELECT 1 FROM wants w JOIN messages m ON m.id = w.message_id
             WHERE m.thread_id = ? AND w.what = 'place'";
-        if is_in(Role::Inbox) || db.prepare_cached(leaving)?.exists([id])? {
+        // A letter that waits for an answer was never in the server's inbox.
+        let unanswered = "SELECT 1 FROM threads t
+            WHERE id = ? AND (place = 'later' OR place = 'inbox' AND woken_at IS NOT NULL)
+              AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = t.id AND NOT m.outgoing)";
+        if is_in(Role::Inbox)
+            || db.prepare_cached(leaving)?.exists([id])?
+            || !is_in(Role::Trash) && db.prepare_cached(unanswered)?.exists([id])?
+        {
             continue;
         }
         let was = threads::state(db, id)?.place;

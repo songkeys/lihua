@@ -182,6 +182,9 @@ struct WriteDraft {
     /// Files to add, by their paths. Only when Lihua runs on the same computer as you
     #[serde(default)]
     attach: Vec<PathBuf>,
+    /// When it comes back to the inbox if nobody has answered by then: "fri 9:00", "3d".
+    /// "never" takes that back
+    remind: Option<String>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -362,6 +365,7 @@ impl Lihua {
             subject: p.subject,
             body: p.body,
             attach: p.attach,
+            remind: p.remind,
             ..Letter::default()
         };
         self.run(context, move |session| match (&p.draft, &p.reply_to, &p.forward) {

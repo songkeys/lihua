@@ -67,6 +67,9 @@ pub struct Write {
     /// What it says to the meeting that the message asks the user to.
     #[serde(default)]
     pub answer: Option<Answer>,
+    /// When to remind the user of it if nobody has answered.
+    #[serde(default)]
+    pub remind_at: Option<i64>,
 }
 
 impl Store {
@@ -101,6 +104,7 @@ impl Store {
             body: String::new(),
             files: vec![],
             answer: None,
+            remind_at: None,
         })
     }
 
@@ -134,6 +138,7 @@ impl Store {
             from,
             files: vec![],
             answer: Some(answer),
+            remind_at: None,
         })
     }
 
@@ -154,6 +159,7 @@ impl Store {
             body: String::new(),
             files: files.collect(),
             answer: None,
+            remind_at: None,
         })
     }
 
@@ -202,6 +208,7 @@ pub(super) fn read(row: &Row) -> rusqlite::Result<Draft> {
         answer: row.get("answer")?,
         state: row.get("state")?,
         send_at: row.get("send_at")?,
+        remind_at: row.get("remind_at")?,
         agent: row.get("agent")?,
         reason: row.get("reason")?,
         feedback: row.get("feedback")?,
@@ -218,6 +225,26 @@ fn find(db: &Connection, id: &str) -> Result<Draft> {
 fn seen(db: &Connection, version: &str) -> Result<Draft> {
     one(db, "SELECT * FROM drafts WHERE version = ?", [version], read)?
         .ok_or_else(|| Error::Refused("this letter has changed since you looked at it".into()))
+}
+
+/// Puts off the conversation that a draft went out in until the user wants to be
+/// reminded of it. Whatever comes in brings it back at once, so it stays where it
+/// is if something came that they have not read. And the app puts it off as soon
+/// as an answer is sent: what they have done with it since then stands.
+fn remind(db: &Connection, draft: &Draft, thread_id: &str) -> Result<()> {
+    let Some(until) = draft.remind_at.filter(|at| *at > crate::now()) else { return Ok(()) };
+    let news = "SELECT 1 FROM messages WHERE thread_id = ?1 AND unread
+        AND row > ifnull((SELECT row FROM messages WHERE id = ?2), 0)";
+    let done = "SELECT 1 FROM activity WHERE thread_id = ?1 AND at >= ?2 AND NOT undone
+        AND after ->> 'laterUntil' = ?3";
+    if db.prepare(news)?.exists(params![thread_id, draft.message_id])?
+        || db.prepare(done)?.exists(params![thread_id, draft.updated_at, until])?
+    {
+        return Ok(());
+    }
+    let was = threads::state(db, thread_id)?;
+    let later = State { place: Place::Later, later_until: Some(until), ..was.clone() };
+    threads::set_state(db, thread_id, &was, &later)
 }
 
 /// Moves a draft on, if it is still where the caller thinks it is.
@@ -341,6 +368,7 @@ impl Store {
             let flags = Flags { seen: true, flagged: false };
             let letter = Letter { flags, ..Letter::new(Role::Sent, mail) };
             let arrived = arrive::arrive(tx, &draft.account_id, &letter, &files)?;
+            remind(tx, &draft, &arrived.thread_id)?;
             tx.execute(
                 "UPDATE drafts SET state = 'sent', thread_id = ?2, updated_at = ?3 WHERE id = ?1",
                 params![id, arrived.thread_id, crate::now()],
@@ -452,10 +480,10 @@ pub(super) fn write(db: &Connection, by: &By, over: Option<&str>, write: &Write)
     let id = written_over.map_or_else(|| ids::derived("drf", &[&by.id]), |draft| draft.id);
     db.execute(
         "INSERT INTO drafts (id, version, account_id, kind, thread_id, message_id, from_address, recipients, subject, body,
-           files, state, agent, updated_at, answer)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'editing', ?12, ?13, ?14)
+           files, state, agent, updated_at, answer, remind_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'editing', ?12, ?13, ?14, ?15)
          ON CONFLICT (id) DO UPDATE SET version = ?2, account_id = ?3, from_address = ?7, recipients = ?8, subject = ?9,
-           body = ?10, files = ?11, updated_at = ?13, answer = ?14, error = NULL,
+           body = ?10, files = ?11, updated_at = ?13, answer = ?14, remind_at = ?15, error = NULL,
            send_at = CASE state WHEN 'waiting' THEN send_at END,
            state = CASE state WHEN 'waiting' THEN 'waiting' ELSE 'editing' END",
         params![
@@ -473,6 +501,7 @@ pub(super) fn write(db: &Connection, by: &By, over: Option<&str>, write: &Write)
             by.actor.agent(),
             by.at,
             write.answer,
+            write.remind_at,
         ],
     )?;
     let draft = find(db, &id)?;
@@ -511,6 +540,15 @@ pub(super) fn send(db: &Connection, by: &By, version: &str, at: Option<i64>, rea
     if draft.body.trim().is_empty() && draft.files.is_empty() && draft.kind != DraftKind::Forward {
         return Err(Error::Refused("this draft is empty".into()));
     }
+    let delay = match &by.actor {
+        Actor::User => i64::from(settings(db)?.undo_send_seconds) * 1000,
+        Actor::Agent(_) => AGENT_DELAY,
+    };
+    let leaves = at.or(draft.send_at).unwrap_or(by.at).max(by.at + delay);
+    // One that has passed by the time the user says yes reminds of nothing any more.
+    if draft.remind_at.is_some_and(|remind| remind > by.at && remind <= leaves) {
+        return Err(Error::Refused("the reminder would come before the letter has left".into()));
+    }
     let why = match &by.actor {
         Actor::User => None,
         Actor::Agent(name) if !arrive::may_send(db, &by.actor, &draft.account_id)? => {
@@ -529,15 +567,10 @@ pub(super) fn send(db: &Connection, by: &By, version: &str, at: Option<i64>, rea
         )?;
         batch.log_draft(db, Verb::Ask, &draft)?;
     } else {
-        let delay = match &by.actor {
-            Actor::User => i64::from(settings(db)?.undo_send_seconds) * 1000,
-            Actor::Agent(_) => AGENT_DELAY,
-        };
-        let at = at.or(draft.send_at).unwrap_or(by.at).max(by.at + delay);
         step(db, by, &draft, &from, DraftState::Queued)?;
         db.execute(
             "UPDATE drafts SET send_at = ?2, reason = ifnull(?3, reason), feedback = NULL, error = NULL WHERE id = ?1",
-            params![draft.id, at, reason],
+            params![draft.id, leaves, reason],
         )?;
         batch.log_draft(db, Verb::Send, &draft)?;
     }

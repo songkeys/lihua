@@ -189,6 +189,7 @@ impl Mail {
             body: "Hi **there**".into(),
             files: vec![],
             answer: None,
+            remind_at: None,
         }
     }
 
@@ -1159,6 +1160,76 @@ fn what_is_sent_joins_its_conversation() {
     let sent = mail.store.threads(&Filter { view: View::Sent, limit: 5, ..Filter::default() }).unwrap();
     assert_eq!((sent[0].count, sent[0].snippet.as_str()), (3, "Yes! At noon"));
     assert_eq!((&sent[0].senders, &sent[0].recipients), (&vec!["".into(), "Mei".into()], &vec!["Mei".into()]));
+}
+
+#[test]
+fn a_letter_nobody_answers_comes_back() {
+    let mut mail = mail();
+    mail.know("mei@pens.example");
+    mail.clock = lihua_core::now() - DAY;
+    let friday = lihua_core::now() + 3 * DAY;
+    let post = |mail: &mut Mail, write: Write, meanwhile: &dyn Fn(&mut Mail)| {
+        let draft = mail.write(&Actor::User, None, Write { remind_at: Some(friday), ..write }).id;
+        mail.send_and_take(&draft);
+        meanwhile(mail);
+        let Outgoing { raw, rfc_id, .. } = mail.store.compose(&draft).unwrap();
+        mail.store.draft_went_out(&draft, &rfc_id).unwrap();
+        let sent = mime::read(&raw, lihua_core::now(), Held::Whole).unwrap();
+        (mail.store.file_draft(&draft, &sent).unwrap().thread_id, sent)
+    };
+    let waits = |mail: &Mail, id: &str| {
+        let thread = mail.store.thread(id).unwrap();
+        (thread.place, thread.later_until)
+    };
+    let new = mail.letter("mei@pens.example");
+    let (sent, copy) = post(&mut mail, new, &|_| {});
+    assert_eq!(waits(&mail, &sent), (Place::Later, Some(friday)));
+    // It does so wherever the server has the letter: on Gmail in All Mail as well.
+    let places = [Role::Sent, Role::Archive];
+    let folders = mail.mailboxes(places);
+    for (role, folder) in places.into_iter().zip(folders) {
+        mail.store.arrive(&mail.account, &Letter { at: Some((folder, 1)), ..Letter::new(role, &copy) }).unwrap();
+    }
+    for folder in folders {
+        mail.store.server_gone(folder, &[1]).unwrap();
+        mail.store.settle(&mail.account).unwrap();
+        assert_eq!(waits(&mail, &sent), (Place::Later, Some(friday)));
+    }
+
+    // An answer brings it back at once, and one that crosses it leaves it in the inbox.
+    let answer = |mail: &mut Mail, id: &str| {
+        let thread = mail.receive(id, "Mei <mei@pens.example>", "", "Lunch?");
+        let question = mail.store.messages(&thread).unwrap().remove(0);
+        (thread, Write { body: "Yes".into(), ..mail.store.reply(&question, false).unwrap() })
+    };
+    let (lunch, write) = answer(&mut mail, "1");
+    assert_eq!(post(&mut mail, write, &|_| {}).0, lunch);
+    assert_eq!(waits(&mail, &lunch), (Place::Later, Some(friday)));
+    mail.receive("2", "Mei <mei@pens.example>", "1", "Good");
+    assert_eq!(waits(&mail, &lunch), (Place::Inbox, None));
+    let (tea, write) = answer(&mut mail, "3");
+    // Whatever time her clock says it is.
+    let cross = |mail: &mut Mail| drop(mail.receive("4", "Mei <mei@pens.example>", "3", "Or tea?"));
+    post(&mut mail, write, &cross);
+    assert_eq!(waits(&mail, &tea), (Place::Inbox, None));
+
+    // The app puts it off right away, and the user may think again before the letter has left.
+    let (walk, write) = answer(&mut mail, "5");
+    let think = |mail: &mut Mail| {
+        for until in [Some(friday), None] {
+            mail.act(&Actor::User, Change::Later { until }, &walk).unwrap();
+        }
+    };
+    post(&mut mail, write, &think);
+    assert_eq!(waits(&mail, &walk), (Place::Later, None));
+
+    assert_eq!(mail.store.wake(friday).unwrap(), [sent]);
+    // Nobody can have answered a letter that has not left, or can still be taken back.
+    for (remind, at) in [(friday, Some(friday + DAY)), (lihua_core::now() + 1000, None)] {
+        let early = Write { remind_at: Some(remind), ..mail.letter("mei@pens.example") };
+        let draft = mail.write(&Actor::User, None, early).version;
+        assert!(mail.store.order::<Sending>(&Actor::User, Command::Send { draft, at, reason: None }).is_err());
+    }
 }
 
 #[test]

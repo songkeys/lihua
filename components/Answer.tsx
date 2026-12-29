@@ -4,6 +4,7 @@ import { t } from "nsh/i18n";
 import { desk, TOP } from "../src/desk";
 import {
   advised,
+  ahead,
   answer,
   answered,
   asked,
@@ -48,7 +49,7 @@ import type { IconName } from "../ui/icons";
 import { Lead } from "../ui/Lead";
 import { oneLine } from "../ui/line";
 import { Tip } from "../ui/Tip";
-import { BLANK, Composer, Crown, Kind, LAIN, Page, Sender, SendRow, Signature } from "./Composer";
+import { BLANK, Composer, Crown, Kind, LAIN, Page, Reminder, Sender, SendRow, Signature } from "./Composer";
 import { ownSubject } from "./Head";
 import { DraftFiles } from "./LetterFiles";
 import { Comes } from "./Invitation";
@@ -680,14 +681,15 @@ function Ready(props: { draft: Draft; gone: boolean }) {
   const again = signal(untracked(() => wishes.has(draft().id)));
   const since = Date.now();
   /** The agent may have asked for a time that is still to come. */
-  const later = () => (draft().sendAt ?? 0) > Date.now();
+  const later = () => ahead(draft().sendAt);
   return (
     <If when={!again()} else={<Again draft={draft()} onClose={() => again.set(false)} />}>
       <SendRow
         answers={draft().kind === "reply"}
         icon={later() ? "calendar-clock" : undefined}
-        label={later() ? t("later.send.take", { time: moment(draft().sendAt!, true) }) : undefined}
+        label={later() ? t("later.send.take", { time: moment(later()!, true) }) : undefined}
         idle={writing() !== null}
+        remindAt={ahead(draft().remindAt)}
         onSend={(done) => post(draft(), { done })}
         gone={props.gone}
       >
@@ -753,6 +755,7 @@ function Own(props: { draft: Draft }) {
       <If when={is("declined")}>
         <Button kind="primary" icon="check" label={t("draft.settle")} onPress={() => settleFor(draft())} />
       </If>
+      <If when={ahead(draft().remindAt)}>{(at) => <Reminder at={at()} />}</If>
       <View class="mr-auto -ml-2 flex-row items-center">
         <If when={is("queued", "failed", "declined")}>
           <Button kind="clear" label={t("draft.edit")} onPress={() => edit(draft())} class="px-3" />

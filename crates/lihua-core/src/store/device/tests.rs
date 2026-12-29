@@ -222,6 +222,7 @@ fn letter(account: &str, body: &str) -> Write {
         body: body.into(),
         files: vec![],
         answer: None,
+        remind_at: None,
     }
 }
 

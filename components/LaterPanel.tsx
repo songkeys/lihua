@@ -79,7 +79,7 @@ function Times(props: { ask: Asking; onPoint: () => void; onClose: () => void })
       return { id, label, icon: icons[id], aside: far ? moment(at) : clock(at), at, run: () => done(at) };
     }),
     ...(wait
-      ? [{ id: "wait", label: t("later.answer"), icon: "reply", aside: t("later.answer.back"), run: wait } as const]
+      ? [{ id: "wait", label: t("remind.never"), icon: "reply", aside: t("remind.never.back"), run: wait } as const]
       : []),
     { id: "date", label: t("later.date…"), icon: "calendar-clock", at: tomorrow(), run: props.onPoint },
   ];

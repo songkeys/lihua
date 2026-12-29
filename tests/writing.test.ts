@@ -1,7 +1,7 @@
 // Answering, and writing to somebody.
 import { expect, test } from "nsh/test";
 import { engine } from "../src/native";
-import { draftTo, placeOf, row, start } from "./start";
+import { draftTo, isOpen, patience, placeOf, row, start } from "./start";
 
 test("a letter has a strip to write back on where somebody reads what is written", async () => {
   const app = await start();
@@ -73,6 +73,53 @@ test("a reply settles its conversation, and both are taken back at once", async 
   await app.press("text:Undo");
   expect(placeOf("Table manners (urgent)")).toBe("inbox");
   expect(app.value("label:Write…")).toBe("Sit where they tell you to.");
+});
+
+test("the user is reminded of an answer that nobody has written back to", async () => {
+  const app = await start();
+  const letter = "Table manners (urgent)";
+  await app.press(row(letter));
+  await app.keyboard.press("r");
+  await app.type("label:Write…", "Sit where they tell you to.");
+  await app.press("label:Remind Me If No One Answers");
+  await app.press("text:Tomorrow");
+  // It waits for that then, and is not done with.
+  expect(app.shows("label:/^If no answer, back tomorrow /")).toBe(true);
+  expect(app.shows("label:Mark as Done after sending")).toBe(false);
+  await app.keyboard.press("mod+enter");
+  expect(placeOf(letter)).toBe("later");
+  await app.press("text:Undo");
+  expect(placeOf(letter)).toBe("inbox");
+  expect(app.shows("label:/^If no answer, back tomorrow /")).toBe(true);
+});
+
+test("a letter that went out before can be waited for, and says so once it is back", async () => {
+  const app = await start();
+  engine.setSettings({ undoSendSeconds: 0 });
+  const letter = "Table manners (urgent)";
+  await app.press(row(letter));
+  await app.keyboard.press("r");
+  await app.type("label:Write…", "Sit where they tell you to.");
+  await app.keyboard.press("mod+enter");
+  await app.waitUntil(() => draftTo(letter) === undefined, patience);
+  await app.press("role:tab[Sent]");
+  await app.press(row(letter));
+  await app.press("label:Remind Me If No One Answers >> nth=0");
+  // Without a time nothing would change: it is out of the way, and an answer brings it back.
+  expect(app.shows("text:Tomorrow")).toBe(true);
+  expect(app.shows("text:Not at all")).toBe(false);
+  await app.press("text:Tomorrow");
+  // It is in Sent all the same, so nothing else opens.
+  expect(placeOf(letter)).toBe("later");
+  expect(isOpen(app, letter)).toBe(true);
+  expect(app.shows("text:/^If no answer, back tomorrow/ >> nth=1")).toBe(true);
+  await app.keyboard.press("mod+z");
+  expect(placeOf(letter)).toBe("done");
+  expect(isOpen(app, letter)).toBe(true);
+  const [thread] = engine.threads({ view: "sent", account: null, limit: 1 });
+  engine.act({ to: "later", until: Date.now() + 500 }, [thread]);
+  await app.keyboard.press("1");
+  await app.waitFor("text:No answer yet", patience);
 });
 
 test("an answer that is taken back lies open again, whatever page that happens on", async () => {
@@ -199,6 +246,7 @@ function writeElsewhere(subject: string, body: string) {
     body,
     files: [],
     answer: null,
+    remindAt: null,
   });
 }
 

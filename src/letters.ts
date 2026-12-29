@@ -61,6 +61,7 @@ import {
   page,
   pulled,
   put,
+  remains,
   rows,
   select,
   selected,
@@ -111,6 +112,8 @@ export type Letter = Record<Field, Signal<Person[]>> & {
   files: Signal<DraftFile[]>;
   /** What it says to the meeting that the letter it answers is about. */
   answer: Answer | null;
+  /** When the user is reminded of it if nobody has answered. */
+  remindAt: Signal<number | null>;
   /** How many files are still on their way into it. */
   coming: Signal<number>;
   /** What it lacked when it was to be sent, and the same until that is there. */
@@ -210,6 +213,7 @@ function letter(from: Write | Draft, threadId: string | null = null, planned: nu
     body: signal(from.body),
     files: signal(from.files),
     answer: from.answer,
+    remindAt: signal(from.remindAt),
     coming: signal(0),
     lacked: signal<Lack | null>(null),
     lacks: () => lacking(letter).find((one) => one === letter.lacked()) ?? null,
@@ -266,6 +270,7 @@ const words = (letter: Letter): Write => ({
   body: letter.body(),
   files: letter.files(),
   answer: letter.answer,
+  remindAt: letter.remindAt(),
 });
 
 /** Writes the draft. */
@@ -308,6 +313,7 @@ function renew(letter: Letter, draft: Draft) {
     for (const field of fields) letter[field].set(draft[field]);
     letter.subject.set(draft.subject);
     letter.files.set(draft.files);
+    letter.remindAt.set(draft.remindAt);
     editor.setContent(draft.body, "markdown");
     // To the end again, but the keyboard stays with whatever has it.
     editor.run(command("setTextSelection", { position: editor.characters("nodeSize") }));
@@ -366,8 +372,17 @@ function again(draft: Draft, threadId: string | null = null, planned: number | n
   return same ?? letter(draft, threadId, planned);
 }
 
+/** A time, as long as it is still to come. */
+export const ahead = (at: number | null) => (at && at > Date.now() ? at : undefined);
+
 /** When a letter is still to leave that was taken out again to be written on. */
-export const plan = ({ planned }: Letter) => (planned && planned > Date.now() ? planned : undefined);
+export const plan = ({ planned }: Letter) => ahead(planned);
+
+/** Has the user reminded of a letter if nobody has answered it by then, which is after it has left. */
+export function remind(letter: Letter, at: number) {
+  if (at <= (plan(letter) ?? 0)) return complain(t("remind.early"));
+  letter.remindAt.set(at);
+}
 
 /** Has it leave then, if it has all it takes. Gives whether it does. */
 const replan = (letter: Letter) =>
@@ -550,6 +565,7 @@ type Sending = { at?: number; was?: number | null; done?: boolean; letter?: Lett
 
 export function send(letter: Letter, { at = Date.now(), done }: Sending = {}) {
   settle(letter);
+  if (at >= (ahead(letter.remindAt()) ?? Infinity)) return complain(t("remind.early"));
   try {
     const draft = store(letter);
     batch(() => {
@@ -635,11 +651,15 @@ export function post(draft: Draft, { at, was, done, letter }: Sending = {}) {
   const through = goingThrough();
   const open = conversation();
   const to = planned ? "drafts" : "away";
+  // With a reminder, what it answers waits in Later from now on.
+  const remindAt = !planned && draft.kind === "reply" && open?.thread.id === draft.threadId && ahead(draft.remindAt);
+  const goes = remindAt ? ({ to: "later", until: remindAt } as const) : done ? ({ to: "done" } as const) : null;
+  const flies = goes !== null && !remains(goes.to);
   let filed: string | null = null;
   const home = batch(() => {
     // It leaves as it lies there, and the letter it answers goes its own way, unless there is another one now.
     const home = off({ id: sent.id, to, draft, letter, paid: true });
-    if (done && open && !catchUp()) filed = put({ to: "done" }, [open.thread]);
+    if (goes && open && !catchUp()) filed = put(goes, [open.thread]);
     else glide(0);
     load();
     if (selected() === sent.id) select(null);
@@ -654,7 +674,7 @@ export function post(draft: Draft, { at, was, done, letter }: Sending = {}) {
       if (filed) engine.undo(filed);
       glide(0);
       batch(() => {
-        if (filed && draft.threadId) flyBack([draft.threadId], "done");
+        if (filed && flies && draft.threadId) flyBack([draft.threadId], goes.to);
         home();
         leaving.set([]);
         if (was) engine.send(taken, was);
@@ -994,8 +1014,21 @@ export async function forward(which?: Message) {
 export function compose(start: Partial<Write> = {}, threadId: string | null = null) {
   const by = accounts().find(({ id }) => id === account()) ?? accounts()[0];
   if (!by) return;
-  const blank = { messageId: null, to: [], cc: [], bcc: [], subject: "", body: "", files: [], answer: null };
-  const from: Write = { accountId: by.id, from: by.email, kind: "new", ...blank, ...start };
+  const from: Write = {
+    accountId: by.id,
+    kind: "new",
+    messageId: null,
+    from: by.email,
+    to: [],
+    cc: [],
+    bcc: [],
+    subject: "",
+    body: "",
+    files: [],
+    answer: null,
+    remindAt: null,
+    ...start,
+  };
   if (threadId) begin(threadId, from);
   else lay(letter(from));
 }

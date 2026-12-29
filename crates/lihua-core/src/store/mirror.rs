@@ -54,7 +54,7 @@ pub(super) const KINDS: [Kind; 9] = [
         table: "drafts",
         key: "id",
         columns: "id version account_id kind thread_id message_id from_address recipients* subject body files* \
-                  answer state send_at agent reason feedback error* updated_at",
+                  answer state send_at remind_at agent reason feedback error* updated_at",
     },
     Kind {
         name: "person",

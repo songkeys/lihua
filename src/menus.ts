@@ -5,10 +5,10 @@ import { t } from "nsh/i18n";
 import { type Item, type Items, menuOpen } from "../ui/Menu";
 import { pages } from "./commands";
 import { askFolder, askName, askNew, drop } from "./folders";
-import { askLater } from "./later";
+import { askLater, laterName } from "./later";
 import { answer, compose, forward, writing } from "./letters";
 import * as mail from "./mail";
-import { filed, fromOthers, strange } from "./mail";
+import { defers, filed, fromOthers, strange } from "./mail";
 import type { Message, Thread } from "./native";
 import { type Picture, pictureItems, taken } from "./pictures";
 import { resizeText } from "./prefs";
@@ -71,19 +71,12 @@ export function threadItems(
   const unread = them.some((one) => one.unread);
   const often = (...items: Item[]) => (rest ? [] : items);
   const inbox: Item = { label: t("act.inbox"), icon: "inbox", onSelect: () => mail.toInbox(them) };
+  const done = { label: t("act.done"), icon: "check", onSelect: () => mail.finish(them) } as const;
+  const later = { label: t(`${laterName(them)}…`), icon: "alarm-clock", onSelect: () => askLater(them, at) } as const;
   return [
     [
-      ...(all(filed)
-        ? []
-        : often(
-            { label: t("act.done"), icon: "check", shortcut: key("done", bar), onSelect: () => mail.finish(them) },
-            {
-              label: t("act.later…"),
-              icon: "alarm-clock",
-              shortcut: key("later", bar),
-              onSelect: () => askLater(them, at),
-            },
-          )),
+      ...(all(filed) ? [] : often({ ...done, shortcut: key("done", bar) })),
+      ...(defers(them) ? often({ ...later, shortcut: key("later", bar) }) : []),
       ...(all(strange)
         ? often({
             label: t("act.welcome"),

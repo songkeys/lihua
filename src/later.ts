@@ -1,7 +1,7 @@
 // "Not now": when mail comes back, or when a letter leaves.
 import { cleanup, type Signal, signal, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
-import { following, inHand, later } from "./mail";
+import { awaits, filed, following, inHand, later } from "./mail";
 import type { Thread } from "./native";
 
 /** What a time is asked for, what happens with it, and what the question hangs from. */
@@ -34,22 +34,32 @@ function placeOf(them: Thread[]) {
   return button === buttonFor(inHand()) && places.has(button) ? button : them[0]?.id;
 }
 
+/** What putting letters off is called. Where an answer is still to come, that is a reminder of it. */
+export const laterName = (them: Thread[]) => (them.length && them.every(awaits) ? "act.remind" : "act.later");
+
+const question = (awaited: boolean) => ({
+  title: t(awaited ? "remind.title" : "later.title"),
+  note: t(awaited ? "remind.note" : "later.note"),
+  take: (time: string) => t("later.take", { time }),
+});
+
 /** Asks next to the letters it is about. */
 export function askLater(them = inHand(), at = placeOf(them)) {
   if (!them.length) return;
+  const awaited = them.every(awaits);
   asking.set({
-    title: t("later.title"),
-    note: t("later.note"),
-    take: (time) => t("later.take", { time }),
+    ...question(awaited),
     by: places.get(at),
     side: at === buttonFor(them) ? "bottom" : "right",
     done: (until) => later(until, them),
-    // Machines do not write back, and nobody else does before they were written to.
-    wait: them.every(({ kind, senders }) => kind === "person" && senders.at(-1) === "")
-      ? () => later(null, them)
-      : undefined,
+    // What is out of the way comes back by itself when they answer.
+    wait: awaited && !them.every(filed) ? () => later(null, them) : undefined,
   });
 }
+
+/** Asks when to remind the user of a letter they write, in the window it is in. */
+export const askReminder = (done: (at: number) => void, by: ViewRef, where: Signal<Asking | null>) =>
+  where.set({ ...question(true), by, side: "top", done });
 
 /** Asks in the window the letter is in. */
 export function askSendTime(done: (at: number) => void, by: ViewRef, where: Signal<Asking | null>) {

@@ -2,7 +2,7 @@
 import { t } from "nsh/i18n";
 import type { IconName } from "../ui/icons";
 import { askFolder, askName, askNew, drop } from "./folders";
-import { askLater } from "./later";
+import { askLater, laterName } from "./later";
 import { answer, asked, compose, forward, respond, takeOut, written } from "./letters";
 import * as mail from "./mail";
 import type { Answer } from "./native";
@@ -120,10 +120,9 @@ export function commands(them = mail.inHand()): Command[] {
       const reply = one.kind === "person" ? often : rarely;
       reply("reply", t("act.reply"), "reply", () => answer(false), keyOf("reply"));
     }
-    if (!them.every(mail.filed)) {
-      often("done", t("command.done"), "check", () => mail.finish(them), keyOf("done"));
-      often("later", t("act.later…"), "alarm-clock", () => askLater(them), keyOf("later"));
-    }
+    if (!them.every(mail.filed)) often("done", t("command.done"), "check", () => mail.finish(them), keyOf("done"));
+    if (mail.defers(them))
+      often("later", t(`${laterName(them)}…`), "alarm-clock", () => askLater(them), keyOf("later"));
     if (single) {
       rarely("replyAll", t("act.replyAll"), "reply-all", () => answer(true), keyOf("replyAll"));
       often("forward", t("act.forward"), "forward", () => void forward(), keyOf("forward"));

@@ -203,6 +203,7 @@ fn draft(computer: &Computer, body: &str) -> Write {
         body: body.into(),
         files: vec![],
         answer: None,
+        remind_at: None,
     }
 }
 

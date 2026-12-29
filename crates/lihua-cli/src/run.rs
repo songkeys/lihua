@@ -495,6 +495,7 @@ pub fn compose(session: &mut Session, from: Option<&str>, letter: Letter) -> Res
         body: String::new(),
         files: vec![],
         answer: None,
+        remind_at: None,
     };
     write(session, None, blank, letter)
 }
@@ -537,6 +538,7 @@ pub fn edit(session: &mut Session, id: &str, letter: Letter) -> Result {
         body: draft.body,
         files: draft.files,
         answer: draft.answer,
+        remind_at: draft.remind_at,
     };
     write(session, Some(draft.version), start, letter)
 }
@@ -554,6 +556,9 @@ fn write(session: &mut Session, over: Option<String>, mut write: Write, letter: 
     }
     if let Some(body) = letter.body {
         write.body = body;
+    }
+    if let Some(remind) = letter.remind {
+        write.remind_at = time(session, Some(&*remind).filter(|text| *text != "never"))?;
     }
     // On a server these are not the files of whoever asks.
     if let (Machine::Serving { .. }, [_, ..]) = (&session.machine, &letter.attach[..]) {

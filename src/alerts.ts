@@ -5,7 +5,7 @@ import { Window } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { copyCode } from "./files";
 import { failure, openDraft } from "./letters";
-import { conversation, drafts, loads, mailbox, onHappened, reveal, strange, stuck, unread } from "./mail";
+import { awaits, conversation, drafts, loads, mailbox, onHappened, reveal, strange, stuck, unread } from "./mail";
 import { deed, time } from "./meetings";
 import { engine, type Draft } from "./native";
 import { face, spaced } from "./text";
@@ -76,7 +76,7 @@ export function alerts() {
     if (event.type !== "arrived" && event.type !== "due") return;
     const { thread, messages } = engine.thread(event.threadId);
     const subject = thread.subject || t("draft.untitled");
-    const due = event.type === "due" && t("alert.due", { subject });
+    const due = event.type === "due" && t(awaits(thread) ? "alert.unanswered" : "alert.due", { subject });
     if (watched()) {
       // Someone looking at the inbox sees new mail come in. What is back is no news, so that is said.
       if (due) toast(due, { label: t("open"), run: () => reveal(thread.id) });

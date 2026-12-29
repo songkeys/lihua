@@ -5,6 +5,7 @@ import { askLater } from "../src/later";
 import { sending, throwOut } from "../src/letters";
 import {
   block,
+  defers,
   filed,
   finish,
   home,
@@ -51,7 +52,7 @@ function chosen(push: Push, thread: Thread): Act | undefined {
         ? act(t("page.inbox"), () => toInbox(them), { icon: "inbox", tone: "primary", leaves: true })
         : act(t("act.done"), () => finish(them), { leaves: true });
     case "later":
-      return filed(thread) ? undefined : act(t("act.later"), () => askLater(them, thread.id), { asks: true });
+      return defers(them) ? act(t("act.later"), () => askLater(them, thread.id), { asks: true }) : undefined;
     case "read": {
       // What the user sent themselves is not to be read.
       if (outgoing()) return;
