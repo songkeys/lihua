@@ -414,6 +414,10 @@ draft.unsure.note: { en: It may have arrived all the same. Ask before you send i
 draft.again: { en: Send Again, zh: 重新发送 }
 draft.now: { en: Send Now, zh: 现在发送 }
 
+tray.open: { en: Open Lihua, zh: 打开李华 }
+tray.quit: { en: Quit Lihua, zh: 退出李华 }
+tray.stays: { en: Lihua is still running, zh: 李华还开着 }
+
 menu.file: { en: File, zh: 文件 }
 menu.compose: { en: New Email, zh: 写信 }
 menu.fetch: { en: Get New Mail, zh: 收取新邮件 }

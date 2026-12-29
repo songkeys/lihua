@@ -98,10 +98,11 @@ export function alerts() {
 
   Notifications.on("press", ({ id }) => {
     const draft = drafts().find((one) => about(one) === id);
-    const code = id.startsWith("draft:") ? null : engine.head(id).code;
+    const thread = id.startsWith("thr_");
+    const code = thread && engine.head(id).code;
     if (code) return copyCode(code);
     showMain();
     if (draft) openDraft(draft);
-    else if (!id.startsWith("draft:")) reveal(id);
+    else if (thread) reveal(id);
   });
 }

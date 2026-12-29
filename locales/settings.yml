@@ -28,6 +28,9 @@ settings.login: { en: Open at login, zh: 开机时自动打开 }
 settings.login.note: { en: Scheduled emails and reminders only work while Lihua is open, zh: 李华开着，才能按时发信、按时提醒 }
 settings.login.note.server: { en: Lihua only tells you about new mail while it is open, zh: 李华开着，才能收到新邮件通知 }
 
+settings.tray: { en: Keep running when the window is closed, zh: 关掉窗口后继续运行 }
+settings.tray.note: { en: "Mail still comes in. For the window, click its icon in the tray or open Lihua again", zh: 照常收信。要看窗口，点托盘里的图标，或者再打开一次李华 }
+
 settings.updates: { en: Update automatically, zh: 自动更新 }
 settings.updates.note: { en: New versions come from GitHub and take over when you quit Lihua, zh: 新版本从 GitHub 下载，退出李华时换上 }
 

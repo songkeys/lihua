@@ -24,11 +24,12 @@ import { alerts } from "./src/alerts";
 import { desk, TOP } from "./src/desk";
 import { bindKeys } from "./src/keys";
 import { asking } from "./src/later";
-import { alone, followDrafts, leave, onDesk } from "./src/letters";
+import { alone, followDrafts, onDesk } from "./src/letters";
 import { greeting, mailbox, page, picks, query, start } from "./src/mail";
 import { menuBar } from "./src/menus";
 import { loadPrefs } from "./src/prefs";
 import { answer, SHEET, sheet, signingIn } from "./src/signin";
+import { quit, tray } from "./src/tray";
 import { keepUp } from "./src/updates";
 import { inSettings, mainOpen, showMain } from "./src/windows";
 import { PointerMenu } from "./ui/Menu";
@@ -136,6 +137,7 @@ start();
 mount(() => {
   menuBar();
   alerts();
+  tray();
   followDrafts();
   keepUp();
   return (
@@ -167,4 +169,4 @@ Application.on("reopen", showMain);
 
 // Shutting down or logging out waits for this too.
 Application.setQuitRequestOptions({ system: true });
-Application.on("quitRequest", () => void leave().finally(() => Application.quit()));
+Application.on("quitRequest", quit);

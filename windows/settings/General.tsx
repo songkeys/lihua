@@ -8,11 +8,13 @@ import {
   type Appearance,
   appearance,
   atLogin,
+  inTray,
   type Language,
   language,
   readAtLogin,
   setAppearance,
   setAtLogin,
+  setInTray,
   setLanguage,
   setTextSize,
   setTint,
@@ -24,6 +26,7 @@ import {
   updatesItself,
 } from "../../src/prefs";
 import { nameOf, spaced } from "../../src/text";
+import { hasTray } from "../../src/tray";
 import { version } from "../../src/updates";
 import { Button } from "../../ui/Button";
 import { focus } from "../../ui/focus";
@@ -90,6 +93,11 @@ export function General() {
         >
           <Switch label={t("settings.login")} checked={atLogin()} onChange={setAtLogin} />
         </Setting>
+        <If when={hasTray}>
+          <Setting label={t("settings.tray")} note={t("settings.tray.note")}>
+            <Switch label={t("settings.tray")} checked={inTray()} onChange={setInTray} />
+          </Setting>
+        </If>
         <If when={version}>
           <Setting label={t("settings.updates")} note={t("settings.updates.note")}>
             <Switch label={t("settings.updates")} checked={updatesItself()} onChange={setUpdatesItself} />
