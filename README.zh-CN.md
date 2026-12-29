@@ -70,6 +70,8 @@ claude mcp add lihua -- ~/.local/bin/lihua mcp    # Windows 上写 lihua mcp
 
 然后就可以问你的 Agent 今天有哪些信要处理，或者让它告诉小林周四可以。它写好的信会在 App 里等你：直接发送、自己修改，或者附上一句话退回去让它重写。窗口左边的机器人图标里，记着每个 Agent 读了什么、做了什么、为什么这么做。
 
+信上方的机器人图标，可以把这封信交给 Agent：它会打开 Claude、ChatGPT、T3 Code、Grok Bot、Grok Build、GitHub Copilot、Antigravity、Conductor、Zed 或 Claude Code，并填好一句“怎么读到这封信”，你接着写想让它做什么就行。Orca、Hermes、OpenClaw 和 OpenCode 不接受别的 App 填的内容，这句话会替你复制好，粘贴过去即可。每个对话还有自己的链接，在“复制链接”里；Agent 回答时也会附上，点一下就能回到那封信。
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/answer-dark.zh.webp">
   <img src="docs/images/answer-light.zh.webp" alt="白色信纸上是来信，下面的蓝色信纸上是 Claude Code 起草的回信，可以发送、修改，或者让它重写">

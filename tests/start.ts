@@ -22,7 +22,9 @@ export async function greet(
 ) {
   if (engine.closeSample().mailbox) throw new Error("This is somebody's mail. Set LIHUA_DATA_DIR to an empty folder.");
   const request = answer && (async (text: string) => JSON.stringify(await answer(JSON.parse(text))));
-  const modules = { ...stand, ...(request && { "lihua-native": { "Mail.request": request } }) };
+  // Which assistants there are on this computer is none of a test's business.
+  const native = { "Apps.openers": async () => "[]", ...(request && { "Mail.request": request }) };
+  const modules = { ...stand, "lihua-native": { ...native, ...stand?.["lihua-native"] } };
   const storage = { letterKeys: "yes" };
   // Its clock is moved by the steps themselves, so none of them has to wait until everything lies still.
   const app = await open("../App.tsx", { platform, width: 1240, height: 800, modules, storage, clipboard, clock: {} });

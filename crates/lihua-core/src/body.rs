@@ -2075,9 +2075,10 @@ mod tests {
         assert_eq!(
             html(
                 "<h2 style='color:red'>Plan</h2><ul><li>One</li><li><p>Two</p></li></ul><script>x()</script>\
-                 <a href='javascript:x()'>bad</a> <a href='https://a.example/?q=1&amp;b=2' onclick='x()'>good</a>"
+                 <a href='javascript:x()'>bad</a> <a href='claude://code/new?q=x'>worse</a> \
+                 <a href='https://a.example/?q=1&amp;b=2' onclick='x()'>good</a>"
             ),
-            "<h2>Plan</h2><ul><li>One</li><li>Two</li></ul><p>bad <a href=\"https://a.example/?q=1&amp;b=2\">good</a></p>"
+            "<h2>Plan</h2><ul><li>One</li><li>Two</li></ul><p>bad worse <a href=\"https://a.example/?q=1&amp;b=2\">good</a></p>"
         );
         assert_eq!(
             html("<table border=1><tr><th>Day</th><th>City</th></tr><tr><td>Mon</td><td>Lima</td></tr></table>"),
@@ -2498,7 +2499,8 @@ mod tests {
              <img src='cid:logo' onerror='x()'><img src='cid:nothing'><img width='1' height='1' src='https://a.example/gone'>\
              <img src='https://a.example/lamp.png' srcset='https://a.example/gone 2x'><img src='http://192.168.1.1/gone'>\
              <i style='background:url(https://a.example/i.png)'>d</i><i style='background:url(https://10.0.0.1:80/gone)'>e</i>\
-             <a href='JavaScript:x()'>a</a><a href='data:text/html,x'>b</a><a href='https://a.example'>c</a>";
+             <a href='JavaScript:x()'>a</a><a href='data:text/html,x'>b</a><a href='claude://code/new?q=x'>b</a>\
+             <a href='https://a.example'>c</a>";
         let page = |pictures| {
             original(html, true, pictures, |id| (id == "logo").then(|| "data:image/png;base64,AA==".to_owned()))
         };
@@ -2523,7 +2525,7 @@ mod tests {
             assert!(page.contains("<img src=\"data:image/png;base64,AA==\"><img><img width=\"1\" height=\"1\">"));
             assert!(page.contains("<img src=\"https://a.example/lamp.png\"><img>"));
             assert!(page.contains("<i style=\"background:url(https://a.example/i.png)\">d</i>"));
-            assert_eq!(page.matches("<a rel=\"noopener noreferrer\">").count(), 2);
+            assert_eq!(page.matches("<a rel=\"noopener noreferrer\">").count(), 3);
             for gone in ["x()", "gone", "Mail", "script:", "<form", "<input", "<iframe", "<object", "<base"] {
                 assert!(!page.contains(gone), "{gone}: {page}");
             }

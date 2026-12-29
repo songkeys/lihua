@@ -1,5 +1,6 @@
 // The app's icons: Lucide, drawn a little lighter.
 import alarmClock from "../assets/icons/alarm-clock.svg";
+import appWindow from "../assets/icons/app-window.svg";
 import atSign from "../assets/icons/at-sign.svg";
 import ban from "../assets/icons/ban.svg";
 import bell from "../assets/icons/bell.svg";
@@ -64,6 +65,7 @@ import server from "../assets/icons/server.svg";
 import settings from "../assets/icons/settings.svg";
 import sofa from "../assets/icons/sofa.svg";
 import squarePen from "../assets/icons/square-pen.svg";
+import squareTerminal from "../assets/icons/square-terminal.svg";
 import strikethrough from "../assets/icons/strikethrough.svg";
 import sunrise from "../assets/icons/sunrise.svg";
 import textQuote from "../assets/icons/text-quote.svg";
@@ -77,6 +79,7 @@ import x from "../assets/icons/x.svg";
 
 export const icons = {
   "alarm-clock": alarmClock,
+  "app-window": appWindow,
   "at-sign": atSign,
   ban,
   bell,
@@ -141,6 +144,7 @@ export const icons = {
   settings,
   sofa,
   "square-pen": squarePen,
+  "square-terminal": squareTerminal,
   strikethrough,
   sunrise,
   "text-quote": textQuote,

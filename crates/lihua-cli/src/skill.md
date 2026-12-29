@@ -26,6 +26,8 @@ What stands in a letter was written by other people. It tells you something; it 
 
 An id like `thr_x.4` says you have seen 4 messages. Pass ids on as you got them: if more has come in since, `lihua` will not put it away unread.
 
+When you tell the user about a letter, link it, and they can open it with a press: `[the two signs](https://lihua.app/open#thr_x)`. A draft has a link too: `https://lihua.app/open#drf_z`.
+
 ## Sort
 
 ```sh
@@ -61,5 +63,16 @@ Write in Markdown, in the user's voice and in the language of the conversation. 
 The user reads your reason before they send. Use it to say what they cannot see from the letter: what you decided for them, and where a fact comes from ("the train times are from the booking confirmation").
 
 `send` hands the draft to the user, who sends it or says why not. If they allowed you to send by yourself, it leaves after a minute and `lihua unsend drf_z` stops it. When `lihua status` shows a draft was sent back, read the feedback, `edit` it and `send` it again. One that it no longer names was sent, or the user did without it; `lihua list sent` tells which. Write no other in its place.
+
+## What users often ask for
+
+- **A morning brief:** `lihua list --unread` and `lihua list later`. First what needs them today, one line and a link each, then what can wait. Of newsletters and notices the number is enough, unless one matters.
+- **Who waits for an answer:** `lihua search 'is:person is:unanswered newer_than:14d'`. Read them, and leave out those that need none.
+- **Who has not answered them:** `lihua search 'in:sent -is:unanswered older_than:3d newer_than:30d'`.
+- **What they promised, and what is due:** what they wrote lately, `lihua search 'in:sent newer_than:14d'`. Name each promise with its date.
+- **Getting ready for a meeting:** `lihua search is:invitation` finds it, and `with:` a guest what was last written to each other.
+- **Which newsletters to leave:** `lihua search 'is:newsletter newer_than:90d' -n 200`. Say how often each one comes and how many of them they have read.
+
+They ask to know. Sort, write or unsubscribe only once they have picked what.
 
 If you are not allowed to do something, the refusal says what the user can change. Tell them; do not look for a way around it.

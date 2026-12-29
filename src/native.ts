@@ -1,6 +1,6 @@
 // The engine's side of the conversation: its types as they come over the
 // bridge, and one typed function per call. `ext/lihua-native` answers them.
-import { Mail } from "lihua-native";
+import { Apps, Mail } from "lihua-native";
 import { explain } from "./text";
 
 export type Place = "inbox" | "later" | "done" | "screener" | "spam" | "trash";
@@ -363,6 +363,9 @@ export type Counts = {
   folders: Record<string, number>;
 };
 
+/** An app on this computer that opens links with a scheme, and its icon as base 64, which only a Mac tells. */
+export type Opener = { scheme: string; icon: string | null };
+
 export type Settings = {
   agents: boolean;
   agentLevel: Level;
@@ -537,9 +540,12 @@ export const engine = {
   /** Reads a time as a person writes it: "tomorrow", "fri 15:00", "3d". */
   when: (text: string) => call<number>("when", { text }),
   refresh: () => call<null>("refresh"),
-  /** Where assistants find the `lihua` command once it is installed; `null` when this app was built without it. */
-  command: () => call<{ path: string; installed: boolean } | null>("command"),
+  /** Where assistants find the `lihua` command once it is installed, and where the app has it; `null` if it has none. */
+  command: () => call<{ path: string; installed: boolean; carried: string } | null>("command"),
   installCommand: () => call<null>("installCommand"),
+
+  /** Who opens links with these schemes, for those that anybody does. */
+  openers: async (schemes: string[]) => JSON.parse(await Apps.openers(schemes)) as Opener[],
 
   /** What the user of this computer is called. */
   user: () => call<string>("user"),

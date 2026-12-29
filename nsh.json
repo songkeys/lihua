@@ -5,6 +5,9 @@
   "build": 1,
   "nsh": ">=0.11",
   "singleInstance": true,
+  "schemes": [
+    "lihua"
+  ],
   "updater": {
     "github": "songkeys/lihua",
     "publicKey": "1xOSj7cVXLAjowOjInF7rhtT0GjxvqWT1EEWGZbkHEg="
@@ -61,7 +64,21 @@
         "https",
         "http",
         "mailto",
-        "tel"
+        "tel",
+        "antigravity",
+        "claude",
+        "claude-cli",
+        "codex",
+        "conductor",
+        "cursor",
+        "ghapp",
+        "grokbot",
+        "hermes",
+        "openclaw",
+        "opencode",
+        "orca",
+        "t3code",
+        "zed"
       ]
     },
     "picker": true,

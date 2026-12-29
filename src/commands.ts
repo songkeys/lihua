@@ -1,6 +1,7 @@
 // What the palette can do: what the menus do, and what is too rare for them.
 import { t } from "nsh/i18n";
 import type { IconName } from "../ui/icons";
+import { assistants, readable } from "./assistants";
 import { askFolder, askName, askNew, drop } from "./folders";
 import { askLater, laterName } from "./later";
 import { answer, asked, compose, forward, respond, takeOut, written } from "./letters";
@@ -150,6 +151,9 @@ export function commands(them = mail.inHand()): Command[] {
     }
     if (message?.unsubscribe && !message.outgoing)
       often("unsubscribe", t("act.unsubscribe"), "mail-x", () => unsubscribe(message));
+    if (readable(them))
+      for (const { name, ask } of assistants(them))
+        rarely(`ask ${name} ai assistant 助手`, t("ask.one", { name }), "bot", ask);
     if (!stranger && them.every(mail.fromOthers)) rarely("block", t("act.block"), "ban", block);
     if (!them.every(({ place }) => place === "spam"))
       rarely("spam", t("act.spam"), "octagon-alert", () => mail.spam(them));

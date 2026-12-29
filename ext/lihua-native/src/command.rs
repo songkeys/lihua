@@ -18,11 +18,12 @@ fn carried() -> Option<PathBuf> {
     }
 }
 
-/// Where the command is once it is installed, and whether it is. `None` when
-/// the app has none.
+/// Where the command is once it is installed, whether it is, and where the app
+/// has it. `None` when the app has none.
 pub fn place() -> Option<Value> {
-    let (path, installed) = shells::find(&carried()?)?;
-    Some(json!({ "installed": installed, "path": path }))
+    let carried = carried()?;
+    let (path, installed) = shells::find(&carried)?;
+    Some(json!({ "installed": installed, "path": path, "carried": carried }))
 }
 
 /// Makes shells find the command, and has it write down for the assistants how
