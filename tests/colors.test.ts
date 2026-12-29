@@ -18,6 +18,7 @@ test("words are read as well in every tint, by day and by night", () => {
     ["foreground", "desk", "paper", "paper-low", "background", "well"],
     ["muted-foreground", "desk", "paper", "paper-low", "background", "well"],
     ["faint", "desk", "paper", "paper-low", "background"],
+    ["aside", "desk", "popover-solid"],
     ["blue-ink", "blue", "blue-low"],
     ["primary", "paper", "paper-low", "desk"],
     ["primary-foreground", "primary"],

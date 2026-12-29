@@ -2,7 +2,7 @@ import { computed, createAnimatedValue, effect, Image, Text, untracked, View } f
 import { OWN, onStamp, pictureOf, spoiled } from "../src/faces";
 import { chinese, initial } from "../src/text";
 import { strike } from "./motion";
-import { stamp } from "./stamps";
+import { drawn, stamp } from "./stamps";
 
 const drawing = (svg: string) => `data:image/svg+xml,${encodeURIComponent(svg)}`;
 
@@ -82,13 +82,13 @@ export function Postage(props: { paid: boolean; waits?: boolean; class?: string 
 }
 
 /** The logo of a company, over the letter that stands for it without one, as when its mail is `doubtful`. */
-function Logo(props: { of?: string; doubtful?: boolean; class: string }) {
-  const logo = () => (props.of && !props.doubtful ? pictureOf(props.of, true) : null);
+function Logo(props: { of: string; doubtful?: boolean; class: string }) {
+  const logo = () => (props.doubtful ? null : pictureOf(props.of, true));
   return (
     <View
       class={`absolute overflow-hidden rounded-full bg-white transition-opacity duration-200 ${logo() ? "" : "opacity-0"} ${props.class}`}
     >
-      <Image src={logo() ?? undefined} onError={() => spoiled(props.of!)} class="size-full object-contain" />
+      <Image src={logo() ?? undefined} onError={() => spoiled(props.of)} class="size-full object-contain" />
       <View class="absolute inset-0 rounded-full border border-input" />
     </View>
   );
@@ -119,15 +119,45 @@ export function Paid(props: { of: string; name: string; doubtful?: boolean; clas
   );
 }
 
-/** The same where it is small. */
-export function Mark(props: { of?: string; name: string; doubtful?: boolean; class?: string; textClass?: string }) {
+/**
+ * Who somebody is where there is room for one thing only, as beside a line about them: a photo of them, the logo of
+ * whom they write for, or what is drawn on their stamp. A person is round. A machine has the corners of an app, and its
+ * initial where there is no logo.
+ */
+export function Face(props: { of?: string; name: string; size: number; machine?: boolean; doubtful?: boolean }) {
+  const found = computed(() => {
+    if (props.of === undefined || props.doubtful) return null;
+    if (!props.machine) return onStamp(props.of);
+    const logo = pictureOf(props.of, true);
+    return logo ? { logo, photo: undefined } : null;
+  });
+  const first = computed(() => (props.of, untracked(found)));
+  /** It was found while this was shown, and fades in over what was there. */
+  const late = () => Boolean(found()) && !first();
+  const round = () => ({ borderRadius: props.size * (props.machine ? 0.28 : 0.5) });
   return (
     <View
-      class={`shrink-0 items-center justify-center rounded-full border border-input bg-paper ${props.class ?? ""}`}
+      class="shrink-0 items-center justify-center overflow-hidden bg-paper"
+      style={{ width: props.size, height: props.size, ...round() }}
       accessibilityElementsHidden
     >
-      <Text class={`font-semibold text-muted-foreground ${props.textClass ?? "text-sm"}`}>{initial(props.name)}</Text>
-      <Logo of={props.of} doubtful={props.doubtful} class="-inset-px" />
+      <If when={!found() || late()}>
+        <If when={props.machine} else={<Image src={drawing(drawn(props.of ?? props.name))} class="absolute inset-0" />}>
+          <Text class="font-semibold text-muted-foreground" style={{ fontSize: Math.round(props.size * 0.42) }}>
+            {initial(props.name)}
+          </Text>
+        </If>
+      </If>
+      <View
+        class={`absolute inset-0 ${found() ? "bg-white" : "opacity-0"} ${late() ? "transition-opacity duration-200" : ""}`}
+      >
+        <Image
+          src={found()?.photo ?? found()?.logo}
+          onError={() => props.of && spoiled(props.of)}
+          class={`size-full ${found()?.photo ? "object-cover" : "object-contain"}`}
+        />
+      </View>
+      <View class="absolute inset-0 border border-input" style={round()} />
     </View>
   );
 }

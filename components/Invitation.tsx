@@ -13,7 +13,7 @@ import type { IconName } from "../ui/icons";
 import { Lead } from "../ui/Lead";
 import { MessageBody, Words } from "./MessageView";
 import { Ways } from "./Original";
-import { Stamp } from "./Stamp";
+import { Face } from "./Stamp";
 import { named, Who } from "./Who";
 
 /** What a letter asks the user to: when, how often and where, who else is asked, and then what it says. */
@@ -165,7 +165,7 @@ const marks = {
   declined: { icon: "x", class: "bg-destructive" },
 } as const;
 
-/** Whether somebody comes, as a mark that is small enough for the corner of a stamp. */
+/** Whether somebody comes, as a mark that is small enough for the corner of a face. */
 export function Comes(props: { answer: Answer; class?: string }) {
   const mark = () => marks[props.answer];
   return (
@@ -207,12 +207,7 @@ function Guests(props: { of: Meeting }) {
               class="gap-2.5"
             >
               <View>
-                <If
-                  when={isUser(guest().address)}
-                  else={<Stamp of={guest().address} name={nameOf(guest())} class="w-6" />}
-                >
-                  <Stamp of={OWN} class="w-6" />
-                </If>
+                <Face of={isUser(guest().address) ? OWN : guest().address} name={nameOf(guest())} size={28} />
                 <If when={guest().answer}>
                   {(answer) => <Comes answer={answer()} class="absolute -right-1.5 -bottom-1 ring-2 ring-paper" />}
                 </If>

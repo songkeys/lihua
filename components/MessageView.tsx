@@ -33,7 +33,7 @@ import { Attachments } from "./Attachments";
 import { unfold } from "./motion";
 import { Original, Ways } from "./Original";
 import { serif } from "./Paper";
-import { Mark, Stamp } from "./Stamp";
+import { Face } from "./Stamp";
 import { People, Toward } from "./Who";
 
 const onWhite = { quiet: "text-muted-foreground", line: "border-input", rule: "bg-input", well: "bg-well" };
@@ -252,14 +252,13 @@ export function MessageRow(props: { message: Message; among: Message[]; thread: 
         onContextMenu={(e) => menuAt(e.pagePosition, messageItems(message()))}
         class={`group -mx-3 my-1.5 h-12 flex-row items-center gap-3 rounded-[10px] px-3 transition-colors duration-120 ${piece()} ${message().outgoing ? "hover:bg-blue-low" : "hover:bg-hover"} ${focus}`}
       >
-        <If when={!message().outgoing} else={<Stamp of={OWN} class="w-6" />}>
-          <If
-            when={human(message().kind)}
-            else={<Mark of={message().from.address} name={senderOf(message())} doubtful={doubtful()} class="size-6" />}
-          >
-            <Stamp of={message().from.address} name={senderOf(message())} doubtful={doubtful()} class="w-6" />
-          </If>
-        </If>
+        <Face
+          of={message().outgoing ? OWN : message().from.address}
+          name={senderOf(message())}
+          machine={!message().outgoing && !human(message().kind)}
+          doubtful={doubtful()}
+          size={28}
+        />
         <Text class={`shrink-0 text-sm font-medium ${message().outgoing ? "text-blue-ink" : "text-foreground"}`}>
           {who()}
         </Text>

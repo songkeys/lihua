@@ -315,7 +315,8 @@ test("a draft lies there to be read, and takes the keys only once somebody write
   await app.keyboard.press("up");
   expect(isLit("Boats")).toBe(false);
   await app.press("label:/Boats/ >> nth=0");
-  await app.press("text:Shall we ro");
+  // The list says how it begins as well.
+  await app.press("text:Shall we ro >> nth=1");
   await app.waitFor("label:Write…");
   await app.keyboard.press("w");
   expect(app.value("label:Write…")).toBe("Shall we row");

@@ -143,7 +143,7 @@ function Commands(props: { onClose: () => void }) {
   );
 }
 
-/** An icon in the place of a stamp, so that all words begin at one edge. */
+/** An icon in the place of a face, so that all words begin at one edge. */
 const Sketch = (props: { icon: IconName; class?: string }) => (
   <View class="w-7 items-center">
     <Icon name={props.icon} class={props.class} />
@@ -170,7 +170,7 @@ function InHand(props: { them: Thread[] }) {
         else={<Text class="text-sm font-medium text-foreground">{t("several", { count: props.them.length })}</Text>}
       >
         <Sign thread={thread} />
-        <Text class={`max-w-[50%] text-sm font-medium text-foreground ${oneLine}`}>{senders(thread)}</Text>
+        <Text class={`max-w-[50%] text-sm font-semibold text-foreground ${oneLine}`}>{senders(thread)}</Text>
         <Text class={`min-w-0 flex-1 text-sm text-muted-foreground ${oneLine}`}>
           {thread.subject || t("draft.untitled")}
         </Text>
@@ -190,15 +190,15 @@ function Found(props: { thread: Thread; typed: string }) {
       <Sign thread={thread()} />
       <View class="min-w-0 flex-1">
         <View class="flex-row items-center gap-3">
-          <Text class={`max-w-[50%] text-sm font-medium text-foreground ${oneLine}`}>
+          <Text class={`max-w-[50%] text-sm font-semibold text-foreground ${oneLine}`}>
             <Marked of={name()} />
           </Text>
           <Text class={`min-w-0 flex-1 text-sm text-foreground ${oneLine}`}>
             <Marked of={subject().length ? subject() : [thread().subject || t("draft.untitled")]} />
           </Text>
-          <Text class="text-xs text-muted-foreground">{when(thread().date)}</Text>
+          <Text class="text-xs text-aside">{when(thread().date)}</Text>
         </View>
-        <Text class={`text-sm text-muted-foreground ${oneLine}`}>
+        <Text class={`text-[13px]/[18px] text-aside ${oneLine}`}>
           <Marked of={text().length ? text() : [thread().snippet]} />
         </Text>
       </View>
