@@ -11,6 +11,7 @@ import {
   link,
   markdown,
   type RichEditorSession,
+  setTextSelection,
   StarterKit,
   Strike,
   TableKit,
@@ -316,7 +317,7 @@ function renew(letter: Letter, draft: Draft) {
     letter.remindAt.set(draft.remindAt);
     editor.setContent(draft.body, "markdown");
     // To the end again, but the keyboard stays with whatever has it.
-    editor.run(command("setTextSelection", { position: editor.characters("nodeSize") }));
+    editor.run(setTextSelection(editor.characters("nodeSize")));
     letter.body.set(editor.getMarkdown().trimEnd());
     letter.kept.set(draft);
   });

@@ -1,4 +1,4 @@
-// Two fingers on a row, as a touchpad reports them. The headless runner knows no room beside what scrolls.
+// Two fingers on a row, as a touchpad reports them.
 import { expect, open, test } from "nsh/test";
 
 const letter = "label:Letter";
@@ -6,9 +6,9 @@ const letter = "label:Letter";
 async function start() {
   const app = await open("./row.tsx", { width: 480, height: 240 });
   const did = () => app.texts("id:did")[0];
-  /** To the right, or to the left. The fingers of a test go 20 points a frame, and the first few do not move it yet. */
+  /** To the right, or to the left. */
   const push = async (by: number) => {
-    await app.scroll("id:fingers", -by);
+    await app.scroll(letter, -by);
     await app.wait(1000);
     return did();
   };

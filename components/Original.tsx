@@ -4,12 +4,12 @@ import {
   fontScale,
   linkedSignal,
   type Point,
-  signal,
   Text,
   untracked,
   View,
   type ViewRef,
   WebView,
+  type WebViewRef,
 } from "nsh";
 import { t } from "nsh/i18n";
 import { desk } from "../src/desk";
@@ -239,12 +239,7 @@ export function Original(props: { message: Message; inset?: boolean }) {
     return () => clearTimeout(late);
   });
   let page!: ViewRef;
-  // The page lets go of the keys as it is disabled, if only for a moment.
-  const freed = signal(false);
-  const free = () => {
-    freed.set(true);
-    requestAnimationFrame(() => freed.set(false));
-  };
+  let view!: WebViewRef;
   // Few pages are lower than the paper can be, so what comes after one is out of sight until it has found its place. An
   // inset one takes half of that, for the letter around it not to move away and come back.
   const most = () => heights.get(id()) ?? desk().room.height / (props.inset ? 2 : 1);
@@ -258,7 +253,7 @@ export function Original(props: { message: Message; inset?: boolean }) {
   });
   const told = (what: Told) => {
     if ("height" in what) return measured(what.height, what.open);
-    if (what.does === "keys") return free();
+    if (what.does === "keys") return view.blur();
     const all = what.pictures.map(picture);
     const closer = () => look(all, what.at);
     if (what.does === "look") closer();
@@ -278,7 +273,6 @@ export function Original(props: { message: Message; inset?: boolean }) {
   return (
     <View
       ref={page}
-      disabled={freed()}
       // The page before it goes at once.
       class={`${props.inset ? "overflow-hidden rounded-[8px]" : ""} ${high() === null ? "opacity-0" : "transition-opacity duration-180"}`}
       style={{ marginHorizontal: props.inset ? 0 : -desk().letter.margin, height: high() || most() }}
@@ -287,6 +281,7 @@ export function Original(props: { message: Message; inset?: boolean }) {
       <Each of={[fontScale()]} key={(size) => size}>
         {(size) => (
           <WebView
+            ref={(it) => (view = it)}
             class="flex-1"
             html={html()}
             javaScriptEnabled={false}
