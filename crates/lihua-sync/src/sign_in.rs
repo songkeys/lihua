@@ -8,7 +8,9 @@ use lihua_core::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, json};
 
-use crate::{Machine, Result, block_on, follow::with_server, imap::Imap, order, protocol::Added, smtp::Smtp};
+use crate::{
+    Machine, Result, block_on, follow::with_server, imap::Imap, order, protocol::Added, service::Service, smtp::Smtp,
+};
 
 /// What it takes to sign in to an account.
 #[derive(Deserialize, Serialize)]
@@ -25,7 +27,7 @@ pub struct SignIn {
 pub fn check(server: &Server, password: &str, machine: &Machine) -> Result<(), Problem> {
     let on = |side, error| Problem { text: format!("{side} mail: {error}"), ..Problem::from(&error) };
     block_on(async {
-        Imap::connect(server, password, machine).await.map_err(|e| on("incoming", e))?.logout().await;
+        Imap::connect(server, password, machine).await.map_err(|e| on("incoming", e))?.leave().await;
         Smtp::connect(server, password, machine).await.map_err(|e| on("outgoing", e))?.quit().await;
         Ok(())
     })

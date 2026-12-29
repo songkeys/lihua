@@ -25,6 +25,7 @@ pub mod protocol;
 pub mod providers;
 mod remote;
 mod search;
+mod service;
 mod sign_in;
 mod smtp;
 mod unsubscribe;

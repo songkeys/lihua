@@ -6,7 +6,7 @@ use base64::{
 };
 use lihua_core::{Role, store::ListEntry};
 
-use crate::imap::Listed;
+use crate::service::Listed;
 
 /// What some servers put all of the user's own folders under: QQ Mail 其他文件夹,
 /// and Proton's bridge this one. Nobody can open either.
