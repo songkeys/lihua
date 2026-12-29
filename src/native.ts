@@ -11,6 +11,8 @@ export type Kind = "person" | "invitation" | "code" | "notice" | "newsletter" | 
 /** What of the inbox is cleared at once: one part of it, or what nothing was added to for two weeks. */
 export type Sweep = "invitations" | "notices" | "newsletters" | "old";
 export type Level = "off" | "read" | "triage" | "draft" | "send";
+/** What of the mail that comes to an account the user is told of at once. Each has less than the one before it. */
+export type Notify = "everything" | "people" | "known" | "nothing";
 export type DraftState = "editing" | "waiting" | "queued" | "sending" | "sent" | "failed" | "unsure" | "declined";
 export type Verb =
   | "done"
@@ -139,6 +141,7 @@ export type Account = {
   folders: string[];
   labels: boolean;
   agentLevel: Level;
+  notify: Notify;
   /** Whether the user signs in to their Lihua server with it, and then has all of the accounts there. */
   signsIn: boolean;
   server: Server | null;

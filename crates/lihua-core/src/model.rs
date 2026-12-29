@@ -161,6 +161,21 @@ named! {
 }
 
 named! {
+    /// What of the mail that comes to an account the user is told of at once.
+    /// Each has less than the one before it.
+    Notify {
+        /// All that waits for the user, whoever or whatever sent it.
+        Everything = "everything",
+        /// What people write, invitations, codes, and what of the user's own
+        /// comes back.
+        People = "people",
+        /// Of that, what those write whom the user has written to.
+        Known = "known",
+        Nothing = "nothing",
+    }
+}
+
+named! {
     /// A draft's way out. It only ever leaves through `Queued`, and `Unsure`
     /// is never retried by itself: the message may have been delivered.
     DraftState {
@@ -453,6 +468,7 @@ pub struct Account {
     pub aliases: Vec<String>,
     /// The most any agent may do with this account.
     pub agent_level: Level,
+    pub notify: Notify,
     /// Whether the user signs in to their server with it. Whoever has its
     /// password then sees all of the accounts.
     pub signs_in: bool,

@@ -1,9 +1,10 @@
-import { platform, Text, View } from "nsh";
+import { fontScale, platform, Text, View } from "nsh";
 import { Select as Base } from "nsh/base";
 import { focus } from "./focus";
 import { Icon } from "./Icon";
 
-type Option<T extends string> = { value: T; title: string; dot?: string };
+/** A `note` says what it means, to whoever is about to choose. */
+type Option<T extends string> = { value: T; title: string; note?: string; dot?: string };
 
 /**
  * One of a few values, behind a button that shows the current one. It has room for the widest, so that nothing beside it
@@ -18,6 +19,8 @@ export function Select<T extends string>(props: {
   blue?: boolean;
 }) {
   const current = () => props.options.find((option) => option.value === props.value);
+  /** A line of notes takes more room than the button has, so the list hangs from that and does not lie over it. */
+  const noted = () => props.options.some(({ note }) => note);
   const dot = (color?: string) => (
     <If when={color}>
       <View class={`size-2 rounded-full ${color}`} />
@@ -31,7 +34,9 @@ export function Select<T extends string>(props: {
       onChange={(e) => e.value !== null && props.onChange(e.value as T)}
       align="end"
       offset={4}
+      cover={noted() ? false : undefined}
       popupClass={popup}
+      popupStyle={noted() ? { minWidth: 240 * fontScale() } : undefined}
       popupStartingClass="opacity-0 scale-[0.98]"
       popupEndingClass="opacity-0"
       popupMacos={{ backdrop: { material: "menu", blending: "behindWindow" } }}
@@ -39,7 +44,12 @@ export function Select<T extends string>(props: {
       renderItem={(entry) => (
         <View class="flex-1 flex-row items-center gap-2">
           {dot(props.options[entry.index]?.dot)}
-          <Text class="flex-1 text-sm text-popover-foreground">{entry.title}</Text>
+          <View class="flex-1">
+            <Text class="text-sm text-popover-foreground">{entry.title}</Text>
+            <If when={props.options[entry.index]?.note}>
+              {(note) => <Text class="text-xs text-muted-foreground">{note()}</Text>}
+            </If>
+          </View>
           <If when={entry.value === props.value}>
             <Icon name="check" class="size-3.5 tint-foreground" />
           </If>

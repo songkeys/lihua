@@ -158,6 +158,16 @@ account.aliases.note: { en: "If this account has more than one address, you can 
 account.aliases.each: { en: One on each line, zh: 每行一个 }
 account.color: { en: Color, zh: 颜色 }
 account.color.note: { en: Shows which account an email came to, zh: 用来认出信是寄到哪个邮箱的 }
+account.notify: { en: Notifications, zh: 新邮件通知 }
+account.notify.note: { en: Which new emails you hear about, zh: 哪些信来了要通知你 }
+notify.everything: { en: Every email, zh: 每一封信 }
+notify.everything.note: { en: Updates and newsletters too, zh: 包括“通知”和“订阅”里的 }
+notify.people: { en: People and codes, zh: 真人来信和验证码 }
+notify.people.note: { en: Also invitations to meetings, zh: 会议邀请也算 }
+notify.known: { en: People you know, zh: 认识的人 }
+notify.known.note: { en: "Those you wrote to, and codes", zh: 你写过信的人，还有验证码 }
+notify.nothing: { en: Nothing, zh: 不通知 }
+notify.nothing.note: { en: Emails come in quietly, zh: 照常收信，只是不出声 }
 account.agents: { en: Limit AI assistants, zh: 限制 AI 助手 }
 account.agents.note: { en: The most they may do with this account, zh: 在这个邮箱里，最多可以做到哪一步 }
 account.agents.none: { en: No limit, zh: 不限制 }
