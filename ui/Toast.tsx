@@ -115,7 +115,8 @@ function Note(props: { entry: ToastEntry }) {
         <Icon name="circle-alert" class="tint-note-bad" />
       </If>
       <Text class="shrink py-1.5 text-sm text-pretty text-note-foreground" style={{ fontVariant: ["tabular-nums"] }}>
-        {words()}
+        {/* An address that is too long for its line goes on after the @. */}
+        {words().replace("@", "@\u200b")}
       </Text>
       <If when={action} else={<View class="w-3" />}>
         <View
