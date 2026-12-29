@@ -1,6 +1,6 @@
 // The keys of the main window. Most of those with ⌘ work from the menu bar; here are the others, which rest while the user
 // types, and the few that never rest.
-import { effect, keymap, lifecycle } from "nsh";
+import { effect, keymap } from "nsh";
 import { t } from "nsh/i18n";
 import { closeMenu, menuOpen } from "../ui/Menu";
 import { toast } from "../ui/Toast";
@@ -69,8 +69,6 @@ export function bindKeys() {
   // These work while writing too, before the editor's own.
   const always = { when: "always", overFocused: true } as const;
   keymap.bind("escape", back, always);
-  // As with those of the system, no menu stays open once another app is in front.
-  effect(() => void (lifecycle() !== "active" && queueMicrotask(closeMenu)));
   // The list's keys rest while something is open over it, or something is being
   // written: letters are for that then, wherever the focus is.
   const free = (run: () => unknown) => () => {

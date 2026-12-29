@@ -127,8 +127,8 @@ function Commands(props: { onClose: () => void }) {
         </If>
       )}
       renderItem={({ id }) => {
-        // The same letter may be found by other words as one types on, and is drawn until it is gone.
-        const line = computed<Line | undefined>((before) => lines().find((line) => line.id === id) ?? before);
+        // The same letter may be found by other words as one types on.
+        const line = () => lines().find((line) => line.id === id);
         return (
           <If when={line()}>
             {(line) => (

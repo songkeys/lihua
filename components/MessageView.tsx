@@ -117,24 +117,21 @@ function Drawn(props: { it: TextViewImage; link?: string; of: Message; among: Am
   };
   return (
     <If when={file} else={<Text class="text-muted-foreground">{it.alt}</Text>}>
-      {/* In a row, or the letter leaves room for the height that it had before it gave way to the width of the lines. */}
-      <View class="flex-row">
-        <View
-          ref={(it) => (view = it)}
-          // A press on one in a link is one on the link.
-          onPress={link || sign() ? undefined : closer}
-          onContextMenu={(e) => menuAt(e.pagePosition, itemsAt(props.of, link, sign() ? undefined : picture, closer))}
-          class={`max-w-full overflow-hidden ${sign() ? "" : "rounded-[8px]"}`}
-          style={{
-            width: size().width,
-            aspectRatio: size().width / size().height || 1,
-            cursor: link ? "pointer" : sign() ? "auto" : "zoom-in",
-            // One no higher than the lines has its middle where the small letters have theirs.
-            transform: [{ translateY: size().height > 28 ? 0 : size().height / 2 - 6 }],
-          }}
-        >
-          <Image src={it.src} accessibilityLabel={it.alt} class="flex-1" />
-        </View>
+      <View
+        ref={(it) => (view = it)}
+        // A press on one in a link is one on the link.
+        onPress={link || sign() ? undefined : closer}
+        onContextMenu={(e) => menuAt(e.pagePosition, itemsAt(props.of, link, sign() ? undefined : picture, closer))}
+        class={`max-w-full overflow-hidden ${sign() ? "" : "rounded-[8px]"}`}
+        style={{
+          width: size().width,
+          aspectRatio: size().width / size().height || 1,
+          cursor: link ? "pointer" : sign() ? "auto" : "zoom-in",
+          // One no higher than the lines has its middle where the capital letters have theirs.
+          verticalAlign: size().height > 28 ? "baseline" : 6 - size().height / 2,
+        }}
+      >
+        <Image src={it.src} accessibilityLabel={it.alt} class="flex-1" />
       </View>
     </If>
   );

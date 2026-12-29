@@ -46,7 +46,7 @@ Agent 通过 `lihua` 命令使用同一份邮件。Claude Code、Codex，以及�
 
 ## 试一下
 
-需要 [nsh](https://nsh.dev) 0.11 和 [Rust](https://rustup.rs)，以及下面任意一种系统：
+需要 [Rust](https://rustup.rs) 和 [nsh](https://nsh.dev) 的 nightly 版（装好以后运行 `nsh upgrade nightly`），以及下面任意一种系统：
 
 - macOS 14 或更新
 - Windows 10 或更新，另外要装 Visual Studio Build Tools 和 Git Bash

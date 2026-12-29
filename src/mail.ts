@@ -1,17 +1,6 @@
 // The mail as the app shows it: what is on screen, and everything that can be
 // done to it. Buttons, menus, keys and the palette all call the functions here.
-import {
-  announce,
-  batch,
-  computed,
-  effect,
-  Keyboard,
-  LayoutAnimation,
-  network,
-  reduceMotion,
-  signal,
-  untracked,
-} from "nsh";
+import { announce, batch, computed, effect, Keyboard, LayoutAnimation, network, signal, untracked } from "nsh";
 import { t } from "nsh/i18n";
 import { complain, meanwhile, toast } from "../ui/Toast";
 import {
@@ -917,7 +906,7 @@ export const glide = (appear = 220) =>
   LayoutAnimation.configureNext({
     duration: 220,
     create: appear ? { type: "easeOut", property: "opacity", duration: appear } : undefined,
-    update: reduceMotion() ? undefined : { type: "easeOut" },
+    update: { type: "easeOut" },
     delete: { type: "easeOut", property: "opacity", duration: 140 },
   });
 

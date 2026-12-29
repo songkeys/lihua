@@ -27,9 +27,8 @@ export const QUICK = 220;
 export const bring = (value: AnimatedValue, to: number, how: Omit<SpringConfig, "toValue">) =>
   reduceMotion() ? value.set(to) : void value.spring(to, how);
 
-/** The same for a view that is laid out anew in this turn. */
-export const follow = (view: ViewRef | undefined, how: LayoutAnimationAnimation = slide) =>
-  reduceMotion() ? undefined : view?.animateLayout(how);
+/** Lets a view that is laid out anew in this turn move to its place. */
+export const follow = (view: ViewRef | undefined, how: LayoutAnimationAnimation = slide) => view?.animateLayout(how);
 
 /** Paper that is put on the desk comes from below, from as far as that is out of the window. */
 export function laid(far: number) {

@@ -5,7 +5,6 @@ import {
   type JSX,
   LayoutAnimation,
   linkedSignal,
-  reduceMotion,
   type Signal,
   Text,
   View,
@@ -79,8 +78,7 @@ export function changeOver() {
   LayoutAnimation.configureNext({
     duration: 220,
     create: fade,
-    // For those who want less to move, the panel has its new size at once.
-    update: reduceMotion() ? undefined : { type: "easeOut" },
+    update: { type: "easeOut" },
     delete: { ...fade, duration: 90 },
   });
 }

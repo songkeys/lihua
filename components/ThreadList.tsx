@@ -193,49 +193,18 @@ const Rest = () => (
 
 type Of<T extends Row["type"]> = Extract<Row, { type: T }>;
 
-/**
- * Cells are used again for other rows, so what a cell shows follows the type of its row. What it showed for another type
- * stays in it out of sight: if it were taken out, it would be seen to fade where the new row is.
- */
+/** Cells are used again for other rows, so what a cell shows follows the type of its row. */
 function Item(props: { row: Row }) {
-  const type = computed(() => props.row.type);
-  const types = computed<Row["type"][]>((before = []) => (before.includes(type()) ? before : [...before, type()]));
-  /** What is out of sight still reads the last row it was for. */
-  const row = <T extends Row["type"]>(type: T) =>
-    computed<Of<T>>((before) => (props.row.type === type ? (props.row as Of<T>) : before!));
-  const cell = (type: Row["type"]) => {
-    switch (type) {
-      case "label": {
-        const label = row("label");
-        return <Label text={label().text} sweeps={label().sweeps} count={label().count} />;
-      }
-      case "more": {
-        const more = row("more");
-        return <More part={more().part} count={more().count} />;
-      }
-      case "draft": {
-        const draft = row("draft");
-        return <DraftRow row={draft()} />;
-      }
-      case "thread": {
-        const thread = row("thread");
-        return <ThreadRow thread={thread().thread} at={thread().at} />;
-      }
-      case "offer": {
-        const offer = row("offer");
-        return <OfferRow offer={offer().offer} />;
-      }
-    }
-  };
+  const as = <T extends Row["type"]>(type: T) => (props.row.type === type ? (props.row as Of<T>) : null);
   return (
     <View class="pr-2 pb-px">
-      <Each of={types()} key={(one) => one}>
-        {(one) => (
-          <View class={one() === type() ? "" : "hidden"} accessibilityElementsHidden={one() !== type()}>
-            {cell(untracked(one))}
-          </View>
-        )}
-      </Each>
+      <If when={as("label")}>
+        {(label) => <Label text={label().text} sweeps={label().sweeps} count={label().count} />}
+      </If>
+      <If when={as("more")}>{(more) => <More part={more().part} count={more().count} />}</If>
+      <If when={as("draft")}>{(draft) => <DraftRow row={draft()} />}</If>
+      <If when={as("thread")}>{(thread) => <ThreadRow thread={thread().thread} at={thread().at} />}</If>
+      <If when={as("offer")}>{(offer) => <OfferRow offer={offer().offer} />}</If>
     </View>
   );
 }

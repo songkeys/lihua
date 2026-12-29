@@ -1,4 +1,4 @@
-import { createMotion, effect, Image, type JSX, keymap, signal, Text, untracked, View } from "nsh";
+import { createMotion, effect, type JSX, keymap, signal, Text, untracked, View } from "nsh";
 import { TextView } from "nsh/base";
 import { t } from "nsh/i18n";
 import { desk, TOP } from "../src/desk";
@@ -119,26 +119,17 @@ export function Slip(props: { one: Lying }) {
           </Unfolded>
         </If>
       </View>
-      <Holes width={desk().letter.width} seen={one().sheet !== undefined} />
+      <Holes seen={one().sheet !== undefined} />
     </View>
   );
 }
 
 /** Where it can be torn off: the desk is seen through them. */
-function Holes(props: { width: number; seen: boolean }) {
-  const line = () => {
-    const all = Math.floor((props.width - 12) / 9) * 9;
-    const from = (props.width - all) / 2;
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="${props.width}" height="4"><path d="M${from} 2h${all + 0.1}" stroke="#000" stroke-width="4" stroke-linecap="round" stroke-dasharray="0.01 8.99"/></svg>`;
-  };
-  return (
-    <Image
-      src={`data:image/svg+xml,${encodeURIComponent(line())}`}
-      class={`pointer-events-none absolute -top-0.5 left-0 h-1 w-full tint-desk transition-opacity duration-180 ${props.seen ? "" : "opacity-0"}`}
-      accessibilityElementsHidden
-    />
-  );
-}
+const Holes = (props: { seen: boolean }) => (
+  <View
+    class={`pointer-events-none absolute inset-x-1.5 -top-0.5 border-t-4 border-dotted border-desk transition-opacity duration-180 ${props.seen ? "" : "opacity-0"}`}
+  />
+);
 
 /** All of the sheet is there from the start, and comes into view as it opens. */
 function Unfolded(props: { height: number; children: JSX.Element }) {

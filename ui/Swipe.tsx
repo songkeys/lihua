@@ -11,7 +11,6 @@ import {
   type ScrollRef,
   Text,
   View,
-  type WheelEvent,
 } from "nsh";
 import { Haptics } from "nsh/mobile";
 import { Icon } from "./Icon";
@@ -68,29 +67,8 @@ type Push = {
 const room = ({ near, far }: Side) => (near || far ? OUT : 0);
 
 /**
- * Says how far to the right two fingers have gone since they began to move, and nothing until it is sure that they go
- * sideways. NSH passes over what cannot scroll the way they go and asks again with their next movement, but what it has
- * found once gets all they do. A row that could always scroll would be found by the first crooked bit of a way up or
- * down, and by keys. So it only scrolls once this is sure.
- */
-function sideways() {
-  let [across, along, last] = [0, 0, 0];
-  return ({ delta, deltaMode }: WheelEvent) => {
-    // The wheel of a mouse has no fingers that let go.
-    if (deltaMode === "lines") return 0;
-    const now = performance.now();
-    // Fingers that stop a glide need longer than this to go on.
-    if (now - last > 30) across = along = 0;
-    last = now;
-    across -= delta.x;
-    along += Math.abs(delta.y);
-    return Math.abs(across) >= Math.max(6, along) ? across : 0;
-  };
-}
-
-/**
  * A row that two fingers push aside. It is a view that scrolls sideways, so that it follows them as anything that scrolls
- * does, and leaves it to the list to scroll up and down.
+ * does. As it snaps to its place, NSH moves either it or the list, whichever way they go first.
  */
 export function Swipe(props: { id: string; sides: Sides; children?: JSX.Element }) {
   let scroll!: ScrollRef;
@@ -105,122 +83,75 @@ export function Swipe(props: { id: string; sides: Sides; children?: JSX.Element 
   });
   /** Where it shows as NSH counts, which is below 0 to the right. */
   const place = createAnimatedValue(0);
-  /** Whether it is open to two fingers, so that they can take it along. */
-  const open = linkedSignal(() => (id(), false));
-  /** Whether they have it, and whether they have moved since. */
+  /** How far to the right it is, and how far it was when they took it, on its way home. */
+  let at = 0;
+  let from = 0;
   let held = false;
-  let moving = false;
-  /** How far to the right they have gone with it, and how far it shows there, which is a moment behind. */
-  let way = 0;
-  let shown = 0;
-  /** The side it was pushed to first, past NEAR, and whether it has come over to the other one since. */
+  /** The side they pushed it to first, past NEAR. */
   let side: keyof Sides | undefined;
-  let turned = false;
-  /** Whether it has shown out there. A flick may be over before it has. */
-  let out = false;
   /** For how long it has shown past NEAR. Below 0 that does not count yet. */
   let seen = 0;
-  const aim = sideways();
-  /** What is to happen to it in a moment. */
-  let next: ReturnType<typeof setTimeout> | undefined;
-  const soon = (what: () => void, after: number) => {
-    clearTimeout(next);
-    next = setTimeout(what, after);
-  };
-
+  /** What letting go does, as they felt it last. */
+  let felt: Push["stage"] = 0;
   /** What is asked once it is back. */
   let ask: (() => void) | undefined;
+  let next: ReturnType<typeof setTimeout> | undefined;
 
   const sides = (): Sides => {
     const { right, left } = props.sides;
     return goesFar ? props.sides : { right: { near: right.near }, left: { near: left.near } };
   };
-  const both = () => !!room(sides().left) && !!room(sides().right);
   const go = (to: number, animated = true) => scroll.scrollTo({ x: -to, animated });
-  /**
-   * Shows what letting go would do now. How far they went says it best. But NSH moves it too when they go up or down,
-   * which does not count, and nothing is done once it is home again.
-   */
+  /** Shows what letting go would do now, and lets them feel when that changes. */
   const show = () => {
-    const home = Math.abs(shown) <= 10;
-    const to = (home ? way || shown : shown) < 0 ? "left" : "right";
-    if (side && !home) {
-      out = true;
-      // On the other side it is a new push.
-      if (to !== side && !turned) [turned, way, seen] = [true, shown, -SEEN];
-    }
-    const went = to === "left" ? -way : way;
+    const to = at < 0 ? "left" : "right";
+    const went = Math.min(Math.abs(at), to === "left" ? from - at : at - from);
+    // On the other side it is a new push.
+    if (went < NEAR || push()?.to !== to) seen = side && side !== to ? -SEEN : 0;
+    if (went >= NEAR) side ??= to;
     const { near, far } = sides()[to];
-    const stage = out && home ? 0 : far && went >= FAR && seen >= SEEN ? 2 : near && went >= NEAR && seen >= 0 ? 1 : 0;
-    if (stage !== (push()?.stage ?? 0)) Haptics.selection();
+    const stage = far && went >= FAR && seen >= SEEN ? 2 : near && went >= NEAR && seen >= 0 ? 1 : 0;
+    if (stage !== felt) Haptics.selection();
+    felt = stage;
     const first = near ?? far;
     const act = [first, near, far][stage];
-    push.set((way || shown) && first && act ? { to, stage, act, tones: [first.tone, near && far?.tone] } : null);
+    push.set(at && first && act ? { to, stage, act, tones: [first.tone, near && far?.tone] } : null);
   };
   let frame = 0;
-  /** Looks after it in every frame while they have it. */
+  /** Looks after it in every frame, from when they move it until they let go. */
   const watch = (last: number) => {
     show();
     frame = requestAnimationFrame((now) => {
       // While the computer is too busy to draw it nobody sees it.
-      seen = Math.abs(shown) < NEAR ? (turned ? -SEEN : 0) : seen + Math.min(now - last, 34);
+      seen += Math.min(now - last, 34);
       watch(now);
     });
   };
-
-  /** They have gone on with it. */
-  const goOn = (step: number) => {
-    way += step;
-    // One that bounces turns back with them at its end. Any other stands there until they are back.
-    if (both()) way = Math.max(-OUT, Math.min(OUT, way));
-    const to = way < 0 ? "left" : "right";
-    if (Math.abs(way) >= NEAR && room(sides()[to])) side ??= to;
-  };
-  const feel = (e: WheelEvent) => {
-    const went = aim(e);
-    const step = -e.delta.x;
-    if (held) {
-      // What they went before they had it counts too, but at most as far as the near one: the glide of the last push may
-      // be in it, where they went on at once.
-      const start = Math.max(-NEAR, Math.min(NEAR, went));
-      goOn(!moving && went * step > 0 ? start : step);
-      moving = true;
-    } else if (went && !push()?.goes && Math.abs(shown) < NEAR) {
-      // On its way out it is not caught any more, and on its way home only once it shows nothing in full colour.
-      open.set(true);
-      // Often nobody comes: this is the glide after a flick, or they have stopped just then, or have the list already.
-      soon(() => open.set(false), 300);
-    }
-  };
-  const take = () => {
-    // It was closed to them in the same moment.
-    if (!open()) return go(0);
-    clearTimeout(next);
+  const leave = () => {
+    held = false;
     cancelAnimationFrame(frame);
+    frame = 0;
+  };
+
+  const take = () => {
     held = true;
-    moving = turned = out = false;
+    from = at;
     side = ask = undefined;
-    way = seen = 0;
-    watch(performance.now());
+    seen = felt = 0;
   };
   const moved = (e: { offset: Point }) => {
-    shown = Math.round(-e.offset.x);
-    if (!shown || held || push()) return;
-    // NSH does not say so when they take it along after they had rested on it while it was closed.
-    if (open()) take();
-    // What gets the focus is brought a little in from the edge.
-    else go(0, false);
+    at = Math.round(-e.offset.x);
+    if (held && !frame) watch(performance.now());
+    // Keys would move it too.
+    if (at && !held && !push()) go(0, false);
   };
   /** Does what is shown, and nothing else. */
-  const letGo = (e: { offset: Point }) => {
+  const letGo = () => {
     if (!held) return;
-    moved(e);
     // A flick may be over before anything is shown. The far one is only done where it was.
     if (push()?.stage !== 2) seen = Math.min(seen, 0);
     show();
-    cancelAnimationFrame(frame);
-    held = false;
-    open.set(false);
+    leave();
     const last = push();
     const act = last?.stage ? last.act : null;
     if (last && act?.leaves) {
@@ -228,33 +159,30 @@ export function Swipe(props: { id: string; sides: Sides; children?: JSX.Element 
       go(last.to === "right" ? OUT : -OUT);
       // The list closes over it as it goes. Where it stays in the list after all, it comes back.
       setTimeout(act.run, 130);
-      soon(() => go(0), 420);
+      next = setTimeout(() => go(0), 420);
     } else {
       if (act?.asks) ask = act.run;
       else act?.run();
       go(0);
     }
   };
-  const rest = (e: { offset: Point }) => {
-    // NSH does not always say that they let go, but always that it has come to rest.
-    if (held) return letGo(e);
-    if (Math.round(e.offset.x)) {
-      if (!push()?.goes) go(0);
-      return;
-    }
+  const rest = () => {
+    if (at) return;
     push.set(null);
     ask?.();
     ask = undefined;
   };
-  // NSH begins where the inset does, with the row out to the right. So it is put in its place, and again when it is used
-  // for another letter.
+  /** The room for a push to the right. */
+  const lead = computed(() => room(sides().right));
+  // NSH counts from where that begins, which would leave the row out there. So it is put in its place, and again when it
+  // is used for another letter, or gets that room later.
   effect(() => {
     id();
+    lead();
     go(0, false);
     return () => {
+      leave();
       clearTimeout(next);
-      cancelAnimationFrame(frame);
-      held = false;
       ask = undefined;
     };
   });
@@ -262,15 +190,16 @@ export function Swipe(props: { id: string; sides: Sides; children?: JSX.Element 
     <Scroll
       ref={scroll}
       horizontal
-      scrollable={open()}
+      // On its way out it is not caught any more.
+      scrollable={!push()?.goes}
+      snapToOffsets={[0]}
+      bounces={false}
+      // A mouse has no fingers that let go, so its wheel does not move it.
+      wheelLineHeight={0.01}
       scrollbar={false}
       accessible={false}
-      contentInset={{ left: room(sides().right), right: room(sides().left) }}
-      // One that bounces turns back with them at once, however far they were past its end. But it also gives a little to
-      // a side that has nothing, so a row with only one does not.
-      bounces={both()}
+      contentInset={{ left: lead(), right: room(sides().left) }}
       scrollValue={place}
-      onWheel={feel}
       onScroll={moved}
       onScrollDragStart={take}
       onScrollDragEnd={letGo}
@@ -319,11 +248,10 @@ function Uncovered(props: { push: Push; place: AnimatedValue }) {
     .interpolate({ inputRange: [-FAR, -NEAR, NEAR, FAR], outputRange: [0.7, 0, 0, 0.7], extrapolate: "clamp" })
     .mul(ahead)
     .add(far);
-  // The ground is a little wider than OUT, for a row that bounces. At the right it is only moved there, or there would be
-  // so much more to scroll to.
+  // The ground is as wide as OUT. At the right it is only moved there, or there would be so much more to scroll to.
   return (
     <View
-      class={`absolute inset-y-0 w-[500px] flex-row items-center rounded-[12px] ${props.push.goes ? "opacity-0 transition-opacity duration-200" : "transition-colors duration-80"} ${props.push.to === "right" ? "right-full mr-1.5 justify-end" : "right-0 translate-x-[506px]"} ${on() ? `bg-${props.push.tones[0]}` : `bg-${props.push.tones[0]}-soft`}`}
+      class={`absolute inset-y-0 w-[420px] flex-row items-center rounded-[12px] ${props.push.goes ? "opacity-0 transition-opacity duration-200" : "transition-colors duration-80"} ${props.push.to === "right" ? "right-full mr-1.5 justify-end" : "right-0 translate-x-[426px]"} ${on() ? `bg-${props.push.tones[0]}` : `bg-${props.push.tones[0]}-soft`}`}
     >
       <If when={props.push.tones[1]}>
         {(tone) => <View class={`absolute inset-0 rounded-[12px] bg-${tone()}`} style={{ opacity: turning }} />}

@@ -26,6 +26,8 @@ test("without a window it goes on and says so once, unless the user wants it to 
   await app.keyboard.press("mod+,");
   await app.press("label:Keep running when the window is closed");
   await app.window("settings").pressClose();
+  // Once the app has quit, its clock cannot be moved any more.
+  app.clock!.pause();
   await app.window("main").pressClose();
   await app.waitUntil(() => app.quit(), patience);
 });
