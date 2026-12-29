@@ -1077,10 +1077,11 @@ impl Reader {
             } else if text.trim().is_empty() {
                 // Many write an empty line with a hard space in it.
                 self.write(std::mem::take(&mut paragraph));
-            } else if line.iter().any(is_image) && line.iter().all(|inline| is_image(inline) || is_blank(inline)) {
-                // In one paragraph with words it would be made as small as they are.
+            } else if only_pictures(line) {
                 self.write(std::mem::take(&mut paragraph));
-                self.write(line.iter().filter(|inline| is_image(inline)).cloned().collect());
+                let blanks = line.iter().take_while(|inline| is_blank(inline)).count();
+                let after = line.iter().rev().take_while(|inline| is_blank(inline)).count();
+                self.write(line[blanks..line.len() - after].to_vec());
             } else {
                 if !paragraph.is_empty() {
                     paragraph.push(Inline::Break);
@@ -1115,7 +1116,7 @@ impl Reader {
     }
 
     fn put(&mut self, line: Vec<Inline>, size: f32) {
-        if !line.iter().all(is_image) {
+        if !only_pictures(&line) {
             self.sizes.push((self.blocks.len(), size, plain(&line).chars().count()));
         }
         self.blocks.push(Block::Paragraph(line));
@@ -1265,6 +1266,10 @@ fn is_image(inline: &Inline) -> bool {
 
 fn is_blank(inline: &Inline) -> bool {
     matches!(inline, Inline::Text { text, .. } if text.trim().is_empty())
+}
+
+fn only_pictures(line: &[Inline]) -> bool {
+    line.iter().any(is_image) && line.iter().all(|inline| is_image(inline) || is_blank(inline))
 }
 
 const SIDES: [&str; 2] = ["width", "height"];
@@ -1514,11 +1519,7 @@ fn wrap(out: &mut String, tag: &str, inside: impl FnOnce(&mut String)) {
 }
 
 fn inline_html(out: &mut String, line: &[Inline]) {
-    for (at, inline) in line.iter().enumerate() {
-        // With nothing between them the view puts pictures under each other, such as the signs in a signature.
-        if is_image(inline) && at > 0 && is_image(&line[at - 1]) {
-            out.push(' ');
-        }
+    for inline in line {
         match inline {
             Inline::Break => out.push_str("<br>"),
             Inline::Image { source, alt, link, size } => {
@@ -2119,9 +2120,9 @@ mod tests {
         );
         assert_eq!(
             html(
-                "<div>Mei</div><div><img src='cid:mail'>&nbsp;<a href='https://a.example'><img src='cid:shop'></a></div>"
+                "<div>Mei</div><div> <img src='cid:mail'> <a href='https://a.example'><img src='cid:shop'></a><img src='cid:map'>&nbsp;</div>"
             ),
-            "<p>Mei</p><p><img src=\"cid:mail\" alt=\"\"> <a href=\"https://a.example\"><img src=\"cid:shop\" alt=\"\"></a></p>"
+            "<p>Mei</p><p><img src=\"cid:mail\" alt=\"\"> <a href=\"https://a.example\"><img src=\"cid:shop\" alt=\"\"></a><img src=\"cid:map\" alt=\"\"></p>"
         );
     }
 
