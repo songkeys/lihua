@@ -60,8 +60,8 @@ const lit = (on: boolean) => (on ? "bg-glass-press" : "hover:bg-glass-hover");
 /** Where the words of all rows begin, whatever stands before them. */
 const INSET = "pl-[52px]";
 
-/** What stands over a part of the inbox, or over the letters of a day. */
-export function Label(props: { text: string; sweeps?: Sweep; count?: number }) {
+/** What stands over a part of the inbox, over the letters of a day, or over what was found in one. */
+export function Label(props: { text: string; sweeps?: Sweep; count?: number; at?: string }) {
   return (
     <View class="min-h-9 flex-row items-end gap-1.5 pt-3 pr-1 pl-2.5">
       <Text role="header" class="pb-1.5 text-[13px]/[18px] font-semibold text-muted-foreground">
@@ -69,6 +69,9 @@ export function Label(props: { text: string; sweeps?: Sweep; count?: number }) {
       </Text>
       <If when={props.count}>
         <Text class="flex-1 pb-1.5 text-[13px]/[18px] text-faint">{props.count}</Text>
+      </If>
+      <If when={props.at}>
+        <Text class="pr-2 pb-1.5 text-xs text-muted-foreground">{props.at}</Text>
       </If>
       <If when={props.sweeps}>
         {(what) => (

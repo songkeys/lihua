@@ -316,6 +316,7 @@ export const menuBar = () =>
             disabled: away,
             onSelect: inMain(mail.find),
           },
+          { label: t("find.menu"), disabled: away || !mail.legible(), onSelect: inMain(mail.findHere) },
           {
             label: t("palette"),
             shortcut: key("palette", true),

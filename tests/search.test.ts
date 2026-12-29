@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { type App, isOpen, row, start } from "./start";
+import { type App, isOpen, placeOf, row, start } from "./start";
 
 const field = "label:Search";
 const [plan, signs, boards] = ["Come to Beijing", "Harbour Museum signs: A or B?", "Ferry timetable boards are up"];
@@ -61,4 +61,44 @@ test("a search that led to a letter can be begun again", async () => {
   await app.type(field, "invoise");
   await app.waitFor("text:No such words. These are for “invoice”");
   await finds(app, invoice);
+});
+
+test("the open letter is looked through by itself, with those of its conversation that are folded away", async () => {
+  const app = await start();
+  const inside = "label:Find in this email";
+  const isAt = (words: string) => app.accessibility(`label:/^${words}/`)?.selected === true;
+  const folded = "text:/^I am looking at flights/";
+  await app.press(row(plan));
+  await app.keyboard.press("mod+f");
+  await app.type(field, "letter");
+  await app.waitFor("text:3 found");
+  // The same keys again are for this letter alone, and it goes to the first place by itself.
+  await app.keyboard.press("mod+f");
+  expect(app.value(inside)).toBe("letter");
+  await app.waitUntil(() => isAt("I still have your letter"));
+  expect(app.shows(folded)).toBe(false);
+  await app.keyboard.press("enter");
+  expect([isAt("Your letter made my week"), app.shows(folded)]).toEqual([true, true]);
+  // After the last place comes the first.
+  await app.keyboard.press("down");
+  await app.keyboard.press("down");
+  expect(isAt("I still have your letter")).toBe(true);
+  // And once more they are for all mail.
+  await app.keyboard.press("mod+f");
+  expect(app.value(field)).toBe("letter");
+  await app.waitFor(row("Are you the Li Hua?"));
+  await app.keyboard.press("mod+f");
+  await app.clear(inside);
+  await app.type(inside, "nobody writes this");
+  expect(app.shows("text:Nothing found")).toBe(true);
+  // Whoever is done with the letter is done with this too.
+  await app.keyboard.press("mod+e");
+  expect([placeOf(plan), app.shows(inside)]).toEqual(["done", false]);
+  // Under a new one that is being written nobody sees what is found in the next.
+  await app.keyboard.press("mod+f");
+  expect(app.shows(inside)).toBe(true);
+  await app.keyboard.press("escape");
+  await app.keyboard.press("mod+n");
+  await app.keyboard.press("mod+f");
+  expect(app.shows(inside)).toBe(false);
 });

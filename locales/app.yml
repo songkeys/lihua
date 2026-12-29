@@ -536,6 +536,7 @@ search.with: { en: "With %{name}", zh: "%{name} 收发的" }
 search.without: { en: Remove, zh: 去掉 }
 search.company: { en: all of their addresses, zh: 他们的所有地址 }
 search.in: { en: "In %{name}", zh: "只看 %{name}" }
+search.this: { en: In this email, zh: 只看这封信 }
 search.files: { en: With files, zh: 有附件 }
 search.pdf: { en: With PDFs, zh: 有 PDF }
 search.images: { en: With pictures, zh: 有图片 }
@@ -552,6 +553,9 @@ search.after: { en: "Since %{time}", zh: "%{time}以来" }
 search.deleted: { en: "%{count} more in Spam and Deleted", zh: "“垃圾邮件”和“已删除”里还有 %{count} 封" }
 search.others: { en: "%{count} more outside Spam and Deleted", zh: "“垃圾邮件”和“已删除”之外还有 %{count} 封" }
 empty.search: { en: Nothing found, zh: 没有找到 }
+find: { en: Find in this email, zh: 只在这封信里找 }
+find.menu: { en: Find in This Email, zh: 在这封信里找 }
+find.count: { en: "%{count} found", zh: "%{count} 处" }
 search.unclear: { en: "Lihua cannot search for “%{text}”", zh: "李华不会按“%{text}”搜索" }
 search.again: { en: "Try fewer words, or just a name", zh: 少写几个字，或只写对方的名字试试 }
 search.wider: { en: Take away what narrows it down above, zh: 去掉上面的条件再试试 }

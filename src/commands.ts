@@ -61,6 +61,7 @@ const also: Record<string, string> = {
   compose: "new write 新邮件 写邮件",
   fetch: "refresh sync 刷新 同步 收信",
   search: "find 查找 找信",
+  findHere: "search 查找 搜索",
   sweep: "归档 清理",
   newFolder: "create label 标签 建文件夹",
   renameFolder: "label 改名 标签",
@@ -165,6 +166,7 @@ export function commands(them = mail.inHand()): Command[] {
   often("compose", t("compose"), "square-pen", () => compose(), keyOf("compose"));
   if (mail.mailbox() === "own") often("fetch", t("fetch"), "refresh-cw", mail.fetchMail, keyOf("fetch"));
   rarely("search", t("search"), "search", mail.find, keyOf("search"));
+  if (mail.legible()) rarely("findHere", t("find.menu"), "text-search", mail.findHere);
   if (mail.undoable()) rarely("undo", t("undo"), "undo-2", () => mail.undo(), keyOf("undo"));
   // With nothing in hand, somewhere to go is what is left.
   const leads = one ? rarely : often;

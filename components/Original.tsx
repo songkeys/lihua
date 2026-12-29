@@ -4,6 +4,7 @@ import {
   fontScale,
   linkedSignal,
   type Point,
+  signal,
   Text,
   untracked,
   View,
@@ -13,6 +14,8 @@ import {
 } from "nsh";
 import { t } from "nsh/i18n";
 import { desk } from "../src/desk";
+import { printed } from "../src/find";
+import { isAt, matches, query, went } from "../src/mail";
 import { itemsAt } from "../src/menus";
 import { engine, type Message } from "../src/native";
 import { fileOf, look, type Picture, type Place, placeOf } from "../src/pictures";
@@ -33,6 +36,10 @@ type Told = { of: string } & (
       open: boolean;
     }
   | { does: "keys" }
+  /** All that it says, as far as one sees that. */
+  | { does: "words"; text: string }
+  /** Where that is on the page which one goes to of what is marked. */
+  | { does: "there"; top: number; height: number }
   /** What lies under the pointer, and where that is on the page. */
   | { does: "menu"; link?: string; pictures: Printed[]; at: number; x: number; y: number }
   /** A picture is about to be looked at, and is. */
@@ -46,7 +53,8 @@ type Told = { of: string } & (
  * window would never stop. It is as much larger as all text is, but one that is too wide is made to fit. Its words keep
  * the `margin` of those above them, unless it is painted from edge to edge. In the dark one without a ground gets the
  * white that it was written on. Every link says where it leads. It tells which picture is pressed, and what is under the
- * pointer that somebody wants a menu for, unless that is words, which have the menu of the system.
+ * pointer that somebody wants a menu for, unless that is words, which have the menu of the system. What it hears is which
+ * of its words to mark, and it tells them before that, for only it knows how they stand there.
  */
 const measure = (of: string, size: number, margin: number, bare: boolean) => `(() => {
   const tell = (what) => nsh.postMessage(JSON.stringify({ of: ${JSON.stringify(of)}, ...what }));
@@ -77,20 +85,21 @@ const measure = (of: string, size: number, margin: number, bare: boolean) => `((
     const { backgroundColor, backgroundImage } = getComputedStyle(element);
     return backgroundImage !== "none" || !["rgba(0, 0, 0, 0)", "rgb(255, 255, 255)"].includes(backgroundColor);
   };
+  const range = document.createRange();
+  /** Where a text is, if it is one that is seen. */
+  const seen = (text) => {
+    // Before macOS 14.4 a page cannot say whether something in it is.
+    const shown = text.parentElement.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true });
+    if (!text.data.trim() || shown === false) return;
+    range.selectNode(text);
+    const box = range.getBoundingClientRect();
+    if (box.width > 1 && box.left >= 0) return box;
+  };
   const lacking = (margin) => {
     if ([...body.querySelectorAll("*")].some(painted)) return 0;
     const words = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
-    const range = document.createRange();
     let least = margin;
-    while (words.nextNode()) {
-      const { data, parentElement } = words.currentNode;
-      // Before macOS 14.4 a page cannot say whether something in it is seen.
-      const seen = parentElement.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true });
-      if (!data.trim() || seen === false) continue;
-      range.selectNode(words.currentNode);
-      const box = range.getBoundingClientRect();
-      if (box.width > 1 && box.left >= 0) least = Math.min(least, box.left);
-    }
+    while (words.nextNode()) least = Math.min(least, seen(words.currentNode)?.left ?? margin);
     return margin - least;
   };
   const fit = () => {
@@ -205,6 +214,59 @@ const measure = (of: string, size: number, margin: number, bare: boolean) => `((
     e.preventDefault();
     back();
   });
+  /** The texts that are seen, and where each of them begins in all that the page says. */
+  let texts;
+  const block = (it) => (getComputedStyle(it).display === "inline" ? block(it.parentElement) : it);
+  const read = () => {
+    texts = [];
+    let all = "";
+    let last;
+    const nodes = document.createTreeWalker(body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+    while (nodes.nextNode()) {
+      const node = nodes.currentNode;
+      if (node.nodeName === "BR") all += "\\n";
+      if (node.nodeType !== Node.TEXT_NODE) continue;
+      if (!node.data.trim()) all += " ";
+      if (!seen(node)) continue;
+      if (last !== (last = block(node.parentElement))) all += "\\n\\n";
+      texts.push({ node, from: all.length });
+      all += node.data;
+    }
+    tell({ does: "words", text: all });
+    // They are marked in the colors that those of other letters are.
+    const style = document.createElement("style");
+    const marked = (color) =>
+      "::highlight(found) { background-color: rgb(" + color + " / 0.25) }" +
+      "::highlight(there) { background-color: rgb(" + color + " / 0.55) }";
+    style.textContent = marked("251 191 36") + "@media (prefers-color-scheme: dark) {" + marked("217 119 6") + "}";
+    document.head.append(style);
+  };
+  /** Marks nothing else. WebKit draws what is put into one that it knows, and not a new one in its place. */
+  const mark = (name, ranges) => {
+    // Before macOS 14.2 a page cannot mark anything, but one still goes there.
+    if (!CSS.highlights) return;
+    if (!CSS.highlights.has(name)) CSS.highlights.set(name, new Highlight());
+    const marks = CSS.highlights.get(name);
+    marks.clear();
+    for (const range of ranges) marks.add(range);
+  };
+  addEventListener("message", ({ data }) => {
+    const { ranges, current } = JSON.parse(data);
+    if (!texts) read();
+    const all = ranges.map(([start, end]) => {
+      const range = document.createRange();
+      const [first, last] = [start, end - 1].map((at) => texts.findLast(({ from }) => from <= at));
+      range.setStart(first.node, start - first.from);
+      range.setEnd(last.node, end - last.from);
+      return range;
+    });
+    const [there] = current < 0 ? [] : all.splice(current, 1);
+    mark("found", all);
+    mark("there", there ? [there] : []);
+    if (!there) return;
+    const { top, height } = there.getBoundingClientRect();
+    tell({ does: "there", top, height });
+  });
 })()`;
 
 /** How high the pages were that were seen already, so that nothing moves when one is seen again. */
@@ -240,6 +302,31 @@ export function Original(props: { message: Message; inset?: boolean }) {
   });
   let page!: ViewRef;
   let view!: WebViewRef;
+  const marks = computed(() => {
+    const told = printed().has(id());
+    if (high() === null || (query() === null && !told)) return null;
+    const found = told ? matches().filter(({ message }) => message === id()) : [];
+    return JSON.stringify({ ranges: found.map(({ start, end }) => [start, end]), current: found.findIndex(isAt) });
+  });
+  const mark = () => marks() && view.postMessage(marks()!);
+  effect(() => {
+    went();
+    mark();
+  });
+  effect(() => {
+    const one = id();
+    return () => printed.update((all) => new Map([...all].filter(([other]) => other !== one)));
+  });
+  /** The place that one goes to comes into view, and then the page is left where it is. */
+  const there = signal({ top: 0, height: 0 });
+  let place!: ViewRef;
+  let last = 0;
+  const come = (top: number, height: number) => {
+    if (last === went()) return;
+    last = went();
+    there.set({ top, height });
+    place.reveal({ vertical: "center" });
+  };
   // Few pages are lower than the paper can be, so what comes after one is out of sight until it has found its place. An
   // inset one takes half of that, for the letter around it not to move away and come back.
   const most = () => heights.get(id()) ?? desk().room.height / (props.inset ? 2 : 1);
@@ -252,8 +339,10 @@ export function Original(props: { message: Message; inset?: boolean }) {
     },
   });
   const told = (what: Told) => {
-    if ("height" in what) return measured(what.height, what.open);
+    if ("open" in what) return measured(what.height, what.open);
     if (what.does === "keys") return view.blur();
+    if (what.does === "words") return printed.update((all) => new Map([...all, [id(), what.text]]));
+    if (what.does === "there") return come(what.top, what.height);
     const all = what.pictures.map(picture);
     const closer = () => look(all, what.at);
     if (what.does === "look") closer();
@@ -266,6 +355,8 @@ export function Original(props: { message: Message; inset?: boolean }) {
     if (there) menuAt({ x: there.x + on.x, y: there.y + on.y }, items);
   };
   const measured = (height: number, open: boolean) => {
+    // The same letter may have been loaded anew.
+    if (high() !== null) mark();
     if (props.inset) page.animateLayout(unfold);
     high.set(open ? Math.max(height, most()) : height);
     if (!open) heights.set(id(), height);
@@ -277,6 +368,7 @@ export function Original(props: { message: Message; inset?: boolean }) {
       class={`${props.inset ? "overflow-hidden rounded-[8px]" : ""} ${high() === null ? "opacity-0" : "transition-opacity duration-180"}`}
       style={{ marginHorizontal: props.inset ? 0 : -desk().letter.margin, height: high() || most() }}
     >
+      <View ref={place} class="pointer-events-none absolute inset-x-0" style={there()} />
       {/* A page is only measured as it is loaded, so for another text size there is another one. */}
       <Each of={[fontScale()]} key={(size) => size}>
         {(size) => (

@@ -1,4 +1,4 @@
-import { cleanup, effect, type InputRef, keymap, signal, Text, untracked, View, type ViewRef } from "nsh";
+import { cleanup, effect, type InputRef, keymap, Text, untracked, View, type ViewRef } from "nsh";
 import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
 import { desk, TOP } from "../src/desk";
@@ -11,6 +11,7 @@ import {
   enter,
   filters,
   find,
+  inside,
   leaving,
   narrow,
   page,
@@ -19,6 +20,7 @@ import {
   recalled,
   search,
   step,
+  typing,
 } from "../src/mail";
 import { folderItems } from "../src/menus";
 import { keyOf } from "../src/shortcuts";
@@ -98,7 +100,6 @@ function Folder() {
 
 /** A glass to look through, which grows into a field where what is looked for is written. What is found lies under it. */
 function Field(props: { on: boolean }) {
-  const typing = signal(false);
   let field!: ViewRef;
   let input: InputRef | undefined;
   effect(() => {
@@ -148,8 +149,8 @@ function Field(props: { on: boolean }) {
           onSubmit={() => void enter()}
           onFocus={() => typing.set(true)}
           onBlur={() => typing.set(false)}
-          accessibilityLabel={t("search")}
-          placeholder={t("search.placeholder")}
+          accessibilityLabel={t(inside() ? "find" : "search")}
+          placeholder={t(inside() ? "find" : "search.placeholder")}
           class="h-full min-w-0 flex-1 text-sm text-foreground placeholder:text-muted-foreground"
         />
         <IconButton small icon="x" label={t("close")} shortcut="escape" onPress={() => search(null)} />

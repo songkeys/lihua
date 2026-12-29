@@ -1,9 +1,9 @@
 import {
-  batch,
   cleanup,
   computed,
   effect,
   Image,
+  linkedSignal,
   type PixelSize,
   signal,
   Text,
@@ -11,12 +11,13 @@ import {
   View,
   type ViewRef,
 } from "nsh";
-import { Collapsible, TextView, type TextViewImage } from "nsh/base";
+import { Collapsible, TextView, type TextViewImage, type TextViewRef } from "nsh/base";
 import { t } from "nsh/i18n";
 import { OWN } from "../src/faces";
 import { missingPictures } from "../src/files";
+import { asides, type Match } from "../src/find";
 import { answer, forward } from "../src/letters";
-import { caught, cutOff, strange } from "../src/mail";
+import { came, caught, cutOff, inside, isAt, matches, strange } from "../src/mail";
 import { inShort } from "../src/meetings";
 import { itemsAt, messageItems } from "../src/menus";
 import { engine, type Message, type Thread } from "../src/native";
@@ -65,18 +66,29 @@ export const lettering = {
   machine: setting("gap-[13px] text-base text-foreground", "text-sm"),
   mine: setting(`gap-[14px] ${serif} text-lg text-blue-ink`, "text-base", onBlue),
 };
-export const asides = [{ name: "aside", tag: "aside" }];
 
-/** The words themselves, or those of the letters before it that it quotes. */
-function Words(props: { of: Message; html: string; quiet?: boolean }) {
+/** The words themselves, or those of the letters before it that it has `quoted`. */
+export function Words(props: { of: Message; html: string; quoted?: boolean; as?: keyof typeof lettering }) {
   const typed = () => human(props.of.kind) && !props.of.meeting?.form;
-  const classes = () => lettering[props.of.outgoing ? "mine" : typed() ? "person" : "machine"];
+  const classes = () => lettering[props.as ?? (props.of.outgoing ? "mine" : typed() ? "person" : "machine")];
   const pictures: Among[] = [];
+  let view!: TextViewRef;
+  const own = ({ message, quoted }: Match) => message === props.of.id && quoted === (props.quoted ?? false);
+  const found = computed(() => matches().filter(own));
+  const at = () => found().findIndex(isAt);
+  // The place that one goes to comes into view, and then the letter is left where it is.
+  const asked = came(own);
+  effect(() => {
+    if (asked()) view.revealRange(untracked(() => found()[at()]));
+  });
   return (
     <TextView
+      ref={view}
       html={props.html}
       extensions={asides}
-      classes={props.quiet ? { ...classes(), root: `${classes().root} opacity-75` } : classes()}
+      classes={props.quoted ? { ...classes(), root: `${classes().root} opacity-75` } : classes()}
+      searchMatches={found()}
+      currentSearchMatch={at() < 0 ? null : at()}
       selectable
       onLinkPress={(e) => openLink(e.url, props.of)}
       contextMenu={[
@@ -140,7 +152,9 @@ function Drawn(props: { it: TextViewImage; link?: string; of: Message; among: Am
 /** What a letter says, with what came along. In a row of its conversation it is `inset`. */
 export function MessageBody(props: { message: Message; inset?: boolean }) {
   const message = () => props.message;
-  const history = signal(false);
+  // It unfolds for whoever goes to what was found there.
+  const asked = came(({ message, quoted }) => quoted && message === props.message.id);
+  const history = linkedSignal(() => asked() > 0);
   // A server sends pictures when somebody looks at the letter, and each shows once it is here.
   const bare = computed(() => (!cutOff() && missingPictures(message()).length ? message().id : null));
   effect(() => {
@@ -165,7 +179,7 @@ export function MessageBody(props: { message: Message; inset?: boolean }) {
           </View>
           <If when={history()}>
             <View class="mt-3">
-              <Words of={message()} html={message().history} quiet />
+              <Words of={message()} html={message().history} quoted />
             </View>
           </If>
         </If>
@@ -187,16 +201,20 @@ export function MessageRow(props: { message: Message; among: Message[]; thread: 
   const message = () => props.message;
   const doubtful = () => caught(props.thread);
   const says = () => (message().meeting && !message().outgoing ? inShort(message(), props.among) : message().snippet);
-  const open = signal(untracked(() => props.on === "white" && props.message.unread && !props.message.meeting));
+  const news = untracked(() => props.on === "white" && props.message.unread && !props.message.meeting);
+  // It unfolds too for whoever goes to what was found in it.
+  const asked = came(({ message }) => message === props.message.id);
+  const open = linkedSignal(() => asked() > 0 || news);
   /** Whether it was open before. What nobody asks for need not be laid out. */
-  const known = signal(untracked(open));
+  const known = computed((was: boolean | undefined) => was || open());
   const all = signal(false);
   let row!: ViewRef;
+  // Nothing is found in what is not here.
+  effect(() => {
+    if (inside() && message().held !== "whole") void fetchRest(message().id).catch(() => {});
+  });
   const toggle = () => {
-    batch(() => {
-      known.set(true);
-      open.update((on) => !on);
-    });
+    open.update((on) => !on);
     if (open()) row.reveal({ vertical: "nearest" });
   };
   const who = () => (message().outgoing ? t("me") : senderOf(message()));

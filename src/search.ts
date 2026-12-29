@@ -28,6 +28,8 @@ export type Offer = Search & {
   who?: Person;
   /** The address of a company, which has its logo. */
   company?: string;
+  /** What takes it from anywhere. */
+  shortcut?: string;
 };
 
 /** The operators there are to begin with. */
@@ -40,10 +42,14 @@ export const lettersOf = ({ name, address }: Person, by: By = "from"): Filter =>
   who: { name, address, by },
 });
 
+/** Only the letter that is open. That is looked through by the app itself, and nothing else goes with it. */
+export const here = (): Filter => ({ text: "in:this", label: t("search.this") });
+export const isHere = ({ text }: Filter) => text === "in:this";
+
 /** Of these a letter has only one: when it is from, where it lies, and what it is. */
 const single = [/^(on|newer_than):/, /^in:/, /^is:(person|invitation|notice|newsletter)$/];
 const clash = (a: Filter, b: Filter) =>
-  a.text === b.text || single.some((kind) => kind.test(a.text) && kind.test(b.text));
+  a.text === b.text || isHere(a) || isHere(b) || single.some((kind) => kind.test(a.text) && kind.test(b.text));
 /** The filters with another one, which takes the place of what it cannot go with. */
 export const narrowed = (filters: Filter[], by: Filter) => [...filters.filter((one) => !clash(one, by)), by];
 

@@ -34,6 +34,7 @@ const english: Record<string, string> = {
   全部放回: "Put All",
   看草稿: "View Draft",
   搜索: "Search",
+  只在这封信里找: "Find in this email",
   命令: "Commands",
   设置: "Settings",
   通用: "General",
@@ -340,6 +341,28 @@ const scenes: Record<string, Scene> = {
     await take("search-nothing");
     await press(app, "escape", "/");
     await take("search-again");
+  },
+  /** What is looked for in the open letter alone: in the others of its conversation too, and in one that is a page. */
+  async find(app, take) {
+    await app.press(from("Tom Whitfield"));
+    await app.wait(700);
+    await press(app, "mod+f");
+    await take("find-begin");
+    await app.type(`label:${say("搜索")}`, "letter");
+    await take("find-offer");
+    await press(app, "mod+f");
+    await take("find");
+    await press(app, "down");
+    await take("find-folded");
+    await press(app, "escape");
+    await app.press(`label:/^${say("通知")} \\d/`);
+    await app.press(from("周日边栏"));
+    await app.wait(1500);
+    await press(app, "mod+f", "mod+f");
+    await app.type(`label:${say("只在这封信里找")}`, say("的"));
+    await take("find-page");
+    await press(app, "down", "down", "down", "down", "down", "down");
+    await take("find-page-end");
   },
   async palette(app, take) {
     const field = `label:${say("命令")}`;

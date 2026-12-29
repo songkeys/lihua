@@ -2,6 +2,7 @@ import { createMotion, effect, type JSX, keymap, signal, Text, untracked, View }
 import { TextView } from "nsh/base";
 import { t } from "nsh/i18n";
 import { desk, TOP } from "../src/desk";
+import { asides } from "../src/find";
 import {
   advised,
   ahead,
@@ -53,7 +54,7 @@ import { BLANK, Composer, Crown, Kind, LAIN, Page, Reminder, Sender, SendRow, Si
 import { ownSubject } from "./Head";
 import { DraftFiles } from "./LetterFiles";
 import { Comes } from "./Invitation";
-import { asides, lettering } from "./MessageView";
+import { lettering } from "./MessageView";
 import { unfold } from "./motion";
 import { lying as shadow, paper, serif } from "./Paper";
 import { alone, type Lying, overButtons, share, sliding, want } from "./pile";

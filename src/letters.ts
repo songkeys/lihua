@@ -40,6 +40,7 @@ import {
   attend,
   catchUp,
   conversation,
+  coverWith,
   cutOff,
   drafts,
   following,
@@ -136,6 +137,7 @@ const begun = signal<Letter[]>([]);
 export const beside = (threadId: string) =>
   begun().find((letter) => letter.place() === "beside" && letter.threadId === threadId) ?? null;
 export const onDesk = () => begun().find((letter) => letter.place() === "desk") ?? null;
+coverWith(onDesk);
 export const inWindows = () => begun().filter((letter) => letter.place() === "window");
 /** Those that lie on the desk by themselves: the ones that leave it, and the one that is written there. */
 export const alone = () => [
