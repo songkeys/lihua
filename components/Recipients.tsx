@@ -7,7 +7,7 @@ import { aloud, nameOf } from "../src/text";
 import { focus } from "../ui/focus";
 import { popup } from "../ui/Select";
 import { Tip } from "../ui/Tip";
-import { Stamp } from "./Stamp";
+import { Face } from "./Stamp";
 
 const full = ({ name, address }: Person) => aloud(name, address);
 
@@ -128,7 +128,7 @@ export function Recipients(props: {
                   focusable={false}
                   onPress={() => people.set(people().filter((p) => p.address !== who().address))}
                 >
-                  <Stamp of={who().address} name={nameOf(who())} class="w-[15px]" />
+                  <Face of={who().address} name={nameOf(who())} size={18} />
                   <Text class="shrink truncate text-sm text-blue-ink">{nameOf(who())}</Text>
                 </View>
               )}
@@ -159,7 +159,7 @@ export function Recipients(props: {
                   input.focus();
                 }}
               >
-                <Stamp of={who().address} name={nameOf(who())} class="w-6" />
+                <Face of={who().address} name={nameOf(who())} size={24} />
                 <Text class="shrink truncate text-sm text-popover-foreground">{nameOf(who())}</Text>
                 <Text class="flex-1 truncate text-sm text-muted-foreground">
                   {nameOf(who()) === who().address ? "" : who().address}

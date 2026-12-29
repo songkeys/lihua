@@ -40,7 +40,7 @@ import { oneLine } from "../ui/line";
 import { laid } from "./motion";
 import { Sheet } from "./Paper";
 import { Sign } from "./Sign";
-import { Mark, Stamp } from "./Stamp";
+import { Face } from "./Stamp";
 import { Who } from "./Who";
 
 /**
@@ -528,9 +528,12 @@ function ItemView(props: { ref?: (row: ViewRef) => void; item: Activity }) {
             <If
               when={thread()}
               else={
-                <If when={item().draftId} else={<Mark name={item().who} class="size-7" textClass="text-xs" />}>
-                  <Stamp of={draft()?.to[0]?.address || item().who} name={item().who} class="w-7" />
-                </If>
+                <Face
+                  of={item().draftId ? draft()?.to[0]?.address || item().who : undefined}
+                  name={item().who}
+                  machine={!item().draftId}
+                  size={28}
+                />
               }
             >
               {(thread) => <Sign thread={thread()} />}
@@ -551,12 +554,12 @@ function ItemView(props: { ref?: (row: ViewRef) => void; item: Activity }) {
               label={aloud(nameOf(person()), person().address, now())}
               class="gap-3 py-1.5"
             >
-              <If
-                when={human(engine.contact(person().address)?.kind ?? "person")}
-                else={<Mark of={person().address} name={nameOf(person())} class="size-7" textClass="text-xs" />}
-              >
-                <Stamp of={person().address} name={nameOf(person())} class="w-7" />
-              </If>
+              <Face
+                of={person().address}
+                name={nameOf(person())}
+                machine={!human(engine.contact(person().address)?.kind ?? "person")}
+                size={28}
+              />
               <Text class={`min-w-0 shrink truncate text-sm font-medium ${ink()}`}>{nameOf(person())}</Text>
               <If when={person().name}>
                 <Text class="min-w-0 shrink truncate text-sm text-muted-foreground">{person().address}</Text>

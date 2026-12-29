@@ -14,7 +14,7 @@ import { Icon } from "../ui/Icon";
 import type { IconName } from "../ui/icons";
 import { popup } from "../ui/Select";
 import { Tip } from "../ui/Tip";
-import { Mark, Stamp } from "./Stamp";
+import { Face, Stamp } from "./Stamp";
 
 export const named = (person: Person) => (isUser(person.address) ? t("you") : nameOf(person));
 
@@ -112,7 +112,7 @@ function Card(props: { of: Person; onDone: () => void }) {
       <View class="flex-row gap-3.5 px-2.5 pt-2.5 pb-3">
         <If
           when={own || person}
-          else={<Mark of={address} name={nameOf(props.of)} doubtful={doubtful} class="size-12" textClass="text-lg" />}
+          else={<Face machine of={address} name={nameOf(props.of)} doubtful={doubtful} size={48} />}
         >
           <If
             when={own}

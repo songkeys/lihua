@@ -716,6 +716,10 @@ function printed(photo: string, [ink, second, wash, , paper]: Inks) {
 <image x="10" y="10" width="100" height="128" preserveAspectRatio="xMidYMid slice" href="${photo}"/></g>`;
 }
 
+/** Fine lines in the colour of the paper, over what is printed. */
+const hatch = ([, , , , paper]: Inks) =>
+  `<pattern id="h" width="3" height="3" patternUnits="userSpaceOnUse"><path d="M0 1.5h3" stroke="${paper}" stroke-width="1.2" opacity=".8"/></pattern>`;
+
 /**
  * The stamp of whoever has this address, as an SVG: with a photo of them, or
  * with a picture and the initial of their name. For a logo the place of the
@@ -733,7 +737,7 @@ export function stamp(by: string, letter: string, on?: { photo?: string; logo?: 
         `<g transform="translate(60 74) scale(1.3) translate(-60 -61)">${drawn}</g>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="156" viewBox="-4 -2 128 156">
 <defs>
-<pattern id="h" width="3" height="3" patternUnits="userSpaceOnUse"><path d="M0 1.5h3" stroke="${paper}" stroke-width="1.2" opacity=".8"/></pattern>
+${hatch(inks)}
 <clipPath id="c"><rect x="11" y="11" width="98" height="126"/></clipPath>
 <filter id="s" x="-10%" y="-10%" width="120%" height="125%"><feGaussianBlur stdDeviation="1.5"/></filter>
 </defs>
@@ -744,6 +748,14 @@ export function stamp(by: string, letter: string, on?: { photo?: string; logo?: 
 ${print}
 <rect x="11.7" y="11.7" width="96.6" height="124.6" fill="none" stroke="${ink}" stroke-width="1.4"/>
 </g></svg>`;
+}
+
+/** Only what is drawn on that stamp, as a square, which is all there is room for where it is small. */
+export function drawn(by: string) {
+  const [picture, inks] = kept(by);
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="16.5 11 87 87">
+<defs>${hatch(inks)}</defs>
+<rect x="10" y="10" width="100" height="100" fill="${inks[4]}"/>${picture.draw(inks, "url(#h)")}</svg>`;
 }
 
 /** The cat of the postmark, for the upper half of a circle of 46 around (50, 50), in the ink of what it is set in. */

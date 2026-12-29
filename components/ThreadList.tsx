@@ -81,7 +81,7 @@ export function ThreadList() {
         ref={list}
         each={rows()}
         keyExtractor={(row) => (row.type === "thread" ? known(row.thread) : row.id)}
-        estimatedItemSize={58}
+        estimatedItemSize={72}
         contentClass="pt-1 pb-8"
         fadingEdgeLength={FADE}
         viewabilityConfig={{ itemVisibleThreshold: 1 }}
@@ -103,18 +103,18 @@ export function ThreadList() {
         accessibilityElementsHidden={saying()}
       >
         <If when={home() && below().length}>
-          <View class="flex-row flex-wrap items-center border-t border-border pt-1.5 pb-2.5 pl-5">
-            <Icon name="chevron-down" class="absolute top-[14px] left-2 size-3" />
+          <View class="flex-row flex-wrap items-center border-t border-border pt-1.5 pb-2.5 pl-3.5">
+            <Icon name="chevron-down" class="absolute top-[14px] left-1 size-3" />
             <Each of={below()} key={(row) => row.id}>
               {(row) => (
                 <View
                   role="button"
                   accessibilityLabel={`${row().text} ${row().count}`}
                   onPress={() => list.scrollToIndex({ index: row().index, viewOffset: 4, animated: true })}
-                  class={`h-7 flex-row items-center gap-1.5 rounded-full px-2 transition-colors duration-120 hover:bg-glass-hover active:bg-glass ${focus}`}
+                  class={`h-7 flex-row items-center gap-1 rounded-full px-1.5 transition-colors duration-120 hover:bg-glass-hover active:bg-glass ${focus}`}
                 >
                   <Text class="text-xs font-medium text-muted-foreground">{row().text}</Text>
-                  <Text class="text-xs text-faint">{row().count}</Text>
+                  <Text class="text-xs text-aside">{row().count}</Text>
                 </View>
               )}
             </Each>
@@ -145,7 +145,7 @@ const Elsewhere = () => {
         role="button"
         accessibilityLabel={label()}
         onPress={lookElsewhere}
-        class={`mt-1 min-h-9 flex-row items-center gap-1.5 self-start rounded-[12px] px-2.5 transition-colors duration-120 hover:bg-glass-hover active:bg-glass ${focus}`}
+        class={`mt-1 ml-2.5 min-h-9 flex-row items-center gap-1.5 self-start rounded-[12px] px-2.5 transition-colors duration-120 hover:bg-glass-hover active:bg-glass ${focus}`}
       >
         <Text class="min-w-0 shrink text-[13px]/[18px] font-medium text-primary">{label()}</Text>
       </View>
@@ -157,7 +157,7 @@ const Elsewhere = () => {
 const Beyond = () => (
   <If when={beyond()}>
     {(count) => (
-      <Text class="px-2.5 pt-3 text-xs text-faint">{t("desk.beyond", { count: count().toLocaleString() })}</Text>
+      <Text class="pt-3 pr-2 pl-5 text-xs text-aside">{t("desk.beyond", { count: count().toLocaleString() })}</Text>
     )}
   </If>
 );
@@ -178,14 +178,14 @@ const Rest = () => (
     </If>
     {/* What was looked through may not be all there is yet. */}
     <If when={wanted() ? reaches() : null}>
-      {(at) => <Text class="px-2.5 pt-3 text-xs text-faint">{t("search.reach", { day: fullDay(at()) })}</Text>}
+      {(at) => <Text class="pt-3 pr-2 pl-5 text-xs text-aside">{t("search.reach", { day: fullDay(at()) })}</Text>}
     </If>
     <If when={home() && counts().old >= OLD}>
       <View
         role="button"
         accessibilityLabel={`${t("desk.old", { count: counts().old })}　${t("desk.old.done")}`}
         onPress={() => sweep("old")}
-        class={`mt-3 min-h-10 flex-row items-center gap-2 rounded-[12px] px-2.5 transition-colors duration-120 hover:bg-glass-hover active:bg-glass ${focus}`}
+        class={`mt-3 min-h-10 flex-row items-center gap-2 rounded-[12px] pr-3 pl-5 transition-colors duration-120 hover:bg-glass-hover active:bg-glass ${focus}`}
       >
         <Text class="min-w-0 flex-1 text-[13px]/[18px] text-muted-foreground">
           {t("desk.old", { count: counts().old })}

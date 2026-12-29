@@ -33,7 +33,7 @@ Where things lie is worked out in one place, [`src/desk.ts`](../src/desk.ts), fr
 | | |
 | --- | --- |
 | At the left, 72 wide | the rail: every place a letter can be in, the assistants, the settings, and the cat, behind which are the mailboxes. It is always the same, and counts nothing but new mail. A dot tells that an assistant did something, or waits for a word on a letter, since the user last looked, or that there is a new version |
-| Beside it, 284 to 392 | the list, on the desk itself: a stamp and two lines for each letter. At its head stand the name of the page, a glass to search with and blue paper to write on. The glass opens into a field over the name. What is found takes the place of the list, and the open letter stays |
+| Beside it, 284 to 392 | the list, on the desk itself. At its head stand the name of the page, a glass to search with and blue paper to write on. The glass opens into a field over the name. What is found takes the place of the list, and the open letter stays |
 | Then | the open letter. It is as high as what it says, and at most 860 wide |
 | Under it | the edge of the blue sheet it is answered on, along a line of holes. It opens there, and a long letter keeps two fifths of the room to be read by |
 | At its side | the next one or two letters look out from under it, and can be taken out |
@@ -59,6 +59,12 @@ The smallest window is 960 by 600, and nothing is hidden in it that is there in 
 
 The buttons of the window lie on the desk as well: at the left on a Mac, over the rail, and mostly at the right on Windows and Linux, where what stands over the letter ends before them.
 
+## The list
+
+A letter from a person has three lines, and each says one thing: who wrote, in heavy type, what about, in dark ink, and how it begins, in a small and pale one. So the eye goes down the names, or down the subjects, without reading the rest. What a machine sent has the first two, for how that begins is seldom worth a line. Under a letter that an assistant noted something down about, its note is the third line, and what somebody looked for is there when it was found.
+
+What is new has a dot at the far left, before the face of whoever wrote, and nothing else about it is different. Dots, faces and words each stand in a column of their own, and the names of the parts begin where the faces do. The time is at the end of the first line. Where the pointer is, three buttons take its place and cover nothing else.
+
 ## Light and colour
 
 The desk is a shader, [`components/light.ts`](../components/light.ts). It is drawn when something changes and costs nothing otherwise. A soft pool of light goes on to whatever is taken up next. When a page is empty the light of the whole window falls on the desk, with the shadows of its bars; that is all the reward there is. The colour and the slant of the light are those of the hour, and at night the moon shines. Whoever puts a letter off sees the window in the light of the time they point at: from tonight to tomorrow the moon goes down, and the sun comes up on the other side. Words are read in that light too, so its colours are only as strong as a contrast of 4.5 to 1 allows.
@@ -68,6 +74,7 @@ The tokens are in [`theme.json`](../theme.json), each with a light and a dark va
 | Colour | Token | Means |
 | --- | --- | --- |
 | Ink, blue-black | `foreground` | what is written |
+| Pale ink | `aside` | what is only glanced at in the list: how a letter begins, when it came, how many there are |
 | Blue | `primary` | the one main action of a surface, what is new, what is switched on, links |
 | Blue paper, and the ink on it | `blue`, `blue-ink` | what the user writes, or what is written for them |
 | Green | `done` | dealt with, or somebody comes |
@@ -83,7 +90,7 @@ Paper lies on the desk with the shade that paper has: a dark line where it touch
 
 The interface is set in the system font. The serif, `font-letter`, is for letters and for the lines of blue paper that one writes on: on a Mac New York for Latin, Songti for Chinese. What machines sent is set in the system font too, since nobody wrote it by hand.
 
-Sizes: 12 for what stands in the margin, 13 for small buttons, 14 for notes and controls, 15 for names, lines on the desk and what machines wrote, 17 for reading and writing letters, 20 for a subject that is being written or was picked, 25 for subjects and headings, 34 for what the desk says. The numbers on the rail are 11 and take part in larger text only a little, or there would be no room for them.
+Sizes: 12 for what stands in the margin, 13 for small buttons and how a letter begins, 14 for notes, controls and what a letter is about, 15 for names, lines on the desk and what machines wrote, 17 for reading and writing letters, 20 for a subject that is being written or was picked, 25 for subjects and headings, 34 for what the desk says. The numbers on the rail are 11 and take part in larger text only a little, or there would be no room for them.
 
 What people write is set anew, in the same type and at the same width, whoever sent it. What the sender printed small and grey stays small and quiet, and so is a signature. A table of figures stays a table, and one that only held a layout together turns into paragraphs. The letters under an answer are folded away.
 
@@ -94,6 +101,8 @@ Mail that was designed, such as a newsletter, a ticket or a receipt, is shown as
 People get stamps, machines a plain round mark, as printed post does. A stamp says whose it is by the initial below its picture. There are thirty-five pictures and twelve sets of inks, both picked by the sender's address, so a person always has the same stamp. A photo of them takes the place of the picture and the initial. It is printed in inks of the same set, so that good photos and bad ones go together.
 
 A company has its logo in its round mark, in the colours it is known by. Whoever writes to the user from a company has the logo on their stamp, over the initial that is their own: the shape says who writes, a person or a machine, and the logo from where. It is printed on the paper of the stamp, and one with a ground of its own fills the place of the picture to its edges. Photos and logos fade in over what was there before them, and nothing moves. Where there is none the picture or the initial stays.
+
+Where somebody is only one line of many, as in the list, there is no room for a stamp and all that is on it. There stands one thing alone: their photo, the logo of their company, or what is drawn on their stamp. A person is round, and a machine has the corners of an app.
 
 The stamp with the cat is the user's own, until there is a photo of them: one they put at Gravatar, or chose in the settings or on their own card. Nobody else sees it. It shows pale on a new letter, and comes down on every one as it is sent.
 

@@ -49,7 +49,7 @@ export function ListHead() {
       desktop={{ windowDrag: true }}
     >
       <View
-        class={`absolute inset-y-0 left-2.5 flex-row items-center gap-2 transition-opacity duration-120 ${on() ? "opacity-0" : ""}`}
+        class={`absolute inset-y-0 left-5 flex-row items-center gap-2 transition-opacity duration-120 ${on() ? "opacity-0" : ""}`}
         style={{ right: 2 * (TALL + GAP) }}
         accessibilityElementsHidden={on()}
       >

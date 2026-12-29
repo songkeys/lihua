@@ -24,7 +24,7 @@ import type { IconName } from "../ui/icons";
 import { Key } from "../ui/Key";
 import { type Items, MenuButton } from "../ui/Menu";
 import { Marked } from "./rows";
-import { Mark, Stamp } from "./Stamp";
+import { Face } from "./Stamp";
 
 /**
  * What a search is narrowed down by, and beside it what is asked for most, which stays where it is. Nothing of that goes
@@ -95,19 +95,17 @@ export function OfferRow(props: { offer: Offer }) {
       accessibilityLabel={aloud(offer().label, offer().aside)}
       accessibilityState={{ selected: isAt(offer()) }}
       onPress={() => take(offer())}
-      class={`min-h-10 flex-row items-center gap-3.5 rounded-[12px] pr-3 pl-2.5 transition-colors duration-120 active:bg-glass ${focusWithin} ${isAt(offer()) ? "bg-glass-press" : "hover:bg-glass-hover"}`}
+      class={`min-h-10 flex-row items-center gap-3 rounded-[12px] pr-3 pl-5 transition-colors duration-120 active:bg-glass ${focusWithin} ${isAt(offer()) ? "bg-glass-press" : "hover:bg-glass-hover"}`}
     >
-      <View class="w-7 items-center">
+      <View class="w-9 items-center">
         <If when={offer().icon}>{(icon) => <Icon name={icon()} class="size-4" />}</If>
-        <If when={offer().company}>
-          {(address) => <Mark of={address()} name={offer().label} class="size-6" textClass="text-xs" />}
-        </If>
+        <If when={offer().company}>{(address) => <Face machine of={address()} name={offer().label} size={28} />}</If>
         <If when={offer().company ? undefined : offer().who}>
-          {(who) => <Stamp of={who().address} name={nameOf(who())} class="w-6" />}
+          {(who) => <Face of={who().address} name={nameOf(who())} size={28} />}
         </If>
       </View>
       <Text class="min-w-0 shrink truncate text-sm text-foreground">{offer().label}</Text>
-      <Text class="min-w-0 flex-1 truncate text-[13px]/[18px] text-faint">{offer().aside}</Text>
+      <Text class="min-w-0 flex-1 truncate text-[13px]/[18px] text-aside">{offer().aside}</Text>
       <If when={offer().shortcut}>{(shortcut) => <Key shortcut={shortcut()} />}</If>
     </View>
   );
@@ -122,7 +120,7 @@ export function MatchRow(props: { match: Match }) {
       accessibilityLabel={words().join("")}
       accessibilityState={{ selected: isAt(props.match) }}
       onPress={() => goTo(props.match)}
-      class={`rounded-[12px] px-2.5 py-2 transition-colors duration-120 active:bg-glass ${focusWithin} ${isAt(props.match) ? "bg-glass-press" : "hover:bg-glass-hover"}`}
+      class={`rounded-[12px] py-2 pr-3 pl-5 transition-colors duration-120 active:bg-glass ${focusWithin} ${isAt(props.match) ? "bg-glass-press" : "hover:bg-glass-hover"}`}
     >
       <Text class="line-clamp-2 text-[13px]/[18px] text-muted-foreground">
         <Marked of={words()} />
@@ -133,7 +131,7 @@ export function MatchRow(props: { match: Match }) {
 
 /** What else can be typed. Each begins one of these, and the field goes on with what may follow. */
 export const Operators = () => (
-  <View class="px-2.5 pt-4">
+  <View class="pt-4 pr-2 pl-5">
     <Text class="pb-2 text-[13px]/[18px] font-semibold text-muted-foreground">{t("search.ways")}</Text>
     <View class="flex-row flex-wrap gap-1.5">
       <Each of={operators}>
@@ -155,7 +153,7 @@ export const Operators = () => (
 /** That there is nothing, and what may help. */
 export const Nothing = () => (
   <If when={(inside() ? query()?.trim() : found()) && !rows().length}>
-    <View class="px-2.5 pt-3">
+    <View class="pt-3 pr-2 pl-5">
       <Text role="header" class="text-base font-semibold text-foreground">
         {found()?.unclear ? t("search.unclear", { text: query()?.trim() ?? "" }) : t("empty.search")}
       </Text>

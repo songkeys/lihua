@@ -1,4 +1,4 @@
-import { computed, effect, fontScale, type JSX, linkedSignal, type PressEvent, Text, View, type ViewRef } from "nsh";
+import { computed, effect, type JSX, linkedSignal, type PressEvent, Text, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { copyCode } from "../src/files";
 import { askLater, laterName, stand } from "../src/later";
@@ -52,26 +52,26 @@ import { Comes } from "./Invitation";
 import { point, pointed } from "./pile";
 import { among, draftSides, sides } from "./pushes";
 import { Sign } from "./Sign";
-import { Stamp } from "./Stamp";
+import { Face } from "./Stamp";
 
-const row = `flex-row items-center gap-3.5 rounded-[12px] pr-3 pl-2.5 transition-colors duration-120 active:bg-glass ${focusWithin}`;
+const row = `flex-row items-center gap-3 rounded-[12px] pr-3 pl-5 transition-colors duration-120 active:bg-glass ${focusWithin}`;
 /** The one that is open is the only one with a place of its own. */
 const lit = (on: boolean) => (on ? "bg-glass-press" : "hover:bg-glass-hover");
 /** Where the words of all rows begin, whatever stands before them. */
-const INSET = "pl-[52px]";
+const INSET = "pl-[68px]";
 
 /** What stands over a part of the inbox, over the letters of a day, or over what was found in one. */
 export function Label(props: { text: string; sweeps?: Sweep; count?: number; at?: string }) {
   return (
-    <View class="min-h-9 flex-row items-end gap-1.5 pt-3 pr-1 pl-2.5">
+    <View class="min-h-11 flex-row items-end gap-1.5 pt-4 pr-1 pl-5">
       <Text role="header" class="pb-1.5 text-[13px]/[18px] font-semibold text-muted-foreground">
         {props.text}
       </Text>
       <If when={props.count}>
-        <Text class="flex-1 pb-1.5 text-[13px]/[18px] text-faint">{props.count}</Text>
+        <Text class="flex-1 pb-1.5 text-[13px]/[18px] text-aside">{props.count}</Text>
       </If>
       <If when={props.at}>
-        <Text class="pr-2 pb-1.5 text-xs text-muted-foreground">{props.at}</Text>
+        <Text class="pr-2 pb-1.5 text-xs text-aside">{props.at}</Text>
       </If>
       <If when={props.sweeps}>
         {(what) => (
@@ -110,11 +110,11 @@ function press(id: string, { modifiers }: PressEvent) {
   else select(id);
 }
 
-/** What can be done to a row without opening it, over its end while the pointer is there. */
+/** What can be done to a row without opening it, in the place of its time while the pointer is there. */
 function Quick(props: { thread: Thread }) {
   const thread = () => props.thread;
   return (
-    <View class="absolute top-1/2 right-2 -mt-[17px] hidden flex-row gap-0.5 rounded-full bg-popover-solid p-0.5 shadow-md ring-1 ring-border group-hover:flex">
+    <View class="absolute top-0.5 right-1.5 hidden flex-row gap-0.5 group-hover:flex">
       <If
         when={!strange(thread())}
         else={
@@ -236,13 +236,14 @@ const Chip = (props: { icon: IconName; red?: boolean; children: string }) => (
   </View>
 );
 
-/** A letter in two lines: who wrote, and what it is about. What machines send is set smaller, and says no more. */
+/**
+ * A letter in three lines: who wrote, what it is about, and how it begins. The first is heavy, the second dark and the
+ * third pale, so that each can be gone through by itself. Of what machines send there are only the first two.
+ */
 export function ThreadRow(props: { thread: Thread; at: string }) {
   const thread = () => props.thread;
   const person = () => human(thread().kind);
-  const fresh = () => thread().unread && !outgoing();
-  const name = () => `${person() ? "text-base" : "text-sm"} text-foreground ${oneLine}`;
-  /** Whether buttons come up where the pointer is, which what is there otherwise makes room for. */
+  /** Whether buttons come up where the pointer is, in the place of the time. */
   const quick = () => !picks().length;
   /** What is taken back is there at once, but its words only once the rows that were there have made room for them. */
   const back = computed(() => returning()?.ids.includes(thread().id) ?? false);
@@ -262,46 +263,39 @@ export function ThreadRow(props: { thread: Thread; at: string }) {
         onMouseMove={(e) => point(thread().id, e)}
         onMouseLeave={() => pointed.set(null)}
         onContextMenu={(e) => menuAt(e.pagePosition, threadItems(among(thread()), { at: thread().id }))}
-        class={`${quick() ? "group" : ""} ${person() ? "min-h-[58px]" : "min-h-[50px]"} py-1.5 ${row} ${lit(on())}`}
+        class={`${quick() ? "group" : ""} ${person() ? "min-h-[70px]" : "min-h-[52px]"} py-[5px] ${row} ${lit(on())}`}
       >
-        <Sign thread={thread()} />
-        {/* It hangs in the gap, so that all names begin at one edge. */}
-        <If when={fresh()}>
-          <View class="absolute top-1/2 left-[42px] -mt-[3px] size-1.5 rounded-full bg-primary" />
+        <If when={thread().unread && !outgoing()}>
+          <View class="absolute top-1/2 left-1.5 -mt-1 size-2 rounded-full bg-primary" />
         </If>
+        <Sign thread={thread()} size={36} />
         <View
           class={`min-w-0 flex-1 ${comes() || moving().includes(thread().id) ? "opacity-0" : "transition-opacity duration-180"}`}
         >
           <View class="flex-row items-center gap-1.5">
-            <View class="min-w-0 shrink">
-              <Text class={`${name()} ${fresh() ? "font-semibold" : ""}`}>{nameIn(thread())}</Text>
-              {/* What is beside it stays where it is when it was read. */}
-              <View class="h-0 overflow-hidden" accessibilityElementsHidden>
-                <Text class={`${name()} font-semibold`}>{nameIn(thread())}</Text>
-              </View>
-            </View>
+            <Text class={`shrink text-[15px]/[20px] font-semibold text-foreground ${oneLine}`}>{nameIn(thread())}</Text>
             <If when={thread().count > 1}>
-              <Text class="text-xs text-muted-foreground">{thread().count}</Text>
+              <Text class="text-xs text-aside">{thread().count}</Text>
             </If>
             <If when={thread().hasAttachments}>
-              <Icon name="paperclip" class="size-3" />
+              <Icon name="paperclip" class="size-3 tint-aside" />
             </If>
             <If when={thread().pinned && !(page() === "pinned" && query() === null)}>
               <Icon name="pinned" class="size-3 tint-pin" />
             </If>
             <If when={thread().muted}>
-              <Icon name="bell-off" class="size-3" />
+              <Icon name="bell-off" class="size-3 tint-aside" />
             </If>
             <View class="flex-1" />
-            {/* Where it was found, if that is not the inbox, and which of the user's own letters are to come back. */}
-            <If when={query() !== null || (outgoing() && thread().place === "later") ? lies(thread()) : undefined}>
-              {(icon) => <Icon name={icon()} class="size-3" />}
-            </If>
-            <Text class="text-xs text-muted-foreground transition-opacity duration-120 group-hover:opacity-0">
-              {props.at}
-            </Text>
+            <View class="flex-row items-center gap-1.5 group-hover:min-w-20 group-hover:opacity-0">
+              {/* Where it was found, if that is not the inbox, and which of the user's own letters are to come back. */}
+              <If when={query() !== null || (outgoing() && thread().place === "later") ? lies(thread()) : undefined}>
+                {(icon) => <Icon name={icon()} class="size-3 tint-aside" />}
+              </If>
+              <Text class="text-xs text-aside">{props.at}</Text>
+            </View>
           </View>
-          <About thread={thread()} fresh={fresh()} />
+          <About thread={thread()} />
         </View>
         <If when={quick()}>
           <Quick thread={thread()} />
@@ -315,70 +309,57 @@ const chips = { draft: "file-pen", "answered.short": "bot", unanswered: "alarm-c
 const icons = { done: "circle-check", later: "alarm-clock", spam: "octagon-alert", trash: "trash-2" } as const;
 const lies = ({ place }: Thread): IconName | undefined => icons[place as keyof typeof icons];
 
-/** What a letter is called, and then what somebody noted down about it, in the blue ink of this side, or how it begins. */
-function About(props: { thread: Thread; fresh: boolean }) {
+/**
+ * What a letter is called, and under it where in it something was found, what somebody noted down about it, in the blue
+ * ink of this side, when a meeting is, or how it begins.
+ */
+function About(props: { thread: Thread }) {
   const thread = () => props.thread;
   const person = () => human(thread().kind);
   const found = () => (thread().found?.text.length ? thread().found!.text : null);
-  const note = () => (outgoing() || thread().found ? null : thread().note);
+  const note = () => (outgoing() || found() ? null : thread().note);
   const chip = () => (outgoing() ? null : answer(thread()));
-  const meeting = () => (note() ? null : meets(thread()));
-  const small = () => (person() ? "text-sm" : "text-[13px]/[18px]");
+  const meeting = () => (found() || note() ? null : meets(thread()));
+  const says = () => note()?.text ?? guestSays(thread()) ?? (person() ? thread().snippet : "");
+  const end = () => (
+    <>
+      <If when={chip()}>{(chip) => <Chip icon={chips[chip()]}>{t(chip())}</Chip>}</If>
+      <If when={chip() ? null : goes(thread())}>{(answer) => <Comes answer={answer()} class="mr-px" />}</If>
+    </>
+  );
+  const third = () => !!(found() || meeting() || says());
   return (
     <>
-      {/* The words make room for the buttons, and are not seen to go on under them. */}
-      <View class={`flex-row items-center gap-2.5 group-hover:pr-24 ${thread().code ? "pt-0.5" : ""}`}>
-        {/* At one place in every row, and clear of the buttons. */}
+      <View class="min-h-5 flex-row items-center gap-2">
         <If when={thread().code}>
           <Code thread={thread()} />
         </If>
-        {/*
-          What does not find at least a few words' room beside the subject falls out of sight below it. When a meeting
-          is stays there, and what it is called makes room.
-        */}
-        <View
-          class={`-mr-2.5 min-w-0 flex-1 flex-row overflow-hidden ${meeting() ? "" : "flex-wrap"} ${thread().code ? "transition-opacity duration-120 group-hover:opacity-0" : ""}`}
-          style={{ height: (person() ? 20 : 18) * fontScale() }}
-        >
+        <Text class={`min-w-0 flex-1 text-sm text-foreground ${oneLine}`}>
+          <Marked
+            of={thread().found?.subject.length ? thread().found!.subject : [thread().subject || t("draft.untitled")]}
+          />
+        </Text>
+        <If when={!third()}>{end()}</If>
+      </View>
+      <If when={third()}>
+        <View class="min-h-5 flex-row items-center gap-2">
           <Text
-            class={`max-w-full truncate pr-2.5 ${meeting() ? "min-w-12 shrink-[1000]" : ""} ${small()} ${props.fresh && person() ? "text-foreground" : "text-muted-foreground"}`}
+            class={`min-w-0 flex-1 text-[13px]/[18px] ${note() ? "text-blue-ink" : "text-aside"} ${oneLine}`}
+            tooltip={note() ? <Tip label={noted(thread())} /> : undefined}
           >
-            <Marked
-              of={thread().found?.subject.length ? thread().found!.subject : [thread().subject || t("draft.untitled")]}
-            />
-          </Text>
-          {/* Once it finds room it is there, and does not come from down there across the subject. */}
-          <Each of={found() || !(person() || guestSays(thread())) ? [] : [chip()]}>
-            {() => (
-              <Text
-                class={`truncate pr-2.5 ${small()} ${meeting() ? "min-w-0 shrink" : "min-w-[82px] flex-1 basis-[82px]"} ${note() ? "text-blue-ink" : "text-faint"}`}
-                tooltip={note() ? <Tip label={noted(thread())} /> : undefined}
-              >
-                <If when={meeting()} else={note()?.text ?? guestSays(thread()) ?? thread().snippet}>
+            <If
+              when={found()}
+              else={
+                <If when={meeting()} else={says()}>
                   {(meeting) => <When meeting={meeting()} />}
                 </If>
-              </Text>
-            )}
-          </Each>
-        </View>
-        <If when={chip()}>
-          {(chip) => (
-            <View class="group-hover:hidden">
-              <Chip icon={chips[chip()]}>{t(chip())}</Chip>
-            </View>
-          )}
-        </If>
-        <If when={chip() ? null : goes(thread())}>
-          {(answer) => <Comes answer={answer()} class="mr-px group-hover:hidden" />}
-        </If>
-      </View>
-      {/* Where in the letter it was found. */}
-      <If when={found()}>
-        {(found) => (
-          <Text class={`text-[13px]/[18px] text-faint ${oneLine}`}>
-            <Marked of={found()} />
+              }
+            >
+              {(found) => <Marked of={found()} />}
+            </If>
           </Text>
-        )}
+          {end()}
+        </View>
       </If>
     </>
   );
@@ -447,26 +428,24 @@ export function DraftRow(props: { row: Extract<Row, { type: "draft" }> }) {
         accessibilityLabel={readDraft(draft())}
         accessibilityState={{ selected: on() }}
         onPress={() => openDraft(draft())}
-        class={`min-h-[58px] py-1.5 ${row} ${lit(on())}`}
+        class={`min-h-[70px] py-[5px] ${row} ${lit(on())}`}
       >
-        <Stamp of={draft().to[0]?.address || names()} name={goesTo(draft())} class="w-7" />
+        <Face of={draft().to[0]?.address || names()} name={goesTo(draft())} size={36} />
         <View class="min-w-0 flex-1">
           <View class="flex-row items-center gap-1.5">
-            <Text class={`shrink text-base text-foreground ${oneLine} ${back() ? "font-semibold" : ""}`}>
+            <Text class={`shrink text-[15px]/[20px] font-semibold text-foreground ${oneLine}`}>
               {page() === "drafts" ? names() : to(names())}
             </Text>
             <View class="flex-1" />
             <If when={draft().state === "queued" && !sending(draft())}>
-              <Icon name="clock" class="size-3" />
+              <Icon name="clock" class="size-3 tint-aside" />
             </If>
-            <Text class="text-xs text-muted-foreground">{at()}</Text>
+            <Text class="text-xs text-aside">{at()}</Text>
           </View>
-          <View class="flex-row items-center gap-2.5">
-            <Text class={`min-w-0 flex-1 text-sm text-muted-foreground ${oneLine}`}>
-              {draft().subject || t("draft.untitled")}
-              <Text class="text-faint">
-                {back() ? "" : `　${draft().error ? t("draft.offline") : begins(draft())}`}
-              </Text>
+          <Text class={`text-sm text-foreground ${oneLine}`}>{draft().subject || t("draft.untitled")}</Text>
+          <View class="min-h-5 flex-row items-center gap-2">
+            <Text class={`min-w-0 flex-1 text-[13px]/[18px] text-aside ${oneLine}`}>
+              {draft().error ? t("draft.offline") : begins(draft())}
             </Text>
             <If
               when={back()}
