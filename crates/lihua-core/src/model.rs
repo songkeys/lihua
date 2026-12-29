@@ -308,15 +308,45 @@ pub struct Endpoint {
     pub security: Security,
 }
 
-/// How to reach an account's mail. The password is kept somewhere else.
+/// How to reach an account's mail. What lets Lihua in is kept somewhere else.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Server {
+    /// Over IMAP and SMTP, with a password.
+    Hosts(Hosts),
+    /// Over Microsoft Graph, with a token that Microsoft gave when the user signed
+    /// in there. It takes the place of a password everywhere.
+    Microsoft { microsoft: Microsoft },
+}
+
+impl Server {
+    /// Whether it files sent mail by itself.
+    pub fn keeps_sent(&self) -> bool {
+        match self {
+            Server::Hosts(hosts) => hosts.keeps_sent,
+            Server::Microsoft { .. } => true,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Server {
+pub struct Hosts {
     pub username: String,
     pub imap: Endpoint,
     pub smtp: Endpoint,
-    /// The server files sent mail by itself (Gmail, Outlook).
+    /// The server files sent mail by itself (Gmail).
     pub keeps_sent: bool,
+}
+
+/// Whose mailbox it is at Microsoft. An address may be somebody else's one day, and
+/// these never are.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Microsoft {
+    /// The company or school that has the user, or the one that stands for all
+    /// personal accounts.
+    pub tenant: String,
+    pub user: String,
 }
 
 /// What went wrong with a mail server or a Lihua server, for the app to say in
@@ -356,6 +386,12 @@ named! {
         Password = "password",
         /// It lets apps in only through a sign-in page of its own.
         NoPasswords = "noPasswords",
+        /// Microsoft wants the user to sign in on its page once more.
+        Expired = "expired",
+        /// Somebody signed in at Microsoft whose mail is somewhere else.
+        NoMailbox = "noMailbox",
+        /// Somebody signed in at Microsoft who is not whose account it is here.
+        SomebodyElse = "somebodyElse",
         /// The keychain has no password for this account.
         NoPassword = "noPassword",
         /// The keychain did not work.
@@ -376,6 +412,8 @@ named! {
         /// The server may have older mail in a folder than it shows apps. It would
         /// be lost if the folder was deleted from here.
         HidesOld = "hidesOld",
+        /// The server would delete other folders with this one, for they are in it.
+        HasOthers = "hasOthers",
         /// Lihua stopped while the letter was being sent.
         Interrupted = "interrupted",
         /// What answers there is no Lihua server.

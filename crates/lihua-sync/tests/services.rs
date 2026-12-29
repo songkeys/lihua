@@ -3,20 +3,19 @@
 mod support;
 
 use lihua_core::{
-    Endpoint, Event, Place, ProblemKind, Server,
+    Endpoint, Event, Hosts, Place, ProblemKind,
     store::{Change, Command},
 };
-use lihua_sync::{Machine, check};
 use support::{
     Desk, MEI, PASSWORD, aged, id_of, letter, order, plain, post, reply,
     services::{ALL_MAIL, DRAFTS, Imap, SPAM, Service, TRASH},
-    undo_send,
+    try_out, undo_send,
 };
 
 fn desk(test: &str, service: Service) -> (Desk, Imap) {
     let imap = Imap::new(service);
     let mut desk = Desk::through(test, imap.at, imap.at);
-    desk.reconnect(|server| server.keeps_sent = service == Service::Gmail);
+    desk.reconnect(|hosts| hosts.keeps_sent = service == Service::Gmail);
     (desk, imap)
 }
 
@@ -694,8 +693,8 @@ fn only_this_machine_is_spoken_to_without_encryption() {
     let here = plain(Imap::new(Service::QqMail).at);
     let away = Endpoint { host: "mail.example".into(), ..here.clone() };
     for (imap, smtp, side) in [(&away, &here, "incoming mail"), (&here, &away, "outgoing mail")] {
-        let server = Server { username: "hua".into(), imap: imap.clone(), smtp: smtp.clone(), keeps_sent: false };
-        let problem = check(&server, PASSWORD, &Machine::Own).unwrap_err();
+        let hosts = Hosts { username: "hua".into(), imap: imap.clone(), smtp: smtp.clone(), keeps_sent: false };
+        let problem = try_out(hosts, PASSWORD).unwrap_err();
         assert!(problem.kind == ProblemKind::Insecure && problem.text.starts_with(side), "{problem:?}");
     }
 }

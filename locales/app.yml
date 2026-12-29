@@ -585,12 +585,16 @@ problem.certificate: { en: "%{host} could not prove that it is who it says it is
 problem.insecure: { en: "%{host} offers no secure connection, so nothing was sent to it.", zh: "%{host} 没有提供加密连接，所以什么都没有发给它。" }
 problem.password: { en: "%{host} did not take this user name and password. It said: %{said}", zh: "%{host} 没有接受这个用户名和密码。它的回复：%{said}" }
 problem.noPasswords: { en: "%{host} lets apps in only through a sign-in page of its own. Lihua cannot do that yet.", zh: "%{host} 只允许通过它自己的登录页授权，李华暂时还不支持。" }
+problem.expired: { en: Microsoft wants you to sign in there again., zh: 微软要你重新登录一次。 }
+problem.noMailbox: { en: "%{host} is a Microsoft account, but has no mailbox there. Sign in with the one that has your mail.", zh: "%{host} 是微软账号，但在微软那边没有邮箱。换成有邮箱的那个账号登录。" }
+problem.somebodyElse: { en: "You signed in as %{host}, which is another account. Sign in with the one that is here.", zh: "你刚才登录的是 %{host}，不是这个邮箱。请用这个邮箱的账号登录。" }
 problem.noPassword: { en: The password for this account is gone. Enter it again., zh: 这个邮箱的密码不在了，重新填一次。 }
 problem.keychain: { en: "Lihua was not allowed to use the saved password. Try again, and choose Allow if this computer asks. It said: %{said}", zh: "李华没能用上这台电脑保存的密码。再试一次，弹出询问时选“允许”。系统的原话：%{said}" }
 problem.keychain.linux: { en: "Lihua keeps your password in this computer’s keyring, and could not use it. Unlock it when this computer asks. If there is none, install GNOME Keyring or KWallet. It said: %{said}", zh: "李华把密码存在这台电脑的钥匙串里，但没能用上。弹出询问时解锁它；还没有的话，先装 GNOME Keyring 或 KWallet。系统的原话：%{said}" }
 problem.refused: { en: "%{host} said no: %{said}", zh: "%{host} 没有同意：%{said}" }
 problem.hidden: { en: "%{host} hides your own folders from apps, so mail you are done with has no place to go. With QQ Mail, tick 我的文件夹 in its settings on the web.", zh: "%{host} 没有让李华看到你的文件夹，处理完的信没处放。如果是 QQ 邮箱，到网页版的设置里勾上“我的文件夹”。" }
 problem.hidesOld: { en: "%{host} shows apps only the last 30 days of mail, so what is older in this folder would be lost. Delete it on its website, or let apps see all mail in its settings there.", zh: "%{host} 只让客户端看到最近 30 天的信，在这里删掉文件夹会丢掉里面更早的信。到网页版删除，或者先在网页版的设置里改成收取全部邮件。" }
+problem.hasOthers: { en: "There are other folders in this one, and %{host} would delete them too. Delete or move those first.", zh: "这个文件夹里还有别的文件夹，删掉它，%{host} 会把那些也一起删掉。先处理好里面的。" }
 problem.notLihua: { en: "There is no Lihua server at %{host}. Check the address.", zh: "%{host} 上没有李华服务器，看看地址有没有写错。" }
 problem.signedOut: { en: "%{host} does not let this computer in any more. Your mail is still here, as it was.", zh: "%{host} 不再认得这台电脑了。邮件还在这里，停在当时的样子。" }
 problem.uninvited: { en: "%{host} takes new people by invitation only, so ask whoever runs it for one. If you are there already, sign in with a mailbox that you allowed to sign you in, or use a code.", zh: "%{host} 只接受受邀的新用户，找管理它的人要一个邀请码。已经在用的话，换一个允许登录的邮箱，或者用配对码。" }

@@ -14,7 +14,7 @@ use imap_proto::{
     StatusAttribute, rfc4315::UidSetMember,
 };
 use lihua_core::{
-    Endpoint, Role, Security, Server,
+    Endpoint, Hosts, Role, Security,
     mime::HEADER,
     store::{self, Flag, ListEntry, Says},
 };
@@ -82,18 +82,18 @@ pub async fn answers(at: &Endpoint) -> Result<()> {
 }
 
 impl Imap {
-    pub async fn connect(server: &Server, password: &str, machine: &Machine) -> Result<Imap> {
-        let mut imap = Imap::greet(&server.imap, machine).await?;
-        imap.login(server, password).await?;
+    pub async fn connect(hosts: &Hosts, password: &str, machine: &Machine) -> Result<Imap> {
+        let mut imap = Imap::greet(&hosts.imap, machine).await?;
+        imap.login(hosts, password).await?;
         Ok(imap)
     }
 
-    pub async fn login(&mut self, server: &Server, password: &str) -> Result<()> {
+    pub async fn login(&mut self, hosts: &Hosts, password: &str) -> Result<()> {
         if self.has("LOGINDISABLED") {
-            return Err(takes_no_password(&server.imap));
+            return Err(takes_no_password(&hosts.imap));
         }
         let quoted = |text: &str| quoted(&text.replace('\\', r"\\").replace('"', r#"\""#));
-        match self.run(&format!("LOGIN {} {}", quoted(&server.username), quoted(password)), |_| {}).await {
+        match self.run(&format!("LOGIN {} {}", quoted(&hosts.username), quoted(password)), |_| {}).await {
             Err(Error::Refused(host, said)) => {
                 // These say that the server is in trouble, not the password.
                 let busy = ["[UNAVAILABLE]", "[INUSE]", "[LIMIT]", "[SERVERBUG]"].iter().any(|c| said.contains(c));
@@ -487,7 +487,8 @@ impl Service for Imap {
     }
 
     fn ways(&self) -> Ways {
-        Ways { gmail: self.is_gmail(), tencent: self.tencent, may_hide_old: self.may_hide_old }
+        let Imap { tencent, may_hide_old, .. } = *self;
+        Ways { gmail: self.is_gmail(), tencent, may_hide_old, microsoft: false }
     }
 
     fn asks_every(&self) -> Option<Duration> {
@@ -739,7 +740,7 @@ fn string(words: &str) -> String {
 fn for_gmail(says: &Says) -> String {
     let all = |all: &[Says]| all.iter().map(for_gmail).collect::<Vec<_>>().join(" ");
     match says {
-        Says::This(words) => quoted(words),
+        Says::This { words, .. } => quoted(words),
         Says::All(these) => format!("({})", all(these)),
         Says::Any(these) => format!("{{{}}}", all(these)),
     }
@@ -748,7 +749,7 @@ fn for_gmail(says: &Says) -> String {
 /// The same as search keys.
 fn keys(says: &Says) -> String {
     match says {
-        Says::This(words) => format!("BODY {}", string(words)),
+        Says::This { words, .. } => format!("BODY {}", string(words)),
         Says::All(these) => format!("({})", these.iter().map(keys).collect::<Vec<_>>().join(" ")),
         Says::Any(these) => these.iter().map(keys).reduce(|a, b| format!("OR {a} {b}")).unwrap_or_default(),
     }

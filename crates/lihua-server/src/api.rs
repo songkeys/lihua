@@ -16,7 +16,7 @@ use lihua_core::{
     store::{Actor, Answer as Carried, Order, Page, Rows},
 };
 use lihua_sync::{
-    SignIn, Unsubscribed as Asked,
+    HEAD, SignIn, Unsubscribed as Asked,
     protocol::{
         About, Added, Answers, Code, Enter, Entered, Got, Join, Letters, NewAgent, Orders, Tokens, Unsubscribe,
         Unsubscribed, Wanted,
@@ -54,7 +54,9 @@ pub fn router(house: Arc<House>, agents: Router) -> Router {
     let words = Router::new()
         .route("/", get(async || "This is a Lihua server. Enter its address in the Lihua app.\n"))
         // Hands the link of a letter on to the app.
-        .route("/open", get(async || Html(include_str!("open.html"))))
+        .route("/open", get(async || Html([HEAD, include_str!("open.html")].concat())))
+        // Where Microsoft sends administrators who were to approve Lihua.
+        .route("/approved", get(async || Html([HEAD, include_str!("approved.html")].concat())))
         .route("/v1", get(about))
         .route("/v1/sign-in", post(sign_in))
         .route("/v1/pair", post(pair))

@@ -1,6 +1,6 @@
 // Adding mailboxes, and taking them away.
 import { expect, test } from "nsh/test";
-import { engine, type Server } from "../src/native";
+import { engine, type Hosts } from "../src/native";
 import { greet, type Request, row, start } from "./start";
 
 test("an address is finished by a press, and a refused code says what to do", async () => {
@@ -80,22 +80,22 @@ test("only those who know its servers fill them in for an address that nobody kn
   for (const key of "smtp") await app.keyboard.press(key);
   await app.press("label:Add Account");
   await app.waitFor(row("Come to Beijing"));
-  const { imap, smtp } = (asked[1] as unknown as { account: { server: Server } }).account.server;
+  const { imap, smtp } = (asked[1] as unknown as { account: { server: Hosts } }).account.server;
   expect([imap.host, smtp.host]).toEqual(["imap", "smtp"]);
 });
 
 test("a password goes to the service it was typed for, and to no other", async () => {
-  const at = (domain: string): Server => ({
+  const at = (domain: string): Hosts => ({
     username: "",
     imap: { host: `imap.${domain}`, port: 993, security: "tls" },
     smtp: { host: `smtp.${domain}`, port: 465, security: "tls" },
     keepsSent: false,
   });
-  const tried: { email: string; server: Server }[] = [];
+  const tried: { email: string; server: Hosts }[] = [];
   const app = await greet((request) => {
     if (request.do === "findServer") {
       const name = String(request.email).split("@")[1];
-      return { answer: { name, server: at(name), passwordPage: null, words: null } };
+      return { answer: { name, hosts: at(name), passwordPage: null, words: null, approval: null } };
     }
     tried.push(request.account as (typeof tried)[0]);
     return { problem: { kind: "password", host: "imap.paperboat.example", said: "LOGIN failed", text: "" } };
@@ -126,6 +126,86 @@ test("a password goes to the service it was typed for, and to no other", async (
   await app.waitFor("label:password");
   expect(app.value("label:password")).toBe("");
   expect(tried.length).toBe(2);
+});
+
+/** Has somebody sign in at Microsoft, as far as the app sees it: they are back once `come` is called. */
+function outlook(other: (request: Request) => object) {
+  const asked: Request[] = [];
+  let back: (answer: object) => void;
+  const them = { id: null, email: "hua@outlook.com", name: "Li Hua", password: "a token", server: { microsoft: {} } };
+  return {
+    asked,
+    them,
+    /** With what is different about them from what they had said. */
+    come: (as: object = {}) => back({ answer: { ...them, ...as } }),
+    answer(request: Request) {
+      asked.push(request);
+      if (request.do === "microsoftPage") return { answer: `https://microsoft.example/${String(request.email)}` };
+      if (request.do === "fromMicrosoft") return new Promise<object>((answer) => (back = answer));
+      if (request.do === "leaveMicrosoft") back({ answer: null });
+      return other(request);
+    },
+  };
+}
+
+test("whoever has their mail at Microsoft signs in there, and may think better of it", async () => {
+  const { asked, them, come, answer } = outlook(() => ({ answer: engine.openSample(false, "Hello", "Hello") }));
+  const app = await greet(answer);
+  await app.press("Add Email Account…");
+  await app.type("label:My email is", "hua");
+  await app.press("@outlook.com");
+  await app.press("label:Sign In with Microsoft");
+  await app.waitFor("text:/has opened in your browser/");
+  await app.press("label:Open the Page Again");
+  const page = "https://microsoft.example/hua@outlook.com";
+  expect(app.openedUrls()).toEqual([page, page]);
+  await app.press("label:Cancel");
+  await app.waitFor("label:Sign In with Microsoft");
+  await app.press("label:Sign In with Microsoft");
+  await app.waitUntil(() => app.openedUrls().length === 3);
+  // They are somebody else there than they have said here.
+  come({ email: "mei@outlook.com" });
+  await app.waitFor("label:mei@outlook.com is here");
+  await app.waitFor(row("Come to Beijing"));
+  expect(asked.at(-1)).toEqual({ do: "signIn", account: { ...them, email: "mei@outlook.com" } });
+});
+
+test("whoever has been at Microsoft does not go there again only because a server asks for something", async () => {
+  const { asked, come, answer } = outlook((request) => {
+    if (request.do === "about") return { answer: { server: paperboat, open: false } };
+    if (request.code) return { answer: engine.openSample(false, "Hello", "Hello") };
+    return { problem: { kind: "uninvited", host: "mail.paperboat.example", said: null, text: "" } };
+  });
+  const app = await greet(answer);
+  await app.press("Add Email Account…");
+  await app.press("label:Keep It on a Server…");
+  await app.press("text:Your own server");
+  await app.type("label:Address of the server", "mail.paperboat.example");
+  await app.press("label:Continue");
+  await app.type("label:My email is", "hua@outlook.com");
+  await app.press("label:Sign In with Microsoft");
+  await app.waitUntil(() => app.openedUrls().length === 1);
+  come();
+  await app.waitFor("text:/takes new people by invitation only/");
+  await app.type("label:My invitation is", "BCDFG-HJKMN");
+  await app.press("label:Add Account");
+  await app.waitFor(row("Come to Beijing"));
+  expect(asked.map((request) => request.do)).toEqual(["about", "microsoftPage", "fromMicrosoft", "enter", "enter"]);
+});
+
+test("where a company may want to be asked, there is a link for whoever decides that", async () => {
+  const approval = "https://microsoft.example/approval";
+  const { asked, answer } = outlook(() => ({
+    answer: { name: "Microsoft 365", hosts: null, passwordPage: null, words: null, approval },
+  }));
+  const app = await greet(answer);
+  await app.press("Add Email Account…");
+  await app.type("label:My email is", "hua@paperboat.example");
+  await app.press("label:Continue");
+  await app.press("label:Copy Link");
+  expect(app.clipboard()).toBe(approval);
+  // They were not sent anywhere without having read that.
+  expect([asked.map((request) => request.do), app.openedUrls()]).toEqual([["findServer"], []]);
 });
 
 const paperboat = "https://mail.paperboat.example/";

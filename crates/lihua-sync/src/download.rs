@@ -3,13 +3,14 @@
 use std::collections::BTreeMap;
 
 use lihua_core::{
-    Held, Message, mime,
+    Held, Message, Server, mime,
     store::{Location, Mailbox},
 };
 
 use crate::{
     Shared,
     imap::Imap,
+    microsoft::Graph,
     net::{Error, Result},
     service::Service,
 };
@@ -31,8 +32,13 @@ pub async fn download(shared: &Shared, messages: Vec<Message>) -> Result<()> {
 async fn from_account(shared: &Shared, account_id: &str, messages: Vec<Message>) -> Result<()> {
     let account = shared.store().account(account_id)?;
     let server = account.server.as_ref().ok_or(Error::Gone)?;
-    let imap = Imap::connect(server, &shared.password(&account).await?, &shared.machine).await?;
-    over(imap, shared, account_id, messages).await
+    match server {
+        Server::Hosts(hosts) => {
+            let imap = Imap::connect(hosts, &shared.password(&account).await?, &shared.machine).await?;
+            over(imap, shared, account_id, messages).await
+        }
+        Server::Microsoft { .. } => over(Graph::connect(shared, &account).await?, shared, account_id, messages).await,
+    }
 }
 
 async fn over(mut service: impl Service, shared: &Shared, account_id: &str, messages: Vec<Message>) -> Result<()> {

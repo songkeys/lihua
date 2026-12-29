@@ -18,6 +18,7 @@ mod join;
 mod keychain;
 mod machine;
 mod mailboxes;
+mod microsoft;
 mod net;
 mod outbox;
 mod pictures;
@@ -61,11 +62,15 @@ pub use faces::{Face, choose_face, face, find_face};
 use follow::{Follower, Following, PATIENCE, WAIT};
 pub use join::{about, device, enter, join, leave, let_agent_in, move_in, move_out, new_code, revoke, tokens, user};
 pub use machine::{Key, Machine};
+pub use microsoft::MicrosoftPage;
 pub use net::{Error, Result};
 pub use pictures::fetch_picture;
 pub use search::Asked;
 pub use sign_in::{SignIn, check, keep_account, remove_account, sign_in};
 pub use unsubscribe::{Unsubscribed, unsubscribe};
+
+/// How a page begins that Lihua shows in a browser. What it says comes after this.
+pub const HEAD: &str = include_str!("head.html");
 
 enum Call {
     Poke,

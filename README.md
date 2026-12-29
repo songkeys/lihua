@@ -32,11 +32,11 @@ The name: for decades every Chinese student has written letters for a boy called
 
 ## Status
 
-It is young. It runs on macOS, Windows and Linux, but only on macOS has anybody lived with it so far. On the other two all tests pass, its windows look the way they should, and freshly installed copies have signed in to a test mailbox, sent mail and opened attachments. It signs in with IMAP and SMTP, which covers Gmail, iCloud, Fastmail, Yahoo, QQ Mail, 163 and most others, with a password you make for it on the service's website. Sync and sending are tested against real server software and against stand-ins for Gmail and QQ Mail. Of the services themselves only Gmail has been tried so far. Of the calendars that get your answers to invitations it is only Google's. So keep your other client around.
+It is young. It runs on macOS, Windows and Linux, but only on macOS has anybody lived with it so far. On the other two all tests pass, its windows look the way they should, and freshly installed copies have signed in to a test mailbox, sent mail and opened attachments. It signs in with IMAP and SMTP, which covers Gmail, iCloud, Fastmail, Yahoo, QQ Mail, 163 and most others, with a password you make for it on the service's website. With Outlook.com, Hotmail and Microsoft 365 you sign in on Microsoft's own page instead, so Lihua never sees your password. Sync and sending are tested against real server software and against stand-ins for Gmail, QQ Mail and Microsoft. Of the services themselves only Gmail and Outlook.com have been tried so far, and no company's mailbox at Microsoft 365. Of the calendars that get your answers to invitations it is only Google's. So keep your other client around.
 
 What is missing:
 
-- Outlook.com and Microsoft 365, which let apps in only through a sign-in page of their own
+- mailboxes that several people share at Microsoft 365, and the Microsoft 365 that 21Vianet runs in China
 - a download; for now you build it yourself
 - phones
 - older spam and deleted mail. The newest 500 of each come along, and whatever is caught or deleted from then on. For those before, go to your mail service's website
@@ -108,13 +108,13 @@ It speaks plain HTTP, so put something in front of it that speaks HTTPS, such as
 
 Whoever is new on your server needs an invitation, which `lihua server invite` makes. Start it with `--open`, and it takes in everybody who has a mailbox, as lihua.app does.
 
-The server keeps what letters say, and their files, for 30 days; `--keep` changes that. Of older ones it knows who wrote, when, about what and how they begin. Your devices have all the words, and get the files when you open them. When an agent searches at the server, your mail service looks through the older ones. Gmail does that well. QQ Mail, Exmail and NetEase cannot, by what others report, and the agent is told so.
+The server keeps what letters say, and their files, for 30 days; `--keep` changes that. Of older ones it knows who wrote, when, about what and how they begin. Your devices have all the words, and get the files when you open them. When an agent searches at the server, your mail service looks through the older ones. Gmail and Outlook.com do that well. QQ Mail, Exmail and NetEase cannot, by what others report, and the agent is told so.
 
 This part is new. Its tests pass on Linux too, and it has been tried over the internet at lihua.app, but so far only with test mailboxes.
 
 ## Your mail stays yours
 
-Mail is in a SQLite database on your computer and goes straight between it and your mail server, with the passwords in the system keychain. If you choose a server, that has your passwords, the letters of the last 30 days and the beginnings of older ones, and whoever runs it can read your mail. Nothing goes through a server of ours unless you choose lihua.app for that. There is no sign-up and no telemetry.
+Mail is in a SQLite database on your computer and goes straight between it and your mail server. Your passwords, and what Microsoft hands out in place of one, are in the system keychain. If you choose a server, that has them too, with the letters of the last 30 days and the beginnings of older ones, and whoever runs it can read your mail. Nothing goes through a server of ours unless you choose lihua.app for that. There is no sign-up and no telemetry.
 
 Three things are asked for elsewhere. When somebody writes from a company, Lihua gets its logo from the company's own website. A person's picture comes from Gravatar, where many people keep one for all to see, or from QQ Mail if they write from a QQ number. Gravatar is asked with a hash of the address and can tell from that whom you write with, so it has a switch of its own. And a letter gets its pictures and web fonts from where the sender keeps them, so the sender can tell when you opened it. One switch in the settings turns off all three.
 
@@ -131,7 +131,7 @@ scripts/test.sh macos                                    # what only a Mac can t
 The tests against a real mail server do nothing until you name one; `crates/lihua-sync/tests/servers.rs` says how.
 
 - `crates/lihua-core`: the local store, reading and writing mail, search, and the rules agents work under
-- `crates/lihua-sync`: IMAP, SMTP and the keychain, and following a server
+- `crates/lihua-sync`: IMAP, SMTP, Microsoft Graph and the keychain, and following a server
 - `crates/lihua-server`: the server, which looks after many people's mail while their devices are off
 - `crates/lihua-cli`: the `lihua` command, and the MCP server
 - `ext/lihua-native`: the engine as a module the app calls

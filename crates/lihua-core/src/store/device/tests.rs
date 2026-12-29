@@ -578,6 +578,7 @@ fn a_computer_moves_to_a_server_with_all_it_has() {
     let map = mime::read(map.as_bytes(), now(), Held::Whole).unwrap();
     let map = Letter { at: Some((inbox, 7)), ..Letter::new(Role::Inbox, &map) };
     let map = computer.store.arrive(&account, &map).unwrap();
+    computer.store.number(&account, &[("AQMkADAw", 7000)]).unwrap();
     let draft: Draft = computer.store.order(&Actor::User, write(&account, "Shall we?")).unwrap();
     let (copy, _) = computer.store.copy(&draft).unwrap();
     computer.store.copy_is_at(&copy, (drafts, 3)).unwrap();

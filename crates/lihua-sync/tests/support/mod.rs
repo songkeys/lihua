@@ -18,11 +18,11 @@ use std::{
 };
 
 use lihua_core::{
-    Account, Draft, DraftFile, DraftKind, DraftState, Endpoint, Event, Person, Place, ProblemKind, Security, Server,
-    Store, Thread,
+    Account, Draft, DraftFile, DraftKind, DraftState, Endpoint, Event, Hosts, Person, Place, Problem, ProblemKind,
+    Security, Server, Store, Thread,
     store::{Actor, By, Change, Command, Filter, Outcome, Sending, View, Write as Letter},
 };
-use lihua_sync::{Engine, Key, Machine};
+use lihua_sync::{Engine, Key, Machine, SignIn, check};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -49,13 +49,20 @@ pub fn plain(at: SocketAddr) -> Endpoint {
     Endpoint { host: at.ip().to_string(), port: at.port(), security: Security::Plain }
 }
 
+/// Signs in to both servers of a mailbox.
+pub fn try_out(hosts: Hosts, password: &str) -> Result<(), Problem> {
+    let [email, name, password] = [&hosts.username, "Li Hua", password].map(str::to_owned);
+    check(SignIn { id: None, email, name, password, server: Server::Hosts(hosts) }, &Machine::Own).map(drop)
+}
+
 /// Lihua on a user's machine, with the same user's other mail client.
-pub struct Desk {
+pub struct Desk<Other = Client> {
     pub machine: Machine,
     pub store: Store,
     pub account: Account,
-    pub other: Client,
+    pub other: Other,
     pub smtp: Post,
+    secret: String,
     events: Arc<Mutex<Vec<Event>>>,
     engine: Option<Engine>,
     dir: TempDir,
@@ -70,16 +77,34 @@ impl Desk {
 
     /// Lihua reaches the server at `lihua`, the other client at `other`.
     pub fn through(test: &str, lihua: SocketAddr, other: SocketAddr) -> Desk {
-        use_memory_for_secrets();
         let email = format!("{test}-{}@lihua.example", lihua_core::now());
-        let (dir, smtp) = (tempfile::tempdir().unwrap(), Post::new(Manner::Takes));
+        let (other, smtp) = (Client::login(other, &email), Post::new(Manner::Takes));
+        let hosts = Hosts { username: email.clone(), imap: plain(lihua), smtp: plain(smtp.at), keeps_sent: false };
+        Desk::with(&email, Server::Hosts(hosts), other, smtp, PASSWORD.into())
+    }
+
+    pub fn hosts(&self) -> Hosts {
+        let Some(Server::Hosts(hosts)) = self.account().server else { panic!("it is at Microsoft") };
+        hosts
+    }
+
+    /// The user changes how Lihua reaches the servers.
+    pub fn reconnect(&mut self, by: impl FnOnce(&mut Hosts)) {
+        let mut hosts = self.hosts();
+        by(&mut hosts);
+        change(&mut self.store, &self.account.id, "server", hosts);
+    }
+}
+
+impl<Other> Desk<Other> {
+    pub fn with(email: &str, server: Server, other: Other, smtp: Post, secret: String) -> Desk<Other> {
+        use_memory_for_secrets();
+        let dir = tempfile::tempdir().unwrap();
         let mut store = Store::open(dir.path()).unwrap();
-        let server = Server { username: email.clone(), imap: plain(lihua), smtp: plain(smtp.at), keeps_sent: false };
-        let account = store.add_account(&email, "Li Hua", "Letters", Some(server)).unwrap();
-        let other = Client::login(other, &email);
+        let account = store.add_account(email, "Li Hua", "Letters", Some(server)).unwrap();
         let (machine, events) = (Machine::Own, Arc::default());
-        let mut desk = Desk { machine, store, account, other, smtp, events, engine: None, dir };
-        desk.password(PASSWORD);
+        let mut desk = Desk { machine, store, account, other, smtp, secret: secret.clone(), events, engine: None, dir };
+        desk.password(&secret);
         desk
     }
 
@@ -93,7 +118,7 @@ impl Desk {
     pub fn serve(&mut self, keep_days: u32) {
         let key = Arc::new(Key::at(&self.dir().join("key")).unwrap());
         self.machine = Machine::Serving { key, anywhere: true, keep_days };
-        self.password(PASSWORD);
+        self.password(&self.secret.clone());
     }
 
     pub fn dir(&self) -> &std::path::Path {
@@ -137,13 +162,6 @@ impl Desk {
         self.store.account(&self.account.id).unwrap()
     }
 
-    /// The user changes how Lihua reaches the servers.
-    pub fn reconnect(&mut self, by: impl FnOnce(&mut Server)) {
-        let mut server = self.account().server.unwrap();
-        by(&mut server);
-        change(&mut self.store, &self.account.id, "server", server);
-    }
-
     /// What the user is told about the account.
     pub fn trouble(&self) -> Option<ProblemKind> {
         self.account().error.map(|error| error.kind)
@@ -165,7 +183,7 @@ impl Desk {
     }
 
     /// Waits for something to become true, as the user would.
-    pub fn until(&mut self, what: &str, mut is: impl FnMut(&mut Desk) -> bool) {
+    pub fn until(&mut self, what: &str, mut is: impl FnMut(&mut Self) -> bool) {
         let start = Instant::now();
         while !is(self) {
             assert!(
@@ -259,7 +277,11 @@ impl Desk {
 
     /// The user began a letter a while ago, or went on with one, and left it.
     pub fn write(&mut self, over: Option<&Draft>, subject: &str, body: &str) -> Draft {
-        let blank = letter_of(&self.account(), "mei@pens.example", subject, body, vec![]);
+        self.write_with(over, subject, body, vec![])
+    }
+
+    pub fn write_with(&mut self, over: Option<&Draft>, subject: &str, body: &str, files: Vec<DraftFile>) -> Draft {
+        let blank = letter_of(&self.account(), "mei@pens.example", subject, body, files);
         let write = match over {
             Some(draft) => Letter { kind: draft.kind, message_id: draft.message_id.clone(), ..blank },
             None => blank,

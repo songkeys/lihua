@@ -1,5 +1,8 @@
 //! A server as devices and agents know it: over HTTP.
 
+#[allow(dead_code, reason = "it can do more than is asked of it here")]
+#[path = "../../lihua-sync/tests/support/outlook.rs"]
+mod outlook;
 mod running;
 #[path = "../../lihua-sync/tests/support/mod.rs"]
 mod support;
@@ -10,13 +13,14 @@ use std::{
 };
 
 use lihua_core::{
-    DraftFile, DraftKind, Person, Server,
+    DraftFile, DraftKind, Hosts, Microsoft, Person, Server,
     store::{Answer, Change, Changed, Command, Order, Page, Write},
 };
 use lihua_sync::{
     SignIn,
     protocol::{Added, Answers, Code, Enter, Entered, Join, Letters, NewAgent, Orders, Tokens, Wanted, Who},
 };
+use outlook::{Outlook, PEOPLE};
 use reqwest::{Method, StatusCode};
 use running::{Device, Mailbox, Running};
 use serde_json::{Value, json};
@@ -108,7 +112,7 @@ async fn whoever_has_the_password_is_let_in() {
 
     // The same mailbox is the same person, on whatever device and by whatever address of theirs.
     // Their letters still leave by the server they chose.
-    let other = Server { smtp: mei.server().smtp, ..hua.server() };
+    let other = Server::Hosts(Hosts { smtp: mei.hosts().smtp, ..hua.hosts() });
     let alias = Enter { email: "letters@lihua.example".into(), server: Some(other), ..hua.enter("Phone", None) };
     let Entered { token, .. } = server.guest().post("/v1/sign-in", alias).await;
     let laptop = Device { token, ..phone.clone() };
@@ -153,6 +157,45 @@ async fn whoever_has_the_password_is_let_in() {
     );
     let phone = server.sign_in(&mei, None).await.unwrap();
     assert!(phone.accounts().await.into_values().eq(["mei@pens.example"]));
+    server.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn microsoft_says_whose_a_mailbox_is() {
+    let dir = TempDir::new().unwrap();
+    let server = Running::new(dir.path()).await;
+    let [hua, mei] = ["hua@outlook.example", "mei@outlook.example"].map(Outlook::of);
+    hua.receive(&letter("1@pens.example", MEI, "Friday", "Does Friday work?"));
+    // Somebody comes, and says that they are `who`.
+    let come = async |with: &Outlook, who: &Outlook, code: Option<&str>| {
+        let microsoft = Microsoft { tenant: PEOPLE.into(), user: who.user() };
+        let enter = Enter {
+            email: "whoever@pens.example".into(),
+            name: "Li Hua".into(),
+            password: with.token(),
+            server: Some(Server::Microsoft { microsoft }),
+            code: code.map(str::to_owned),
+            device: "Phone".into(),
+            moving: None,
+            who: Who::Anybody,
+        };
+        let entered = server.guest().try_ask::<Entered>(Method::POST, "/v1/sign-in", enter).await;
+        entered.map(|it| Device { at: server.at, token: it.token }).map_err(|(_, why)| why["kind"].clone())
+    };
+    assert_eq!(come(&hua, &hua, None).await.err().unwrap(), "uninvited");
+    let Code { code, .. } = lihua_server::invite(dir.path()).unwrap();
+    let phone = come(&hua, &hua, Some(&code)).await.unwrap();
+    let is_friday = |it: &Changed| it.kind == "message" && field(it, "subject") == "Friday";
+    let (there, after) = phone.look(None).await;
+    if !there.iter().any(is_friday) {
+        phone.wait_for(after, is_friday).await;
+    }
+
+    // They are known on another device, and nobody passes for them.
+    let laptop = come(&hua, &hua, None).await.unwrap();
+    let accounts = laptop.accounts().await;
+    assert!(accounts == phone.accounts().await && accounts.into_values().eq(["hua@outlook.example"]));
+    assert_eq!(come(&mei, &hua, None).await.err().unwrap(), "uninvited");
     server.stop().await;
 }
 

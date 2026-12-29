@@ -11,10 +11,9 @@ signin.title: { en: Add your email, zh: 添加邮箱 }
 signin.hail: { en: "Dear Lihua,", zh: 李华： }
 signin.mine: { en: My email is, zh: 我的邮箱是 }
 signin.example: { en: you@example.com, zh: 比如 you@example.com }
-signin.hint: { en: "Gmail, iCloud, Yahoo and most others.\nOutlook and Microsoft 365 are not possible yet.", zh: "QQ、网易、Gmail、iCloud，公司和学校的邮箱也行。\nOutlook 和 Microsoft 365 暂时还不行。" }
+signin.hint: { en: "Gmail, Outlook, iCloud, Yahoo and most others.", zh: QQ、网易、Gmail、Outlook、iCloud，公司和学校的邮箱也行。 }
 signin.hint.returning: { en: "The one you added first,\nor another that you allowed to sign you in.", zh: "填你最早添加的那个邮箱，\n或者后来允许登录的邮箱。" }
 signin.here: { en: This account is here already., zh: 这个邮箱已经在这里了。 }
-signin.unsupported: { en: "%{service} is not possible yet. It lets apps in by a way of its own, which Lihua still has to learn.", zh: "%{service} 暂时还不行。它让应用登录的办法很特别，李华还没学会。" }
 signin.unknown: { en: "There is no server called %{host}. Check its name, and whether you are online.", zh: "找不到 %{host} 这台服务器。检查一下名字，也看看网络是否正常。" }
 signin.unreachable: { en: "%{host} does not answer. Check whether you are online, and whether the address and port are right.", zh: "%{host} 没有回应。检查一下网络，也看看地址和端口对不对。" }
 signin.lost: { en: "No mail service found for %{domain}. Is the address right?", zh: "没找到 %{domain} 这家邮箱。地址有没有写错？" }
@@ -43,8 +42,12 @@ signin.place: { en: Where to keep mail, zh: 邮件存在哪儿 }
 signin.continue: { en: Continue, zh: 继续 }
 signin.add: { en: Add Account, zh: 添加邮箱 }
 signin.go: { en: Sign In, zh: 登录 }
+signin.microsoft: { en: Sign In with Microsoft, zh: 去微软登录 }
 signin.link: { en: Link, zh: 连接 }
 signin.looking: { en: Looking for it…, zh: 正在找这家邮箱… }
+signin.browsing: { en: Waiting for your browser…, zh: 等你在浏览器里登录… }
+signin.browsing.how: { en: "Sign in on the page that has opened in your browser. The rest happens here by itself.", zh: 请在刚打开的网页里登录，之后的事这里会自动做完。 }
+signin.browsing.again: { en: Open the Page Again, zh: 重新打开网页 }
 signin.checking: { en: Signing in…, zh: 正在登录… }
 signin.asking: { en: Asking the server…, zh: 正在连接服务器… }
 signin.linking: { en: Linking…, zh: 正在连接… }
@@ -98,7 +101,7 @@ signin.move: { en: Move My Mail, zh: 开始搬 }
 signin.move.please: { en: "Please move my mail to %{host}.", zh: "请把我的邮件搬到 %{host}。" }
 signin.move.invitation: { en: The code you were given. It works only once., zh: 邀请你的人给的码，只能用一次。 }
 signin.move.all: { en: "Emails, drafts, what you put off for later and your settings all go along. This computer keeps a copy.", zh: 邮件、草稿、稍后处理的信和设置都会搬过去，这台电脑上也留一份。 }
-signin.move.passwords: { en: "%{host} signs in to %{emails} by itself from then on, so it gets the passwords. It keeps them encrypted, and they are deleted from this computer.", zh: "以后由 %{host} 登录 %{emails}，所以密码也会交给它，加密保存；这台电脑上的会删掉。" }
+signin.move.passwords: { en: "%{host} signs in to %{emails} by itself from then on, so it gets your sign-in details. It keeps them encrypted, and they are deleted from this computer.", zh: "以后由 %{host} 登录 %{emails}，所以登录信息也会交给它，加密保存；这台电脑上的会删掉。" }
 signin.move.time: { en: "This can take a few minutes, and Lihua cannot be used meanwhile.", zh: 可能要几分钟，这期间李华用不了。 }
 signin.move.livesThere: { en: "Somebody signs in to %{host} with %{email} already. If that is you, on another device, then remove your accounts here under Settings › Accounts, press “Add Email Account…” and sign in to %{host}. If it is somebody you share this one with, you need another mailbox of your own to sign in there with: remove only this one, move the rest, and add it again afterwards.", zh: "%{host} 上已经有人在用 %{email} 登录。如果那就是你，是在别的设备上登录的，就先到“设置 › 邮箱”里移除这台电脑上的邮箱，再点“添加邮箱…”，登录 %{host}。如果是和你共用这个邮箱的人，你得有一个自己的邮箱才能登录那边：只移除这一个，把其余的搬过去，之后再把它加回来。" }
 signin.move.shut: { en: "Somebody on %{host} has %{email} too. If that is you, on another device, then remove your accounts here under Settings › Accounts, press “Add Email Account…” and sign in to %{host} with the mailbox you use there. If it is somebody you share this one with, just move: the two of you stay apart.", zh: "%{host} 上已经有人添加了 %{email}。如果那就是你，是从别的设备添加的，就先到“设置 › 邮箱”里移除这台电脑上的邮箱，再点“添加邮箱…”，用你在那边登录的邮箱登录 %{host}。如果是和你共用这个邮箱的人，直接搬就行，你们各用各的。" }
@@ -192,6 +195,8 @@ how.apple.steps:
     像平时一样登录，进入“登录和安全 › App 专用密码”。
     点“生成 App 专用密码”，名字写“李华”。
     复制显示出来的密码，粘贴到下面。
+how.microsoft: { en: "You sign in on Microsoft’s own page, which opens in your browser. Lihua never learns your password, and you can take its access back there at any time.", zh: 点下面的按钮，会在浏览器里打开微软自己的登录页。李华不会知道你的密码，给它的权限也随时能在那边收回。 }
+how.microsoft.approval: { en: "If Microsoft wants an administrator to approve Lihua first, send yours this link.", zh: 如果微软说需要管理员批准，就把这个链接发给你们的管理员。 }
 how.other: { en: "An app password is a code that %{service} makes for Lihua alone. You can take it back there at any time, and Lihua never learns your own password.", zh: "应用专用密码是 %{service} 专门发给李华的一把钥匙，随时能在那边收回。你平时的密码，李华不会知道。" }
 how.other.open: { en: "Open %{service}", zh: "打开 %{service}" }
 how.other.steps:

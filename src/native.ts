@@ -43,17 +43,21 @@ export type Reading = "list" | "search" | "open" | "fetch";
 
 export type Person = { name: string; address: string };
 export type Endpoint = { host: string; port: number; security: "tls" | "starttls" | "plain" };
-export type Server = { username: string; imap: Endpoint; smtp: Endpoint; keepsSent: boolean };
+export type Hosts = { username: string; imap: Endpoint; smtp: Endpoint; keepsSent: boolean };
+/** Where a mailbox is: on servers that take a password, or at Microsoft, where the user signs in on a page. */
+export type Server = Hosts | { microsoft: { tenant: string; user: string } };
 
 /** A mail service Lihua knows by the address. */
 export type Provider = {
   name: string;
-  /** `null` when it lets apps in only through a sign-in page of its own. */
-  server: Server | null;
+  /** `null` for Microsoft. */
+  hosts: Hosts | null;
   /** Where a password for one app is made, if the service wants that kind. */
   passwordPage: string | null;
   /** Which words tell how that is done; `null` where the usual ones do. */
   words: "google" | "apple" | "qq" | "exmail" | "netease" | "alibaba" | null;
+  /** Where an administrator allows Lihua for a company or school, if theirs may want to be asked first. */
+  approval: string | null;
 };
 export type SignIn = { id: string | null; email: string; name: string; password: string; server: Server };
 
@@ -98,6 +102,10 @@ export type Problem = {
     | "insecure"
     | "password"
     | "noPasswords"
+    // These three are about Microsoft. The `host` of the last two is who signed in there.
+    | "expired"
+    | "noMailbox"
+    | "somebodyElse"
     | "noPassword"
     | "keychain"
     | "refused"
@@ -106,6 +114,7 @@ export type Problem = {
     | "noSuchAddress"
     | "hidden"
     | "hidesOld"
+    | "hasOthers"
     | "interrupted"
     // These are about a Lihua server.
     | "notLihua"
@@ -153,6 +162,9 @@ export type Account = {
   olderSpam: number;
   olderTrash: number;
 };
+
+/** Whether its mail is at Microsoft. */
+export const isMicrosoft = ({ server }: Account) => server !== null && "microsoft" in server;
 
 export type Note = { text: string; agent: string | null; at: number };
 
@@ -554,6 +566,11 @@ export const engine = {
   findServer: (email: string) => request<Provider | null>("findServer", { email }),
   /** Tries the password, and keeps the account when the server takes it. */
   signIn: (account: SignIn) => request<Mailbox>("signIn", { account }),
+  /** The address of a page at Microsoft for the user to sign in on, in their browser. */
+  microsoftPage: (email: string) => request<string>("microsoftPage", { email }),
+  /** Waits until they are back from it. `null` if nobody waits for them any longer. */
+  fromMicrosoft: () => request<SignIn | null>("fromMicrosoft"),
+  leaveMicrosoft: () => request<null>("leaveMicrosoft"),
 
   /** Asks for a Lihua server at an address, the way somebody types it. */
   about: (server: string) => request<Lihua>("about", { server }),

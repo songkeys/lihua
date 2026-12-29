@@ -14,7 +14,7 @@ use std::{
 };
 
 use lihua_core::{
-    DraftState, Event, Held, Message, Place, Role, Server, Store, Verb, mime,
+    DraftState, Event, Held, Hosts, Message, Place, Role, Server, Store, Verb, mime,
     store::{Actor, Change, Command, Letter, Outcome},
 };
 use lihua_sync::{Engine, Key, Machine, Unsubscribed, flush, unsubscribe};
@@ -149,7 +149,8 @@ fn only_a_real_mailbox_asks_to_be_taken_off_a_list() {
         store.message(&arrived.message_id).unwrap()
     };
     let nowhere = plain("127.0.0.1:1".parse().unwrap());
-    let server = Server { username: "hua".into(), imap: nowhere.clone(), smtp: nowhere, keeps_sent: false };
+    let hosts = Hosts { username: "hua".into(), imap: nowhere.clone(), smtp: nowhere, keeps_sent: false };
+    let server = Server::Hosts(hosts);
     let (sample, real) = (newsletter("sample@lihua.example", None), newsletter("hua@lihua.example", Some(server)));
 
     let mut leave = |actor: &Actor, message| unsubscribe(&mut store, &Machine::Own, actor, message, Some("too many"));

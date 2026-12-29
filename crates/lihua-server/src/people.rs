@@ -2,7 +2,7 @@
 
 use std::{path::Path, time::Duration};
 
-use lihua_core::{Account, Endpoint, Error, Result, Server, ids, now};
+use lihua_core::{Account, Error, Hosts, Microsoft, Result, Server, ids, now};
 use lihua_sync::protocol::{Entered, Token};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
 use sha2::{Digest, Sha256};
@@ -298,10 +298,15 @@ impl People {
 }
 
 /// What a mailbox is known by: a host, and a user name there. Behind any port but
-/// the two for IMAP may be another service, with other people.
-fn mailbox(Server { username, imap: Endpoint { host, port, .. }, .. }: &Server) -> [String; 2] {
-    let host = if [143, 993].contains(port) { host.clone() } else { format!("[{host}]:{port}") };
-    [host, username.clone()].map(|name| name.to_ascii_lowercase())
+/// the two for IMAP may be another service, with other people. Microsoft has a
+/// number for each company, and one for whoever is there.
+pub fn mailbox(server: &Server) -> [String; 2] {
+    let (host, user) = match server {
+        Server::Hosts(Hosts { username, imap, .. }) if [143, 993].contains(&imap.port) => (imap.host.clone(), username),
+        Server::Hosts(Hosts { username, imap, .. }) => (format!("[{}]:{}", imap.host, imap.port), username),
+        Server::Microsoft { microsoft: Microsoft { tenant, user } } => (tenant.clone(), user),
+    };
+    [host, user.clone()].map(|name| name.to_ascii_lowercase())
 }
 
 /// So many characters that nobody guesses: there are five random bits in each.
@@ -327,7 +332,7 @@ fn typed(code: &str) -> String {
 mod tests {
     use std::slice;
 
-    use lihua_core::{Endpoint, Security, Server, Store};
+    use lihua_core::{Endpoint, Security, Store};
 
     use super::*;
 
@@ -365,7 +370,7 @@ mod tests {
         let mut store = Store::open(dir.path().join("mail")).unwrap();
         let at = |host: &str, port, user: &str| {
             let at = |port| Endpoint { host: host.into(), port, security: Security::Tls };
-            Server { username: user.into(), imap: at(port), smtp: at(465), keeps_sent: true }
+            Server::Hosts(Hosts { username: user.into(), imap: at(port), smtp: at(465), keeps_sent: true })
         };
         let [hua, desk, club] = ["Hua@lihua.example", "desk@lihua.example", "club@lihua.example"]
             .map(|user| store.add_account(user, "", "", Some(at("imap.lihua.example", 993, user))).unwrap());

@@ -45,6 +45,11 @@ pub trait Service {
     /// or has this name now.
     fn place(&self, name: Option<&str>, folder: &str, listed: &[Listed]) -> Option<String>;
 
+    /// The mailboxes that go when this one is deleted, for they are in it.
+    fn inside(&self, _name: &str) -> Vec<String> {
+        vec![]
+    }
+
     /// Deletes a mailbox that is not open, with all that is in it.
     async fn delete(&mut self, name: &str) -> Result<()>;
 
@@ -113,6 +118,9 @@ pub struct Ways {
     /// It may show apps only the mail of the last 30 days. That is a setting on
     /// the web pages of Tencent and of NetEase, whose server is a Coremail.
     pub may_hide_old: bool,
+    /// Microsoft tells in one list which mailboxes have changed. What it counts there
+    /// may be something else than mail.
+    pub microsoft: bool,
 }
 
 /// What the service says about a mailbox when it is opened, or listed.
@@ -122,6 +130,8 @@ pub struct Opened {
     pub uid_next: u32,
     pub exists: u32,
     pub mod_seq: Option<i64>,
+    /// How many are unread, where the service says so in its list.
+    pub unread: u32,
 }
 
 #[derive(Debug)]

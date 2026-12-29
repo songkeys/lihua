@@ -33,7 +33,9 @@ impl<S: Service> Session<'_, S> {
             }
             news = true;
             let refused = match self.tell(change, &changes).await {
-                Err(error @ (Error::Refused(..) | Error::Hidden(..) | Error::HidesOld(..))) => Some(error),
+                Err(error @ (Error::Refused(..) | Error::Hidden(..) | Error::HidesOld(_) | Error::HasOthers(_))) => {
+                    Some(error)
+                }
                 told => told.map(|()| None)?,
             };
             // Whatever it said, the list shows what has become of it.
@@ -111,8 +113,16 @@ impl<S: Service> Session<'_, S> {
                 return Err(Error::HidesOld(self.service.host().to_owned()));
             }
             let Some(i) = self.folders.iter().position(is_it) else { return Ok(()) };
-            let exists = self.open(i).await?.exists;
-            let mails = if exists > 0 { self.service.all().await? } else { vec![] };
+            let inside = self.service.inside(&self.folders[i].mailbox.name);
+            if !inside.is_empty() {
+                // They go first, if the user has deleted them too.
+                let changes = self.shared.store().folder_changes(&self.account.id)?;
+                let goes = |name: &String| changes.iter().any(|c| c.folder.is_none() && c.name.as_ref() == Some(name));
+                let host = self.service.host().to_owned();
+                return if inside.iter().all(goes) { Ok(()) } else { Err(Error::HasOthers(host)) };
+            }
+            let opened = self.open(i).await?;
+            let (mails, is_whole) = self.all(opened).await?;
             let left: Vec<u32> = mails.iter().filter(|mail| !mail.flags.deleted).map(|mail| mail.uid).collect();
             if !left.is_empty() {
                 let archive = self.folder_for(Role::Archive).await?;
@@ -122,7 +132,7 @@ impl<S: Service> Session<'_, S> {
                     self.service.transfer(uids, &to.mailbox.name, false).await?;
                 }
             }
-            if !left.is_empty() || mails.len() < exists as usize || !self.shared.store().uids(id)?.is_empty() {
+            if !left.is_empty() || !is_whole || !self.shared.store().uids(id)?.is_empty() {
                 self.folders.iter_mut().filter(|f| is_it(f)).for_each(|f| f.due = Instant::now());
                 return Ok(());
             }

@@ -283,7 +283,7 @@ mod tests {
 
     use ico::{IconDirEntry, IconImage, ResourceType};
     use lihua_core::{
-        Held, Role, mime,
+        Held, Role, Server, mime,
         store::{Actor, Command, Letter},
     };
     use serde_json::{Map, json};
@@ -409,7 +409,7 @@ mod tests {
     fn what_the_user_chose_counts_more_than_what_is_found() {
         let dir = tempfile::tempdir().unwrap();
         let mut store = Store::open(dir.path()).unwrap();
-        let server = providers::for_email("hua@icloud.com").unwrap().server;
+        let server = providers::for_email("hua@icloud.com").unwrap().hosts.map(Server::Hosts);
         let account = store.add_account("hua@icloud.com", "Li Hua", "Letters", server).unwrap().id;
         let who = "10000@qq.com";
         let hello = format!("From: {who}\r\nMessage-ID: <1@qq.com>\r\n\r\nHello");
@@ -445,7 +445,7 @@ mod tests {
         let own = |store: &Store| Sender::new(store, "", false).unwrap();
         assert_eq!(own(&store).sources(true), []);
 
-        let server = providers::for_email("hua@icloud.com").unwrap().server;
+        let server = providers::for_email("hua@icloud.com").unwrap().hosts.map(Server::Hosts);
         let id = store.add_account("hua@icloud.com", "Li Hua", "Letters", server).unwrap().id;
         let also = |store: &mut Store, aliases: &[&str]| {
             let change = Map::from_iter([("aliases".to_owned(), json!(aliases))]);

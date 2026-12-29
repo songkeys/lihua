@@ -2,25 +2,28 @@
 
 use std::time::Duration;
 
-use lihua_core::{Endpoint, Security, Server};
+use lihua_core::{Endpoint, Hosts, Security};
 use serde::Serialize;
 use simple_dns::{TYPE, rdata::RData};
 use tokio::{task::spawn_local, time::timeout};
 
-use crate::{block_on, dns, imap, net::Result, smtp};
+use crate::{block_on, dns, imap, microsoft::APPROVAL, net::Result, smtp};
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Provider {
     pub name: String,
-    /// `None` when it lets apps in only through a sign-in page of its own
-    /// (OAuth), which Lihua cannot do yet.
-    pub server: Option<Server>,
+    /// `None` where the user signs in on a page of the service instead of giving
+    /// Lihua a password. So far that is Microsoft alone.
+    pub hosts: Option<Hosts>,
     /// Where a password for one app is made, if the service wants that kind.
     pub password_page: Option<&'static str>,
     /// Which words the app has for how that is done: they are those of the
     /// service's own pages. `None` where the usual ones do.
     pub words: Option<&'static str>,
+    /// Where an administrator allows Lihua for a whole company or school, if theirs
+    /// may want to be asked first.
+    pub approval: Option<&'static str>,
 }
 
 struct Service {
@@ -252,13 +255,16 @@ impl Service {
     }
 
     fn provider(&self, email: &str) -> Provider {
-        let server = self.hosts.map(|[imap, smtp]| Server {
+        let hosts = self.hosts.map(|[imap, smtp]| Hosts {
             username: email.to_owned(),
             imap: endpoint(imap),
             smtp: endpoint(smtp),
             keeps_sent: self.keeps_sent,
         });
-        Provider { name: self.name.to_owned(), server, password_page: self.password_page, words: self.words }
+        let Service { name, password_page, words, .. } = *self;
+        // Whoever has an address of the service's own is nobody's employee.
+        let approval = (hosts.is_none() && self.domains.is_empty()).then(|| &**APPROVAL);
+        Provider { name: name.to_owned(), hosts, password_page, words, approval }
     }
 }
 
@@ -297,8 +303,8 @@ pub fn guess(email: &str) -> Result<Option<Provider>> {
             // Where not even the name server answers, nothing can be said of the domain.
             return answer.map(|_| None);
         };
-        let server = Server { username: email.to_owned(), imap, smtp, keeps_sent: false };
-        Ok(Some(Provider { name: domain, server: Some(server), password_page: None, words: None }))
+        let hosts = Hosts { username: email.to_owned(), imap, smtp, keeps_sent: false };
+        Ok(Some(Provider { name: domain, hosts: Some(hosts), password_page: None, words: None, approval: None }))
     })
 }
 
@@ -342,15 +348,29 @@ mod tests {
     #[test]
     fn knows_a_service_by_the_address() {
         let gmail = for_email("Mei.Lin@GMail.com").unwrap();
-        let server = gmail.server.unwrap();
-        assert_eq!((&*gmail.name, &*server.username, server.keeps_sent), ("Gmail", "Mei.Lin@GMail.com", true));
-        let icloud = for_email("mei@icloud.com").unwrap().server.unwrap();
+        let hosts = gmail.hosts.unwrap();
+        assert_eq!((&*gmail.name, &*hosts.username, hosts.keeps_sent), ("Gmail", "Mei.Lin@GMail.com", true));
+        let icloud = for_email("mei@icloud.com").unwrap().hosts.unwrap();
         assert_eq!((icloud.imap.security, icloud.smtp.security), (Security::Tls, Security::StartTls));
-        assert_eq!(for_email("mei@hotmail.com").unwrap().server, None);
+        assert_eq!(for_email("mei@hotmail.com").unwrap().hosts, None);
         assert_eq!((for_email("mei@pens.example"), for_email("mei"), guess("mei").unwrap()), (None, None, None));
 
         let mut domains = HashSet::new();
         assert!(SERVICES.iter().flat_map(|s| s.domains).all(|domain| domains.insert(domain)), "one service each");
+    }
+
+    #[test]
+    fn knows_a_service_by_where_it_receives() {
+        let at = |host: &str| {
+            let service = SERVICES.iter().find(|service| service.receives(host));
+            service.map(|service| service.provider("mei@pens.example"))
+        };
+        // A company may have its say, and nobody has one for those who came to Outlook.com by themselves.
+        let company = at("pens-example.mail.protection.outlook.com").unwrap();
+        assert_eq!((&*company.name, company.hosts, company.approval.is_some()), ("Microsoft 365", None, true));
+        assert_eq!(for_email("mei@hotmail.com").unwrap().approval, None);
+        // The Microsoft in China is another one, which does not know Lihua.
+        assert_eq!(at("pens-example.mail.protection.partner.outlook.cn"), None);
     }
 
     /// `cargo test -p lihua-sync -- --ignored`, after a change to the table.
@@ -358,20 +378,20 @@ mod tests {
     #[ignore = "connects to every service, without logging in"]
     fn the_table_is_right() {
         block_on(async {
-            let servers = SERVICES.iter().filter_map(|service| service.provider("").server);
-            let asked: Vec<_> = servers
-                .map(|server| {
+            let all = SERVICES.iter().filter_map(|service| service.provider("").hosts);
+            let asked: Vec<_> = all
+                .map(|hosts| {
                     spawn_local(async move {
-                        let (imap, smtp) = tokio::join!(imap::answers(&server.imap), smtp::answers(&server.smtp));
-                        (server, imap, smtp)
+                        let (imap, smtp) = tokio::join!(imap::answers(&hosts.imap), smtp::answers(&hosts.smtp));
+                        (hosts, imap, smtp)
                     })
                 })
                 .collect();
             let mut wrong = vec![];
             for answer in asked {
-                let (server, imap, smtp) = answer.await.unwrap();
-                wrong.extend(imap.err().map(|e| (server.imap.host, e)));
-                wrong.extend(smtp.err().map(|e| (server.smtp.host, e)));
+                let (hosts, imap, smtp) = answer.await.unwrap();
+                wrong.extend(imap.err().map(|e| (hosts.imap.host, e)));
+                wrong.extend(smtp.err().map(|e| (hosts.smtp.host, e)));
             }
             assert!(wrong.is_empty(), "{wrong:#?}");
         });
