@@ -10,7 +10,7 @@ CREATE TABLE accounts (
   aliases TEXT NOT NULL DEFAULT '[]',
   agent_level TEXT NOT NULL DEFAULT 'send',
   -- what of its mail the user is told of at once
-  notify TEXT NOT NULL DEFAULT 'people',
+  notify TEXT NOT NULL DEFAULT 'everything',
   -- whether the user signs in to their server with it
   signs_in INTEGER NOT NULL DEFAULT 0,
   server TEXT,

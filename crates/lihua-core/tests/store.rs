@@ -176,6 +176,11 @@ impl Mail {
         Command::UpdateAccount { id: self.account.clone(), change: Map::from_iter([(field.to_owned(), value)]) }
     }
 
+    /// Sets which new mail the user is told of.
+    fn tell(&mut self, level: &str) {
+        self.order(&Actor::User, self.account_with("notify", json!(level)))
+    }
+
     fn letter(&self, to: &str) -> Write {
         Write {
             account_id: self.account.clone(),
@@ -434,6 +439,7 @@ fn a_blocked_sender_takes_nobody_elses_conversation_along() {
 #[test]
 fn somebody_new_knocks_once() {
     let mut mail = mail();
+    mail.tell("people");
     let mut knocks = |id: &str, from: &str, re: &str| mail.arrive(Role::Inbox, None, id, from, re, "Hello").notify;
     assert!(knocks("1", "Yuki <yuki@school.example>", ""));
     assert!(!knocks("2", "Yuki <yuki@school.example>", "1"));
@@ -449,8 +455,7 @@ fn somebody_new_knocks_once() {
 fn each_account_says_what_the_user_is_told_of() {
     let told = |level: &str| {
         let mut mail = mail();
-        let level = mail.account_with("notify", json!(level));
-        mail.order::<()>(&Actor::User, level);
+        mail.tell(level);
         let raw = "From: hua@lihua.example\r\nTo: Mei <mei@pens.example>\r\nMessage-ID: <mine>\r\n\r\nLunch?";
         let sent = mime::read(raw.as_bytes(), mail.clock, Held::Whole).unwrap();
         mail.store.arrive(&mail.account, &Letter::new(Role::Sent, &sent)).unwrap();
@@ -725,6 +730,7 @@ fn the_user_says_what_a_sender_is() {
     assert_eq!(mail.store.thread(&thread).unwrap().kind, Kind::Person);
 
     // It decides what rings, too. A code is waited for all the same.
+    mail.tell("people");
     let rings =
         |mail: &mut Mail, id: &str, from: &str, body: &str| mail.arrive(Role::Inbox, None, id, from, "", body).notify;
     assert!(rings(&mut mail, "2", "orders@bakery.example", "The cake is ready"));
@@ -2098,6 +2104,7 @@ fn what_was_answered_is_no_longer_thrown_away() {
 #[test]
 fn whoever_was_only_caught_as_spam_is_still_a_stranger() {
     let mut mail = mail();
+    mail.tell("people");
     let from = "Rex <rex@pitch.example>";
     mail.arrive(Role::Spam, None, "1", from, "", "An offer");
     let knock = mail.arrive(Role::Inbox, None, "2", from, "", "Did you get it?");

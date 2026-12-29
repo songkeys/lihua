@@ -65,7 +65,7 @@ test("a mailbox that shall be quiet is not counted on the Dock either", async ()
   await app.press("label:Notifications");
   await app.press("Nothing");
   await app.waitUntil(() => badge() === all - unread, patience);
-  expect(engine.accounts().map(({ notify }) => notify)).toEqual(["people", "nothing", "people"]);
+  expect(engine.accounts().map(({ notify }) => notify)).toEqual(["everything", "nothing", "everything"]);
 });
 
 test("what is back in an empty inbox opens by itself, and is told of until somebody has seen it", async () => {

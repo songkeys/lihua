@@ -514,6 +514,7 @@ fn a_server_that_was_put_back_to_an_earlier_day_is_followed_from_there() {
 #[test]
 fn a_device_tells_the_user_what_is_new() {
     let mut server = server();
+    server.store.db.execute("UPDATE accounts SET notify = 'people'", []).unwrap();
     let known = server.receive("mei@pens.example", None, Role::Inbox);
     server.store.order::<Value>(&Actor::User, Command::Welcome { address: "mei@pens.example".into() }).unwrap();
     let mut device = device_of(&server);
