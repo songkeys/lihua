@@ -1,18 +1,17 @@
 import { computed, type JSX, locale, openUrl, signal, Text, View, type ViewRef } from "nsh";
-import { TextView } from "nsh/base";
 import { t } from "nsh/i18n";
 import { OWN } from "../src/faces";
 import { openFile } from "../src/files";
 import { isUser } from "../src/mail";
 import { before, isCalendar, next, often, time } from "../src/meetings";
 import type { Answer, Guest, Meeting, Message } from "../src/native";
-import { laidOut, openLink, turn } from "../src/reader";
+import { laidOut, turn } from "../src/reader";
 import { aloud, chinese, nameOf } from "../src/text";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import type { IconName } from "../ui/icons";
 import { Lead } from "../ui/Lead";
-import { asides, lettering, MessageBody } from "./MessageView";
+import { MessageBody, Words } from "./MessageView";
 import { Ways } from "./Original";
 import { Stamp } from "./Stamp";
 import { named, Who } from "./Who";
@@ -78,13 +77,7 @@ export function Invitation(props: { message: Message; among: Message[] }) {
       </View>
       <If when={meeting().form && meeting().notes}>
         <View class="mt-6">
-          <TextView
-            html={meeting().notes}
-            extensions={asides}
-            classes={lettering.person}
-            selectable
-            onLinkPress={(e) => openLink(e.url, message())}
-          />
+          <Words of={message()} html={meeting().notes} as="person" />
         </View>
       </If>
       <If when={!meeting().form}>

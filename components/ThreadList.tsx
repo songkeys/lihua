@@ -8,9 +8,11 @@ import {
   filters,
   found,
   home,
+  inside,
   isAt,
   known,
   lookElsewhere,
+  matches,
   more,
   pageName,
   query,
@@ -26,7 +28,7 @@ import { focus } from "../ui/focus";
 import { Icon } from "../ui/Icon";
 import { saying } from "../ui/Toast";
 import { DraftRow, Label, More, ThreadRow } from "./rows";
-import { Filters, Nothing, OfferRow, Operators } from "./Search";
+import { Filters, MatchRow, Nothing, OfferRow, Operators } from "./Search";
 import { Status } from "./Status";
 
 const FADE = { start: 10, end: 28 };
@@ -55,14 +57,15 @@ export function ThreadList() {
     });
   });
   /** What was looked for, as long as it is shown, and how much there is. */
-  const sought = computed(() => found() && `${found()!.by.text} ${found()!.by.deleted}`);
-  const count = computed(() => (found() ? found()!.best.length + found()!.threads.length : 0));
+  const sought = computed(() => (inside() ? query()?.trim() : found() && `${found()!.by.text} ${found()!.by.deleted}`));
+  const count = computed(() => (inside() ? matches() : [...(found()?.best ?? []), ...(found()?.threads ?? [])]).length);
   // What was found is looked through from the top.
   effect(() => {
     if (sought()) untracked(() => list?.scrollToOffset({ offset: 0, animated: false }));
   });
   effect(() => {
-    if (sought()) announce(count() ? t("count.search", { count: count() }) : t("empty.search"));
+    if (!sought()) return;
+    announce(count() ? t(inside() ? "find.count" : "count.search", { count: count() }) : t("empty.search"));
   });
   /** The parts of the inbox that are further down than one sees. */
   const below = () => {
@@ -123,9 +126,12 @@ export function ThreadList() {
   );
 }
 
-/** Whether a row is what the keys are at: something offered, or the letter that lies open. */
-const isLit = (row: Row) =>
-  row.type === "offer" ? isAt(row.offer) : "at" in row || "draft" in row ? isUp(row) : false;
+/** Whether a row is what the keys are at: something offered, a place in the open letter, or a letter that lies open. */
+const isLit = (row: Row) => {
+  if (row.type === "offer") return isAt(row.offer);
+  if (row.type === "match") return isAt(row.match);
+  return (row.type === "thread" || row.type === "draft") && isUp(row);
+};
 
 /** The way from what was found to what lies in Spam and Deleted, which a search leaves out at first, and back. */
 const Elsewhere = () => {
@@ -199,12 +205,13 @@ function Item(props: { row: Row }) {
   return (
     <View class="pr-2 pb-px">
       <If when={as("label")}>
-        {(label) => <Label text={label().text} sweeps={label().sweeps} count={label().count} />}
+        {(label) => <Label text={label().text} sweeps={label().sweeps} count={label().count} at={label().at} />}
       </If>
       <If when={as("more")}>{(more) => <More part={more().part} count={more().count} />}</If>
       <If when={as("draft")}>{(draft) => <DraftRow row={draft()} />}</If>
       <If when={as("thread")}>{(thread) => <ThreadRow thread={thread().thread} at={thread().at} />}</If>
       <If when={as("offer")}>{(offer) => <OfferRow offer={offer().offer} />}</If>
+      <If when={as("match")}>{(match) => <MatchRow match={match().match} />}</If>
     </View>
   );
 }

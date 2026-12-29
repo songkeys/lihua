@@ -3,6 +3,7 @@
 import { announce, batch, computed, effect, Keyboard, LayoutAnimation, network, signal, untracked } from "nsh";
 import { t } from "nsh/i18n";
 import { complain, meanwhile, toast } from "../ui/Toast";
+import { around, type Match, matchesIn, saidIn } from "./find";
 import {
   type Account,
   type Activity,
@@ -35,6 +36,8 @@ import {
   beginnings,
   type Filter,
   forgetSearches,
+  here,
+  isHere,
   keepSearch,
   latest,
   narrowed,
@@ -42,7 +45,22 @@ import {
   offers,
   type Search,
 } from "./search";
-import { aloud, chinese, clock, day, daysAgo, explain, face, moment, month, spaced, when, writer } from "./text";
+import { keysOf } from "./shortcuts";
+import {
+  aloud,
+  chinese,
+  clock,
+  day,
+  daysAgo,
+  explain,
+  face,
+  moment,
+  month,
+  senderOf,
+  spaced,
+  when,
+  writer,
+} from "./text";
 
 export type Page = Exclude<Place, "screener"> | "pinned" | "sent" | "drafts" | "folder" | "activity";
 
@@ -61,11 +79,13 @@ export type Row =
   | Listed
   | { type: "draft"; id: string; draft: Draft }
   /** What stands over a part of the list: how much there is of it, and what clears it if that can be done at once. */
-  | { type: "label"; id: string; text: string; count?: number; sweeps?: Sweep }
+  | { type: "label"; id: string; text: string; count?: number; sweeps?: Sweep; at?: string }
   /** Stands for as many more letters of a part, of which the first are here. */
   | { type: "more"; id: string; part: Part; count: number; first: Listed[] }
   /** What may be meant by what the user looks for. */
-  | { type: "offer"; id: string; offer: Offer };
+  | { type: "offer"; id: string; offer: Offer }
+  /** A place in the open letter that has it. */
+  | { type: "match"; id: string; match: Match };
 
 const PAGE = 100;
 /** How many letters of each part the inbox shows at first, so that every part is in reach. */
@@ -100,6 +120,10 @@ export const account = signal<string | null>(null);
 /** What the user searches for: the words they type, `null` while they do not, and what those are narrowed down by. */
 export const query = signal<string | null>(null);
 export const filters = signal<Filter[]>([]);
+/** Whether the keys are where they type that. */
+export const typing = signal(false);
+/** Whether they look for it in nothing but the open letter. */
+export const inside = () => filters().some(isHere);
 /** Whether they look for it in Spam and Deleted, which a search leaves out at first. */
 const amongDeleted = signal(false);
 /** What was found, and what was looked for then. It stays until something else was. */
@@ -175,6 +199,19 @@ const picked = signal(none);
 /** A conversation that lies open, the letter in it that it was opened for, and one that came to it since. */
 export type Open = Conversation & { main: Message; news?: Message };
 export const conversation = stored<Open | null>(null);
+/** Whether something lies over it. Only what is written knows that, and builds on this. */
+let covered = (): unknown => null;
+export const coverWith = (what: typeof covered) => (covered = what);
+/** The one that can be read, as nothing does. */
+export const legible = () => (covered() ? null : conversation());
+/**
+ * What lies under the main letter, from the newest on. Those that only tell somebody if the user comes are left out: that
+ * shows where they were asked.
+ */
+export const others = ({ messages, main }: Open) =>
+  messages
+    .filter(({ id, outgoing, meeting }) => id !== main.id && !(outgoing && meeting?.method === "reply"))
+    .reverse();
 
 export const accountOf = (id: string) => accounts().find((a) => a.id === id);
 /** Whether an address is one of the user's own. */
@@ -222,7 +259,7 @@ const written = (draft: Draft): Row => ({ type: "draft", id: draft.id, draft });
  * nothing before there is something after it.
  */
 export const wanted = () => {
-  if (query() === null) return "";
+  if (query() === null || inside()) return "";
   const words = query()!
     .replace(/(^|\s)-?\w+:$/, "")
     .trim();
@@ -258,15 +295,48 @@ function section(part: Part): Row[] {
   ];
 }
 
+const searching = computed(() => query() !== null);
+/** While the user searches: the letters of the open conversation as they lie there, and every place that has it. */
+const letters = computed(() => {
+  const open = searching() && conversation();
+  return open ? [open.main, ...others(open)] : [];
+});
+const said = computed(() => saidIn(letters()));
+const places = computed(() => (query()?.trim() ? matchesIn(said(), query()!) : []));
+/** These, as long as nothing else is looked through. */
+export const matches = () => (inside() ? places() : []);
+
+/** To look through the open letter alone: before anything is typed, and then as long as it has the words. */
+function closer(): Offer[] {
+  const words = query()!.trim();
+  if (!legible() || (words ? !places().length : filters().length)) return [];
+  const aside = words ? t("find.count", { count: places().length }) : undefined;
+  const shortcut = keysOf("search")[0] ?? undefined;
+  return [{ id: "here", label: t("find"), aside, icon: "text-search", shortcut, words: query()!, filters: [here()] }];
+}
+
 /** What may be meant by what was typed, or what to begin with. */
 const offered = computed(() => {
-  if (query() === null) return [];
-  if (!query()!.trim() && !filters().length) return beginnings();
-  return offers({ words: query()!, filters: filters() }, folders());
+  if (query() === null || inside()) return [];
+  if (!query()!.trim() && !filters().length) return [...closer(), ...beginnings()];
+  return [...offers({ words: query()!, filters: filters() }, folders()), ...closer()];
 });
-/** Which of these the arrow keys are at: none of them to begin with, and after the last one what was found. */
+/**
+ * Which of these the arrow keys are at: none of them to begin with, and after the last one what was found. In the open
+ * letter it is one of its places.
+ */
 const reached = signal(-1);
-export const isAt = (offer: Offer) => offered()[reached()] === offer;
+export const isAt = (one: Offer | Match) => (inside() ? matches() : offered())[reached()] === one;
+/** The place in the open letter that one went to, and how often one went to any. */
+const there = () => matches()[reached()];
+export const went = signal(0);
+/** Which of those times one last came to such a place, and 0 before that. */
+export const came = (to: (place: Match) => boolean) =>
+  computed((last: number | undefined) => {
+    const now = went();
+    const place = untracked(there);
+    return place && to(place) ? now : (last ?? 0);
+  });
 
 /** What stands in the list while the user searches: what they may mean, and then what was found. */
 function searched(): Row[] {
@@ -274,9 +344,18 @@ function searched(): Row[] {
     text && rows.length ? [{ type: "label", id: `label ${text}`, text }, ...rows] : rows;
   const offer = (one: Offer): Row => ({ type: "offer", id: `offer ${one.id}`, offer: one });
   if (!wanted() && !query()!.trim()) {
-    const people = offered().filter(({ who }) => who);
-    const recent = offered().filter(({ who }) => !who);
-    return [...under(t("search.recent"), recent.map(offer)), ...under(t("search.people"), people.map(offer))];
+    const those = (are: (one: Offer) => unknown) => offered().filter(are).map(offer);
+    return [
+      ...those(({ filters }) => filters.some(isHere)),
+      ...under(
+        t("search.recent"),
+        those(({ icon }) => icon === "clock"),
+      ),
+      ...under(
+        t("search.people"),
+        those(({ who }) => who),
+      ),
+    ];
   }
   const { best, threads, instead } = found() ?? { best: [], threads: [], instead: null };
   // The filters show already, and are not spelt wrong.
@@ -294,7 +373,20 @@ function searched(): Row[] {
   ];
 }
 
+/** The places in the open letter, under whoever wrote that part of the conversation. */
+const within = () =>
+  letters().flatMap((letter): Row[] => {
+    const found = matches().filter(({ message }) => message === letter.id);
+    if (!found.length) return [];
+    const text = letter.outgoing ? t("me") : senderOf(letter);
+    return [
+      { type: "label", id: `label ${letter.id}`, text, count: found.length, at: moment(letter.date) },
+      ...found.map((match): Row => ({ type: "match", id: match.id, match })),
+    ];
+  });
+
 export const rows = computed<Row[]>(() => {
+  if (inside()) return within();
   if (query() !== null) return searched();
   switch (page()) {
     case "drafts":
@@ -336,7 +428,7 @@ export const picks = computed<Thread[]>(() =>
 export type Stop = Extract<Row, { type: "thread" | "draft" }>;
 const stops = () =>
   rows().flatMap((row): Stop[] =>
-    row.type === "more" ? row.first : row.type === "label" || row.type === "offer" ? [] : [row],
+    row.type === "more" ? row.first : row.type === "thread" || row.type === "draft" ? [row] : [],
   );
 
 /** What is open when a row is: an answer lies with the letter it is for. */
@@ -408,10 +500,16 @@ const seek = latest(
 );
 let seeking: Promise<void> | undefined;
 
+/** How long after the last key the open letter goes to the first place that was found in it. */
+const PAUSE = 300;
+let pausing: ReturnType<typeof setTimeout> | undefined;
+
 /** Looks for what is asked for now, from the top. */
 function lookAgain() {
   limit.set(PAGE);
   reached.set(-1);
+  clearTimeout(pausing);
+  if (inside()) pausing = setTimeout(() => reached() < 0 && walk(1), PAUSE);
   if (wanted()) seeking = seek(sought());
   else found.set(null);
 }
@@ -583,6 +681,8 @@ type How = {
  * did not get through.
  */
 export function select(id: string | null, { at, out = false, through = false, seen = SEEN, typing = false }: How = {}) {
+  // What is looked for in one letter is not looked for in the next.
+  if (inside() && (!id || id !== selected())) search(null);
   // What the assistants did leaves no room for a letter, but what was found from there does.
   if (id && page() === "activity" && query() === null) go("inbox");
   // From here the keys are for the letter.
@@ -747,8 +847,14 @@ export function search(text: string | null, there = ["spam", "trash"].includes(p
 
 /** Heard every time the keys go back to the field: at the end of what is there, or to write `over` it. */
 export const recalled = signal({ over: false }, { equals: false });
-/** Begins a search, or another one. */
-export const find = () => (query() === null ? search("") : recalled.set({ over: true }));
+/** Begins a search, or another one. Once more while one types, it is for the open letter alone, or for all mail again. */
+export function find() {
+  if (query() === null) search("");
+  else if (typing() && legible()) toggle(here());
+  else recalled.set({ over: true });
+}
+/** Looks for something in the open letter. */
+export const findHere = () => take({ words: query() ?? "", filters: [here()] });
 
 /** Looks for what was offered. */
 export const take = ({ words, filters: by }: Search) =>
@@ -791,8 +897,24 @@ export function step(by: number) {
   else if (to === count) open(first, { typing: true });
 }
 
+/** Goes to the next place in the open letter, and after the last one to the first. */
+function walk(by: number) {
+  const count = matches().length;
+  if (count) goTo(matches()[(Math.max(reached(), by < 0 ? 0 : -1) + by + count) % count]);
+}
+export const goTo = (match: Match) =>
+  batch(() => {
+    // Whoever looks through the letter has turned to it.
+    attend();
+    turned.update((n) => n + 1);
+    reached.set(matches().indexOf(match));
+    went.update((n) => n + 1);
+    announce(around(match).join(""));
+  });
+
 /** Takes what the arrow keys are at, or opens what was found first. */
 export async function enter() {
+  if (inside()) return walk(1);
   const offer = offered()[reached()];
   if (offer) return take(offer);
   // Whoever types fast may be done before it was found.
@@ -801,8 +923,9 @@ export async function enter() {
   if (row) open(row);
 }
 
-/** Goes on to the next letter in the list. */
+/** Goes on to the next letter in the list, or place in the open one. */
 export function move(by: number) {
+  if (inside()) return walk(by);
   const all = stops();
   const at = place();
   const row = all[Math.max(0, Math.min(all.length - 1, at + by))];
@@ -825,6 +948,12 @@ export function goingOn() {
     select(null);
     openFirst();
   };
+}
+
+/** The same for what the user deals with. Whoever looked through the open letter is back where that lies then. */
+function dealing() {
+  if (inside()) search(null);
+  return goingOn();
 }
 
 /** The ways back from what was done, newest last. */
@@ -1006,7 +1135,7 @@ export const remains = (to: Page) => outgoing() && to !== "trash" && to !== "spa
 /** Moves threads somewhere else, and goes on to the next one if they were open. Gives the batch that takes it back. */
 export function put(change: Move | Filing, them = inHand(), to = change.to as Page) {
   if (!them.length) return null;
-  const goOn = goingOn();
+  const goOn = dealing();
   const seen = inSight(to);
   let made: string | null = null;
   glide(0);
@@ -1126,7 +1255,7 @@ export function toggleRead(them = inHand()) {
 export function sweep(what: Sweep) {
   const seen = inSight("done");
   const was = remember("done");
-  const goOn = goingOn();
+  const goOn = dealing();
   let made: Outcome | undefined;
   glide(0);
   const done = batch(() => {
@@ -1145,7 +1274,7 @@ function decide(change: "welcome" | "block", them = inHand()) {
   const addresses = [...new Set(them.map((thread) => thread.address))];
   // Who is let in may be answered now, so their letter stays open.
   const stays = change === "welcome" && them.length === 1 && selected() === them[0].id;
-  const goOn = goingOn();
+  const goOn = dealing();
   const to = change === "welcome" ? "inbox" : "spam";
   const seen = inSight(to);
   const was = stays ? undefined : remember(to);

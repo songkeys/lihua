@@ -1,17 +1,37 @@
 import { computed, Text, View } from "nsh";
 import { t } from "nsh/i18n";
-import { filters, folder, found, isAt, isOnly, narrow, page, query, rows, take, toggle } from "../src/mail";
+import { around, type Match } from "../src/find";
+import {
+  filters,
+  folder,
+  found,
+  goTo,
+  inside,
+  isAt,
+  isOnly,
+  narrow,
+  page,
+  query,
+  rows,
+  take,
+  toggle,
+} from "../src/mail";
 import { type By, type Filter, lettersOf, type Offer, operators, usual } from "../src/search";
 import { aloud, nameOf } from "../src/text";
 import { focus, focusWithin } from "../ui/focus";
 import { Icon } from "../ui/Icon";
 import type { IconName } from "../ui/icons";
+import { Key } from "../ui/Key";
 import { type Items, MenuButton } from "../ui/Menu";
+import { Marked } from "./rows";
 import { Mark, Stamp } from "./Stamp";
 
-/** What a search is narrowed down by, and beside it what is asked for most, which stays where it is. */
+/**
+ * What a search is narrowed down by, and beside it what is asked for most, which stays where it is. Nothing of that goes
+ * with the open letter alone.
+ */
 export function Filters() {
-  const always = computed(() => usual(page(), folder()));
+  const always = computed(() => (inside() ? [] : usual(page(), folder())));
   const others = () => filters().filter(({ text }) => !always().some((one) => one.text === text));
   return (
     <View class="shrink-0 flex-row flex-wrap gap-1.5 pt-1 pr-2 pb-2.5">
@@ -87,9 +107,26 @@ export function OfferRow(props: { offer: Offer }) {
         </If>
       </View>
       <Text class="min-w-0 shrink truncate text-sm text-foreground">{offer().label}</Text>
-      <If when={offer().aside}>
-        {(aside) => <Text class="min-w-0 flex-1 truncate text-[13px]/[18px] text-faint">{aside()}</Text>}
-      </If>
+      <Text class="min-w-0 flex-1 truncate text-[13px]/[18px] text-faint">{offer().aside}</Text>
+      <If when={offer().shortcut}>{(shortcut) => <Key shortcut={shortcut()} />}</If>
+    </View>
+  );
+}
+
+/** A place in the open letter, by the words around it. */
+export function MatchRow(props: { match: Match }) {
+  const words = computed(() => around(props.match));
+  return (
+    <View
+      role="button"
+      accessibilityLabel={words().join("")}
+      accessibilityState={{ selected: isAt(props.match) }}
+      onPress={() => goTo(props.match)}
+      class={`rounded-[12px] px-2.5 py-2 transition-colors duration-120 active:bg-glass ${focusWithin} ${isAt(props.match) ? "bg-glass-press" : "hover:bg-glass-hover"}`}
+    >
+      <Text class="line-clamp-2 text-[13px]/[18px] text-muted-foreground">
+        <Marked of={words()} />
+      </Text>
     </View>
   );
 }
@@ -117,7 +154,7 @@ export const Operators = () => (
 
 /** That there is nothing, and what may help. */
 export const Nothing = () => (
-  <If when={found() && !rows().length}>
+  <If when={(inside() ? query()?.trim() : found()) && !rows().length}>
     <View class="px-2.5 pt-3">
       <Text role="header" class="text-base font-semibold text-foreground">
         {found()?.unclear ? t("search.unclear", { text: query()?.trim() ?? "" }) : t("empty.search")}

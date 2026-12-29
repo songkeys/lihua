@@ -69,6 +69,7 @@ import squareTerminal from "../assets/icons/square-terminal.svg";
 import strikethrough from "../assets/icons/strikethrough.svg";
 import sunrise from "../assets/icons/sunrise.svg";
 import textQuote from "../assets/icons/text-quote.svg";
+import textSearch from "../assets/icons/text-search.svg";
 import trash2 from "../assets/icons/trash-2.svg";
 import type from "../assets/icons/type.svg";
 import undo2 from "../assets/icons/undo-2.svg";
@@ -148,6 +149,7 @@ export const icons = {
   strikethrough,
   sunrise,
   "text-quote": textQuote,
+  "text-search": textSearch,
   "trash-2": trash2,
   type,
   "undo-2": undo2,
