@@ -27,7 +27,7 @@ use lihua_core::{
 };
 use lihua_sync::{Error, Machine, check, download, flush, search};
 use support::{
-    Client, Desk, MEI, Manner, Wire, aged, id_of, imap_server, letter, letter_of, order, post, reply, undo_send,
+    Client, Desk, MEI, Manner, Wire, aged, change, id_of, imap_server, letter, letter_of, order, post, reply, undo_send,
 };
 
 /// A user with one conversation in the inbox, from someone they know.
@@ -104,7 +104,8 @@ fn new_mail_comes_by_itself() {
     desk.until("the user hears of it", |desk| desk.told() == 1);
     assert_eq!(desk.other.uids("INBOX", "UNSEEN").len(), 2);
 
-    // Someone nobody knows waits in the screener. The user hears of their first letter, and of no other.
+    // Someone nobody knows waits in the screener. Whoever is told of people alone hears of the first letter only.
+    change(&mut desk.store, &desk.account.id, "notify", "people");
     for (id, subject) in [("3@strange.example", "An offer"), ("4@strange.example", "A better offer")] {
         desk.other.append("INBOX", "", &letter(id, "x@strange.example", subject, "Only today"));
         desk.refresh();
