@@ -445,6 +445,44 @@ fn somebody_new_knocks_once() {
 }
 
 #[test]
+fn each_account_says_what_the_user_is_told_of() {
+    let told = |level: &str| {
+        let mut mail = mail();
+        let level = mail.account_with("notify", json!(level));
+        mail.order::<()>(&Actor::User, level);
+        let raw = "From: hua@lihua.example\r\nTo: Mei <mei@pens.example>\r\nMessage-ID: <mine>\r\n\r\nLunch?";
+        let sent = mime::read(raw.as_bytes(), mail.clock, Held::Whole).unwrap();
+        mail.store.arrive(&mail.account, &Letter::new(Role::Sent, &sent)).unwrap();
+        mail.know("tom@pens.example");
+        let mut told = |role: Role, letters: &[(&str, &str, &str)]| {
+            let each = letters.iter().map(|(id, from, re)| {
+                let body = if *id == "code" { "Your verification code is 482913" } else { "Hello" };
+                mail.arrive(role, None, id, from, re, body).notify
+            });
+            each.collect::<Vec<_>>()
+        };
+        assert_eq!(told(Role::Spam, &[("spam", "mei@pens.example", "")]), [false]);
+        told(
+            Role::Inbox,
+            &[
+                ("mei", "mei@pens.example", ""),
+                ("her colleague answers", "ann@pens.example", "mine"),
+                ("code", "noreply@bank.example", ""),
+                ("returned", "MAILER-DAEMON@mx.example", ""),
+                ("tom was let in", "tom@pens.example", ""),
+                ("rex knocks", "rex@pitch.example", ""),
+                ("rex waits", "rex@pitch.example", ""),
+                ("notice", "noreply@shop.example", ""),
+            ],
+        )
+    };
+    assert_eq!(told("everything"), [true; 8]);
+    assert_eq!(told("people"), [true, true, true, true, true, true, false, false]);
+    assert_eq!(told("known"), [true, true, true, true, false, false, false, false]);
+    assert_eq!(told("nothing"), [false; 8]);
+}
+
+#[test]
 fn whoever_wrote_last_stands_last() {
     let mut mail = mail();
     let thread = mail.receive("1", "Mei <mei@pens.example>", "", "Lunch?");

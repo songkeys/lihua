@@ -48,8 +48,8 @@ pub use words::Words;
 
 use crate::{Account, Counts, Error, Level, Look, Result, Server, Settings, ids, now};
 
-/// Lihua 0.1.0 went out with 17. Whoever changes this writes the step from the one before too.
-const SCHEMA: i64 = 17;
+/// Lihua 0.1.0 went out with 18. Whoever changes this writes the step from the one before too.
+const SCHEMA: i64 = 18;
 
 /// Whose mail a store holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -314,7 +314,7 @@ fn update_account(db: &Connection, by: &By, id: &str, change: &Map<String, Value
     }
     db.execute(
         "UPDATE accounts SET name = ?2, label = ?3, color = ?4, signature = ?5, agent_level = ?6, server = ?7, aliases = ?8,
-           signs_in = ?9 WHERE id = ?1",
+           signs_in = ?9, notify = ?10 WHERE id = ?1",
         params![
             id,
             account.name,
@@ -324,7 +324,8 @@ fn update_account(db: &Connection, by: &By, id: &str, change: &Map<String, Value
             account.agent_level,
             account.server.as_ref().map(to_json).transpose()?,
             to_json(&aliases)?,
-            account.signs_in
+            account.signs_in,
+            account.notify
         ],
     )?;
     // Nothing leaves from an address that was taken off.
@@ -372,6 +373,7 @@ fn account(row: &Row) -> rusqlite::Result<Account> {
         signature: row.get("signature")?,
         aliases: json(row, "aliases")?,
         agent_level: row.get("agent_level")?,
+        notify: row.get("notify")?,
         signs_in: row.get("signs_in")?,
         server: json_or_none(row, "server")?,
         synced_at: row.get("synced_at")?,

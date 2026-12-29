@@ -156,4 +156,4 @@ A new version is a release on GitHub with a manifest beside it, `latest.json`. T
 
 **GitHub builds it, and a computer of ours signs it.** Each commit on main is built for the Mac, Windows and Linux on GitHub's machines, from the source alone and without any key (`.github/workflows/package.yml`). `scripts/release.sh draft` takes what came out of the newest one, signs the app for the Mac, has Apple notarize it, signs the manifest for all systems, and leaves everything at GitHub as a draft, to be tried first. `scripts/release.sh publish` lets everybody have it. The keys are only on the computer where that runs, since at GitHub they would be in the hands of whoever got in there.
 
-**What is installed has mail in it.** The store of 0.1.0 has schema 17. Whoever changes that writes the step from the one before as well, or the next version stands before a store that it cannot open.
+**What is installed has mail in it.** The store of 0.1.0 has schema 18. Whoever changes that writes the step from the one before as well, or the next version stands before a store that it cannot open.

@@ -1,42 +1,77 @@
 // How Lihua gets the user's attention outside its windows: a notification for
-// mail they would want to hear about, and the number on the Dock.
-import { effect, Notifications } from "nsh";
+// mail they want to hear about, and the number on the Dock.
+import { effect, Notifications, Storage } from "nsh";
 import { Window } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { copyCode } from "./files";
 import { failure, openDraft } from "./letters";
-import { conversation, drafts, mailbox, onHappened, reveal, strange, unread } from "./mail";
+import { conversation, drafts, loads, mailbox, onHappened, reveal, strange, stuck, unread } from "./mail";
 import { deed, time } from "./meetings";
-import { engine } from "./native";
+import { engine, type Draft } from "./native";
 import { face, spaced } from "./text";
 import { toast } from "../ui/Toast";
 import { mainOpen, showMain } from "./windows";
+
+/** Whether the user has the mail before them, and sees what happens to it. */
+const watched = () => mainOpen() && Boolean(Window.get("main")?.state()?.focused);
+
+/**
+ * A notification. It goes by the id of its conversation, or by that of a letter that did not leave. What is `back` was
+ * read before.
+ */
+type Told = { id: string; back: boolean };
+/** Those that the system still has. It keeps them when Lihua quits, so Lihua has to know them when it is opened again. */
+let lying: Told[] = [];
+function keep(all: Told[]) {
+  lying = all;
+  void Storage.setItem("told", JSON.stringify(all));
+}
+/** Nobody goes through more of them. */
+const MOST = 50;
+
+const about = (draft: Draft) => `draft:${draft.id}`;
+
+/** Whether it still tells of something that waits for the user. */
+function holds({ id, back }: Told) {
+  if (id.startsWith("draft:")) return drafts().some((draft) => about(draft) === id && stuck(draft));
+  try {
+    const { place, unread } = engine.head(id);
+    const seen = back ? watched() && conversation()?.thread.id === id : !unread;
+    return (place === "inbox" || place === "screener") && !seen;
+  } catch {
+    // It is gone, or the whole mailbox.
+    return false;
+  }
+}
+
+function tell(id: string, title: string, body: string, back = false) {
+  keep([...lying.filter((one) => one.id !== id), { id, back }]);
+  void Notifications.show({ id, title, body });
+}
+
+/** Takes away what is no news any more, since it was read or dealt with here or on another device. */
+function sweep() {
+  const still = lying.filter(holds).slice(-MOST);
+  if (still.length === lying.length) return;
+  for (const one of lying) if (!still.includes(one)) void Notifications.close(one.id);
+  keep(still);
+}
 
 export function alerts() {
   effect(() => {
     if (mailbox() === "own") void Notifications.requestPermission();
   });
-  // What was read is no news any more, here or on another device.
-  effect(() => {
-    void Notifications.setBadge(unread());
-    if (!unread()) void Notifications.closeAll();
+  effect(() => void Notifications.setBadge(unread()));
+  void Storage.getItem("told").then((told) => {
+    lying = [...(JSON.parse(told ?? "[]") as Told[]), ...lying];
+    sweep();
   });
-  effect(() => {
-    const open = conversation()?.thread;
-    if (open && !open.unread) void Notifications.close(open.id);
-  });
-
-  /** Whether the user has the mail before them, and sees what happens to it. */
-  const watched = () => mainOpen() && Window.get("main")?.state()?.focused;
+  effect(() => (mailbox(), loads(), conversation(), watched(), sweep()));
   onHappened((event) => {
     if (event.type === "notSent" && !watched()) {
       const draft = drafts().find(({ id }) => id === event.draftId);
-      if (!draft) return;
-      return void Notifications.show({
-        id: `draft:${draft.id}`,
-        title: failure(draft),
-        body: draft.subject || t("draft.untitled"),
-      });
+      if (draft) tell(about(draft), failure(draft), draft.subject || t("draft.untitled"));
+      return;
     }
     if (event.type !== "arrived" && event.type !== "due") return;
     const { thread, messages } = engine.thread(event.threadId);
@@ -50,23 +85,23 @@ export function alerts() {
     const name = face(thread);
     const last = messages.at(-1)!;
     const meeting = last.outgoing ? null : last.meeting;
-    const what = `${subject}\n${meeting ? time(meeting) : thread.snippet}`;
-    void Notifications.show({
-      id: thread.code ? `code:${thread.code}` : thread.id,
-      title: strange(thread)
-        ? t("alert.stranger", { name })
-        : meeting
-          ? spaced(`${name} ${deed(last, messages)}`)
-          : name,
-      body: due || (thread.code ? t("alert.code", { code: thread.code }) : what),
-    });
+    const title = strange(thread)
+      ? t("alert.stranger", { name })
+      : meeting
+        ? spaced(`${name} ${deed(last, messages)}`)
+        : name;
+    const what = thread.code
+      ? t("alert.code", { code: thread.code })
+      : `${subject}\n${meeting ? time(meeting) : thread.snippet}`;
+    tell(thread.id, title, due || what, Boolean(due));
   });
 
   Notifications.on("press", ({ id }) => {
-    if (id.startsWith("code:")) return copyCode(id.slice(5));
+    const draft = drafts().find((one) => about(one) === id);
+    const code = id.startsWith("draft:") ? null : engine.head(id).code;
+    if (code) return copyCode(code);
     showMain();
-    if (!id.startsWith("draft:")) return reveal(id);
-    const draft = drafts().find((one) => one.id === id.slice(6));
     if (draft) openDraft(draft);
+    else if (!id.startsWith("draft:")) reveal(id);
   });
 }

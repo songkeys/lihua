@@ -14,7 +14,7 @@ use super::{
     settings, threads, to_json,
     words::{self, Words},
 };
-use crate::{Attachment, Held, Kind, Level, Meeting, Person, Place, Result, Role, ids, mime::Incoming};
+use crate::{Attachment, Held, Kind, Level, Meeting, Notify, Person, Place, Result, Role, ids, mime::Incoming};
 
 /// A message as a mailbox has it.
 #[derive(Clone, Copy, Debug)]
@@ -224,34 +224,54 @@ fn file(
     }
     let person = people::find(db, &mail.from.address)?;
     let standing = person.as_ref().map_or(Standing::New, |person| person.standing);
+    let written = person.as_ref().is_some_and(|person| person.sent > 0);
     let kind = match kind(db, mail)? {
         Kind::Invitation => Kind::Invitation,
         kind => person.and_then(|person| person.kind).unwrap_or(kind),
     };
-    let sender = Sender { own, standing, kind };
+    let sender = Sender { own, standing, written, kind };
     let place = place(db, account_id, &thread_id, letter, &sender)?;
     if role == Role::Inbox && !is_open(place) {
         // Muted, blocked or put away: it leaves the server's inbox as well.
         server::want(db, &thread_id, Place::Inbox, place, &[])?;
     }
     changed.insert(thread_id.clone());
-    let knocks = match place {
-        _ if sender.standing == Standing::Blocked => false,
-        // A code is waited for, whoever sends it.
-        Place::Inbox => {
-            matches!(sender.kind, Kind::Person | Kind::Returned | Kind::Invitation) || mail.kind == Kind::Code
-        }
-        // Somebody new knocks once, and then waits.
-        Place::Screener => {
-            matches!(sender.kind, Kind::Person | Kind::Invitation) && !wrote_before(db, &mail.from.address, &id)?
-        }
-        _ => false,
-    };
-    let notify = knocks && !old && !flags.seen && !outgoing && !own;
-    if notify {
-        db.execute("UPDATE messages SET news = 2 WHERE id = ?", [&id])?;
+    let mut arrived = Arrived { message_id: id, thread_id, fresh: true, notify: false };
+    let waits = matches!(place, Place::Inbox | Place::Screener) && sender.standing != Standing::Blocked;
+    if waits && !old && !flags.seen && !outgoing && !own && is_told(db, account_id, mail, &sender, place, &arrived)? {
+        db.execute("UPDATE messages SET news = 2 WHERE id = ?", [&arrived.message_id])?;
+        arrived.notify = true;
     }
-    Ok(Arrived { message_id: id, thread_id, fresh: true, notify })
+    Ok(arrived)
+}
+
+/// Whether the user wants to hear at once of a message that waits for them now.
+fn is_told(
+    db: &Connection,
+    account_id: &str,
+    mail: &Incoming,
+    sender: &Sender,
+    place: Place,
+    Arrived { message_id, thread_id, .. }: &Arrived,
+) -> Result<bool> {
+    let level = "SELECT notify FROM accounts WHERE id = ?";
+    // A code is waited for, whoever sends it.
+    let awaited = mail.kind == Kind::Code || sender.kind == Kind::Returned;
+    let theirs = matches!(sender.kind, Kind::Person | Kind::Invitation);
+    Ok(match db.prepare_cached(level)?.query_row([account_id], |r| r.get(0))? {
+        Notify::Everything => true,
+        // Somebody new knocks once, and then waits.
+        Notify::People if place == Place::Screener => theirs && !wrote_before(db, &mail.from.address, message_id)?,
+        Notify::People => awaited || theirs,
+        // An answer to the user may come from a colleague of whom they wrote to.
+        Notify::Known => awaited || theirs && (sender.written || wrote_in(db, thread_id)?),
+        Notify::Nothing => false,
+    })
+}
+
+/// Whether the user has written in a conversation.
+fn wrote_in(db: &Connection, thread_id: &str) -> Result<bool> {
+    Ok(db.prepare_cached("SELECT 1 FROM messages WHERE thread_id = ? AND outgoing")?.exists([thread_id])?)
 }
 
 /// What a message is. Whoever the user has written to is a person, whatever
@@ -460,6 +480,8 @@ struct Sender {
     /// Whether that is the user's own address.
     own: bool,
     standing: Standing,
+    /// Whether the user has ever written to them.
+    written: bool,
     /// What the user says they are, or else what the message looks like.
     kind: Kind,
 }

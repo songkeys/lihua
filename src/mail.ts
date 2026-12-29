@@ -153,7 +153,7 @@ export const counts = stored<Counts>({
   outbox: 0,
   folders: {},
 });
-/** Letters from people and invitations that were not read yet, in all accounts, whichever one is shown. */
+/** Letters from people and invitations that were not read yet, in all accounts the user is told of new mail in. */
 export const unread = signal(0);
 /** How far the first look at each new account is. */
 export const fetching = signal<Record<string, { done: number; total: number }>>({});
@@ -451,7 +451,9 @@ export function load() {
     const { look: now, ...numbers } = engine.counts(account());
     look = now;
     counts.set(numbers);
-    unread.set(account() ? engine.counts(null).unread : counts().unread);
+    const quiet = accounts().filter(({ notify }) => notify === "nothing");
+    const all = account() ? engine.counts(null) : numbers;
+    unread.set(quiet.reduce((rest, { id }) => rest - engine.counts(id).unread, all.unread));
     drafts.set(
       keep(
         drafts(),

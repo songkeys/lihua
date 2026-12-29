@@ -196,6 +196,18 @@ function Details(props: { of: Account }) {
           <Colors value={account().color} onChange={(color) => edit({ color })} />
         </Setting>
       </If>
+      <Setting label={t("account.notify")} note={t("account.notify.note")}>
+        <Select
+          label={t("account.notify")}
+          value={account().notify}
+          options={(["everything", "people", "known", "nothing"] as const).map((value) => ({
+            value,
+            title: t(`notify.${value}`),
+            note: t(`notify.${value}.note`),
+          }))}
+          onChange={(notify) => edit({ notify })}
+        />
+      </Setting>
       <If when={settings().agents || agents().length}>
         <Setting label={t("account.agents")} note={t("account.agents.note")}>
           <Select

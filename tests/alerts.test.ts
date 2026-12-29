@@ -1,0 +1,83 @@
+// What the user is told of while they look at something else.
+import { expect, open, test } from "nsh/test";
+import { engine, type Thread } from "../src/native";
+import { patience } from "./start";
+
+/** The app as it opens again, with the notifications that lay there when it was quit. */
+async function again(told: Thread[]) {
+  const lying = new Map(told.map(({ id }) => [id, ""]));
+  let badge = 0;
+  const app = await open("../App.tsx", {
+    platform: "macos",
+    width: 1240,
+    height: 800,
+    clock: {},
+    storage: { told: JSON.stringify(told.map(({ id }) => ({ id, back: false }))) },
+    modules: {
+      nsh: {
+        "Notifications.show": ({ id, body }: { id: string; body: string }) => Boolean(lying.set(id, body)),
+        "Notifications.close": (id: string) => void lying.delete(id),
+        "Notifications.setBadge": (count: number) => void (badge = count),
+      },
+    },
+  });
+  return { app, lying, badge: () => badge };
+}
+
+const inbox = () => engine.threads({ view: "inbox", account: null, limit: 100 });
+
+test("a notification goes once its letter was read or dealt with, and leaves the others there", async () => {
+  engine.openSample(false, "Hello", "Hello");
+  const unread = inbox().filter((thread) => thread.unread);
+  const people = unread.filter(({ kind }) => kind === "person");
+  const [read] = inbox().filter((thread) => !thread.unread && !thread.pinned);
+  const machine = unread.find(({ kind }) => kind === "newsletter")!;
+  const { app, lying } = await again([machine, ...people]);
+  await app.window("main").pressClose();
+  expect(lying.size).toBe(people.length + 1);
+  engine.act({ to: "read" }, people);
+  await app.waitUntil(() => lying.size === 1, patience);
+  expect([...lying.keys()]).toEqual([machine.id]);
+
+  // What is back was read before.
+  engine.act({ to: "later", until: Date.now() + 500 }, [read]);
+  await app.waitUntil(() => lying.size === 2, patience);
+  expect(lying.get(read.id)).toBe(`Back as you asked: ${read.subject}`);
+  engine.act({ to: "done" }, [machine, read]);
+  await app.waitUntil(() => !lying.size, patience);
+});
+
+test("a mailbox that shall be quiet is not counted on the Dock either", async () => {
+  engine.openSample(false, "Hello", "Hello");
+  const { app, badge } = await again([]);
+  const work = engine.accounts().find(({ label }) => label === "Work")!;
+  engine.act(
+    { to: "unread" },
+    inbox().filter(({ accountId }) => accountId === work.id),
+  );
+  const { unread } = engine.counts(work.id);
+  const all = engine.counts(null).unread;
+  expect(unread > 0 && all > unread).toBe(true);
+  await app.waitUntil(() => badge() === all, patience);
+  await app.keyboard.press("mod+,");
+  await app.press("role:tab[/Accounts/]");
+  await app.press("role:button[/^Work/]");
+  await app.press("label:Notifications");
+  await app.press("Nothing");
+  await app.waitUntil(() => badge() === all - unread, patience);
+  expect(engine.accounts().map(({ notify }) => notify)).toEqual(["people", "nothing", "people"]);
+});
+
+test("what is back in an empty inbox opens by itself, and is told of until somebody has seen it", async () => {
+  engine.openSample(false, "Hello", "Hello");
+  const [alone] = inbox().filter((thread) => !thread.unread && !thread.pinned);
+  engine.act({ to: "done" }, [...inbox(), ...engine.threads({ view: "screener", account: null, limit: 100 })]);
+  const { app, lying } = await again([]);
+  await app.window("main").pressClose();
+  engine.act({ to: "later", until: Date.now() + 500 }, [alone]);
+  await app.waitUntil(() => inbox().length === 1, patience);
+  await app.clock!.fastForward(1000);
+  expect([...lying.keys()]).toEqual([alone.id]);
+  await app.reopen();
+  await app.waitUntil(() => !lying.size, patience);
+});
