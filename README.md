@@ -88,7 +88,7 @@ These levels keep an honest agent within what you allowed. As long as it may not
 
 ## With a server
 
-On its own, Lihua gets mail and sends letters while it is open. A server does that with your computer off, keeps all your devices the same, and lets agents work there directly. There is one at lihua.app for everybody. Or run your own, which comes with the `lihua` command:
+On its own, Lihua gets mail and sends letters while it is open. You can close its window: it stays in the Dock on macOS, and in the tray on Windows and Linux. A server gets and sends it with your computer off, keeps all your devices the same, and lets agents work there directly. There is one at lihua.app for everybody. Or run your own, which comes with the `lihua` command:
 
 ```sh
 cargo install --path crates/lihua-cli

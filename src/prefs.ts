@@ -91,6 +91,10 @@ export const setAtLogin = (on: boolean) =>
     .catch((error: Error) => complain(error.message))
     .then(readAtLogin);
 
+/** Whether Lihua stays in the tray once its window is closed, where there is one, and whether the user has heard of it. */
+export const [inTray, setInTray] = option("inTray", true);
+export const [heardOfTray, setHeardOfTray] = option("heardOfTray", false);
+
 /** Puts back what the user chose, before anything shows. */
 export const loadPrefs = () =>
   Promise.all(

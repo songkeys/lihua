@@ -88,7 +88,7 @@ claude mcp add lihua -- ~/.local/bin/lihua mcp    # Windows 上写 lihua mcp
 
 ## 用服务器
 
-单独使用时，Lihua 开着才收信、寄信。有一台服务器的话，电脑关着也照样收发，几台设备看到的都一样，Agent 也可以直接连上去工作。lihua.app 是官方的一台，谁都能用；也可以自己搭，它就在 `lihua` 命令里：
+单独使用时，Lihua 开着才收信、寄信。窗口可以关掉：在 macOS 上它留在程序坞里，在 Windows 和 Linux 上留在托盘里。有一台服务器的话，电脑关着也照样收发，几台设备看到的都一样，Agent 也可以直接连上去工作。lihua.app 是官方的一台，谁都能用；也可以自己搭，它就在 `lihua` 命令里：
 
 ```sh
 cargo install --path crates/lihua-cli
