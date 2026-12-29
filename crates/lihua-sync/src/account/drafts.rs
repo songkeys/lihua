@@ -57,7 +57,7 @@ impl<S: Service> Session<'_, S> {
     /// Asks which drafts are in a mailbox that was just opened, and queues what is
     /// new.
     pub(super) async fn look_at_drafts(&mut self, i: usize, opened: Opened) -> Result<()> {
-        let mails = if opened.exists > 0 { self.service.all().await? } else { vec![] };
+        let (mails, is_whole) = self.all(opened).await?;
         // Not every program marks its drafts as such, and some leave the old
         // versions of one there, marked as deleted.
         let listed: HashSet<u32> = mails.iter().filter(|mail| !mail.flags.deleted).map(|mail| mail.uid).collect();
@@ -87,7 +87,6 @@ impl<S: Service> Session<'_, S> {
 
         // As long as it counts more than it lists, nothing is gone. And what QQ
         // Mail does not list may be back any moment.
-        let is_whole = mails.len() >= opened.exists as usize;
         if !is_whole || self.service.ways().tencent {
             lost.clear();
         } else if self.service.ways().may_hide_old {

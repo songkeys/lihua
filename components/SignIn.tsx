@@ -20,7 +20,7 @@ import { t } from "nsh/i18n";
 import { desk, TOP } from "../src/desk";
 import { onDesk } from "../src/letters";
 import { accounts } from "../src/mail";
-import type { Endpoint, Provider, Server } from "../src/native";
+import type { Endpoint, Hosts, Provider } from "../src/native";
 import {
   AWAY,
   codeOf,
@@ -33,7 +33,7 @@ import {
   type SignInForm,
   signingIn,
 } from "../src/signin";
-import { chinese, hostOf, listed, spaced } from "../src/text";
+import { chinese, explain, hostOf, listed, spaced } from "../src/text";
 import { Button } from "../ui/Button";
 import { focus } from "../ui/focus";
 import { Field, Labeled } from "../ui/Form";
@@ -41,6 +41,7 @@ import { Icon } from "../ui/Icon";
 import type { IconName } from "../ui/icons";
 import { Lead } from "../ui/Lead";
 import { Select } from "../ui/Select";
+import { toast } from "../ui/Toast";
 import { Said, untilElse } from "./Answer";
 import { CORNER, Crown, Kind } from "./Composer";
 import { bring, slide } from "./motion";
@@ -127,6 +128,8 @@ function Asks(props: {
     return form.doing() ? t(`signin.${form.doing()!}`) : form.go();
   };
   const problem = () => form.error()?.problem ?? null;
+  /** The user is in their browser, and can come back without having done anything there. */
+  const browsing = () => form.doing() === "browsing";
   /** Whether a password is still to be had. The page where it is made is what to press then. */
   const later = () =>
     form.page() === "account" && form.known() && !props.ready && Boolean(form.provider()?.passwordPage);
@@ -153,6 +156,7 @@ function Asks(props: {
       </Scroll>
       <View class={`shrink-0 flex-row items-center gap-1.5 pt-2.5 ${sides}`}>
         <Button
+          ref={(view) => (form.at.go = view)}
           kind={later() ? "blue" : "primary"}
           class={later() ? "" : even}
           label={says()}
@@ -162,8 +166,8 @@ function Asks(props: {
         <If when={!done()}>
           <Button
             kind="clear"
-            label={t(form.atStart() ? "cancel" : "back")}
-            disabled={form.working()}
+            label={t(form.atStart() || browsing() ? "cancel" : "back")}
+            disabled={form.working() && !browsing()}
             onPress={form.back}
           />
         </If>
@@ -177,7 +181,9 @@ function Asks(props: {
             </Lead>
             <View class="min-w-0 flex-1 gap-1">
               <Text class="select-text text-sm font-medium text-blue-ink">{error().text}</Text>
-              <If when={problem()?.kind === "password" ? problem()!.said : null}>{(said) => <Said of={said()} />}</If>
+              <If when={problem()?.kind === "password" || problem()?.kind === "expired" ? problem()!.said : null}>
+                {(said) => <Said of={said()} />}
+              </If>
               <If when={problem()?.kind === "shut" || problem()?.kind === "stranger"}>
                 <View class="flex-row flex-wrap gap-x-4 gap-y-1">
                   <If when={problem()?.kind === "shut" && !form.moves}>
@@ -192,6 +198,12 @@ function Asks(props: {
             </View>
           </View>
         )}
+      </If>
+      <If when={browsing()}>
+        <View class={`shrink-0 flex-row flex-wrap gap-x-2 pt-4 ${sides}`}>
+          <Text class="min-w-0 shrink text-sm text-blue-ink">{t("signin.browsing.how")}</Text>
+          <Link label={t("signin.browsing.again")} onPress={() => void openUrl(form.visiting())} />
+        </View>
       </If>
       <If when={form.doing() === "moving"}>
         <Underway />
@@ -372,13 +384,8 @@ function About(props: { form: SignInForm }) {
         bad: true,
       };
     }
+    if (refused?.kind === "expired") return { text: explain(refused), icon: "circle-alert", bad: true };
     if (form.here()) return { text: t("signin.here"), icon: "circle-alert", bad: true };
-    if (provider && !provider.server)
-      return {
-        text: spaced(t("signin.unsupported", { service: serviceOf(provider) })),
-        icon: "circle-alert",
-        bad: true,
-      };
     if (provider) return { text: serviceOf(provider), icon: "circle-check" };
     if (form.lost() && form.byHand()) return { text: t("signin.server.note") };
     if (form.lost()) return { text: t("signin.lost", { domain: form.domain() }), icon: "circle-alert", bad: true };
@@ -426,7 +433,30 @@ function Known(props: { form: SignInForm; invited: boolean }) {
           note={<Note>{t("signin.invitation.note")}</Note>}
         />
       </If>
-      <Password form={form} />
+      <If when={form.atMicrosoft()} else={<Password form={form} />}>
+        <AtMicrosoft form={form} />
+      </If>
+    </View>
+  );
+}
+
+/** What there is to know before signing in on a page at Microsoft. */
+function AtMicrosoft(props: { form: SignInForm }) {
+  const copy = (link: string) => {
+    void Clipboard.writeText(link);
+    toast(t("said.copied.quietly"));
+  };
+  return (
+    <View class="mb-3 gap-3 rounded-[12px] bg-paper/50 px-4 pt-3.5 pb-4 ring-1 ring-blue-line">
+      <Text class="text-sm text-blue-ink">{t("how.microsoft")}</Text>
+      <If when={props.form.provider()?.approval}>
+        {(link) => (
+          <View class="flex-row flex-wrap gap-x-2">
+            <Text class="min-w-0 shrink text-sm text-blue-ink">{t("how.microsoft.approval")}</Text>
+            <Link label={t("act.copyLink")} onPress={() => copy(link())} />
+          </View>
+        )}
+      </If>
     </View>
   );
 }
@@ -762,7 +792,7 @@ function Code(props: { form: SignInForm }) {
 function ServerFields(props: { form: SignInForm }) {
   const { form } = props;
   const open = () => form.lost() || form.serverOpen();
-  const change = (what: Partial<Server>) => form.chosen.set({ ...form.server()!, ...what });
+  const change = (what: Partial<Hosts>) => form.chosen.set({ ...form.server()!, ...what });
   return (
     <View class="mb-3 gap-3">
       <If when={!form.lost()}>

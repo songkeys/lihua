@@ -23,7 +23,7 @@ use crate::{
     desk::{Desk, away},
     failure::Failure,
     home::Home,
-    people::{Bearer, Invitation, Pass, People, Whose},
+    people::{Bearer, Invitation, Pass, People, Whose, mailbox},
 };
 
 /// How long somebody has for typing a code on their other device.
@@ -47,7 +47,7 @@ pub struct House {
     pub door: Mutex<()>,
     /// How often each mailbox was tried. Mail services lock out a server that
     /// brings them many wrong passwords.
-    tries: DefaultKeyedRateLimiter<(String, String)>,
+    tries: DefaultKeyedRateLimiter<[String; 2]>,
     /// So many try a mailbox at the same time.
     checks: Semaphore,
     /// Says that the server is about to stop.
@@ -122,8 +122,12 @@ impl House {
             return Err(Failure::OtherVersion);
         }
         let email = email.trim().to_lowercase();
-        // One mailbox is one person, whatever their devices know about it.
-        let server = providers::for_email(&email).and_then(|provider| provider.server).or(server);
+        // One mailbox is one person, whatever their devices know about it. What Microsoft
+        // has given them is for nobody else.
+        let server = match server {
+            Some(server @ Server::Microsoft { .. }) => Some(server),
+            server => providers::for_email(&email).and_then(|it| it.hosts).map(Server::Hosts).or(server),
+        };
         let server = server.ok_or_else(|| Failure::Refused(format!("say which servers {email} is at")))?;
         self.may_try(&server)?;
         // Without a word to the mail server: nobody tries passwords through
@@ -224,11 +228,12 @@ impl House {
         away(move || Ok(home.look_after(&machine)?)).await
     }
 
-    /// Tries the password of an account at its servers.
+    /// Tries the password of an account at its servers. Gives the account as it is to
+    /// be kept.
     pub async fn check(&self, account: SignIn) -> Result<SignIn, Failure> {
         let machine = self.machine.clone();
         let _turn = self.checks.acquire().await;
-        away(move || check(&account.server, &account.password, &machine).map(|()| account).map_err(Failure::Mail)).await
+        away(move || check(account, &machine).map_err(Failure::Mail)).await
     }
 
     /// Keeps an account whose password was tried, with that password: the one that
@@ -254,8 +259,7 @@ impl House {
     /// Whether a password may be tried at a server now.
     pub fn may_try(&self, server: &Server) -> Result<(), Failure> {
         self.tries.retain_recent();
-        let mailbox = (server.imap.host.to_lowercase(), server.username.to_lowercase());
-        self.tries.check_key(&mailbox).map_err(|_| Failure::Slower)
+        self.tries.check_key(&mailbox(server)).map_err(|_| Failure::Slower)
     }
 
     /// After somebody's accounts have changed: settles which of those that are

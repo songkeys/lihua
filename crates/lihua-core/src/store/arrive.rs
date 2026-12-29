@@ -230,7 +230,7 @@ fn file(
         kind => person.and_then(|person| person.kind).unwrap_or(kind),
     };
     let sender = Sender { own, standing, written, kind };
-    let place = place(db, account_id, &thread_id, letter, &sender)?;
+    let place = place(db, account_id, &thread_id, &id, letter, &sender)?;
     if role == Role::Inbox && !is_open(place) {
         // Muted, blocked or put away: it leaves the server's inbox as well.
         server::want(db, &thread_id, Place::Inbox, place, &[])?;
@@ -487,14 +487,21 @@ struct Sender {
 }
 
 /// Where a conversation goes now that a message is in it.
-fn place(db: &Connection, account_id: &str, thread_id: &str, letter: &Letter, sender: &Sender) -> Result<Place> {
+fn place(
+    db: &Connection,
+    account_id: &str,
+    thread_id: &str,
+    message_id: &str,
+    letter: &Letter,
+    sender: &Sender,
+) -> Result<Place> {
     let Letter { mail, role, old, .. } = *letter;
     let (place, muted, others): (Place, bool, bool) = db
         .prepare_cached(
-            "SELECT place, muted, EXISTS (SELECT 1 FROM messages WHERE thread_id = ?1 AND rfc_id <> ?2)
+            "SELECT place, muted, EXISTS (SELECT 1 FROM messages WHERE thread_id = ?1 AND id <> ?2)
              FROM threads WHERE id = ?1",
         )?
-        .query_row([thread_id, &mail.rfc_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        .query_row([thread_id, message_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
     // Old mail moves nothing that is before the user or was put away. That the
     // server has it in the inbox is news for the rest.
     if others && old && (role != Role::Inbox || is_open(place) || was_placed(db, thread_id)?) {

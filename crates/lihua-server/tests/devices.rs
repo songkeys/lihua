@@ -16,11 +16,11 @@ use std::{
 };
 
 use lihua_core::{
-    Draft, DraftKind, DraftState, Event, Held, Person, Place, ProblemKind, Store, Thread,
+    Draft, DraftKind, DraftState, Event, Held, Hosts, Person, Place, ProblemKind, Server, Store, Thread,
     store::{Actor, Change, Command, Filter, Outcome, Sending, View, Write},
 };
 use lihua_sync::{
-    Engine, Error, Machine, Unsubscribed,
+    Engine, Error, Machine, SignIn, Unsubscribed,
     protocol::{Code, Who},
 };
 use running::{Mailbox, Running};
@@ -402,12 +402,11 @@ fn accounts_are_kept_by_the_server() {
     // Whether the app is open or not, what came of it is here at once.
     laptop.close();
     let work = Mailbox::new("hua@work.example");
-    let mut new = work.sign_in();
-    let second = lihua_sync::sign_in(&mut laptop.store, &Machine::Own, &new).unwrap();
+    let second = lihua_sync::sign_in(&mut laptop.store, &Machine::Own, work.sign_in()).unwrap();
     assert_eq!(laptop.store.account(&second).unwrap().email, work.email);
     work.smtp.is(support::Manner::LetsNobodyIn);
-    new.id = Some(second.clone());
-    let problem = lihua_sync::sign_in(&mut laptop.store, &Machine::Own, &new).unwrap_err();
+    let again = SignIn { id: Some(second.clone()), ..work.sign_in() };
+    let problem = lihua_sync::sign_in(&mut laptop.store, &Machine::Own, again).unwrap_err();
     assert_eq!(problem.kind, ProblemKind::Password, "{problem:?}");
     laptop.open();
     lihua_sync::remove_account(&mut laptop.store, &Machine::Own, &second).unwrap();
@@ -426,9 +425,8 @@ fn a_computer_moves_its_mail_to_a_server() {
     let work = Mailbox::new("hua@work.example");
     let mut laptop = Computer::new(TempDir::new().unwrap());
     for (mailbox, keeps_sent) in [(&world.hua, true), (&work, false)] {
-        let mut with = mailbox.sign_in();
-        with.server.keeps_sent = keeps_sent;
-        lihua_sync::sign_in(&mut laptop.store, &Machine::Own, &with).unwrap();
+        let server = Server::Hosts(Hosts { keeps_sent, ..mailbox.hosts() });
+        lihua_sync::sign_in(&mut laptop.store, &Machine::Own, SignIn { server, ..mailbox.sign_in() }).unwrap();
     }
     laptop.open();
     laptop.until("the mail is here", |it| it.says("Friday").is_some());
@@ -520,12 +518,12 @@ fn a_computer_moves_its_mail_to_a_server() {
 
     // The mail of another computer cannot come on top of that.
     let mut old = Computer::new(TempDir::new().unwrap());
-    lihua_sync::sign_in(&mut old.store, &Machine::Own, &world.hua.sign_in()).unwrap();
+    lihua_sync::sign_in(&mut old.store, &Machine::Own, world.hua.sign_in()).unwrap();
     let refused = go(old.dir(), &|_| {});
     assert!(matches!(&refused, Err(Error::Told(problem)) if problem.kind == ProblemKind::LivesThere), "{refused:?}");
     // One whose mailbox is there but signs nobody in may be somebody else's, who then says so.
     let mut mei = Computer::new(TempDir::new().unwrap());
-    lihua_sync::sign_in(&mut mei.store, &Machine::Own, &work.sign_in()).unwrap();
+    lihua_sync::sign_in(&mut mei.store, &Machine::Own, work.sign_in()).unwrap();
     let Code { code, .. } = lihua_server::invite(world.dir.path()).unwrap();
     let refused = come(mei.dir(), &code, Who::Anybody, &|_| {});
     assert!(matches!(&refused, Err(Error::Told(problem)) if problem.kind == ProblemKind::Shut), "{refused:?}");

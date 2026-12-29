@@ -33,15 +33,17 @@ fn first_keyring() -> Result<(), secret_service::Error> {
 }
 
 pub fn get(account_id: &str) -> Result<Option<String>> {
-    match entry(account_id)?.get_password() {
-        Ok(password) => Ok(Some(password)),
+    match entry(account_id)?.get_secret() {
+        Ok(password) => Ok(Some(String::from_utf8(password).map_err(|e| Error::Keychain(e.to_string()))?)),
         Err(keyring_core::Error::NoEntry) => Ok(None),
         Err(e) => Err(Error::Keychain(e.to_string())),
     }
 }
 
+/// As bytes, for Windows has room for no more than 2,560. Text would take two for
+/// each letter, and what Microsoft gives instead of a password is long.
 pub fn set(account_id: &str, password: &str) -> Result<()> {
-    entry(account_id)?.set_password(password).map_err(|e| Error::Keychain(e.to_string()))
+    entry(account_id)?.set_secret(password.as_bytes()).map_err(|e| Error::Keychain(e.to_string()))
 }
 
 pub fn delete(account_id: &str) -> Result<()> {

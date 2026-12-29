@@ -38,6 +38,8 @@ pub struct Mailbox {
     pub count: Option<u32>,
     /// When it was last listed from the first known message on.
     pub listed_at: Option<i64>,
+    /// Where to go on from, in the words of a service that has no uids.
+    pub cursor: Option<String>,
 }
 
 /// A flag of a message that means something here as well.
@@ -138,6 +140,7 @@ fn mailbox(row: &Row) -> rusqlite::Result<Mailbox> {
         older: row.get("older")?,
         count: row.get("count")?,
         listed_at: row.get("listed_at")?,
+        cursor: row.get("cursor")?,
     })
 }
 
@@ -486,11 +489,11 @@ impl Store {
 
     /// Notes how far a mailbox has been read.
     pub fn mailbox_read(&mut self, mailbox: &Mailbox) -> Result<()> {
-        let Mailbox { id, uid_validity, uid_next, mod_seq, older, count, listed_at, .. } = mailbox;
+        let Mailbox { id, uid_validity, uid_next, mod_seq, older, count, listed_at, cursor, .. } = mailbox;
         self.db.execute(
-            "UPDATE mailboxes SET uid_validity = ?2, uid_next = ?3, mod_seq = ?4, older = ?5, count = ?6, listed_at = ?7
-             WHERE id = ?1",
-            params![id, uid_validity, uid_next, mod_seq, older, count, listed_at],
+            "UPDATE mailboxes SET uid_validity = ?2, uid_next = ?3, mod_seq = ?4, older = ?5, count = ?6, listed_at = ?7,
+               cursor = ?8 WHERE id = ?1",
+            params![id, uid_validity, uid_next, mod_seq, older, count, listed_at, cursor],
         )?;
         Ok(())
     }
@@ -503,7 +506,7 @@ impl Store {
             tx.execute("UPDATE copies SET mailbox_id = NULL WHERE mailbox_id = ?", [id])?;
             let sql =
                 "UPDATE mailboxes SET uid_validity = NULL, uid_next = NULL, mod_seq = NULL, older = 0, count = NULL,
-                listed_at = NULL WHERE id = ? RETURNING *";
+                listed_at = NULL, cursor = NULL WHERE id = ? RETURNING *";
             Ok(tx.query_row(sql, [id], mailbox)?)
         })
     }

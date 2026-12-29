@@ -416,6 +416,12 @@ const scenes: Record<string, Scene> = {
     await app.type(address, "hua@outlook.com");
     await take("add-outlook");
     await app.clear(address);
+    // Its mail is at Microsoft, and whoever works there may have to ask somebody.
+    await app.type(address, "hua@microsoft.com");
+    await app.press(say("继续"));
+    await app.waitFor("text:Microsoft 365");
+    await take("add-company");
+    await app.clear(address);
     await app.type(address, "hua@yahoo.com");
     await take("add-other");
     await app.clear(address);

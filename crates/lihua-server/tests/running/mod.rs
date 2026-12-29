@@ -4,7 +4,7 @@
 
 use std::{net::SocketAddr, path::Path, time::Duration};
 
-use lihua_core::Server;
+use lihua_core::{Hosts, Server};
 use lihua_server::{
     Caller, House, Options,
     axum::{Extension, Router, routing::post},
@@ -72,9 +72,13 @@ impl Mailbox {
         Mailbox { email, imap: Imap::new(Service::Gmail), smtp: Post::new(Manner::Takes) }
     }
 
-    pub fn server(&self) -> Server {
+    pub fn hosts(&self) -> Hosts {
         let (imap, smtp) = (plain(self.imap.at), plain(self.smtp.at));
-        Server { username: self.email.into(), imap, smtp, keeps_sent: true }
+        Hosts { username: self.email.into(), imap, smtp, keeps_sent: true }
+    }
+
+    pub fn server(&self) -> Server {
+        Server::Hosts(self.hosts())
     }
 
     /// What its owner adds it with.

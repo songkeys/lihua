@@ -24,6 +24,8 @@ pub struct Outgoing {
     pub from: String,
     /// Everyone it goes to, the hidden ones too.
     pub recipients: Vec<String>,
+    /// The hidden ones. The letter does not say who they are.
+    pub hidden: Vec<String>,
 }
 
 /// What it `answers` is named by its Message-IDs where that is not the
@@ -158,6 +160,7 @@ pub fn compose(
         rfc_id,
         from: draft.from.clone(),
         recipients: draft.to.iter().chain(&draft.cc).chain(&draft.bcc).map(|p| p.address.clone()).collect(),
+        hidden: draft.bcc.iter().map(|p| p.address.clone()).collect(),
     })
 }
 

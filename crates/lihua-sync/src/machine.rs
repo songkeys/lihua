@@ -14,7 +14,7 @@ use chacha20poly1305::{
     KeyInit, XChaCha20Poly1305, XNonce,
     aead::{Aead, Generate, Payload},
 };
-use lihua_core::{Account, Server, Store, now, outside::is_public};
+use lihua_core::{Account, Hosts, Microsoft, Server, Store, now, outside::is_public};
 use tokio::task::spawn_blocking;
 
 use crate::{
@@ -89,6 +89,18 @@ impl Shared {
         };
         password.ok_or(Error::NoPassword)
     }
+
+    /// Keeps what signs in to an account from now on.
+    pub async fn keep_password(&self, account: &Account, password: &str) -> Result<()> {
+        match &self.machine {
+            Machine::Own => {
+                let (id, password) = (account.id.clone(), password.to_owned());
+                let kept = spawn_blocking(move || keychain::set(&id, &password)).await;
+                kept.map_err(|e| Error::Keychain(e.to_string()))?
+            }
+            machine => machine.keep_password(&mut self.store(), account, password),
+        }
+    }
 }
 
 /// What a server seals passwords with. Whoever has the stores without it has
@@ -133,11 +145,17 @@ impl Key {
 }
 
 fn given_for(server: &Server) -> Vec<u8> {
-    [&*server.username, &server.imap.host, &server.smtp.host].join("\0").into_bytes()
+    let parts = match server {
+        Server::Hosts(Hosts { username, imap, smtp, .. }) => [&**username, &imap.host, &smtp.host],
+        Server::Microsoft { microsoft: Microsoft { tenant, user } } => ["microsoft", tenant, user],
+    };
+    parts.join("\0").into_bytes()
 }
 
 #[cfg(test)]
 mod tests {
+    use lihua_core::Endpoint;
+
     use super::*;
 
     #[test]
@@ -145,15 +163,16 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("key");
         let key = Key::at(&path).unwrap();
-        let mut server = crate::providers::for_email("mei@icloud.com").unwrap().server.unwrap();
+        let hosts = crate::providers::for_email("mei@icloud.com").unwrap().hosts.unwrap();
+        let server = Server::Hosts(hosts.clone());
         let sealed = key.seal(&server, "梨花 ×4");
         assert_ne!(sealed, key.seal(&server, "梨花 ×4"));
         // It is the same key the next time.
         assert_eq!(Key::at(&path).unwrap().open(&server, &sealed).as_deref(), Some("梨花 ×4"));
         assert_eq!(Key::at(&dir.path().join("another")).unwrap().open(&server, &sealed), None);
         assert_eq!(key.open(&server, &sealed[..20]), None);
-        server.smtp.host = "smtp.thief.example".into();
-        assert_eq!(key.open(&server, &sealed), None);
+        let smtp = Endpoint { host: "smtp.thief.example".into(), ..hosts.smtp.clone() };
+        assert_eq!(key.open(&Server::Hosts(Hosts { smtp, ..hosts }), &sealed), None);
         fs::write(&path, "no key").unwrap();
         assert!(Key::at(&path).is_err());
     }

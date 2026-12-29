@@ -49,8 +49,12 @@ const NEAR: usize = 15;
 /// What a mail service looks for in letters.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Says {
-    /// These words, one after the other.
-    This(String),
+    /// These words, one after the other. The last may be the beginning of a longer
+    /// one if it `begins`.
+    This {
+        words: String,
+        begins: bool,
+    },
     All(Vec<Says>),
     Any(Vec<Says>),
 }
@@ -112,14 +116,19 @@ impl Term {
         format!("({})", self.ways.iter().map(way).collect::<Vec<_>>().join(" OR "))
     }
 
-    /// The same for a mail service, which knows only whole words, as they were
-    /// written.
+    /// The same for a mail service, which knows words only as they were written.
     fn says(&self) -> Says {
-        let one = |words: &String| Says::Any(written(words).into_iter().map(Says::This).collect());
+        let one = |words: &str, begins| {
+            Says::Any(written(words).into_iter().map(|words| Says::This { words, begins }).collect())
+        };
         if self.ways.is_empty() {
-            return one(&self.text);
+            return one(&self.text, self.begins);
         }
-        Says::Any(self.ways.iter().map(|way| Says::All(way.iter().map(one).collect())).collect())
+        let way = |words: &Vec<String>| {
+            let last = words.len() - 1;
+            Says::All(words.iter().enumerate().map(|(i, word)| one(word, self.begins && i == last)).collect())
+        };
+        Says::Any(self.ways.iter().map(way).collect())
     }
 
     /// What of it is to be shown. Of Chinese words each two characters are, since
@@ -371,13 +380,21 @@ impl Query {
         (!words.is_empty()).then(|| format!("{HEAD}({})", joined(words, one)))
     }
 
-    /// What nobody knows here of a letter whose words are not here: whether they
-    /// are among them. Each has its number in what is looked for, where what is
-    /// unwanted comes after `each`.
-    pub fn unknown(&self) -> Vec<(usize, Says)> {
+    /// What nobody knows here of a letter whose words are not here: whether these
+    /// are among them. First come those that it has to have, and then those that it
+    /// can do without for something that is known, or must not have. Each has its
+    /// number in what is looked for, where what is unwanted comes after `each`.
+    pub fn unknown(&self) -> [Vec<(usize, Says)>; 2] {
         let all = self.with.iter().map(Vec::as_slice).chain(self.without.iter().map(slice::from_ref));
-        let says = all.map(|any| any.iter().filter(|term| term.is_anywhere()).map(Term::says).collect::<Vec<_>>());
-        says.enumerate().filter(|(_, any)| !any.is_empty()).map(|(nth, any)| (nth, Says::Any(any))).collect()
+        let mut unknown = [vec![], vec![]];
+        for (nth, any) in all.enumerate() {
+            let says: Vec<_> = any.iter().filter(|term| term.is_anywhere()).map(Term::says).collect();
+            let is_needed = nth < self.with.len() && says.len() == any.len();
+            if !says.is_empty() {
+                unknown[usize::from(!is_needed)].push((nth, Says::Any(says)));
+            }
+        }
+        unknown
     }
 
     /// What it has to say that is known of such a letter all the same, as FTS5
@@ -516,18 +533,21 @@ mod tests {
 
     #[test]
     fn a_mail_service_is_asked_for_what_only_it_knows() {
-        let any = |all: &[&str]| Says::Any(all.iter().map(|words| Says::This((*words).into())).collect());
+        let any = |all: &[&str], begins| {
+            Says::Any(all.iter().map(|words| Says::This { words: (*words).into(), begins }).collect())
+        };
         let query = parse("invoice OR 发票 from:mei tea OR subject:ink -to:tom -\"see you\"").unwrap();
-        let invoice = Says::Any(vec![any(&["invoice"]), any(&["发票", "發票", "髮票"])]);
-        let [tea, see_you] = ["tea", "see you"].map(|words| Says::Any(vec![any(&[words])]));
-        assert_eq!(query.unknown(), [(0, invoice), (2, tea), (4, see_you)]);
+        let invoice = Says::Any(vec![any(&["invoice"], true), any(&["发票", "發票", "髮票"], false)]);
+        let [tea, see_you] =
+            [("tea", true), ("see you", false)].map(|(it, begins)| Says::Any(vec![any(&[it], begins)]));
+        assert_eq!(query.unknown(), [vec![(0, invoice)], vec![(2, tea), (4, see_you)]]);
         assert_eq!(query.known().unwrap(), "(sender : \"mei\"*)");
         assert_eq!(parse("tea").unwrap().known(), None);
 
         // Nobody knows where one word ends and the other begins, nor who wrote them.
         let ways = [[&["新加"][..], &["坡会議", "坡会议", "坡會議"]], [&["新加坡"], &["会議", "会议", "會議"]]];
-        let ways = ways.iter().map(|way| Says::All(way.iter().map(|words| any(words)).collect())).collect();
-        assert_eq!(parse("新加坡会議").unwrap().unknown(), [(0, Says::Any(vec![Says::Any(ways)]))]);
+        let ways = ways.iter().map(|way| Says::All(way.iter().map(|words| any(words, false)).collect())).collect();
+        assert_eq!(parse("新加坡会議").unwrap().unknown(), [vec![(0, Says::Any(vec![Says::Any(ways)]))], vec![]]);
         assert!(written(&"里面的发票".repeat(40)).len() < 20, "a sentence is not written in thousands of ways");
     }
 

@@ -1,6 +1,7 @@
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
+    sync::{Arc, Mutex},
 };
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -12,7 +13,7 @@ use lihua_core::{
     when,
 };
 use lihua_sync::{
-    Face, Machine, SignIn, Unsubscribed,
+    Face, Machine, MicrosoftPage, SignIn, Unsubscribed,
     protocol::{Enter, Who},
     providers,
 };
@@ -174,6 +175,14 @@ enum Request {
     SignIn {
         account: SignIn,
     },
+    /// The address of a page at Microsoft for whoever has this one to sign in on.
+    MicrosoftPage {
+        email: String,
+    },
+    /// Waits until they are back from it, and gives what signs them in.
+    FromMicrosoft,
+    /// Has nobody wait for them any longer.
+    LeaveMicrosoft,
     RemoveAccount {
         id: String,
     },
@@ -325,7 +334,13 @@ pub fn request(request: &str) -> Result<String, String> {
     let me = &Machine::Own;
     let answer = match serde_json::from_str(request).map_err(|e| format!("bad request: {e}"))? {
         Request::FindServer { email } => told(providers::guess(&email)),
-        Request::SignIn { account } => sign_in(&account),
+        Request::SignIn { account } => sign_in(account),
+        Request::MicrosoftPage { email } => told(MicrosoftPage::of(&email).map(show_page)),
+        Request::FromMicrosoft => from_microsoft(),
+        Request::LeaveMicrosoft => {
+            leave_page();
+            Ok(Value::Null)
+        }
         Request::RemoveAccount { id } => told(remove_account(&here()?, &id)),
         Request::About { server } => {
             told(lihua_sync::about(&server).map(|(server, about)| json!({ "server": server, "open": about.open })))
@@ -356,8 +371,32 @@ pub fn request(request: &str) -> Result<String, String> {
     Ok(answer.to_string())
 }
 
+/// The page at Microsoft that the user signs in on now.
+static PAGE: Mutex<Option<Arc<MicrosoftPage>>> = Mutex::new(None);
+
+fn show_page(page: MicrosoftPage) -> String {
+    leave_page();
+    let address = page.address.clone();
+    *PAGE.lock().unwrap() = Some(Arc::new(page));
+    address
+}
+
+fn leave_page() {
+    if let Some(page) = PAGE.lock().unwrap().take() {
+        page.leave();
+    }
+}
+
+fn from_microsoft() -> Result<Value, Problem> {
+    let page = PAGE.lock().unwrap().clone();
+    let back = page.as_ref().map_or(Ok(None), |page| page.wait());
+    // Nobody comes back twice.
+    PAGE.lock().unwrap().take_if(|now| page.is_some_and(|page| Arc::ptr_eq(now, &page)));
+    back.map(|back| json!(back))
+}
+
 /// Tries the password, and keeps the account when both servers take it.
-fn sign_in(new: &SignIn) -> Result<Value, Problem> {
+fn sign_in(new: SignIn) -> Result<Value, Problem> {
     let dir = store::data_dir().map_err(problem)?;
     lihua_sync::sign_in(&mut Store::open(&dir).map_err(problem)?, &Machine::Own, new)?;
     moved(|_| Ok(()))

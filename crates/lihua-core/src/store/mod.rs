@@ -15,6 +15,7 @@ mod folders;
 mod index;
 mod mirror;
 mod moving;
+mod numbers;
 mod passage;
 mod people;
 mod query;
@@ -48,8 +49,8 @@ pub use words::Words;
 
 use crate::{Account, Counts, Error, Level, Look, Result, Server, Settings, ids, now};
 
-/// Lihua 0.1.0 went out with 18. Whoever changes this writes the step from the one before too.
-const SCHEMA: i64 = 18;
+/// Lihua 0.1.0 went out with 19. Whoever changes this writes the step from the one before too.
+const SCHEMA: i64 = 19;
 
 /// Whose mail a store holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

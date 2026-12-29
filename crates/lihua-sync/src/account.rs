@@ -13,7 +13,8 @@ use std::{
 };
 
 use lihua_core::{
-    Account, Event, Held, Problem, Role, Server, mime,
+    Account, Event, Held, Problem, Role, Server,
+    mime::{self, Incoming},
     store::{DraftCopy, Flag, Letter, Location, Mailbox, ServerChange, Want},
 };
 use tokio::{
@@ -28,6 +29,7 @@ use crate::{
     Shared,
     imap::Imap,
     mailboxes,
+    microsoft::Graph,
     net::{Error, Result},
     outbox,
     service::{Fetched, Listed, News, Opened, Service},
@@ -97,8 +99,16 @@ pub async fn keep(shared: Rc<Shared>, account: Account, server: Server, signal: 
     loop {
         failures += 1;
         let stayed = async {
-            let imap = Imap::connect(&server, &shared.password(&account).await?, &shared.machine).await?;
-            stay(imap, &shared, &account, &signal, &mut failures).await
+            match &server {
+                Server::Hosts(hosts) => {
+                    let imap = Imap::connect(hosts, &shared.password(&account).await?, &shared.machine).await?;
+                    stay(imap, &shared, &account, &signal, &mut failures).await
+                }
+                Server::Microsoft { .. } => {
+                    let graph = Graph::connect(&shared, &account).await?;
+                    stay(graph, &shared, &account, &signal, &mut failures).await
+                }
+            }
         };
         let error = match stayed.await {
             Ok(()) if signal.leaving.get() => return,
@@ -114,8 +124,10 @@ pub async fn keep(shared: Rc<Shared>, account: Account, server: Server, signal: 
         // Trying again changes nothing about these. A server may lock an
         // account after many wrong passwords, and the system may ask the user
         // each time the keychain is read.
-        let lasting =
-            matches!(error, Error::Password { .. } | Error::NoPasswords(_) | Error::NoPassword | Error::Keychain(_));
+        let lasting = matches!(
+            error,
+            Error::Password { .. } | Error::NoPasswords(_) | Error::NoPassword | Error::Expired(_) | Error::Keychain(_)
+        );
         if lasting || failures > 1 {
             if let Err(error) = shared.store().synced(&account.id, Some(&Problem::from(&error))) {
                 error!("{error}");
@@ -165,8 +177,13 @@ async fn stay(
 /// Brings an account and its server into step once, and goes on with old mail for
 /// so long.
 pub async fn visit(shared: &Shared, account: &Account, server: &Server, patience: Duration) -> Result<()> {
-    let imap = Imap::connect(server, &shared.password(account).await?, &shared.machine).await?;
-    look_in(imap, shared, account, patience).await
+    match server {
+        Server::Hosts(hosts) => {
+            let imap = Imap::connect(hosts, &shared.password(account).await?, &shared.machine).await?;
+            look_in(imap, shared, account, patience).await
+        }
+        Server::Microsoft { .. } => look_in(Graph::connect(shared, account).await?, shared, account, patience).await,
+    }
 }
 
 async fn look_in(service: impl Service, shared: &Shared, account: &Account, patience: Duration) -> Result<()> {
@@ -275,6 +292,7 @@ impl<'a, S: Service> Session<'a, S> {
         shared.store().reached(&account.id)?;
         // There is a connection again.
         shared.store().retry_drafts(&account.id)?;
+        shared.store().forget_numbers(&account.id)?;
         let synced_at = shared.store().account(&account.id)?.synced_at;
         signal.refresh.set(false);
         Ok(Session {
@@ -325,6 +343,8 @@ impl<'a, S: Service> Session<'a, S> {
             if let Some(status) = status.filter(|status| folder.missed.is_empty() && folder.is_as(status)) {
                 folder.last = Some(status);
                 folder.due = Instant::now() + ROUND;
+            } else if self.service.ways().microsoft && folder.last != status {
+                folder.due = Instant::now();
             }
             self.folders.push(folder);
         }
@@ -472,8 +492,18 @@ impl<'a, S: Service> Session<'a, S> {
         Ok(())
     }
 
-    /// Looks whether something has come since the last look at the inbox.
+    /// Looks whether something has come since the last look at the inbox, or whether
+    /// anything has changed, where that takes one question too.
     async fn glance(&mut self) -> Result<bool> {
+        if self.service.ways().microsoft {
+            let before = self.service.entries(&self.listed);
+            self.list().await?;
+            self.glanced = Instant::now();
+            if self.service.entries(&self.listed) != before {
+                self.shared.tell(Event::Changed);
+            }
+            return Ok(self.folders.iter().any(|folder| folder.due <= self.glanced));
+        }
         let opened = self.open(0).await?;
         self.glanced = Instant::now();
         let news = self.folders[0].last != Some(opened);
@@ -621,7 +651,7 @@ impl<'a, S: Service> Session<'a, S> {
         if !gone.is_empty() {
             self.shared.store().server_gone(id, &gone)?;
         }
-        if astray {
+        if astray && !self.service.ways().microsoft {
             self.folders.iter_mut().filter(|f| f.mailbox.id != id).for_each(|f| f.due = Instant::now());
         }
         let folder = &mut self.folders[i];
@@ -629,13 +659,29 @@ impl<'a, S: Service> Session<'a, S> {
         self.total += new.len() as u32;
         folder.queue.extend(new);
         folder.last = Some(opened);
-        self.note_progress(i)
+        self.note_progress(i)?;
+        if astray && self.service.ways().microsoft {
+            // Its list says where they may be now.
+            self.list().await?;
+        }
+        Ok(())
+    }
+
+    /// Every message of a mailbox that was just opened, with its flags, and whether
+    /// these are all there are.
+    async fn all(&mut self, opened: Opened) -> Result<(Vec<Fetched>, bool)> {
+        let microsoft = self.service.ways().microsoft;
+        let mails = if opened.exists > 0 || microsoft { self.service.all().await? } else { vec![] };
+        let is_whole = microsoft || mails.len() >= opened.exists as usize;
+        Ok((mails, is_whole))
     }
 
     /// Notes how far a mailbox has been read, once all of that is here.
     fn note_progress(&self, i: usize) -> Result<()> {
         let Folder { mailbox, queue, missed, .. } = &self.folders[i];
-        if queue.is_empty() {
+        // Microsoft tells of nothing twice, so where to go on from is where it was
+        // before what is missing.
+        if queue.is_empty() && (missed.is_empty() || mailbox.cursor.is_none()) {
             let mut mailbox = mailbox.clone();
             if let Some(first) = missed.iter().min() {
                 // The next connection asks again for what is missing.
@@ -722,23 +768,23 @@ impl<'a, S: Service> Session<'a, S> {
             };
             let letters: Vec<_> = some.iter().map(|(mail, header)| letter((mail, header))).collect();
             let here = self.shared.store().list(&self.account.id, &letters)?;
-            let news = some.into_iter().zip(here).filter(|(_, here)| !here);
-            new.extend(news.map(|((mail, _), _)| mail));
+            new.extend(some.into_iter().zip(here).filter(|(_, here)| !here).map(|(mail, _)| mail));
             // Others on this thread get a turn in between.
             yield_now().await;
         }
 
         // What is too much for now goes back to wait for its turn.
         let mut bytes = 0;
-        let fits = |mail: &&Fetched| {
+        let fits = |(mail, _): &&(Fetched, Incoming)| {
             let fits = bytes < BATCH_BYTES;
             bytes += if mail.size > LARGE { BEGINNING } else { mail.size };
             fits
         };
         let rest = new.len() - new.iter().rev().take_while(fits).count();
-        self.folders[i].queue.extend(new.drain(..rest).map(|mail| mail.uid));
+        self.folders[i].queue.extend(new.drain(..rest).map(|(mail, _)| mail.uid));
 
-        let (large, whole): (Vec<&Fetched>, Vec<_>) = new.iter().partition(|mail| mail.size > LARGE);
+        let (large, whole): (Vec<&Fetched>, Vec<_>) =
+            new.iter().map(|(mail, _)| mail).partition(|mail| mail.size > LARGE);
         let mut bodies = HashMap::new();
         for (mails, most) in [(whole, None), (large, Some(BEGINNING))] {
             if !mails.is_empty() {
@@ -749,10 +795,10 @@ impl<'a, S: Service> Session<'a, S> {
                 bodies.extend(found.into_iter().filter_map(|mail| Some((mail.uid, mail.text?))));
             }
         }
-        for mail in new {
+        for (mail, header) in new {
             let held = if mail.size > LARGE { Held::Beginning } else { Held::Whole };
             let read = bodies.remove(&mail.uid).and_then(|raw| mime::read(&raw, received(&mail), held));
-            let Some(incoming) = read else { continue };
+            let Some(incoming) = read.map(|read| read.as_listed(header)) else { continue };
             let (role, at) = (role_of(&mail, role), Some((id, mail.uid)));
             let letter = Letter { at, flags: mail.flags.kept, ..Letter::new(role, &incoming) };
             let arrived = self.shared.store().arrive(&self.account.id, &letter)?;

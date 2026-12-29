@@ -185,7 +185,7 @@ export const offline = ({ kind }: Problem) =>
 
 /** Whether signing in to the account again can end it. */
 export const curable = ({ kind }: Problem) =>
-  ["password", "noPassword", "noPasswords", "certificate", "insecure"].includes(kind);
+  ["password", "expired", "noPassword", "noPasswords", "certificate", "insecure"].includes(kind);
 
 /** The same for an account that has worked: no connection is nobody's mistake then, and the password was right once. */
 export function trouble(problem: Problem) {

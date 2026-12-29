@@ -1,0 +1,24 @@
+<style>
+  div {
+    display: contents;
+  }
+  p:empty {
+    display: none;
+  }
+</style>
+<div id="yes" hidden>
+  <h1><span lang="en">Lihua is approved</span><span lang="zh">已经批准李华</span></h1>
+  <p lang="en">Everybody in your organization can use it for their mail now. Whoever has asked you can go on signing in.</p>
+  <p lang="zh">你们组织里的每个人现在都可以用李华收发邮件。请告诉找你的人：可以接着登录了。</p>
+</div>
+<div id="no" hidden>
+  <h1><span lang="en">Lihua is not approved</span><span lang="zh">没有批准李华</span></h1>
+  <p><span lang="en">Microsoft has not noted an approval. The link that you were given still works.</span><span lang="zh">微软没有记下批准。你收到的链接仍然有效，可以再打开一次。</span></p>
+  <p id="said"></p>
+</div>
+<script>
+  // Microsoft sends administrators here whatever they have decided.
+  const said = new URLSearchParams(location.search);
+  document.getElementById(said.get("admin_consent") === "True" ? "yes" : "no").hidden = false;
+  document.getElementById("said").textContent = said.get("error_description")?.split(" Trace ID:")[0] ?? "";
+</script>

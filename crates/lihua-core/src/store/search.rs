@@ -32,8 +32,11 @@ pub struct Search<'a> {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Question {
     pub account_id: String,
-    /// Each with a number, to be answered for itself.
-    pub says: Vec<(usize, Says)>,
+    /// What a letter has to say, all of it. Each has a number, to be answered for
+    /// itself.
+    pub all: Vec<(usize, Says)>,
+    /// The same of what it may say or must not.
+    pub others: Vec<(usize, Says)>,
     /// Where to look, each with the first uid and the last. The mailbox with most
     /// of the letters comes first.
     pub mailboxes: Vec<(i64, u32, u32)>,
@@ -140,8 +143,8 @@ impl Store {
     pub fn questions(&self, actor: &Actor, search: Search) -> Result<Vec<Question>> {
         self.check(actor, Level::Read, search.account_id)?;
         let query = self.query(search.text)?;
-        let says = query.unknown();
-        if says.is_empty() {
+        let [needed, others] = query.unknown();
+        if needed.is_empty() && others.is_empty() {
             return Ok(vec![]);
         }
         let mut which = Which::of(&query, actor, &search);
@@ -165,7 +168,8 @@ impl Store {
         let mailboxes = all(&self.db, &sql, params_from_iter(values), read)?;
         let question = |mailboxes: &[(String, _)]| Question {
             account_id: mailboxes[0].0.clone(),
-            says: says.clone(),
+            all: needed.clone(),
+            others: others.clone(),
             mailboxes: mailboxes.iter().map(|(_, mailbox)| *mailbox).collect(),
         };
         Ok(mailboxes.chunk_by(|a, b| a.0 == b.0).map(question).collect())

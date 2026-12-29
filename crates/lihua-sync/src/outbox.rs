@@ -6,12 +6,13 @@ use std::{
     time::Duration,
 };
 
-use lihua_core::{Account, Draft, DraftKind, Event, Held, Problem, mime};
+use lihua_core::{Account, Draft, DraftKind, Event, Held, Problem, Server, compose::Outgoing, mime};
 use tracing::error;
 
 use crate::{
     Shared,
     download::download,
+    microsoft::Client,
     net::{Error, Result},
     smtp::{Failure, Smtp},
 };
@@ -43,8 +44,8 @@ pub async fn send_due(shared: &Shared, account: &Account) -> Result<bool> {
     while is_due()? {
         // Until there is a connection they stay in the queue, where the user
         // can take them back.
-        let mut smtp = match connect(shared, account).await {
-            Ok(smtp) => smtp,
+        let mut carrier = match Carrier::call(shared, account).await {
+            Ok(carrier) => carrier,
             Err(error) => {
                 // What keeps one from leaving keeps them all. A server may
                 // lock an account after many wrong passwords.
@@ -56,12 +57,12 @@ pub async fn send_due(shared: &Shared, account: &Account) -> Result<bool> {
             }
         };
         let Some(draft) = take()? else { break };
-        match send(shared, smtp.as_mut(), &draft).await {
+        match send(shared, &mut carrier, &draft).await {
             Ok(rfc_id) => {
                 // That much is certain, whatever becomes of the copy.
                 shared.store().draft_went_out(&draft.id, &rfc_id)?;
                 to_file |= file(shared, account, draft.id);
-                if let Some(smtp) = smtp {
+                if let Carrier::Smtp(smtp) = carrier {
                     smtp.quit().await;
                 }
             }
@@ -71,11 +72,32 @@ pub async fn send_due(shared: &Shared, account: &Account) -> Result<bool> {
     Ok(to_file)
 }
 
-/// The connection for one letter. An account without a server is part of the
-/// sample mailbox: its mail goes no further than this machine.
-async fn connect(shared: &Shared, account: &Account) -> Result<Option<Smtp>> {
-    let Some(server) = &account.server else { return Ok(None) };
-    Ok(Some(Smtp::connect(server, &shared.password(account).await?, &shared.machine).await?))
+/// What takes one letter from here.
+enum Carrier<'a> {
+    Smtp(Box<Smtp>),
+    Microsoft(Client<'a>),
+    /// An account without a server is part of the sample mailbox: its mail goes no
+    /// further than this machine.
+    Nobody,
+}
+
+impl<'a> Carrier<'a> {
+    async fn call(shared: &'a Shared, account: &'a Account) -> Result<Carrier<'a>> {
+        let Some(server) = &account.server else { return Ok(Carrier::Nobody) };
+        let password = shared.password(account).await?;
+        Ok(match server {
+            Server::Hosts(hosts) => Carrier::Smtp(Box::new(Smtp::connect(hosts, &password, &shared.machine).await?)),
+            Server::Microsoft { .. } => Carrier::Microsoft(Client::sign_in(password, Some((shared, account))).await?),
+        })
+    }
+
+    async fn take(&mut self, mail: &Outgoing) -> Result<(), Failure> {
+        match self {
+            Carrier::Smtp(smtp) => smtp.send(mail).await,
+            Carrier::Microsoft(client) => client.deliver(mail).await,
+            Carrier::Nobody => Ok(()),
+        }
+    }
 }
 
 /// Fetches the letter that this one answers or forwards, as far as it takes
@@ -99,14 +121,12 @@ pub async fn take_along(shared: &Shared, draft: &Draft) -> Result<(), Failure> {
 }
 
 /// Gives the Message-ID that the letter went out with.
-async fn send(shared: &Shared, smtp: Option<&mut Smtp>, draft: &Draft) -> Result<String, Failure> {
+async fn send(shared: &Shared, carrier: &mut Carrier<'_>, draft: &Draft) -> Result<String, Failure> {
     take_along(shared, draft).await?;
     let mail = shared.store().compose(&draft.id).map_err(Error::Store)?;
     // What goes out is what is filed afterwards.
     fs::write(shared.store().letter_of(&draft.id), &mail.raw).map_err(|error| Error::Store(error.into()))?;
-    if let Some(smtp) = smtp {
-        smtp.send(&mail).await?;
-    }
+    carrier.take(&mail).await?;
     Ok(mail.rfc_id)
 }
 
@@ -114,7 +134,7 @@ async fn send(shared: &Shared, smtp: Option<&mut Smtp>, draft: &Draft) -> Result
 /// leaves that to its clients, for the server's Sent mailbox. Then it is true.
 /// What cannot be filed now is tried again when Lihua starts the next time.
 fn file(shared: &Shared, account: &Account, draft_id: String) -> bool {
-    let ours = account.server.as_ref().is_some_and(|server| !server.keeps_sent);
+    let ours = account.server.as_ref().is_some_and(|server| !server.keeps_sent());
     let filed = || -> lihua_core::Result<String> {
         let raw = fs::read(shared.store().letter_of(&draft_id))?;
         let mail = mime::read(&raw, lihua_core::now(), Held::Whole)

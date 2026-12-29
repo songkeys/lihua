@@ -60,6 +60,8 @@ CREATE TABLE mailboxes (
   -- when that was a look at the whole list
   count INTEGER,
   listed_at INTEGER,
+  -- where to go on from, in the words of a service that has no uids (Microsoft)
+  cursor TEXT,
   UNIQUE (account_id, name)
 ) STRICT;
 
@@ -175,6 +177,16 @@ CREATE TABLE locations (
   PRIMARY KEY (mailbox_id, uid)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX locations_by_message ON locations (message_id);
+
+-- The uids of messages whose service has only names for them. Lihua gives them
+-- out: what came later has a higher one, and moving changes none.
+CREATE TABLE numbers (
+  account_id TEXT NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  uid INTEGER NOT NULL,
+  PRIMARY KEY (account_id, name),
+  UNIQUE (account_id, uid)
+) STRICT, WITHOUT ROWID;
 
 -- What the server does not know yet: one row for each thing about a message
 -- that should be different there. A later change replaces an earlier one, and

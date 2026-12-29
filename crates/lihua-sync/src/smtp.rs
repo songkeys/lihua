@@ -11,7 +11,7 @@ use lettre::{
         extension::ClientId,
     },
 };
-use lihua_core::{Endpoint, Security, Server, compose::Outgoing};
+use lihua_core::{Endpoint, Hosts, Security, compose::Outgoing};
 use tokio::time::timeout;
 
 use crate::{
@@ -105,10 +105,10 @@ pub async fn answers(at: &Endpoint) -> Result<()> {
 }
 
 impl Smtp {
-    pub async fn connect(server: &Server, password: &str, machine: &Machine) -> Result<Smtp> {
-        let at = &server.smtp;
+    pub async fn connect(hosts: &Hosts, password: &str, machine: &Machine) -> Result<Smtp> {
+        let at = &hosts.smtp;
         let mut connection = greet(at, machine).await?;
-        let credentials = Credentials::new(server.username.clone(), password.to_owned());
+        let credentials = Credentials::new(hosts.username.clone(), password.to_owned());
         let login = connection.auth(&[Mechanism::Plain, Mechanism::Login], &credentials);
         answer(&at.host, login).await?.map_err(|e| match e.status().map(u16::from) {
             // 530 and 538 ask for TLS first, which is no fault of the password.

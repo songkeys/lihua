@@ -1,6 +1,6 @@
 //! Reads a message as it comes from the server.
 
-use std::collections::BTreeSet;
+use std::{cmp::Reverse, collections::BTreeSet};
 
 use mail_parser::{AddressList, HeaderName, Message as Parsed, MessageParser, MessagePart, PartKind};
 use sanitize_filename::Options;
@@ -138,15 +138,51 @@ pub fn read(raw: &[u8], received: i64, held: Held) -> Option<Incoming> {
     })
 }
 
+/// Takes the largest files out of a letter that Lihua has written, until no more
+/// than so many bytes are left of it. Gives what is left, and the files.
+pub fn lighten(raw: &[u8], most: usize) -> (Vec<u8>, Vec<File>) {
+    let message = MessageParser::default().parse(raw);
+    let mut parts: Vec<_> = message.iter().flat_map(|message| message.attachments()).collect();
+    parts.sort_by_key(|part| Reverse(part.offset_end() - part.offset_header()));
+    let (mut left, mut files, mut cuts) = (raw.len(), vec![], vec![]);
+    for (i, part) in parts.iter().enumerate() {
+        if left <= most {
+            break;
+        }
+        // It goes with the line that parts it from what comes before.
+        let header = part.offset_header() as usize;
+        let start = raw[..header].windows(4).rposition(|bytes| bytes == b"\r\n--").unwrap_or(header);
+        cuts.push(start..part.offset_end() as usize);
+        left -= part.offset_end() as usize - start;
+        let content_id = part.content_id().map(str::to_owned);
+        let (name, mime) = named(part, i);
+        let inline = content_id.is_some();
+        files.push(File { name, mime, content_id, inline, data: part.decoded().into_owned(), whole: true });
+    }
+    let mut raw = raw.to_vec();
+    cuts.sort_by_key(|cut| Reverse(cut.start));
+    cuts.into_iter().for_each(|cut| drop(raw.drain(cut)));
+    (raw, files)
+}
+
 impl Incoming {
+    /// This message, of which there was a header before. Some services write another
+    /// date into the message itself, by which nobody would know it again.
+    pub fn as_listed(self, header: Incoming) -> Incoming {
+        let Incoming { rfc_id, sent_as, from, date, written, .. } = header;
+        Incoming { rfc_id, sent_as, from, date, written, ..self }
+    }
+
     /// Its id in the store of an account.
     ///
     /// Some senders give everything they send one Message-ID, so that alone does
     /// not tell messages apart. When the server got it does not count: that
-    /// differs between copies of one message.
+    /// differs between copies of one message. Nor does the date of what Lihua
+    /// sent, for Microsoft writes another one into what it delivers.
     pub fn id(&self, account_id: &str) -> String {
         let rfc_id = self.sent_as.as_ref().unwrap_or(&self.rfc_id);
-        ids::derived("msg", &[account_id, rfc_id, &self.from.address, &self.written.to_string()])
+        let written = if rfc_id.starts_with("lihua_") { 0 } else { self.written };
+        ids::derived("msg", &[account_id, rfc_id, &self.from.address, &written.to_string()])
     }
 }
 
@@ -395,6 +431,34 @@ mod tests {
         );
         let files: Vec<_> = mail.files.iter().map(|f| (&*f.name, f.inline, f.data.len())).collect();
         assert_eq!(files, [("cat.png", true, 8), ("-..-notes-.pdf", false, 5)]);
+    }
+
+    #[test]
+    fn a_letter_gets_lighter_by_its_largest_files() {
+        let (cat, plan) = ("iVBORw0KGgo=", "JVBERi0x".repeat(500));
+        let raw = format!(
+            "From: a@b.example\nMIME-Version: 1.0\nContent-Type: multipart/mixed; boundary=x\n\n\
+             --x\nContent-Type: multipart/related; boundary=y\n\n\
+             --y\nContent-Type: text/html\n\n<p>Look: <img src=\"cid:cat@b\"></p>\n\
+             --y\nContent-Type: image/png; name=cat.png\nContent-ID: <cat@b>\nContent-Transfer-Encoding: base64\n\n{cat}\n--y--\n\
+             --x\nContent-Type: application/pdf; name=plan.pdf\nContent-Transfer-Encoding: base64\n\n{plan}\n\
+             --x\nContent-Type: text/plain; name=note.txt\nContent-Disposition: attachment\n\nhi\n--x--\n"
+        );
+        let raw = raw.replace('\n', "\r\n");
+        let whole = lighten(raw.as_bytes(), raw.len());
+        assert_eq!((whole.0.len(), whole.1.len()), (raw.len(), 0));
+        let names = |files: &[File]| files.iter().map(|file| file.name.clone()).collect::<Vec<_>>();
+        let (rest, files) = lighten(raw.as_bytes(), 600);
+        assert_eq!((names(&files), files[0].data.len()), (vec!["plan.pdf".to_owned()], 3000));
+        let rest = super::read(&rest, RECEIVED, Held::Whole).unwrap();
+        assert_eq!(
+            (&*rest.text, names(&rest.files)),
+            ("Look: [image]", vec!["cat.png".to_owned(), "note.txt".to_owned()])
+        );
+        // A picture in the text is one when it is put there on its own, too.
+        let (rest, files) = lighten(raw.as_bytes(), 0);
+        assert_eq!((files[1].content_id.as_deref(), files[1].inline), (Some("cat@b"), true));
+        assert_eq!(names(&super::read(&rest, RECEIVED, Held::Whole).unwrap().files), Vec::<String>::new());
     }
 
     #[test]

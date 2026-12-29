@@ -64,6 +64,12 @@ pub enum Error {
     NoPasswords(String),
     #[error("there is no password for this account; enter it again")]
     NoPassword,
+    #[error("Microsoft wants you to sign in there again: {0}")]
+    Expired(String),
+    #[error("there is no mailbox at Microsoft for {0}: add it with the mail service that it is from")]
+    NoMailbox(String),
+    #[error("you signed in at Microsoft as {0}, and this is somebody else's account")]
+    SomebodyElse(String),
     #[error("the keychain did not work: {0}")]
     Keychain(String),
     /// The server is there and said no.
@@ -80,6 +86,8 @@ pub enum Error {
     /// with it.
     #[error("{0} shows apps only the mail of the last 30 days, so what is older in this folder would be lost with it")]
     HidesOld(String),
+    #[error("there are other folders in this one, which {0} would delete with it")]
+    HasOthers(String),
     /// It is a mail service that finds no letter by its words.
     #[error("{0} does not look for words in letters")]
     Blind(String),
@@ -113,12 +121,16 @@ impl From<&Error> for Problem {
             Error::Password { host, said } => (ProblemKind::Password, Some(host), Some(said)),
             Error::NoPasswords(host) => (ProblemKind::NoPasswords, Some(host), None),
             Error::NoPassword => (ProblemKind::NoPassword, None, None),
+            Error::Expired(said) => (ProblemKind::Expired, None, Some(said)),
+            Error::NoMailbox(address) => (ProblemKind::NoMailbox, Some(address), None),
+            Error::SomebodyElse(address) => (ProblemKind::SomebodyElse, Some(address), None),
             Error::Keychain(said) => (ProblemKind::Keychain, None, Some(said)),
             Error::Refused(host, said) => (ProblemKind::Refused, Some(host), Some(said)),
             Error::TooLarge(host, said) => (ProblemKind::TooLarge, Some(host), Some(said)),
             Error::NoSuchAddress { address, said } => (ProblemKind::NoSuchAddress, Some(address), Some(said)),
             Error::Hidden(host, ..) => (ProblemKind::Hidden, Some(host), None),
             Error::HidesOld(host) => (ProblemKind::HidesOld, Some(host), None),
+            Error::HasOthers(host) => (ProblemKind::HasOthers, Some(host), None),
             Error::Lost(host, _) => (ProblemKind::Lost, Some(host), None),
             Error::Gone => (ProblemKind::Gone, None, None),
             Error::NotLihua(host) => (ProblemKind::NotLihua, Some(host), None),

@@ -5,7 +5,7 @@ import { Stamp } from "../../components/Stamp";
 import { choosePicture, OWN, onStamp, removePicture } from "../../src/faces";
 import { person } from "../../src/letters";
 import { accounts, agents, attempt, cutOff, drafts, following, removeAccount, settings } from "../../src/mail";
-import { type Account, engine, type Problem } from "../../src/native";
+import { type Account, engine, isMicrosoft, type Problem } from "../../src/native";
 import { signIn } from "../../src/signin";
 import { curable, fullDay, hostOf, offline, trouble } from "../../src/text";
 import { Button, IconButton } from "../../ui/Button";
@@ -178,9 +178,12 @@ function Details(props: { of: Account }) {
           class="w-60"
         />
       </Setting>
-      <Setting label={t("account.name")} note={t("account.name.note")}>
-        <Field label={t("account.name")} value={account().name} onChange={(name) => edit({ name })} class="w-60" />
-      </Setting>
+      {/* Microsoft puts the name that it knows on what is sent, whatever it says here. */}
+      <If when={!isMicrosoft(account())}>
+        <Setting label={t("account.name")} note={t("account.name.note")}>
+          <Field label={t("account.name")} value={account().name} onChange={(name) => edit({ name })} class="w-60" />
+        </Setting>
+      </If>
       <Setting label={t("account.signature")} note={t("account.signature.note")}>
         <Field
           multiline

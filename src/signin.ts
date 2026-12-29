@@ -1,5 +1,5 @@
 // Signing in to a mailbox, and moving the mail to a server: what is asked on the sheet for it, and what comes of it.
-import { batch, computed, type InputRef, linkedSignal, reduceMotion, signal, type ViewRef } from "nsh";
+import { batch, computed, type InputRef, linkedSignal, openUrl, reduceMotion, signal, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { complain, toast } from "../ui/Toast";
 import { close, forget, onDesk, tidy } from "./letters";
@@ -19,13 +19,15 @@ import {
 import {
   type Account,
   engine,
+  type Hosts,
+  isMicrosoft,
   type Lihua,
   type Mailbox,
   type Moving,
   type Problem,
   type Provider,
   Refusal,
-  type Server,
+  type SignIn,
   type Who,
 } from "./native";
 import { chinese, hostOf, offline, spaced } from "./text";
@@ -42,8 +44,8 @@ export const isOfficial = (server: string) => hostOf(server) === hostOf(official
 
 /** The services most people have, to finish an address with. */
 const usual = {
-  zh: ["qq.com", "163.com", "126.com", "gmail.com", "icloud.com"],
-  en: ["gmail.com", "icloud.com", "yahoo.com"],
+  zh: ["qq.com", "163.com", "126.com", "gmail.com", "outlook.com", "icloud.com"],
+  en: ["gmail.com", "outlook.com", "icloud.com", "yahoo.com"],
 };
 
 /** How long the passwords are that services make for one app. */
@@ -51,7 +53,7 @@ export const LENGTH = 16;
 /** How many characters of one there are. Pages show it in groups, whose spaces and dashes do not count. */
 export const lengthOf = (code: string) => code.replace(/[\s-]/g, "").length;
 
-const blank: Server = {
+const blank: Hosts = {
   username: "",
   imap: { host: "", port: 993, security: "tls" },
   smtp: { host: "", port: 465, security: "tls" },
@@ -116,10 +118,13 @@ function signInForm(account: Account | null, moves: boolean) {
   /** Whether the user knows the servers of a service that was not found. */
   const byHand = signal(false);
   /** The mail server as the user set it; before that the service's own. */
-  const chosen = signal<Server | null>(account?.server ?? null);
+  const chosen = signal(account?.server && "imap" in account.server ? account.server : null);
   const serverOpen = signal(false);
+  /** The page at Microsoft that they sign in on, and what they have come back from there with, as long as it is good. */
+  const visiting = signal("");
+  const visited = signal<SignIn | null>(null);
 
-  const doing = signal<"asking" | "linking" | "looking" | "checking" | "moving" | null>(null);
+  const doing = signal<"asking" | "linking" | "looking" | "browsing" | "checking" | "moving" | null>(null);
   /** The user is done with a page and waits for what comes of it. */
   const working = signal(false);
   /** What went wrong, in words for the user and the way it was told. */
@@ -127,8 +132,8 @@ function signInForm(account: Account | null, moves: boolean) {
   /** It is done, and the stamp comes down on it. */
   const stamped = signal(false);
   /**
-   * What the focus goes to: the address, the servers, the button for the page a password is made on, the password and the
-   * name. Where the mail is to be kept, it is the place that is chosen.
+   * What the focus goes to: the address, the servers, the button for the page a password is made on, the password, the
+   * name and the button that goes on. Where the mail is to be kept, it is the place that is chosen.
    */
   const at: {
     address?: InputRef;
@@ -137,6 +142,7 @@ function signInForm(account: Account | null, moves: boolean) {
     opener?: ViewRef;
     password?: InputRef;
     name?: InputRef;
+    go?: ViewRef;
     place?: ViewRef;
   } = {};
 
@@ -154,26 +160,29 @@ function signInForm(account: Account | null, moves: boolean) {
   /** Whether the address says which service it is. Any other may know the user by another name, or have moved. */
   const sure = () => engine.provider(address()) !== null;
   const provider = () => engine.provider(address()) ?? (found()?.domain === domain() ? found()!.provider : null);
-  const server = (): Server | null => {
-    const its = provider()?.server ?? (lost() ? blank : null);
+  const server = (): Hosts | null => {
+    const its = provider()?.hosts ?? (lost() ? blank : null);
     return chosen() ?? (its && { ...its, username: address() });
   };
+  /** Whether they sign in on a page at Microsoft, and have no password to give. */
+  const atMicrosoft = () => (account ? isMicrosoft(account) : provider()?.hosts === null);
   /** Whether it was here before, so that there is nothing to add. */
   const here = () =>
     !account && !keeper() && !stamped() && accounts().some((one) => one.email === address().toLowerCase());
   /** Whether nobody knows where its mail is. */
   const lost = () => !account && found()?.domain === domain() && !found()!.provider;
   /** Whether the address is settled, so that the password comes next. */
-  const known = () => account !== null || (!here() && (Boolean(provider()?.server) || (lost() && byHand())));
+  const known = () => account !== null || (!here() && (provider() !== null || (lost() && byHand())));
   const ready = () => {
-    if (known()) return password() !== "";
-    return (complete() || endings().length === 1) && !here() && !provider();
+    if (known()) return atMicrosoft() || password() !== "";
+    return (complete() || endings().length === 1) && !here();
   };
   /** What the button says that goes on. */
   const go = () => {
     if (page() === "code") return t("signin.link");
     if (page() === "move") return t("signin.move");
     if (page() === "place" || !known()) return t("signin.continue");
+    if (atMicrosoft() && !visited()) return t("signin.microsoft");
     return t(again || returning() ? "signin.go" : "signin.add");
   };
 
@@ -198,6 +207,7 @@ function signInForm(account: Account | null, moves: boolean) {
       const before = { address: address(), domain: domain() };
       error.set(null);
       email.set(text.replaceAll("。", "."));
+      visited.set(null);
       if (domain() !== before.domain) {
         // What was filled in for one service is not for the next, least of all the password.
         chosen.set(null);
@@ -243,6 +253,8 @@ function signInForm(account: Account | null, moves: boolean) {
     password,
     provider,
     server,
+    atMicrosoft,
+    visiting,
     chosen,
     serverOpen,
     byHand,
@@ -278,6 +290,7 @@ function signInForm(account: Account | null, moves: boolean) {
       if (page() === "place" && place() !== "own") return at.place?.focus();
       if (page() !== "account") return;
       if (!known()) at.address?.focus();
+      else if (atMicrosoft()) at.go?.focus();
       else if (!server()!.imap.host) at.imap?.focus();
       else if (!server()!.smtp.host) at.smtp?.focus();
       else if (provider()?.passwordPage && !password()) at.opener?.focus();
@@ -298,6 +311,8 @@ function signInForm(account: Account | null, moves: boolean) {
 
   /** Goes back one step: to where the sheet began, from there to where the user was. What is under way goes on. */
   function back() {
+    // But nobody waits any longer for whoever is in their browser.
+    if (doing() === "browsing") return void engine.leaveMicrosoft();
     if (working()) return;
     if (atStart()) return putAway();
     if (page() === start) stay();
@@ -344,6 +359,8 @@ function signInForm(account: Account | null, moves: boolean) {
       const text = e instanceof Refusal ? why(e) : (e as Error).message;
       const problem = e instanceof Refusal ? e.problem : null;
       error.set({ text, problem });
+      // What they came back with is good for nothing then.
+      if (problem?.kind === "expired" || problem?.kind === "somebodyElse") visited.set(null);
       // Nobody sees that on a sheet that was put away meanwhile.
       if (signingIn() !== form) complain(text, { label: t("look"), run: () => lay(form) });
       else if (problem?.kind === "password") {
@@ -364,7 +381,7 @@ function signInForm(account: Account | null, moves: boolean) {
       // It comes there with the first one.
       if (problem.kind === "shut" || problem.kind === "livesThere")
         return t(`signin.move.${problem.kind}`, { email: accounts()[0].email, host });
-      const email = problem.kind === "password" && moving()?.account;
+      const email = (problem.kind === "password" || problem.kind === "expired") && moving()?.account;
       if (!email) return message;
       const of = engine.provider(email);
       const service = of ? serviceOf(of) : (problem.host ?? "");
@@ -376,7 +393,7 @@ function signInForm(account: Account | null, moves: boolean) {
     const of = provider();
     const service = of ? serviceOf(of) : (problem.host ?? "");
     /** Whether it is about a service whose servers are known, so that nothing is wrong with their names. */
-    const known = [of?.server?.imap.host, of?.server?.smtp.host].includes(problem.host ?? "");
+    const known = atMicrosoft() || [of?.hosts?.imap.host, of?.hosts?.smtp.host].includes(problem.host ?? "");
     if (problem.kind === "offline" || (known && problem.kind === "unknown")) return t("signin.offline", { go: go() });
     if (known && offline(problem)) return spaced(t("signin.silent", { service, go: go() }));
     // The user filled in what it is called themselves.
@@ -462,27 +479,51 @@ function signInForm(account: Account | null, moves: boolean) {
     return attempt(async () => {
       if (!complete() && endings().length === 1) return form.end(endings()[0]);
       if (!complete() || here()) return;
-      if (!known() && !provider()) await look();
-      if (!known()) return;
+      if (!known()) {
+        await look();
+        return known() ? focus() : undefined;
+      }
+      if (atMicrosoft()) {
+        if (visited() || (await visit())) await enter(visited()!);
+        return;
+      }
       if (!password()) return focus();
-      await enter();
+      if (!server()!.imap.host || !server()!.smtp.host) {
+        focus();
+        throw new Error(t("signin.noServer"));
+      }
+      await enter({
+        id: account?.id ?? null,
+        email: address(),
+        name: name().trim(),
+        // Some show them in groups of four; the spaces are not part of them.
+        password: provider()?.passwordPage ? password().replace(/\s/g, "") : password(),
+        server: server()!,
+      });
     });
   }
 
-  async function enter() {
-    if (!server()!.imap.host || !server()!.smtp.host) {
-      focus();
-      throw new Error(t("signin.noServer"));
-    }
+  /** Has the user sign in at Microsoft in their browser, and says whether there is something to go on with then. */
+  async function visit() {
+    const service = provider();
+    doing.set("browsing");
+    visiting.set(await engine.microsoftPage(address()));
+    void openUrl(visiting());
+    const back = await engine.fromMicrosoft().finally(showMain);
+    if (!back) return false;
+    if (!account)
+      batch(() => {
+        // They may be somebody else there than they have said here.
+        email.set(back.email);
+        found.set({ domain: domain(), provider: service });
+      });
+    if (here()) return false;
+    visited.set({ ...back, id: account?.id ?? null });
+    return true;
+  }
+
+  async function enter(who: SignIn) {
     doing.set("checking");
-    const who = {
-      id: account?.id ?? null,
-      email: address(),
-      name: name().trim(),
-      // Some show them in groups of four; the spaces are not part of them.
-      password: provider()?.passwordPage ? password().replace(/\s/g, "") : password(),
-      server: server()!,
-    };
     const to = keeper();
     const as: Who = anew() ? "new" : returning() ? "known" : "anybody";
     await done(await (to ? engine.enter(to.server, who, invitation().trim() || null, as) : engine.signIn(who)));

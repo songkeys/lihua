@@ -25,9 +25,10 @@ use lihua_core::{
     Draft, DraftKind, DraftState, Event, Held, Place, ProblemKind, Role,
     store::{Actor, Change, Command, Search},
 };
-use lihua_sync::{Error, Machine, check, download, flush, search};
+use lihua_sync::{Error, Machine, download, flush, search};
 use support::{
-    Client, Desk, MEI, Manner, Wire, aged, change, id_of, imap_server, letter, letter_of, order, post, reply, undo_send,
+    Client, Desk, MEI, Manner, PASSWORD, Wire, aged, change, id_of, imap_server, letter, letter_of, order, post, reply,
+    try_out, undo_send,
 };
 
 /// A user with one conversation in the inbox, from someone they know.
@@ -389,6 +390,7 @@ fn a_draft_is_the_same_everywhere() {
     desk.write(Some(&draft), "Re: Friday", "At one?");
     desk.until("it is there as well", |desk| is_there(desk, "At one"));
     assert!(is_there(&mut desk, "Hello"), "with what it answers");
+    desk.until("the old one is forgotten", |desk| desk.store.copies(&desk.account.id).unwrap().len() == 1);
     let copy = desk.store.copies(&desk.account.id).unwrap().remove(0);
     desk.other.append(&there, "\\Draft \\Seen", &begun(&copy.rfc_id, "At two?"));
     desk.other.delete(&there, "At one");
@@ -477,10 +479,9 @@ fn a_broken_connection_is_made_again() {
 #[test]
 fn a_wrong_password_is_said_and_corrected() {
     let Some(mut desk) = desk_with("password", "Friday") else { return };
-    let server = desk.account.server.clone().unwrap();
-    check(&server, support::PASSWORD, &Machine::Own).unwrap();
+    try_out(desk.hosts(), PASSWORD).unwrap();
     desk.smtp.is(Manner::LetsNobodyIn);
-    let refused = check(&server, support::PASSWORD, &Machine::Own).unwrap_err();
+    let refused = try_out(desk.hosts(), PASSWORD).unwrap_err();
     assert!(refused.kind == ProblemKind::Password && refused.text.starts_with("outgoing"), "{refused:?}");
     // It is tried once, however many letters are to leave.
     let logins = desk.smtp.logins();
@@ -489,18 +490,18 @@ fn a_wrong_password_is_said_and_corrected() {
     assert_eq!(letters.map(|it| desk.sending(&it)), [(DraftState::Failed, Some(ProblemKind::Password)); 2]);
     assert_eq!(desk.smtp.logins(), logins + 1);
     desk.smtp.is(Manner::Takes);
-    if check(&server, "wrong", &Machine::Own).is_ok() {
+    if try_out(desk.hosts(), "wrong").is_ok() {
         eprintln!("skipped: this server takes any password");
         return;
     }
-    let refused = check(&server, "wrong", &Machine::Own).unwrap_err();
+    let refused = try_out(desk.hosts(), "wrong").unwrap_err();
     assert!(refused.kind == ProblemKind::Password && refused.text.starts_with("incoming"), "{refused:?}");
     eprintln!("{}", refused.text);
 
     desk.password("wrong");
     desk.start();
     desk.until("the user is told", |desk| desk.trouble() == Some(ProblemKind::Password));
-    desk.password(support::PASSWORD);
+    desk.password(PASSWORD);
     desk.refresh();
     desk.until("mail comes", |desk| desk.about("Friday").is_some() && desk.account().error.is_none());
 }
@@ -640,7 +641,7 @@ fn a_letter_waits_until_there_is_a_connection() {
     let incoming = Wire::to(server);
     let mut desk = Desk::through("offline", incoming.at, server);
     let outgoing = Wire::to(desk.smtp.at);
-    desk.reconnect(|server| server.smtp = support::plain(outgoing.at));
+    desk.reconnect(|hosts| hosts.smtp = support::plain(outgoing.at));
     desk.start_and_sync();
     let wires = [&incoming, &outgoing];
     let (waits, sent) = ((DraftState::Queued, Some(ProblemKind::Lost)), (DraftState::Sent, None));
@@ -702,8 +703,8 @@ fn a_real_server_takes_and_delivers_it() {
     let Some(server) = std::env::var("LIHUA_TEST_SMTP").ok().and(imap_server()) else { return };
     let mut desk = desk_with("deliver", "Friday").unwrap();
     let post = std::net::ToSocketAddrs::to_socket_addrs(&std::env::var("LIHUA_TEST_SMTP").unwrap()).unwrap().next();
-    desk.reconnect(|server| server.smtp = support::plain(post.unwrap()));
-    check(&desk.account().server.unwrap(), support::PASSWORD, &Machine::Own).unwrap();
+    desk.reconnect(|hosts| hosts.smtp = support::plain(post.unwrap()));
+    try_out(desk.hosts(), PASSWORD).unwrap();
     let mei = format!("mei-{}@pens.example", lihua_core::now());
     let mut her = Client::login(server, &mei);
     desk.start_and_sync();

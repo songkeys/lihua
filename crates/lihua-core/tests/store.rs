@@ -2239,6 +2239,49 @@ fn a_letter_that_got_another_message_id_is_still_known() {
     assert_eq!((messages.len(), &*messages[0].rfc_id), (2, "theirs@qq.com"), "what the next answer mentions");
 }
 
+#[test]
+fn what_has_no_uid_gets_one_and_keeps_it() {
+    let mut mail = mail();
+    let [inbox] = mail.mailboxes([Role::Inbox]);
+    let account = mail.account.clone();
+    // Two came in the same second, and one in the next.
+    let second = 1_798_077_600;
+    let came = [("b", 1_798_077_600_001), ("a", 1_798_077_600_900), ("c", 1_798_077_601_000)];
+    let uids = mail.store.number(&account, &came).unwrap();
+    assert_eq!(uids, [second, second + 1, second + 2]);
+    assert_eq!(mail.store.number(&account, &[("c", 0), ("b", 0)]).unwrap(), [uids[2], uids[0]]);
+    // What is here keeps its number, and nobody needs the others.
+    mail.receive_in(Role::Inbox, Some((inbox, uids[1])), "1", "mei@pens.example", "", "Lunch?");
+    mail.store.forget_numbers(&account).unwrap();
+    assert_eq!(mail.store.names(&account, &uids).unwrap(), [(uids[1], "a".to_owned())].into());
+    assert!(mail.store.by_name(inbox, None).unwrap().into_keys().eq(["a"]));
+}
+
+#[test]
+fn a_letter_to_oneself_waits_in_the_inbox() {
+    for copies in [[Role::Sent, Role::Inbox], [Role::Inbox, Role::Sent]] {
+        let mut mail = mail();
+        let mailboxes = mail.mailboxes(copies);
+        let [ours, theirs] = ["lihua_abcdefghijkl@lihua.example", "other@lihua.example"].map(|id| {
+            let [thread, again] = [0, 1].map(|copy| {
+                // Microsoft writes another date into the one that it delivers.
+                let second = if copies[copy] == Role::Inbox { 7 } else { 6 };
+                let raw = format!(
+                    "From: hua@lihua.example\r\nMessage-ID: <{id}>\r\nDate: Tue, 29 Dec 2026 16:14:0{second} +0000\r\n\r\n"
+                );
+                let letter = mime::read(raw.as_bytes(), mail.clock, Held::Whole).unwrap();
+                let at = Some((mailboxes[copy], id.len() as u32));
+                let letter = Letter { at, ..Letter::new(copies[copy], &letter) };
+                mail.store.arrive(&mail.account, &letter).unwrap().thread_id
+            });
+            assert_eq!(thread, again);
+            thread
+        });
+        assert_eq!((mail.place(&ours), mail.place(&theirs)), (Place::Inbox, Place::Inbox));
+        assert_eq!(mail.store.messages(&ours).unwrap().len(), 1, "Lihua knows what it has sent");
+    }
+}
+
 /// What the server still has to move.
 fn moves(mail: &Mail) -> Vec<Want> {
     let wants = mail.store.wants(&mail.account).unwrap();
