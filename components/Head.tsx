@@ -1,6 +1,6 @@
 import { signal, Text, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
-import { account, accountOf, accounts, caught, folder, glide, leaving, strange } from "../src/mail";
+import { account, accountOf, accounts, awaits, caught, folder, glide, leaving, strange } from "../src/mail";
 import type { Message, Note as Noted, Thread } from "../src/native";
 import { aloud, assistant, domainOf, fullDate, human, moment, unbroken } from "../src/text";
 import { Icon } from "../ui/Icon";
@@ -147,7 +147,9 @@ export function Place(props: { of: Thread; at: number; blue?: boolean }) {
         {(until) => (
           <View class="max-w-full flex-row items-center gap-x-1.5">
             <Icon name="alarm-clock" class="size-3.5 tint-primary" />
-            <Text class="min-w-0 shrink text-sm text-primary">{t("later.back", { time: moment(until(), true) })}</Text>
+            <Text class="min-w-0 shrink text-sm text-primary">
+              {t(awaits(props.of) ? "remind.back" : "later.back", { time: moment(until(), true) })}
+            </Text>
           </View>
         )}
       </If>

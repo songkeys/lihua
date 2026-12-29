@@ -3,11 +3,13 @@ import { titleBar } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { desk, TOP } from "../src/desk";
 import { MORE } from "../src/folders";
-import { askLater, asking, buttonFor, stand } from "../src/later";
+import { askLater, asking, buttonFor, laterName, stand } from "../src/later";
 import { forward, onDesk } from "../src/letters";
 import {
+  awaits,
   block,
   conversation,
+  defers,
   filed,
   finish,
   inHand,
@@ -109,9 +111,12 @@ function Acts() {
               shortcut={keyOf("done")}
               onPress={() => finish()}
             />
-            <Later />
           </If>
         </If>
+      </If>
+      {/* Of what the user sent themselves, only an answer can be waited for. */}
+      <If when={defers(inHand()) && (!outgoing() || picks().length || all(awaits))}>
+        <Later />
       </If>
       <If when={inHand().some(keeps)}>
         <Act
@@ -165,7 +170,7 @@ function Later() {
     <Act
       ref={(view) => (button = view)}
       icon="alarm-clock"
-      label={t("act.later")}
+      label={t(laterName(inHand()))}
       shortcut={keyOf("later")}
       on={asking() !== null && asking()!.by === button}
       onPress={() => askLater(inHand(), buttonFor(inHand()))}

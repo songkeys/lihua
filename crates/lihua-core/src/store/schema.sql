@@ -267,6 +267,8 @@ CREATE TABLE drafts (
   -- when to look for one again
   send_at INTEGER,
   try_at INTEGER,
+  -- when its conversation comes back to the inbox if nobody has answered
+  remind_at INTEGER,
   agent TEXT,
   reason TEXT,
   feedback TEXT,

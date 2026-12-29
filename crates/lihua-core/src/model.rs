@@ -737,6 +737,8 @@ pub struct Draft {
     pub state: DraftState,
     /// When it goes out, once queued.
     pub send_at: Option<i64>,
+    /// When the user is reminded of it if nobody has answered.
+    pub remind_at: Option<i64>,
     /// The agent that wrote it, if one did.
     pub agent: Option<String>,
     /// Why the agent wants to send it.

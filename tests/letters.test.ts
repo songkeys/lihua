@@ -144,7 +144,7 @@ test("a letter waits for its answer once it was written back to", async () => {
   await app.press(row("Table manners (urgent)"));
   await app.keyboard.press("mod+l");
   expect(app.shows("text:Tomorrow")).toBe(true);
-  expect(app.shows("text:When they answer")).toBe(false);
+  expect(app.shows("text:Not at all")).toBe(false);
   await app.keyboard.press("escape");
   await app.keyboard.press("r");
   await app.type("label:Write…", "Sit where they tell you to.");
@@ -152,7 +152,7 @@ test("a letter waits for its answer once it was written back to", async () => {
   await app.keyboard.press("mod+shift+enter");
   await app.waitUntil(() => !app.shows("text:Sending…"), patience);
   await app.keyboard.press("mod+l");
-  await app.press("text:When they answer");
+  await app.press("text:Not at all");
   expect([letter().place, letter().laterUntil]).toEqual(["later", null]);
 });
 

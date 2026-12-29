@@ -17,7 +17,7 @@ import { openSettings, paletteOpen } from "./windows";
 /** What the keys do that the user can change. */
 const runs: Record<Shortcut, () => unknown> = {
   done: () => mail.inHand().every(mail.filed) || mail.finish(),
-  later: () => mail.inHand().every(mail.filed) || askLater(),
+  later: () => mail.defers(mail.inHand()) && askLater(),
   trash: () => throwLit() || mail.trash(),
   undo: () => mail.undo(),
   pin: () => mail.togglePin(),

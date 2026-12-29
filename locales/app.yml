@@ -71,6 +71,7 @@ who.own: { en: That is you, zh: 这是你自己 }
 
 alert.code: { en: "Your code is %{code}. Press to copy it", zh: "验证码 %{code}，点按复制" }
 alert.due: { en: "Back as you asked: %{subject}", zh: "到时间了：%{subject}" }
+alert.unanswered: { en: "No answer yet: %{subject}", zh: "还没人回：%{subject}" }
 alert.stranger: { en: "%{name}, writing for the first time", zh: "%{name}，第一次来信" }
 
 waiting.title: { en: "AI drafts waiting for you: %{count}", zh: "AI 拟了 %{count} 封信，等你过目" }
@@ -98,6 +99,7 @@ aside.sent: { en: "Every email you sent, newest first", zh: 你发出去的信�
 aside.spam: { en: "What your mail service or you took for spam. If something is not spam, move it to the inbox", zh: 你和邮箱拦下的垃圾邮件都在这里，拦错了就放回收件箱 }
 aside.trash: { en: "What you delete stays here until your mail service clears it, often after 30 days", zh: 删除的信会留在这里，直到邮箱把它清掉，一般是 30 天后 }
 answered.short: { en: AI draft, zh: AI 草稿 }
+unanswered: { en: No answer yet, zh: 还没人回 }
 answer.invite: { en: "Write back to %{name}…", zh: "给 %{name} 回信…" }
 answer.waits: { en: "AI drafted a reply. It is not sent yet", zh: AI 写好了一封回信，还没发出 }
 code.copy: { en: "Copy code %{code} from %{name}", zh: "复制 %{name} 的验证码 %{code}" }
@@ -158,6 +160,8 @@ act.done: { en: Done, zh: 处理完 }
 act.done.tip: { en: "Move to Done. Nothing is deleted", zh: 收进“已处理”，不会删除 }
 act.later: { en: Later, zh: 稍后提醒 }
 act.later…: { en: Later…, zh: 稍后提醒… }
+act.remind: { en: Remind Me If No One Answers, zh: 没人回就提醒我 }
+act.remind…: { en: Remind Me If No One Answers…, zh: 没人回就提醒我… }
 act.inbox: { en: Move to Inbox, zh: 放回收件箱 }
 act.more: { en: More actions, zh: 更多操作 }
 act.pin: { en: Pin, zh: 置顶 }
@@ -258,7 +262,6 @@ later.send.note.server: { en: "It is sent on time, even while this computer is o
 later.send.take: { en: "Send %{time}", zh: "%{time} 发送" }
 later.back: { en: "back %{time}", zh: "%{time} 回来" }
 later.answer: { en: When they answer, zh: 等对方回信 }
-later.answer.back: { en: Back as soon as they do, zh: 对方一回信就回到收件箱 }
 later.answer.said: { en: "%{name}’s email comes back as soon as they write", zh: "%{name} 的信，对方一回信就回来" }
 later.today: { en: Later today, zh: 晚些时候 }
 later.morning: { en: This morning, zh: 今天早上 }
@@ -278,6 +281,13 @@ later.placeholder: { en: "Or type it: friday 3pm", zh: 或者直接写：明天�
 later.unknown: { en: Cannot read this as a time, zh: 没看懂这个时间 }
 later.gone: { en: That time has passed, zh: 这个时间已经过了 }
 later.like: { en: "Try “tomorrow 3pm” or “in 3 days”", zh: 可以写“明天下午三点”“周五 9 点”或“3 天后” }
+remind.title: { en: "If no one answers, remind me…", zh: 没人回的话，什么时候提醒你？ }
+remind.note: { en: "Until then it waits in Later, unless they answer", zh: 它先放在“稍后提醒”里，有人回信就回来 }
+remind.never: { en: Not at all, zh: 不用提醒 }
+remind.never.back: { en: Back once they answer, zh: 对方回信才回到收件箱 }
+remind.back: { en: "If no answer, back %{time}", zh: "没人回的话，%{time} 提醒" }
+remind.drop: { en: Do Not Remind Me, zh: 不用提醒 }
+remind.early: { en: "The reminder is set for before the email goes out. Change one of them", zh: 提醒的时间比发送的时间还早，改一下其中一个 }
 
 desk.back: { en: "The next one comes back %{time}", zh: "下一封在%{time} 回来" }
 desk.old: { en: "%{count} over 2 weeks old", zh: "%{count} 封放了两周以上" }

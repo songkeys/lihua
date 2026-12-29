@@ -191,6 +191,7 @@ impl Store {
             body: page.markdown(),
             files,
             answer: None,
+            remind_at: known.as_ref().and_then(|draft| draft.remind_at),
         };
         let by = By { at: mail.date, ..By::now(&Actor::User) };
         self.write(|tx| {

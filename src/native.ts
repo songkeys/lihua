@@ -176,6 +176,8 @@ export type Thread = {
   count: number;
   hasAttachments: boolean;
   laterUntil: number | null;
+  /** It is back from there, and nobody has done anything with it since. */
+  woken: boolean;
   code: string | null;
   note: Note | null;
   draft: DraftState | null;
@@ -292,6 +294,8 @@ export type Write = {
   files: DraftFile[];
   /** What it says to the meeting that the message asks the user to. */
   answer: Answer | null;
+  /** When the user is reminded of it if nobody has answered. */
+  remindAt: number | null;
 };
 
 export type Draft = Write & {

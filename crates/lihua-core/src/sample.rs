@@ -895,6 +895,7 @@ impl Sample<'_> {
             body: "Dear Amy,\n\nTell your son he is right, and that ".into(),
             files: vec![],
             answer: None,
+            remind_at: None,
         };
         self.store.order::<Draft>(&Actor::User, Command::Write { over: None, write })?;
 

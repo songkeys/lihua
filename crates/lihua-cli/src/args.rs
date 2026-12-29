@@ -379,6 +379,9 @@ pub struct Letter {
     /// A file to add; may be given more than once
     #[arg(long, value_name = "FILE")]
     pub attach: Vec<PathBuf>,
+    /// If nobody has answered by then, bring it back to the inbox: "fri 9:00", 3d. "never" takes that back
+    #[arg(long, value_name = "TIME")]
+    pub remind: Option<String>,
     /// Send it too
     #[arg(long)]
     pub send: bool,

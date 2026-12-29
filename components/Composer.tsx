@@ -20,8 +20,9 @@ import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
 import { desk } from "../src/desk";
 import { attach, attachDropped } from "../src/files";
-import { type Asking, askSendTime, asking as here } from "../src/later";
+import { type Asking, askReminder, askSendTime, asking as here } from "../src/later";
 import {
+  ahead,
   answered,
   complete,
   discard,
@@ -32,6 +33,7 @@ import {
   plan,
   popOut,
   ready,
+  remind,
   save,
   send,
   stray,
@@ -471,6 +473,29 @@ export const Sender = (props: { accountId: string; from: string }) => (
 /** How long a letter has to lie there before it can be dealt with: the second press of two is for the one before it. */
 export const LAIN = 700;
 
+/** When a letter is back if nobody has answered it, to be changed or taken off as long as it is written. */
+export function Reminder(props: { at: number; onPress?: (by: ViewRef) => void; onDrop?: () => void }) {
+  let view!: ViewRef;
+  const words = () => t("remind.back", { time: moment(props.at, true) });
+  return (
+    <View class="h-8 max-w-full flex-row rounded-[8px] bg-blue-line">
+      <View
+        ref={(it) => (view = it)}
+        role={props.onPress && "button"}
+        accessibilityLabel={words()}
+        onPress={props.onPress && (() => props.onPress!(view))}
+        class={`min-w-0 shrink flex-row items-center gap-2 rounded-[8px] px-2.5 ${props.onPress ? `active:opacity-70 ${focus}` : ""}`}
+      >
+        <Icon name="alarm-clock" class="size-3.5 tint-blue-ink" />
+        <Text class="min-w-0 shrink truncate text-[13px]/[18px] text-blue-ink">{words()}</Text>
+      </View>
+      <If when={props.onDrop}>
+        {(drop) => <IconButton blue small icon="x" label={t("remind.drop")} onPress={() => drop()()} class="m-0.5" />}
+      </If>
+    </View>
+  );
+}
+
 /**
  * Sends a letter. One that answers the open conversation usually settles it, and says so in words the user can turn
  * off. ⌘↩ does the same, and with Shift the other of the two.
@@ -487,11 +512,16 @@ export function SendRow(props: {
   gone: boolean;
   /** Whether the keys are for something else that is written now. */
   idle?: boolean;
+  /** When it is back if nobody answers, which it waits for then, and what there is to change that. */
+  remindAt?: number;
+  onRemind?: (by: ViewRef) => void;
+  onForget?: () => void;
   children?: JSX.Element;
 }) {
   const answers = computed<boolean>((before = false) =>
     props.gone ? before : props.answers && conversation() !== null && !filed(conversation()!.thread),
   );
+  const settling = (yes: boolean) => answers() && !props.remindAt && yes;
   const idle = computed(() => props.idle ?? false);
   /** When the keys came to be for this one. */
   let since = 0;
@@ -499,7 +529,7 @@ export function SendRow(props: {
   const go = (done: boolean) => Date.now() - since > LAIN && props.onSend(done);
   const by = (other: boolean) => () => {
     if (props.gone || idle() || paletteOpen() || (props.asking ?? here)()) return;
-    go(answers() && settles() !== other);
+    go(settling(settles() !== other));
   };
   keymap.bind({ "mod+enter": by(false), "mod+shift+enter": by(true) }, { when: "always", overFocused: true });
   return (
@@ -510,24 +540,31 @@ export function SendRow(props: {
         icon={props.icon ?? "send"}
         label={props.label ?? t("compose.send")}
         shortcut="mod+enter"
-        onPress={() => go(answers() && settles())}
+        onPress={() => go(settling(settles()))}
         class={`ml-1.5 ${props.pale ? "opacity-45" : ""}`}
       />
-      <If when={answers()}>
-        <View
-          role="checkbox"
-          accessibilityLabel={t("compose.settle")}
-          accessibilityState={{ checked: settles() }}
-          onPress={() => setSettles(!settles())}
-          class={`min-h-7 flex-row items-center gap-2 rounded-[6px] pr-1.5 ${focus}`}
-        >
-          <View
-            class={`size-4 items-center justify-center rounded-[4.5px] border transition-colors duration-120 ${settles() ? "border-primary bg-primary" : "border-blue-ink/65"}`}
-          >
-            <Icon name="check" class={`size-3 tint-primary-foreground ${settles() ? "" : "opacity-0"}`} />
-          </View>
-          <Text class="shrink text-[13px]/[18px] text-blue-ink">{t("compose.settle")}</Text>
-        </View>
+      <If
+        when={props.remindAt}
+        else={
+          <If when={answers()}>
+            <View
+              role="checkbox"
+              accessibilityLabel={t("compose.settle")}
+              accessibilityState={{ checked: settles() }}
+              onPress={() => setSettles(!settles())}
+              class={`min-h-7 flex-row items-center gap-2 rounded-[6px] pr-1.5 ${focus}`}
+            >
+              <View
+                class={`size-4 items-center justify-center rounded-[4.5px] border transition-colors duration-120 ${settles() ? "border-primary bg-primary" : "border-blue-ink/65"}`}
+              >
+                <Icon name="check" class={`size-3 tint-primary-foreground ${settles() ? "" : "opacity-0"}`} />
+              </View>
+              <Text class="shrink text-[13px]/[18px] text-blue-ink">{t("compose.settle")}</Text>
+            </View>
+          </If>
+        }
+      >
+        {(at) => <Reminder at={at()} onPress={props.onRemind} onDrop={props.onForget} />}
       </If>
       <View class="mr-auto -ml-2 flex-row items-center">{props.children}</View>
     </View>
@@ -537,9 +574,11 @@ export function SendRow(props: {
 function Actions(props: { letter: Letter; asking?: Signal<Asking | null>; gone: boolean }) {
   const { letter } = props;
   let later!: ViewRef;
+  let remindMe!: ViewRef;
   const formats = signal(false);
   /** One that was only taken out again leaves when it was to, and says so. */
   const planned = () => (plan(letter) ? t("later.send.take", { time: moment(plan(letter)!, true) }) : undefined);
+  const askWhen = (by: ViewRef) => askReminder((at) => remind(letter, at), by, props.asking ?? here);
   return (
     <>
       <If when={letter.lacks()}>
@@ -566,6 +605,9 @@ function Actions(props: { letter: Letter; asking?: Signal<Asking | null>; gone: 
         label={optional(letter.lacks()) ? t("compose.anyway") : planned()}
         pale={!ready(letter)}
         onSend={(done) => complete(letter) && send(letter, { at: plan(letter), done })}
+        remindAt={ahead(letter.remindAt())}
+        onRemind={askWhen}
+        onForget={() => letter.remindAt.set(null)}
       >
         <IconButton
           blue
@@ -581,6 +623,13 @@ function Actions(props: { letter: Letter; asking?: Signal<Asking | null>; gone: 
           icon="calendar-clock"
           label={t("compose.sendLater")}
           onPress={() => complete(letter) && askSendTime((at) => send(letter, { at }), later, props.asking ?? here)}
+        />
+        <IconButton
+          ref={(view) => (remindMe = view)}
+          blue
+          icon="alarm-clock"
+          label={t("act.remind")}
+          onPress={() => askWhen(remindMe)}
         />
         <If when={!props.asking && letter.kind() === "new"}>
           <IconButton blue icon="external-link" label={t("compose.window")} onPress={() => popOut(letter)} />

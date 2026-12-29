@@ -118,6 +118,12 @@ fn an_agents_letter_waits_for_the_user() {
     let drafts = home.json(&["drafts"]);
     assert_eq!(drafts.as_array().unwrap().len(), 1, "an agent sees its own drafts only");
     assert_eq!(drafts[0]["to"][0]["address"], "leslie@grant.example");
+
+    let draft = drafts[0]["id"].as_str().unwrap();
+    assert!(home.text(&["edit", draft, "--remind", "3d"]).contains("if nobody has answered"));
+    let early = home.run(&["send", draft, "--at", "5d"]);
+    assert!(String::from_utf8(early.stderr).unwrap().contains("the reminder would come before"));
+    assert_eq!(home.json(&["edit", draft, "--remind", "never"])["remindAt"], Value::Null);
 }
 
 #[test]

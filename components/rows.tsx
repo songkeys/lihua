@@ -1,13 +1,15 @@
 import { computed, effect, fontScale, type JSX, linkedSignal, type PressEvent, Text, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { copyCode } from "../src/files";
-import { askLater, stand } from "../src/later";
+import { askLater, laterName, stand } from "../src/later";
 import { foremost, goesTo, isUp, openDraft, sending, standing } from "../src/letters";
 import {
   account,
   accountOf,
   accounts,
+  awaits,
   block,
+  defers,
   filed,
   finish,
   isOn,
@@ -141,17 +143,19 @@ function Quick(props: { thread: Thread }) {
             onPress={() => togglePin([thread()])}
           />
         </If>
+        <If when={defers([thread()])}>
+          <IconButton
+            small
+            icon="alarm-clock"
+            label={t(laterName([thread()]))}
+            shortcut={keyOf("later")}
+            onPress={() => askLater([thread()], thread().id)}
+          />
+        </If>
         <If
           when={!filed(thread())}
           else={<IconButton small icon="inbox" label={t("act.inbox")} onPress={() => toInbox([thread()])} />}
         >
-          <IconButton
-            small
-            icon="alarm-clock"
-            label={t("act.later")}
-            shortcut={keyOf("later")}
-            onPress={() => askLater([thread()], thread().id)}
-          />
           <IconButton
             small
             icon="check"
@@ -165,10 +169,15 @@ function Quick(props: { thread: Thread }) {
   );
 }
 
-/** What lies under a letter for the user to go on with: an answer they began, or one that waits for their word. */
-const answer = ({ id }: Thread): "draft" | "answered.short" | null => {
-  const state = foremost(id)?.state;
-  return state === "editing" ? "draft" : state === "waiting" ? "answered.short" : null;
+/**
+ * What there is for the user to go on with: an answer they began, one that waits for their word, or a letter of theirs
+ * that is back since nobody has answered it.
+ */
+const answer = (thread: Thread): "draft" | "answered.short" | "unanswered" | null => {
+  const state = foremost(thread.id)?.state;
+  if (state === "editing") return "draft";
+  if (state === "waiting") return "answered.short";
+  return thread.woken && awaits(thread) ? "unanswered" : null;
 };
 
 const nameIn = (thread: Thread) => {
@@ -281,8 +290,8 @@ export function ThreadRow(props: { thread: Thread; at: string }) {
               <Icon name="bell-off" class="size-3" />
             </If>
             <View class="flex-1" />
-            {/* Where it was found, if that is not the inbox. */}
-            <If when={query() !== null ? lies(thread()) : undefined}>
+            {/* Where it was found, if that is not the inbox, and which of the user's own letters are to come back. */}
+            <If when={query() !== null || (outgoing() && thread().place === "later") ? lies(thread()) : undefined}>
               {(icon) => <Icon name={icon()} class="size-3" />}
             </If>
             <Text class="text-xs text-muted-foreground transition-opacity duration-120 group-hover:opacity-0">
@@ -299,6 +308,7 @@ export function ThreadRow(props: { thread: Thread; at: string }) {
   );
 }
 
+const chips = { draft: "file-pen", "answered.short": "bot", unanswered: "alarm-clock" } as const;
 const icons = { done: "circle-check", later: "alarm-clock", spam: "octagon-alert", trash: "trash-2" } as const;
 const lies = ({ place }: Thread): IconName | undefined => icons[place as keyof typeof icons];
 
@@ -351,7 +361,7 @@ function About(props: { thread: Thread; fresh: boolean }) {
         <If when={chip()}>
           {(chip) => (
             <View class="group-hover:hidden">
-              <Chip icon={chip() === "draft" ? "file-pen" : "bot"}>{t(chip())}</Chip>
+              <Chip icon={chips[chip()]}>{t(chip())}</Chip>
             </View>
           )}
         </If>

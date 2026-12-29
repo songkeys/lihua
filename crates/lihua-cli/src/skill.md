@@ -51,6 +51,7 @@ Thursday at ten works. I'll bring the drawings.
 EOF
 lihua compose --from work --to "Tom <tom@example.com>" --subject "Drawings" --body "…" --attach plan.pdf
 lihua edit drf_z --body "…"
+lihua edit drf_z --remind "fri 9:00"       # if nobody has answered by then, it is back in the inbox
 lihua send drf_z --reason "you asked me to confirm Thursday"
 lihua answer thr_x.4 no --body "I am on a train then."   # an invitation to a meeting: yes, maybe or no; this sends it
 ```

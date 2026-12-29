@@ -360,6 +360,9 @@ pub fn draft(draft: &Draft, accounts: &[Account], zone: &TimeZone) -> String {
             let _ = writeln!(out, "  {what}: {}", line(text, 400));
         }
     }
+    if let Some(at) = draft.remind_at.filter(|at| *at > lihua_core::now()) {
+        let _ = writeln!(out, "  back in the inbox {} if nobody has answered", date(at, zone));
+    }
     for text in draft.body.trim().lines() {
         let _ = writeln!(out, "  | {text}");
     }

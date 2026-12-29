@@ -930,6 +930,13 @@ export const caught = ({ place }: Thread) => place === "spam";
 /** Whether a thread is out of the way, so that what is left to do is to bring it back. */
 export const filed = ({ place }: Thread) => place !== "inbox" && place !== "later";
 
+/** Whether the user wrote last, and to somebody who may answer: machines do not. */
+export const awaits = ({ kind, senders }: Thread) => kind === "person" && senders.at(-1) === "";
+
+/** Whether threads can be put off. Those that are out of the way can if an answer is still to come. */
+export const defers = (them: Thread[]) =>
+  !them.every(filed) || them.every((one) => one.place === "done" && awaits(one));
+
 /** Whether a thread is one to keep, which can be pinned or put into a folder. */
 export const keeps = ({ place }: Thread) => ["inbox", "later", "done"].includes(place);
 
@@ -1004,6 +1011,9 @@ export function landed(...them: Leaving[]) {
   });
 }
 
+/** Whether what is put there stays in the list on show, as what the user sent does wherever it waits. */
+export const remains = (to: Page) => outgoing() && to !== "trash" && to !== "spam";
+
 /** Moves threads somewhere else, and goes on to the next one if they were open. Gives the batch that takes it back. */
 export function put(change: Move | Filing, them = inHand(), to = change.to as Page) {
   if (!them.length) return null;
@@ -1017,7 +1027,7 @@ export function put(change: Move | Filing, them = inHand(), to = change.to as Pa
       made = outcome.batch;
       return outcome;
     };
-    if (!attempt(work)) return;
+    if (!attempt(work) || remains(to)) return;
     const gone = new Set(them.map(({ id }) => id));
     fly(...seen.filter(({ id }) => gone.has(id)));
     goOn(gone);
@@ -1032,7 +1042,7 @@ function file(change: Move | Filing, said: (name: string) => string, them = inHa
     toast(spaced(t("said.another", { name: face(them[0]) })));
     return false;
   }
-  const was = remember(to);
+  const was = remains(to) ? undefined : remember(to);
   const made = put(change, them, to);
   if (!made) return false;
   const folder = "folder" in change ? change.folder : "";
@@ -1052,12 +1062,12 @@ export const toInbox = (them?: Thread[]) => file({ to: "inbox" }, (name) => t("s
 export const trash = (them?: Thread[]) => file({ to: "trash" }, (name) => t("said.trash", { name }), them);
 export const spam = (them?: Thread[]) => file({ to: "spam" }, (name) => t("said.spam", { name }), them);
 /** Puts threads off until a time, or until somebody writes back. */
-export const later = (until: number | null, them?: Thread[]) =>
-  file(
-    { to: "later", until },
-    (name) => (until ? t("said.later", { name, time: moment(until, true) }) : t("later.answer.said", { name })),
-    them,
-  );
+export const later = (until: number | null, them = inHand()) => {
+  const said = them.every(awaits) ? "remind.back" : "said.later";
+  const words = (name: string) =>
+    until ? t(said, { name, time: moment(until, true) }) : t("later.answer.said", { name });
+  return file({ to: "later", until }, words, them);
+};
 
 /** The folders that threads can be put into: those of their account, or that all of their accounts have. */
 export function foldersFor(them = inHand()) {
