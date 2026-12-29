@@ -152,7 +152,7 @@ export function Swipe(props: { id: string; sides: Sides; children?: JSX.Element 
     const went = to === "left" ? -way : way;
     const { near, far } = sides()[to];
     const stage = out && home ? 0 : far && went >= FAR && seen >= SEEN ? 2 : near && went >= NEAR && seen >= 0 ? 1 : 0;
-    if (stage > (push()?.stage ?? 0)) Haptics.selection();
+    if (stage !== (push()?.stage ?? 0)) Haptics.selection();
     const first = near ?? far;
     const act = [first, near, far][stage];
     push.set((way || shown) && first && act ? { to, stage, act, tones: [first.tone, near && far?.tone] } : null);
