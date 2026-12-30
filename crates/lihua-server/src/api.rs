@@ -53,8 +53,9 @@ type Done = Result<StatusCode, Failure>;
 pub fn router(house: Arc<House>, agents: Router) -> Router {
     let words = Router::new()
         .route("/", get(async || "This is a Lihua server. Enter its address in the Lihua app.\n"))
-        // Hands the link of a letter on to the app.
-        .route("/open", get(async || Html([HEAD, include_str!("open.html")].concat())))
+        // Hands the link of a letter on to the app, and the one that lets another device in.
+        .route("/open", get(open))
+        .route("/link", get(open))
         // Where Microsoft sends administrators who were to approve Lihua.
         .route("/approved", get(async || Html([HEAD, include_str!("approved.html")].concat())))
         .route("/v1", get(about))
@@ -83,6 +84,10 @@ pub fn router(house: Arc<House>, agents: Router) -> Router {
         // What went wrong is told where it did.
         .layer(TraceLayer::new_for_http().make_span_with(span).on_failure(()))
         .with_state(house)
+}
+
+async fn open() -> Html<String> {
+    Html([HEAD, include_str!("open.html")].concat())
 }
 
 /// Carries out what was asked for, even if whoever asked hangs up meanwhile. Left

@@ -577,6 +577,8 @@ export const engine = {
 
   /** What the user of this computer is called. */
   user: () => call<string>("user"),
+  /** Draws a code, as an SVG, that a phone reads as `text` with its camera. */
+  qr: (text: string) => call<string>("qr", { text }),
   provider: (email: string) => call<Provider | null>("provider", { email }),
   /** Looks for the service or the server behind a domain Lihua does not know. */
   findServer: (email: string) => request<Provider | null>("findServer", { email }),
