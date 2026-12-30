@@ -1,9 +1,9 @@
-import { computed, View } from "nsh";
+import { computed, keyboardFrame, View } from "nsh";
 import { Sheet } from "nsh/base";
 import { t } from "nsh/i18n";
 import { Choice, Written } from "../components/Answer";
 import { Composer } from "../components/Composer";
-import { paper } from "../components/Paper";
+import { Behind, paper } from "../components/Paper";
 import { Flying } from "../components/Reader";
 import { desk, sides } from "../src/desk";
 import { close, foldUp, type Letter, onDesk, writing, written } from "../src/letters";
@@ -60,7 +60,11 @@ export function Writing() {
             <If when={last()?.letter ? null : last()?.draft}>
               {(draft) => <Written draft={draft()} beside onClose={foldUp} onHeight={() => {}} leaves={leaves()} />}
             </If>
-            <Toaster onlyBad class="inset-x-2 bottom-[72px]" />
+            <If when={!leaves()}>
+              <Behind class="bg-linear-to-r from-blue to-blue-low" />
+            </If>
+            {/* Above the tools, which stand on the keyboard while there is one. */}
+            <Toaster onlyBad class="inset-x-2" style={{ bottom: Math.max(72, keyboardFrame().height + 60) }} />
           </View>
         </Flying>
       </View>

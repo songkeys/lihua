@@ -18,7 +18,7 @@ import {
 } from "nsh";
 import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
-import { desk, pushed, small } from "../src/desk";
+import { desk, low, pushed, small } from "../src/desk";
 import { attach, attachDropped, attachItems } from "../src/files";
 import { type Asking, askReminder, askSendTime, asking as here } from "../src/later";
 import {
@@ -70,6 +70,8 @@ const besideStamp = (margin: number) => (margin < 88 ? 104 - margin : 0);
  */
 export function Page(props: {
   crown: JSX.Element;
+  /** Whether what can be done stands beside what it is, for the words to have all of what little height there is. */
+  flat?: boolean;
   /** What stands between the words and the foot, whatever is scrolled. */
   under?: JSX.Element;
   foot: JSX.Element;
@@ -103,8 +105,13 @@ export function Page(props: {
   };
   return (
     <View class="flex-1">
-      <View class={tools()} onLayout={height(head)}>
-        {props.crown}
+      <View class={`flex-row items-center ${tools()}`} onLayout={height(head)}>
+        <View class="min-w-0 flex-1">{props.crown}</View>
+        <If when={props.flat}>
+          <View class="max-w-4/5" style={{ paddingRight: margin() - 10 }}>
+            {props.foot}
+          </View>
+        </If>
       </View>
       <View class="min-h-0 flex-1">
         <Scroll
@@ -123,6 +130,7 @@ export function Page(props: {
         >
           <View class="pt-1 pb-4 text-pretty" onLayout={height(words)}>
             {props.children}
+            <If when={props.flat}>{props.under}</If>
           </View>
           <If when={props.onRest}>
             {(run) => (
@@ -143,14 +151,16 @@ export function Page(props: {
           </View>
         </If>
       </View>
-      <View
-        class="@container shrink-0 pt-1 pb-3"
-        style={{ paddingLeft: margin(), paddingRight: margin() - 10 }}
-        onLayout={height(foot)}
-      >
-        {props.under}
-        <View class={tools()}>{props.foot}</View>
-      </View>
+      <If when={!props.flat}>
+        <View
+          class="@container shrink-0 pt-1 pb-3"
+          style={{ paddingLeft: margin(), paddingRight: margin() - 10 }}
+          onLayout={height(foot)}
+        >
+          {props.under}
+          <View class={tools()}>{props.foot}</View>
+        </View>
+      </If>
       <View
         class={`pointer-events-none ${CORNER} transition-opacity duration-80 ${props.stamped || props.paid ? "" : "opacity-0"}`}
       >
@@ -246,9 +256,10 @@ export function Composer(props: {
   return (
     <View class="flex-1" onFileDrop={(e) => void attachDropped(letter, e)}>
       <Page
+        flat={low()}
         margin={margin()}
         onHeight={props.onHeight}
-        stamped={letter.kind() === "new"}
+        stamped={letter.kind() === "new" && !low()}
         paid={props.leaves?.paid}
         gone={props.leaves !== undefined}
         onRest={() => letter.editor.focus()}
@@ -264,14 +275,14 @@ export function Composer(props: {
             </If>
           </Crown>
         }
-        under={<LetterFiles letter={letter} />}
+        under={<LetterFiles letter={letter} class={low() ? "pt-4" : ""} />}
         foot={<Actions letter={letter} asking={props.asking} gone={props.leaves !== undefined} />}
       >
         <If when={people()} else={props.crown && <Whom letter={letter} onPress={change} />}>
           <Fields
             letter={letter}
             autoFocus={blank || asked}
-            short={letter.kind() === "new" ? besideStamp(margin()) : 0}
+            short={letter.kind() === "new" && !low() ? besideStamp(margin()) : 0}
           />
         </If>
         <Writing letter={letter} autoFocus={!blank} class={people() ? "mt-4" : props.crown ? "mt-2.5" : "mt-1"} />
@@ -570,7 +581,7 @@ export function SendRow(props: {
   return (
     <>
       <If when={props.brief && props.remindAt}>
-        <View class="items-start pb-1.5">
+        <View class="items-start">
           <Back />
         </View>
       </If>
@@ -638,10 +649,10 @@ function Actions(props: { letter: Letter; asking?: Signal<Asking | null>; gone: 
     [{ icon: "trash-2", label: t("compose.discard"), destructive: true, onSelect: () => discard(letter) }],
   ];
   return (
-    <>
+    <View class={low() ? "flex-row items-center justify-end gap-2" : "gap-1.5"}>
       <If when={letter.lacks()}>
         {(lack) => (
-          <View role="alert" class="flex-row items-center gap-2 pb-2.5">
+          <View role="alert" class={`flex-row items-center gap-2 ${low() ? "min-w-0 shrink" : "pb-1"}`}>
             <Icon name="circle-alert" class={optional(lack()) ? "tint-blue-ink" : "tint-destructive"} />
             <Text class={`shrink text-sm font-medium ${optional(lack()) ? "text-blue-ink" : "text-destructive"}`}>
               {t(`compose.lacks.${lack()}`, { text: stray(letter) ?? "" })}
@@ -650,7 +661,7 @@ function Actions(props: { letter: Letter; asking?: Signal<Asking | null>; gone: 
         )}
       </If>
       <If when={formats()}>
-        <View class="-ml-2 pb-1.5">
+        <View class="-ml-2">
           <Formats blue editor={letter.editor} />
         </View>
       </If>
@@ -715,7 +726,7 @@ function Actions(props: { letter: Letter; asking?: Signal<Asking | null>; gone: 
           </MenuButton>
         </If>
       </SendRow>
-    </>
+    </View>
   );
 }
 

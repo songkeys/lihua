@@ -15,15 +15,15 @@ const CLEAR = platform.os === "macos" ? 24 : 56;
 
 const between = (least: number, value: number, most: number) => Math.round(Math.max(least, Math.min(value, most)));
 
+/** Whether there is little height, as on a phone that lies on its side. */
+export const low = () => touch && windowSize().height < 480;
+
 /**
  * Whether there is only room for one thing at a time: the list, or the letter that is open. A computer always has room for
- * both. What counts as its window can be a small one that has only a letter in it.
+ * both. What counts as its window can be a small one that has only a letter in it. A phone that lies on its side is wide
+ * enough for both, but then there is too little of either.
  */
-export const small = computed(() => {
-  const { width, height } = windowSize();
-  // A phone that lies on its side is wide enough for both, but then there is too little of either.
-  return touch && (width < 700 || height < 480);
-});
+export const small = computed(() => touch && (windowSize().width < 700 || low()));
 
 /**
  * How high the dock is, and what stays free under it: the line that phones have there, or Android's three buttons. An
@@ -85,8 +85,7 @@ function inHand(width: number, height: number) {
   const room = { left: list.left + EDGE, width: list.width - 2 * EDGE, height: height - top - foot };
   const middle = list.left + list.width / 2;
   // Over the cat there is no room for words where the screen is low. They stand beside it.
-  const low = height < 480;
-  const cat = low ? Math.min(340, height * 0.74) : Math.min(list.width, 420);
+  const cat = low() ? Math.min(340, height * 0.74) : Math.min(list.width, 420);
   return {
     width,
     height,
@@ -97,11 +96,11 @@ function inHand(width: number, height: number) {
     letter: { ...room, margin: Math.max(between(18, list.width * 0.052, 28), Math.round((room.width - 680) / 2)) },
     step: 0,
     middle,
-    nap: low ? list.left + 0.73 * list.width : middle,
-    rest: Math.round(low ? top + 80 + 0.373 * cat : top + room.height / 2 + 28),
+    nap: low() ? list.left + 0.73 * list.width : middle,
+    rest: Math.round(low() ? top + 80 + 0.373 * cat : top + room.height / 2 + 28),
     fold: cat / 2,
-    said: low ? { left: room.left, width: room.width / 2 } : room,
-    above: low ? -60 - cat / 4 : 44,
+    said: low() ? { left: room.left, width: room.width / 2 } : room,
+    above: low() ? -60 - cat / 4 : 44,
     cat,
   };
 }

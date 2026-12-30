@@ -2,7 +2,7 @@ import { computed, safeArea, Scroll, View } from "nsh";
 import { Sheet } from "nsh/base";
 import { t } from "nsh/i18n";
 import { Daylight } from "../components/Daylight";
-import { lying, paper } from "../components/Paper";
+import { Behind, lying, paper } from "../components/Paper";
 import { Postmark } from "../components/Postmark";
 import { Flying } from "../components/Reader";
 import { SignIn } from "../components/SignIn";
@@ -85,6 +85,9 @@ export function SignInSheet() {
           style={sides()}
         >
           <Each of={last() ? [last()!] : []}>{(form) => <SignIn form={form()} />}</Each>
+          <If when={!last()?.stamped()}>
+            <Behind class="bg-linear-to-r from-blue to-blue-low" />
+          </If>
         </View>
       </Flying>
     </Sheet>
