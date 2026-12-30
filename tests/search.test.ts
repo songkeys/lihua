@@ -63,6 +63,25 @@ test("a search that led to a letter can be begun again", async () => {
   await finds(app, invoice);
 });
 
+test("the arrows go through what was found, whether or not the open letter has the words", async () => {
+  const app = await start();
+  const pier = "The pier, with the paper signs";
+  const offered = () => app.accessibility("label:/^Find in this email/")?.selected;
+  await app.press(row(plan));
+  await app.keyboard.press("mod+f");
+  await app.type(field, "ferry");
+  await finds(app, signs, boards, invoice);
+  expect(offered()).toBe(undefined);
+  await app.keyboard.press("down");
+  // This one has the word, and may be looked through by itself. The way goes on all the same.
+  expect([isOpen(app, pier), offered()]).toEqual([true, false]);
+  await app.keyboard.press("down");
+  expect(isOpen(app, signs)).toBe(true);
+  await app.keyboard.press("up");
+  await app.keyboard.press("up");
+  expect([isOpen(app, pier), offered()]).toEqual([true, true]);
+});
+
 test("the open letter is looked through by itself, with those of its conversation that are folded away", async () => {
   const app = await start();
   const inside = "label:Find in this email";
