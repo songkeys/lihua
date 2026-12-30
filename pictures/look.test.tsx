@@ -51,6 +51,7 @@ const english: Record<string, string> = {
   "存到服务器上…": "Keep It on a Server…",
   自己的服务器: "Your own server",
   我知道服务器地址: "I know the server addresses",
+  还有: "Show",
   铁路订票: "Rail Tickets",
   周日边栏: "The Sunday Margin",
   街角面包店: "Corner Bakery",
@@ -349,6 +350,9 @@ const scenes: Record<string, Scene> = {
     await take("machines");
     await app.press(from("铁路订票"));
     await take("ticket", 1500);
+    // Early in the day more of them are from before today, and folded away.
+    const more = `label:/${say("还有")} \\d/`;
+    if (app.shows(more)) await app.press(more);
     for (const [name, what] of [
       ["周日边栏", "newsletter"],
       ["街角面包店", "receipt"],

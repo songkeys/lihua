@@ -26,7 +26,6 @@ import { fetchRest, laidOut, openLink, passBy, showPictures, turn } from "../src
 import { aloud, coming, fullDate, human, moment, senderOf } from "../src/text";
 import { Button, IconButton } from "../ui/Button";
 import { focus } from "../ui/focus";
-import { oneLine } from "../ui/line";
 import { asking, menuAt, MenuButton } from "../ui/Menu";
 import { Tip } from "../ui/Tip";
 import { Attachments } from "./Attachments";
@@ -276,7 +275,7 @@ export function MessageRow(props: { message: Message; among: Message[]; thread: 
           <If
             when={open()}
             else={
-              <Text class={`min-w-0 flex-1 text-sm ${oneLine} ${quiet()}`}>
+              <Text class={`min-w-0 flex-1 truncate text-sm ${quiet()}`}>
                 <If when={about()}>{(about) => <Text class={ink()}>{`${about()}\u2003`}</Text>}</If>
                 {says()}
               </Text>

@@ -49,7 +49,6 @@ import { Field } from "../ui/Form";
 import { Icon } from "../ui/Icon";
 import type { IconName } from "../ui/icons";
 import { Lead } from "../ui/Lead";
-import { oneLine } from "../ui/line";
 import { Tip } from "../ui/Tip";
 import { touch } from "../ui/touch";
 import { BLANK, Composer, Crown, Kind, LAIN, Page, Reminder, Sender, SendRow, Signature } from "./Composer";
@@ -245,7 +244,7 @@ function Line(props: {
   /** The icon hangs in the margin, for which that of a letter on a phone has no room. */
   const margin = () => (small() ? 40 : desk().letter.margin);
   /** There the strip may be as high as what it says. */
-  const whole = () => (small() ? "text-pretty" : oneLine);
+  const whole = () => (small() ? "text-pretty" : "truncate");
   return (
     <View
       class={`@container flex-1 flex-row items-center gap-1 transition-colors duration-120 hover:bg-blue-line/50 ${small() ? "py-1.5" : ""}`}
@@ -273,11 +272,11 @@ function Line(props: {
             </Text>
           </If>
           <If when={props.says}>
-            <Text class={`min-w-0 shrink ${serif} text-base text-blue-ink/85 ${oneLine}`}>{props.says}</Text>
+            <Text class={`min-w-0 shrink truncate ${serif} text-base text-blue-ink/85`}>{props.says}</Text>
           </If>
         </View>
         <If when={props.below}>
-          <Text class={`mt-0.5 ${serif} text-base text-blue-ink/85 ${oneLine}`}>{props.below}</Text>
+          <Text class={`mt-0.5 truncate ${serif} text-base text-blue-ink/85`}>{props.below}</Text>
         </If>
       </View>
       {props.children}
@@ -316,10 +315,10 @@ function Coming(props: { open: Open }) {
     >
       <View class={small() ? "ml-7" : over() ? "" : "min-w-0 flex-1"}>
         <Before icon={advice() ? "bot" : now() ? "check" : "calendar"} />
-        <Text class={`${serif} text-base text-blue-ink ${oneLine}`}>{spaced(says())}</Text>
+        <Text class={`truncate ${serif} text-base text-blue-ink`}>{spaced(says())}</Text>
         <If when={advice()?.reason}>
           {(reason) => (
-            <Text class={`mt-0.5 text-sm text-blue-ink/85 ${touch ? "text-pretty" : oneLine}`}>{reason()}</Text>
+            <Text class={`mt-0.5 text-sm text-blue-ink/85 ${touch ? "text-pretty" : "truncate"}`}>{reason()}</Text>
           )}
         </If>
       </View>
@@ -400,7 +399,7 @@ function Question(props: { thread: Thread }) {
       class={`flex-1 justify-center gap-0.5 ${small() ? "py-4" : ""}`}
       style={{ paddingHorizontal: desk().letter.margin }}
     >
-      <Text role="header" class={`text-base font-semibold text-blue-ink ${oneLine}`}>
+      <Text role="header" class="truncate text-base font-semibold text-blue-ink">
         {spaced(t("screener.ask", { name: name() }))}
       </Text>
       <Text class="text-pretty text-sm text-blue-ink/85">{t("screener.note")}</Text>

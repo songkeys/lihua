@@ -18,7 +18,6 @@ import {
 } from "../src/text";
 import { Icon } from "../ui/Icon";
 import { Lead } from "../ui/Lead";
-import { roomForDots } from "../ui/line";
 import { Tip } from "../ui/Tip";
 import { Kind } from "./Composer";
 import { Postmark } from "./Postmark";
@@ -201,7 +200,7 @@ export const Note = (props: { note: Noted; class?: string }) => (
         <Icon name="bot" class="tint-blue-ink" />
       </Lead>
     </If>
-    <Text class={`min-w-0 shrink text-pretty text-sm text-blue-ink ${roomForDots} ${props.class ?? ""}`}>
+    <Text class={`min-w-0 shrink text-pretty text-sm text-blue-ink ${props.class ?? ""}`}>
       {props.note.text}
       <Text class="text-xs text-blue-ink/80">
         {`　${unbroken(

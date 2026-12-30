@@ -9,7 +9,6 @@ import { aloud } from "../src/text";
 import { showMain } from "../src/windows";
 import { focus } from "../ui/focus";
 import { Icon } from "../ui/Icon";
-import { oneLine } from "../ui/line";
 import { touch } from "../ui/touch";
 import { Code } from "./rows";
 import { Sign } from "./Sign";
@@ -71,8 +70,8 @@ function Notice(props: { entry: ToastEntry }) {
       >
         <Sign thread={thread} size={36} />
         <View class="min-w-0 flex-1">
-          <Text class={`text-small text-muted-foreground ${oneLine}`}>{title}</Text>
-          <Text class={`text-sm font-semibold text-foreground ${oneLine}`}>{subject}</Text>
+          <Text class="truncate text-small text-muted-foreground">{title}</Text>
+          <Text class="truncate text-sm font-semibold text-foreground">{subject}</Text>
           <If when={thread.code} else={<Text class="line-clamp-2 text-small text-aside">{text}</Text>}>
             <View class="flex-row pt-1.5">
               <Code thread={thread} />
