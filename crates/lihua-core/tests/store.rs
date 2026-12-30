@@ -396,6 +396,37 @@ fn strangers_wait_and_blocked_senders_vanish() {
 }
 
 #[test]
+fn nothing_waits_from_whom_the_user_knows() {
+    let mut mail = mail();
+    mail.tell("people");
+    mail.know("mei@pens.example");
+    let plan = mail.receive("plan", "rex@pitch.example", "", "A plan for all of us");
+    mail.receive("me-too", "max@pitch.example", "plan", "Count me in");
+    assert_eq!(mail.place(&plan), Place::Screener);
+    assert!(mail.arrive(Role::Inbox, None, "why-not", "mei@pens.example", "plan", "Why not?").notify);
+    assert_eq!(mail.place(&plan), Place::Inbox);
+
+    // The user writes back in another program, to where the letter asks for it, or out of the blue.
+    let asked = mail.receive("asked", "ada@school.example", "", "Do you have a minute?");
+    let hello = mail.receive("hello", "tom@pens.example", "", "Do you remember me?");
+    for (to, re) in [("ada@home.example", "asked"), ("tom@pens.example", "")] {
+        let raw =
+            format!("From: hua@lihua.example\r\nTo: {to}\r\nMessage-ID: <to-{to}>\r\nReferences: <{re}>\r\n\r\nYes");
+        let sent = mime::read(raw.as_bytes(), mail.clock, Held::Whole).unwrap();
+        mail.store.arrive(&mail.account, &Letter::new(Role::Sent, &sent)).unwrap();
+    }
+    assert_eq!((mail.place(&asked), mail.place(&hello)), (Place::Inbox, Place::Inbox));
+
+    // One letter is taken out of Trash, and the other one comes along.
+    let [one, other] = ["one", "other"].map(|id| mail.receive(id, "yuki@school.example", "", "Hello"));
+    mail.act(&Actor::User, Change::Trash, &one).unwrap();
+    let back = mail.act(&Actor::User, Change::Inbox, &one).unwrap();
+    assert_eq!(mail.place(&other), Place::Inbox);
+    mail.undo(&back);
+    assert_eq!((mail.place(&one), mail.place(&other)), (Place::Trash, Place::Screener));
+}
+
+#[test]
 fn the_user_deals_with_whom_they_let_in_and_whose_mail_is_on_the_desk() {
     let mut mail = mail();
     mail.know("mei@pens.example");

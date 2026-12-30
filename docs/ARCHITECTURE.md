@@ -14,7 +14,7 @@ One SQLite database on the user's machine holds the mail. The app, the `lihua` c
 
 **Conversations.** Messages are tied together by the ids in `Message-ID`, `In-Reply-To` and `References`, never by subject. A letter's id is derived from the letter itself, so rebuilding the database gives the same one. A conversation goes by whichever letter of it came here first, so its id may change then.
 
-**Three places.** A conversation is in Inbox, Later or Done. Done archives it on the mail server, Later is Lihua's own and leaves that alone, and a new message brings either back to Inbox unless the conversation is muted. So waiting for an answer is Later too: a draft can carry the time to be reminded at, and once it has left, its conversation lies in Later until then. Mail from someone new waits in the screener, except codes and notices, which follow something the user just did.
+**Three places.** A conversation is in Inbox, Later or Done. Done archives it on the mail server, Later is Lihua's own and leaves that alone, and a new message brings either back to Inbox unless the conversation is muted. So waiting for an answer is Later too: a draft can carry the time to be reminded at, and once it has left, its conversation lies in Later until then. Mail from someone new waits in the screener, except codes and notices, which follow something the user just did. It waits no longer once the user, or somebody they know, writes in the same conversation, or once the user writes to its sender.
 
 **Done never hides unread mail.** Whoever puts a conversation away says how many of its messages they saw (`thr_8k2m.4`). If more have come since, that is refused. Without the number nothing is checked.
 
