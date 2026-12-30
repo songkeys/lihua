@@ -137,6 +137,15 @@ fn a_reply_brings_a_done_conversation_back() {
 }
 
 #[test]
+fn what_was_done_last_is_told_before_the_app_closes() {
+    let Some(mut desk) = desk_with("closing", "Friday") else { return };
+    desk.start_and_sync();
+    desk.act(Change::Done, "Friday");
+    desk.stop();
+    assert_eq!(desk.other.count("INBOX", "Friday"), 0);
+}
+
+#[test]
 fn done_and_undone() {
     let Some(mut desk) = desk_with("undo", "Friday") else { return };
     desk.start_and_sync();

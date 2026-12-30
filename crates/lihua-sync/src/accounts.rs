@@ -111,8 +111,8 @@ impl Work for Accounts {
     /// what waits for that goes now. Without a connection it stays in the
     /// queue. A server is back in a moment, and leaves the letters their time.
     /// One that is half way gets more of it: cut short, nobody could say
-    /// whether it arrived. At last the drafts become the same at the mail
-    /// service, for the user may go on with one elsewhere.
+    /// whether it arrived. At last the mail service hears what else is new here,
+    /// for the user may go on elsewhere.
     async fn stop(mut self) {
         if let Machine::Own = self.shared.machine {
             let hurried = self.shared.store().hurry_drafts();
@@ -134,16 +134,21 @@ impl Work for Accounts {
         if let Machine::Own = self.shared.machine {
             let is_done = |id: &String| {
                 let store = self.shared.store();
-                Ok::<_, lihua_core::Error>(store.uncopied(id)?.is_empty() && store.stale_copies(id)?.is_empty())
+                Ok::<_, lihua_core::Error>(
+                    store.wants(id)?.is_empty()
+                        && store.folder_changes(id)?.is_empty()
+                        && store.uncopied(id)?.is_empty()
+                        && store.stale_copies(id)?.is_empty(),
+                )
             };
             self.accounts.retain(|id, _| !is_done(id).unwrap_or(true));
             self.accounts.values().for_each(|worker| worker.signal.leave());
-            let copied = async {
+            let told = async {
                 for worker in self.accounts.into_values() {
                     let _ = worker.task.await;
                 }
             };
-            let _ = timeout(Duration::from_secs(5), copied).await;
+            let _ = timeout(Duration::from_secs(5), told).await;
         }
     }
 }
