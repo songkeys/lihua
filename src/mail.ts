@@ -343,8 +343,8 @@ const offered = computed(() => {
   return [...offers({ words: query()!, filters: filters() }, folders()), ...closer()];
 });
 /**
- * Which of these the arrow keys are at: none of them to begin with, and after the last one what was found. In the open
- * letter it is one of its places.
+ * Which of these the arrow keys are at: none of them to begin with, and beyond them all once it is what was found. (How
+ * many there are changes with the letter that opens.) In the open letter it is one of its places.
  */
 const reached = signal(-1);
 export const isAt = (one: Offer | Match) => (inside() ? matches() : offered())[reached()] === one;
@@ -930,14 +930,21 @@ export const lookElsewhere = () =>
 
 /** Goes on with the arrow keys from the field: through what is offered there, and then through what was found. */
 export function step(by: number) {
-  const [count, at] = [offered().length, reached()];
-  if (!count || (at === count && place() + by >= 0)) return move(by);
+  if (inside()) return walk(by);
+  const all = offered();
   const [first] = stops();
-  const to = Math.max(-1, Math.min(at + by, first ? count : count - 1));
+  const at = Math.min(reached(), all.length);
+  if (first && (!all.length || (at === all.length && place() + by >= 0))) {
+    reached.set(Infinity);
+    return move(by);
+  }
+  const to = Math.max(-1, Math.min(at + by, first ? all.length : all.length - 1));
+  if (to === all.length) {
+    reached.set(Infinity);
+    return open(first, { typing: true });
+  }
   reached.set(to);
-  const offer = offered()[to];
-  if (offer) announce(aloud(offer.label, offer.aside));
-  else if (to === count) open(first, { typing: true });
+  if (all[to]) announce(aloud(all[to].label, all[to].aside));
 }
 
 /** Goes to the next place in the open letter, and after the last one to the first. */
