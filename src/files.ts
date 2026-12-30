@@ -79,10 +79,10 @@ async function copied(path: string) {
 }
 
 /** Puts files in a letter. One that cannot be had keeps none of the others away. */
-const add = (letter: Letter, paths: string[]) =>
+const add = (letter: Letter, paths: (string | Promise<string>)[]) =>
   fill(
     letter,
-    paths.map((path) => trying(() => copied(path))),
+    paths.map((path) => trying(async () => copied(await path))),
   );
 
 /** Asks for files and puts them in a letter, which is written on while they come. */
@@ -99,35 +99,42 @@ export const attachDropped = (letter: Letter, drop: { uris: string[] }) =>
   );
 
 /** Writes down what has no file of its own yet. */
-const written = (files: { name: string; data: Uint8Array }[]) =>
-  Promise.all(
-    files.map(async ({ name, data }, i) => {
-      const folder = `${process.cacheDir}/pasted/${Date.now()}-${i}`;
-      await mkdir(folder, { recursive: true });
-      await writeFile(`${folder}/${name}`, data);
-      return `${folder}/${name}`;
-    }),
-  );
+async function written(name: string, data: Uint8Array) {
+  const folder = `${process.cacheDir}/pasted/${crypto.randomUUID()}`;
+  await mkdir(folder, { recursive: true });
+  await writeFile(`${folder}/${name}`, data);
+  return `${folder}/${name}`;
+}
 
 /** Files copied elsewhere, and pictures that are only on the clipboard. */
 export async function attachPasted(letter: Letter, paste: RichEditorPastedFiles) {
   if (paste.uris.length) return attachDropped(letter, paste);
-  return add(letter, await written(paste.files));
+  return add(
+    letter,
+    paste.files.map(({ name, data }) => written(name, data)),
+  );
 }
 
-/** A phone keeps photos apart from files, and hands over what is in them. */
+/** A phone hands over what is in a file, unless that is too much. */
+async function handed(picked: PickedFile | PickedImage) {
+  const { file } = picked;
+  if (file) return written(file.name, new Uint8Array(await file.arrayBuffer()));
+  throw new Error(t("file.tooLarge", { name: (picked as PickedFile).name }));
+}
+
+/** A phone keeps photos apart from files. */
 export function attachItems(letter: Letter): Items {
   const from = (pick: () => Promise<(PickedFile | PickedImage)[]>) => () =>
     void trying(async () => {
-      const files = (await pick()).flatMap(({ file }) => file ?? []);
-      const read = files.map(async (file) => ({ name: file.name, data: new Uint8Array(await file.arrayBuffer()) }));
+      const picked = await pick();
       letter.editor.focus();
-      await add(letter, await written(await Promise.all(read)));
+      await add(letter, picked.map(handed));
     });
+  const files = { multiple: true, maxSize: LARGEST };
   return [
     [
       { label: t("file.photos"), icon: "image", onSelect: from(() => Picker.pickImages({ multiple: true })) },
-      { label: t("file.files"), icon: "folder", onSelect: from(() => Picker.pickFiles({ multiple: true })) },
+      { label: t("file.files"), icon: "folder", onSelect: from(() => Picker.pickFiles(files)) },
     ],
   ];
 }

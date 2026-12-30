@@ -396,7 +396,7 @@ recipient.hint: { en: Name or email, zh: 名字或邮箱 }
 file.lost: { en: "“%{name}” cannot be read. It may have been moved. Find it, and add it again.", zh: "“%{name}”读不了，可能被移走了。找到它再添加一次。" }
 file.unreadable: { en: "“%{name}” could not be added. See whether you can open it.", zh: "“%{name}”加不进来，看看能不能打开它。" }
 file.folder: { en: "“%{name}” is a folder. Compress it, then add the file you get.", zh: "“%{name}”是文件夹。先把它压缩成一个文件，再加进来。" }
-file.tooLarge: { en: "“%{name}” is larger than 50 MB, which is more than your Lihua server takes. Send a link to it instead.", zh: "“%{name}”超过 50 MB，你的李华服务器收不下。改发一个链接吧。" }
+file.tooLarge: { en: "“%{name}” is larger than 50 MB. Send a link to it instead.", zh: "“%{name}”超过 50 MB，改发一个链接吧。" }
 file.remove: { en: "Remove %{name}", zh: "移除 %{name}" }
 file.large: { en: "%{size} of files. Many mailboxes do not take that much, so better send a link", zh: "附件一共 %{size}，很多邮箱收不下。少带几个，或者改发链接" }
 
