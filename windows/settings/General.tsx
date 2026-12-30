@@ -1,6 +1,8 @@
 import { colorScheme, computed, effect, type JSX, lifecycle, signal, Text, View } from "nsh";
 import { Radio, RadioGroup } from "nsh/base";
 import { t } from "nsh/i18n";
+import { AppSettings } from "nsh/mobile";
+import { silenced } from "../../src/alerts";
 import { allTints, palette, type Tint } from "../../src/colors";
 import { becomeMailApp, mailApp, readMailApp } from "../../src/links";
 import { attempt, following, loads, mailbox, prioritize, set, settings } from "../../src/mail";
@@ -94,6 +96,11 @@ export function General() {
             ]}
           />
         </Setting>
+        <If when={touch && silenced()}>
+          <Setting label={t("settings.silenced")} note={t("settings.silenced.note")}>
+            <Button small label={t("settings.silenced.open")} onPress={() => void AppSettings.open()} />
+          </Setting>
+        </If>
         <If when={!touch}>
           <Setting label={t("settings.mailApp")} note={t("settings.mailApp.note")}>
             <If

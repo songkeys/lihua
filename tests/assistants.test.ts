@@ -175,9 +175,9 @@ test("a link leads to its letter or draft", async () => {
   await app.openWithUrl(`lihua://${threadId}.1`);
   expect([isOpen(app, "Invoice 118"), app.shows("label:Send")]).toEqual([true, false]);
   await app.openWithUrl("lihua://");
-  expect([isOpen(app, "Invoice 118"), app.shows("text:/^The email that this link/")]).toEqual([true, false]);
+  expect([isOpen(app, "Invoice 118"), app.shows("text:That email is not here")]).toEqual([true, false]);
   await app.openWithUrl("lihua://thr_nobody");
-  expect(app.shows("text:The email that this link leads to is not here")).toBe(true);
+  expect(app.shows("text:That email is not here")).toBe(true);
   await app.openWithUrl(`lihua://${id}`);
   expect(app.shows("label:Send")).toBe(true);
 });

@@ -1,7 +1,7 @@
 // What the system tells the user for Lihua, and when that goes away again.
 import { expect, open, test } from "nsh/test";
 import { engine, type Thread } from "../src/native";
-import { patience } from "./start";
+import { patience, row, start } from "./start";
 
 /** The app as it opens again, with the notifications that lay there when it was quit: what stands out in each. */
 async function again(told: Thread[]) {
@@ -100,4 +100,18 @@ test("what is back in an empty inbox opens by itself, and is told of until someb
   expect([...lying.keys()]).toEqual([alone.id]);
   await app.reopen();
   await app.waitUntil(() => !lying.size, patience);
+});
+
+test("a phone hears what the user has before them, and takes away what it told of that", async () => {
+  const opened: (string | undefined)[] = [];
+  const phone = { "lihua-native": { "Apps.tidy": (open?: string) => void opened.push(open) } };
+  const app = await start(undefined, "pixel", phone);
+  await app.waitUntil(() => opened.length > 0 && !opened.at(-1), patience);
+  await app.press(row("Come to Beijing"));
+  const { id } = inbox().find(({ subject }) => subject === "Come to Beijing")!;
+  await app.waitUntil(() => opened.at(-1) === id, patience);
+  app.setLifecycle("background");
+  await app.waitUntil(() => !opened.at(-1), patience);
+  app.setLifecycle("active");
+  await app.waitUntil(() => opened.at(-1) === id, patience);
 });

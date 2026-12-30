@@ -85,6 +85,8 @@ The same letters on the same desk, laid for fingers. The size of the window deci
 
 **On its side** a phone is not a small tablet, but as low as it was narrow. Whoever writes there finds what else there is to press beside whom the letter is to, and the page goes on right under it, so some lines are left to see over the keyboard.
 
+**While Lihua is not open** the system tells of new mail, with the same words as a card: who wrote, what about and how it begins. The phone decides how often Lihua may look, so that can be a while after the letter came. If several came meanwhile there is one sound, and what matters most lies on top. A press leads to the letter, which has the code to copy if there is one. What was told goes away once the letter is read, on any device.
+
 **Android** has a way back of its own, a button or a push from the edge. It takes one step at a time: out of what is open, from another page to the inbox, and only from there out of the app. The dock is solid, since Android could only show a letter through glass by drawing all of it at once, and a long one is too long for that. And a file can be put in a place one chooses as well as handed to another app, which on an iPhone is one and the same sheet.
 
 A press that is held opens the menu of a row, a file, a picture or an older letter. In that of a row one also begins to pick several. Pushing a row aside does what it does on a touchpad. What stands in the rows is one to three points larger than on a computer and follows the size that is set for the whole phone, and whatever is pressed has 44 points or more.

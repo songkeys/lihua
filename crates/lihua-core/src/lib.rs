@@ -12,6 +12,7 @@ pub mod ids;
 mod meeting;
 pub mod mime;
 pub mod model;
+pub mod notice;
 pub mod outside;
 pub mod page;
 pub mod sample;

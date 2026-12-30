@@ -8,7 +8,9 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use lihua_core::{
     self as core, Attachment, Held, Look, Message, Person, Place, Problem, ProblemKind, Store, Thread,
     body::{self, Document},
-    compose, sample,
+    compose,
+    notice::Phrases,
+    sample,
     store::{self, Actor, Change, Command, Filter, Part, Standing, Sweep, View, Whose},
     subject, when,
 };
@@ -140,6 +142,10 @@ enum Call {
     /// Draws a code that a phone reads with its camera.
     Qr {
         text: String,
+    },
+    /// Keeps how the app says things, for a phone to tell of mail while it is not open.
+    LeavePhrases {
+        phrases: Phrases,
     },
     /// Whether a shell finds the `lihua` command that comes with the app.
     Command,
@@ -320,13 +326,13 @@ pub fn call(request: &str) -> Result<String, String> {
         call => {
             let mut open = OPEN.lock().unwrap();
             let open = open.as_mut().ok_or("no mailbox is open")?;
-            if matches!(call, Call::Refresh) {
-                open.engine.refresh();
-            }
+            let look = matches!(call, Call::Refresh);
             let before = open.store.total_changes();
             let answer = answer(&mut open.store, call);
-            if open.store.total_changes() != before {
-                open.engine.poke();
+            match &open.engine {
+                Some(engine) if look => engine.refresh(),
+                Some(engine) if open.store.total_changes() != before => engine.poke(),
+                _ => {}
             }
             answer
         }
@@ -427,7 +433,12 @@ fn enter(server: &str, account: SignIn, code: Option<String>, who: Who) -> Resul
 fn moved(come: impl FnOnce(&Path) -> lihua_sync::Result<()>) -> Result<Value, Problem> {
     let dir = store::data_dir().map_err(problem)?;
     come(&dir).map_err(problem)?;
-    let open = OPEN.lock().unwrap().as_ref().filter(|open| open.store.dir() == dir).map(|open| open.engine.refresh());
+    let open = OPEN
+        .lock()
+        .unwrap()
+        .as_ref()
+        .filter(|open| open.store.dir() == dir)
+        .map(|open| open.engine.as_ref().map(|engine| engine.refresh()));
     if open.is_none() {
         crate::open(&dir).map_err(problem)?;
         // The sample has served its purpose.
@@ -556,6 +567,7 @@ fn answer(store: &mut Store, call: Call) -> Answer {
         Call::Activity { readings: false, limit } => json(store.activity(me, true, limit)),
         Call::Agents => json(store.agents()),
         Call::Settings => json(store.settings()),
+        Call::LeavePhrases { phrases } => json(store.leave_phrases(&phrases)),
         Call::When { text } => json(store.zone().and_then(|zone| when::parse(&text, lihua_core::now(), &zone))),
         Call::Refresh => Ok(Value::Null),
     }

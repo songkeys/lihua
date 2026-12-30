@@ -2988,17 +2988,21 @@ dependencies = [
  "block2",
  "dispatch2",
  "gio",
+ "jni 0.22.5",
  "lihua-core",
  "lihua-sync",
+ "ndk-context",
  "nsh-core",
  "nsh-platform-android",
  "nsh-platform-ios",
  "objc2",
  "objc2-app-kit",
+ "objc2-background-tasks",
  "objc2-foundation",
  "objc2-ui-kit",
  "objc2-user-notifications",
  "qrcode",
+ "rustls-platform-verifier",
  "serde",
  "serde_json",
  "tokio",
@@ -3773,6 +3777,19 @@ dependencies = [
  "block2",
  "objc2",
  "objc2-app-kit",
+ "objc2-foundation",
+]
+
+[[package]]
+name = "objc2-background-tasks"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0ddeb0eb84c1714d4f50e5dc29cca57628c12cc40445a099c0cf05f4ee538473"
+dependencies = [
+ "bitflags 2.13.2",
+ "block2",
+ "dispatch2",
+ "objc2",
  "objc2-foundation",
 ]
 

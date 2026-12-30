@@ -121,10 +121,6 @@ impl Engine {
         let _ = self.calls.send(Call::Stop);
         self.thread.take()
     }
-
-    pub fn is_stopped(&self) -> bool {
-        self.thread.is_none()
-    }
 }
 
 impl Drop for Engine {

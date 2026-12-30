@@ -12,6 +12,18 @@ import { showMain } from "./windows";
 
 export const linkTo = (thread: string) => `https://lihua.app/open#${thread}`;
 
+/** Shows a conversation, or a letter that was not sent, for whoever comes from outside Lihua. */
+export function turnTo(id: string) {
+  showMain();
+  const draft = drafts().find((one) => one.id === id);
+  if (draft) return openDraft(draft);
+  try {
+    reveal(id);
+  } catch {
+    complain(t("link.gone"));
+  }
+}
+
 /** Shows what a link leads to, or the letter it asks for, and does nothing else. */
 export const followLinks = () =>
   UrlScheme.on("open", ({ url }) => {
@@ -21,14 +33,7 @@ export const followLinks = () =>
     if (host === "link") return linkThis(decodeURIComponent(search.slice(1)));
     // Assistants see an id with how many letters there are, as in `thr_x.4`.
     const [id] = host.split(".");
-    if (!id) return;
-    const draft = drafts().find((one) => one.id === id);
-    if (draft) return openDraft(draft);
-    try {
-      reveal(id);
-    } catch {
-      complain(t("link.gone"));
-    }
+    if (id) turnTo(id);
   });
 
 /** Whether links to mail addresses, on web pages and in other apps, lead here. The system keeps this. */

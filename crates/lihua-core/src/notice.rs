@@ -1,0 +1,327 @@
+//! What a phone tells of mail while Lihua is not open. The app cannot say it
+//! then, for nothing of it runs, so it leaves its words here.
+
+use std::{cmp::Reverse, collections::BTreeMap};
+
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    Answer, Draft, DraftState, Error, Event, Kind, Meeting, Message, Method, Notify, Place, Result, Store, Thread, now,
+};
+
+/// How the app says things, in the language the user has chosen for it.
+/// `%{name}` and `%{code}` stand where these go.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Phrases {
+    /// How it writes times, such as `en-US-u-hc-h23`.
+    pub locale: String,
+    /// What the user finds these notices under in the system's settings.
+    pub mail: String,
+    /// Somebody new wrote.
+    pub stranger: String,
+    pub code: String,
+    /// The conversation is back that the user had put off,
+    pub due: String,
+    /// or in which nobody has answered them.
+    pub unanswered: String,
+    /// What a letter is called that has no subject.
+    pub untitled: String,
+    /// What somebody does about a meeting, said after their name.
+    pub asks: String,
+    pub moves: String,
+    pub cancels: String,
+    pub accepted: String,
+    pub tentative: String,
+    pub declined: String,
+    /// A letter to somebody was not sent, or may not have been.
+    pub not_sent: String,
+    pub unsure: String,
+}
+
+/// One thing to tell.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Notice {
+    /// The conversation it is about, or the letter that did not leave.
+    pub id: String,
+    /// Who it is from,
+    pub title: String,
+    /// what it is called,
+    pub subject: String,
+    /// and how it begins. Of a conversation that is `back` it says that instead.
+    pub text: String,
+    pub back: bool,
+    pub at: i64,
+}
+
+/// When a meeting takes place, for the system to write it as the user is used to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Span {
+    pub from: i64,
+    pub to: i64,
+    /// It takes whole days, from the one in UTC that `from` is in to that of `to`.
+    pub days: bool,
+}
+
+impl Span {
+    /// The next time, or the last once it is over.
+    fn of(meeting: &Meeting) -> Span {
+        let next = meeting.repeats.as_ref().and_then(|repeats| repeats.dates.first());
+        let from = *next.unwrap_or(&meeting.start);
+        let to = from + meeting.end - meeting.start;
+        Span { from, to: if meeting.all_day { from.max(to - 1) } else { to }, days: meeting.all_day }
+    }
+}
+
+impl Store {
+    /// Keeps how the app says things now.
+    pub fn leave_phrases(&self, phrases: &Phrases) -> Result<()> {
+        Ok(std::fs::write(self.dir().join("phrases.json"), serde_json::to_vec(phrases)?)?)
+    }
+
+    /// `None` as long as the app has left none.
+    pub fn phrases(&self) -> Option<Phrases> {
+        serde_json::from_slice(&std::fs::read(self.dir().join("phrases.json")).ok()?).ok()
+    }
+
+    /// What there is to tell of what has happened, as far as it still waits for
+    /// the user: what matters most first, and each conversation once.
+    pub fn notices(&self, events: &[Event], phrases: &Phrases, time: impl Fn(Span) -> String) -> Result<Vec<Notice>> {
+        let mut told = BTreeMap::new();
+        for event in events {
+            match event {
+                Event::Arrived { thread_id, .. } => _ = told.insert(thread_id, false),
+                Event::Due { thread_id } => _ = told.entry(thread_id).or_insert(true),
+                Event::NotSent { draft_id, .. } => _ = told.insert(draft_id, false),
+                _ => {}
+            }
+        }
+        let mut notices = vec![];
+        for (id, back) in told {
+            if !self.still_waits(id)? {
+                continue;
+            }
+            notices.push(if is_draft(id) {
+                ([true; 4], phrases.unsent(&self.draft(id)?))
+            } else {
+                let thread = self.thread(id)?;
+                let human = matches!(thread.kind, Kind::Person | Kind::Invitation | Kind::Returned);
+                let rank = [false, thread.code.is_some(), thread.priority.is_some(), human];
+                (rank, phrases.news(&thread, &self.messages(id)?, back, &time))
+            });
+        }
+        notices.sort_by_key(|(rank, notice)| Reverse((*rank, notice.at)));
+        Ok(notices.into_iter().map(|(_, notice)| notice).collect())
+    }
+
+    /// Whether something that was told still waits for the user, so that nobody
+    /// has read it or put it away since.
+    pub fn still_waits(&self, id: &str) -> Result<bool> {
+        let waits = if is_draft(id) {
+            self.draft(id).map(|draft| matches!(draft.state, DraftState::Failed | DraftState::Unsure))
+        } else {
+            let open = |thread: &Thread| matches!(thread.place, Place::Inbox | Place::Screener);
+            self.thread(id).map(|thread| open(&thread) && (thread.unread || thread.woken))
+        };
+        match waits {
+            Err(Error::NotFound(_)) => Ok(false),
+            waits => waits,
+        }
+    }
+
+    /// The number for the icon of the app: how much is not read yet in the
+    /// accounts that the user is told of.
+    pub fn unread(&self) -> Result<u32> {
+        let told = self.accounts()?.into_iter().filter(|account| account.notify != Notify::Nothing);
+        told.map(|account| Ok(self.counts(Some(&account.id))?.unread)).sum()
+    }
+}
+
+fn is_draft(id: &str) -> bool {
+    id.starts_with("drf_")
+}
+
+impl Phrases {
+    /// What there is to say of the newest letter in a conversation, or of one
+    /// that is `back`.
+    fn news(&self, thread: &Thread, messages: &[Message], back: bool, time: &impl Fn(Span) -> String) -> Notice {
+        let name = thread.senders.iter().rfind(|name| !name.is_empty()).or(thread.recipients.first());
+        let name = name.unwrap_or(&thread.address);
+        let meeting = messages.last().filter(|last| !last.outgoing).and_then(|last| last.meeting.as_ref());
+        let title = match meeting {
+            _ if thread.place == Place::Screener => self.stranger.replace("%{name}", name),
+            Some(meeting) => format!("{name} {}", self.deed(meeting, &messages[..messages.len() - 1])),
+            None => name.clone(),
+        };
+        // The user wrote last, and to somebody who may answer.
+        let awaits = thread.kind == Kind::Person && thread.senders.last().is_some_and(String::is_empty);
+        let text = match meeting {
+            _ if back && awaits => self.unanswered.clone(),
+            _ if back => self.due.clone(),
+            Some(meeting) => time(Span::of(meeting)),
+            None => thread.snippet.clone(),
+        };
+        let subject = match &thread.code {
+            Some(code) => self.code.replace("%{code}", code),
+            None => self.called(&thread.subject),
+        };
+        let at = if back { now() } else { thread.date };
+        Notice { id: thread.id.clone(), title: spaced(&title), subject, text, back, at }
+    }
+
+    /// What whoever sent a letter does about a meeting. `earlier` are the letters
+    /// before it.
+    fn deed(&self, meeting: &Meeting, earlier: &[Message]) -> &str {
+        let same = |it: &Meeting| it.uid == meeting.uid && (it.one.is_none() || it.one == meeting.one);
+        let mut asked = earlier.iter().filter_map(|message| message.meeting.as_ref());
+        match (meeting.method, meeting.answer) {
+            (Method::Cancel, _) => &self.cancels,
+            (Method::Reply, Some(Answer::Declined)) => &self.declined,
+            (Method::Reply, Some(Answer::Tentative)) => &self.tentative,
+            (Method::Reply, _) => &self.accepted,
+            (Method::Request, _) if asked.any(|it| it.method == Method::Request && same(it)) => &self.moves,
+            (Method::Request, _) => &self.asks,
+        }
+    }
+
+    fn unsent(&self, draft: &Draft) -> Notice {
+        let people: Vec<_> = draft.to.iter().chain(&draft.cc).chain(&draft.bcc).collect();
+        let first = people.first().map_or("", |it| if it.name.is_empty() { &it.address } else { &it.name });
+        let name = if people.len() > 1 { format!("{first} +{}", people.len() - 1) } else { first.to_owned() };
+        let phrase = if draft.state == DraftState::Unsure { &self.unsure } else { &self.not_sent };
+        Notice {
+            id: draft.id.clone(),
+            title: spaced(&phrase.replace("%{name}", &name)),
+            subject: self.called(&draft.subject),
+            text: String::new(),
+            back: false,
+            at: draft.updated_at,
+        }
+    }
+
+    fn called(&self, subject: &str) -> String {
+        if subject.is_empty() { self.untitled.clone() } else { subject.to_owned() }
+    }
+}
+
+/// A sentence with a name in it: Chinese puts a space next to Latin words, but
+/// none between its own.
+fn spaced(text: &str) -> String {
+    let is_han = |c: char| matches!(c, '\u{3400}'..='\u{9fff}' | '\u{f900}'..='\u{faff}' | '\u{20000}'..='\u{3ffff}');
+    let parts: Vec<&str> = text.split(' ').collect();
+    let mut spaced = parts[0].to_owned();
+    for part in &parts[1..] {
+        if !(spaced.ends_with(is_han) && part.starts_with(is_han)) {
+            spaced.push(' ');
+        }
+        spaced.push_str(part);
+    }
+    spaced
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        Held, Problem, ProblemKind, Role, mime, sample,
+        store::{Actor, Change, Command, Filter, Letter, Outcome, View},
+    };
+
+    /// The sample mailbox in Chinese, with what the app leaves there.
+    fn sample() -> (tempfile::TempDir, Store) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(dir.path()).unwrap();
+        sample::fill(&mut store, true, None).unwrap();
+        assert_eq!(store.phrases(), None);
+        let phrases = Phrases {
+            locale: "zh-u-hc-h23".into(),
+            mail: "新邮件".into(),
+            stranger: "%{name}，第一次来信".into(),
+            code: "验证码 %{code}".into(),
+            due: "到时间了".into(),
+            unanswered: "还没人回".into(),
+            untitled: "无主题".into(),
+            asks: "邀请你".into(),
+            moves: "更新了邀请".into(),
+            cancels: "取消了会议".into(),
+            accepted: "会参加".into(),
+            tentative: "可能参加".into(),
+            declined: "不参加".into(),
+            not_sent: "给 %{name} 的信没发出去".into(),
+            unsure: "给 %{name} 的信可能没发出去".into(),
+        };
+        store.leave_phrases(&phrases).unwrap();
+        (dir, store)
+    }
+
+    fn threads(store: &Store, view: View) -> Vec<Thread> {
+        store.threads(&Filter { view, limit: 100, ..Filter::default() }).unwrap()
+    }
+
+    fn tell(store: &Store, events: &[Event]) -> Vec<Notice> {
+        let phrases = store.phrases().unwrap();
+        store.notices(events, &phrases, |span| format!("{} h", (span.to - span.from) / 3_600_000)).unwrap()
+    }
+
+    #[test]
+    fn a_phone_says_who_it_is_from_and_what_matters_most_first() {
+        let (_dir, store) = sample();
+        let all = [View::Inbox, View::Screener].map(|view| threads(&store, view)).concat();
+        let arrived = |it: &Thread| Event::Arrived { thread_id: it.id.clone(), message_id: String::new() };
+        let notices = tell(&store, &all.iter().map(arrived).collect::<Vec<_>>());
+        let first = notices.iter().map(|it| (&*it.title, &*it.subject)).take(5).collect::<Vec<_>>();
+        assert_eq!(
+            first,
+            [
+                ("小蜂快递", "验证码 482913"),
+                ("Tom Whitfield", "Come to Beijing"),
+                ("林梅邀请你", "带着纸样去码头"),
+                ("林梅", "博物馆的指示牌，选 A 还是 B？"),
+                ("Yuki Tanaka，第一次来信", "Are you the Li Hua?"),
+            ]
+        );
+        assert_eq!(notices[2].text, "1 h");
+        assert!(notices[3].text.starts_with("两个方案都按比例画好了"));
+        assert!(notices.iter().any(|it| it.title == "Leslie Grant 邀请你"));
+        // What was read already on another device is no news.
+        assert_eq!(notices.len(), all.iter().filter(|it| it.unread).count());
+    }
+
+    #[test]
+    fn what_is_back_is_told_until_somebody_has_dealt_with_it() {
+        let (_dir, mut store) = sample();
+        let read = threads(&store, View::Inbox).into_iter().find(|it| !it.unread).unwrap();
+        let mail =
+            "From: lihua@letters.example\r\nTo: mei@pens.example\r\nMessage-ID: <tea@letters.example>\r\n\r\nTea?";
+        let mail = mime::read(mail.as_bytes(), now(), Held::Whole).unwrap();
+        let written = store.arrive(&read.account_id, &Letter::new(Role::Sent, &mail)).unwrap();
+        let ids = [read.id, written.thread_id];
+        let act = |store: &mut Store, change| {
+            let threads = ids.iter().map(|id| (&**id).into()).collect();
+            store.order::<Outcome>(&Actor::User, Command::Act { change, threads, reason: None }).unwrap();
+        };
+        act(&mut store, Change::Later { until: Some(now() + 60_000) });
+        let due = store.wake(now() + 60_000).unwrap();
+        assert_eq!(due.len(), 2);
+        let due = due.into_iter().map(|thread_id| Event::Due { thread_id }).collect::<Vec<_>>();
+        let notices = tell(&store, &due);
+        let said = ids.each_ref().map(|id| &*notices.iter().find(|it| it.id == *id).unwrap().text);
+        assert_eq!(said, ["到时间了", "还没人回"]);
+        act(&mut store, Change::Done);
+        assert!(tell(&store, &due).is_empty() && !store.still_waits(&ids[0]).unwrap());
+    }
+
+    #[test]
+    fn a_letter_that_did_not_leave_says_to_whom() {
+        let (_dir, store) = sample();
+        let Draft { id, .. } = store.drafts().unwrap().remove(0);
+        let to = r#"{"to":[{"name":"林梅","address":"mei@pens.example"},{"name":"","address":"tom@pens.example"}]}"#;
+        let sql = "UPDATE drafts SET state = 'failed', recipients = json_patch(recipients, ?2) WHERE id = ?1";
+        store.db.execute(sql, [&id, to]).unwrap();
+        let error = Problem { kind: ProblemKind::Other, host: None, said: None, text: String::new() };
+        let events = [Event::NotSent { draft_id: id.clone(), error }];
+        assert_eq!(tell(&store, &events)[0].title, "给林梅 +1 的信没发出去");
+        store.db.execute("UPDATE drafts SET state = 'editing' WHERE id = ?", [&id]).unwrap();
+        assert!(tell(&store, &events).is_empty());
+    }
+}

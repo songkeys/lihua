@@ -28,6 +28,9 @@ settings.mailApp: { en: Default mail app, zh: 默认邮件应用 }
 settings.mailApp.note: { en: Opens when you click an email address on a web page or in another app, zh: 在网页或别的应用里点邮箱地址，就用它写信 }
 settings.mailApp.become: { en: Use Lihua, zh: 设为李华 }
 settings.mailApp.is: { en: Lihua, zh: 李华 }
+settings.silenced: { en: Notifications, zh: 通知 }
+settings.silenced.note: { en: Turned off for Lihua in the settings of this device, zh: 这台设备的设置里没有允许李华通知你 }
+settings.silenced.open: { en: Open Settings, zh: 打开设置 }
 settings.login: { en: Open at login, zh: 开机时自动打开 }
 settings.login.note: { en: Scheduled emails and reminders only work while Lihua is open, zh: 李华开着，才能按时发信、按时提醒 }
 settings.login.note.server: { en: Lihua only tells you about new mail while it is open, zh: 李华开着，才能收到新邮件通知 }
@@ -116,6 +119,7 @@ agents.direct.remove.note: { en: It can no longer work with your mail on the ser
 
 devices.alone: { en: Your mail is on this device only, zh: 邮件只放在这台设备上 }
 devices.alone.note: { en: It comes in and goes out while Lihua is open, zh: 李华开着的时候才收发邮件 }
+devices.alone.note.touch: { en: "While Lihua is closed, it comes in and goes out only now and then", zh: 李华没打开时，隔一阵才收发一次邮件 }
 devices.several: { en: Want it on several devices?, zh: 想在几台设备上用？ }
 devices.alone.how: { en: "A Lihua server can get and keep your mail for you, even while this device is off. All your devices then show the same.", zh: 可以让一台李华服务器替你收信、存信：这台设备关着也照样收发，每台设备上看到的都一样。 }
 devices.move…: { en: Move to a Server…, zh: 搬到服务器… }
@@ -173,6 +177,7 @@ account.color: { en: Color, zh: 颜色 }
 account.color.note: { en: Shows which account an email came to, zh: 用来认出信是寄到哪个邮箱的 }
 account.notify: { en: Notifications, zh: 新邮件通知 }
 account.notify.note: { en: Which new emails you hear about, zh: 哪些信来了要通知你 }
+account.notify.note.touch: { en: "Which new emails you hear about. While Lihua is closed, the system lets it check only now and then.", zh: 哪些信来了要通知你。李华没打开时，系统隔一阵才让它查一次信。 }
 notify.everything: { en: Every email, zh: 每一封信 }
 notify.everything.note: { en: Updates and newsletters too, zh: 包括“通知”和“订阅”里的 }
 notify.people: { en: People and codes, zh: 真人来信和验证码 }

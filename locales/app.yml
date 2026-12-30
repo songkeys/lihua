@@ -73,6 +73,7 @@ who.own: { en: That is you, zh: 这是你自己 }
 alert.code: { en: "Your code is %{code}", zh: "验证码 %{code}" }
 alert.code.copy: { en: Press to copy it, zh: 点按复制 }
 alert.due: { en: Back as you asked, zh: 到时间了 }
+alert.mail: { en: New emails, zh: 新邮件 }
 alert.stranger: { en: "%{name}, writing for the first time", zh: "%{name}，第一次来信" }
 
 waiting.title: { en: "AI drafts waiting for you: %{count}", zh: "AI 拟了 %{count} 封信，等你过目" }
@@ -343,7 +344,7 @@ picture.coming: { en: Fetching this picture…, zh: 正在取这张图片… }
 picture.lost: { en: This picture cannot be had right now., zh: 现在取不到这张图片。 }
 link.open: { en: Open Link, zh: 打开链接 }
 link.copy: { en: Copy Link, zh: 复制链接 }
-link.gone: { en: The email that this link leads to is not here, zh: 这个链接指向的信不在这里 }
+link.gone: { en: That email is not here, zh: 那封信不在这里 }
 file.fetching: { en: "Fetching %{name}…", zh: "正在下载 %{name}…" }
 file.coming: { en: Adding…, zh: 正在添加… }
 file.open: { en: Open, zh: 打开 }
