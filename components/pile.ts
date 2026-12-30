@@ -1,6 +1,16 @@
 // The open letter with the blue sheet under it that it is answered on, and how the two share the room beside the list.
 // Each is as high as what it says, as long as there is as much room.
-import { type AnimatedValue, computed, effect, fontScale, type MouseEvent, signal, untracked, type ViewRef } from "nsh";
+import {
+  type AnimatedValue,
+  batch,
+  computed,
+  effect,
+  fontScale,
+  type MouseEvent,
+  signal,
+  untracked,
+  type ViewRef,
+} from "nsh";
 import { desk } from "../src/desk";
 import { advised, answerable, asked, beside, foremost, onDesk, sheetOf, written } from "../src/letters";
 import {
@@ -20,6 +30,7 @@ import {
   unfolded,
 } from "../src/mail";
 import type { Draft, Thread } from "../src/native";
+import { letterKeeps, setLetterKeeps } from "../src/prefs";
 import { laidOut } from "../src/reader";
 import { touch } from "../ui/touch";
 import { follow, QUICK } from "./motion";
@@ -37,6 +48,8 @@ export type Lying = {
   blue?: boolean;
   /** Whether the blue sheet is unfolded: something is written there, or it was taken out to be read. */
   out: boolean;
+  /** Whether it is written on. */
+  writes?: boolean;
   draft?: Draft;
   leaves?: Leaving;
   /** Whether it only lies ready out of sight, to be there at once when it is opened. */
@@ -49,8 +62,8 @@ export type Lying = {
   turned?: boolean;
 };
 
-const answering = (thread: Thread) =>
-  beside(thread.id) !== null || (pulled() && selected() === thread.id && written(thread.id).length > 0);
+/** Whether there is something written to it already, and that was taken out to be read. */
+const reads = (thread: Thread) => pulled() && selected() === thread.id && written(thread.id).length > 0;
 
 /**
  * Whether there is a blue sheet: under every letter that can be answered, and where an answer is written already. With
@@ -107,8 +120,9 @@ export function foresee() {
 /** A letter by itself, which has the room beside the sheet it is answered on. */
 function letterOf(open: Open): Lying {
   const { id } = open.thread;
-  const out = answering(open.thread);
-  return { key: id, id, open, sheet: answers(open, out) ? sheetOf(id) : undefined, out };
+  const writes = beside(id) !== null;
+  const out = writes || reads(open.thread);
+  return { key: id, id, open, sheet: answers(open, out) ? sheetOf(id) : undefined, out, writes };
 }
 
 /** A letter that is open, and the sheet it is answered on. `before` is what lay there until now. */
@@ -162,7 +176,7 @@ export const lying = computed<Lying[]>((before = []) => {
       .map((one) => ({ ...one, ...(torn(one) && !one.blue ? whole : {}), id: leaves?.id ?? one.id, leaves }));
   /** Whether the sheet under a letter goes out by itself, so that the letter is seen as it was without it. */
   const torn = ({ sheet }: Lying) => leaving().some((one) => sheet && one.sheet === sheet);
-  const whole = { sheet: undefined, out: false };
+  const whole = { sheet: undefined, out: false, writes: false };
   const over = returning()?.over?.thread.id;
   // What is written on is not there to be read as well.
   const draft = conversation()
@@ -205,10 +219,28 @@ export function want(key: string, height: number) {
 /** Before it is known, a letter is as high as the one that lay there last. */
 let latest = Infinity;
 
-/** The least height of the blue sheet once it is unfolded. */
+/** The least height of the blue sheet once it is unfolded, and how much is always seen of the letter over it. */
 const LEAST = 220;
-/** The share of the room that a long letter keeps while it is answered. */
-const KEEPS = 0.42;
+const HEAD = 120;
+/** The share of the room that a long letter keeps while it is answered, until the user moves the edge between the two. */
+const KEEPS = 0.44;
+/** What they give it while they move that. */
+const moving = signal<number | null>(null);
+const keeps = () => moving() ?? (Number(letterKeeps()) || KEEPS);
+
+/** Has the edge follow the pointer, to where that is in the room beside the list. */
+export function moveEdge(to: number) {
+  const room = desk().room.height;
+  moving.set(Math.max(HEAD, Math.min(to, room - LEAST)) / room);
+}
+/** Leaves it where it is now, for every other answer too. */
+export const leaveEdge = () =>
+  batch(() => {
+    if (moving() !== null) setLetterKeeps(String(moving()));
+    moving.set(null);
+  });
+/** Puts it back where it was at first. */
+export const resetEdge = () => setLetterKeeps("");
 
 /** Whether what an assistant advises about an invitation stands over the buttons, as there is no room for it beside them. */
 export function overButtons(open: Open) {
@@ -234,13 +266,17 @@ export function edge(open: Open) {
   return Math.round(lines() * Math.max(1, fontScale()));
 }
 
-/** How a letter and the blue sheet under it share the room. */
-export function share({ open, sheet, out }: Lying) {
+/**
+ * How a letter and the blue sheet under it share the room. A sheet that is written on takes all that the letter leaves,
+ * so that nothing moves as the words on it grow more.
+ */
+export function share({ open, sheet, out, writes }: Lying) {
   const room = desk().room.height;
-  const words = wants()[open!.thread.id] ?? Math.min(latest, room);
-  if (!sheet) return { white: Math.min(words, room), blue: 0 };
-  const most = room - Math.min(words, KEEPS * room);
-  const blue = Math.round(out ? Math.max(LEAST, Math.min(wants()[sheet] ?? most, most)) : edge(open!));
+  const words = Math.min(wants()[open!.thread.id] ?? latest, room);
+  if (!sheet) return { white: words, blue: 0 };
+  const most = room - Math.min(words, keeps() * room);
+  const needs = writes ? most : Math.min(wants()[sheet] ?? most, most);
+  const blue = Math.round(out ? Math.max(LEAST, needs) : edge(open!));
   return { white: Math.round(Math.min(words, room - blue)), blue };
 }
 
@@ -263,15 +299,15 @@ export const centre = () => ({
 });
 
 /**
- * Lets a sheet glide to its new place and height. With the window it changes at once, and so it does with the letter `on`
- * it, or without one that is seen.
+ * Lets a sheet glide to its new place and height. With the window it changes at once, and also with the pointer that
+ * moves its edge; and so it does with the letter `on` it, or without one that is seen.
  */
 export function sliding(place: () => unknown, on: () => string | undefined = () => "") {
   let sheet: ViewRef | undefined;
   let [last, room, letter] = untracked(() => [String(place()), desk(), on()]);
   effect(() => {
     const [now, at, one] = [String(place()), desk(), on()];
-    if (now !== last && at === room && one !== undefined && one === letter) follow(sheet);
+    if (now !== last && at === room && one !== undefined && one === letter && moving() === null) follow(sheet);
     [last, room, letter] = [now, at, one];
   });
   return (view: ViewRef) => (sheet = view);

@@ -58,6 +58,9 @@ export function resizeText(by: 1 | -1) {
 /** Whether an answer also settles the letter it is for. */
 export const [settles, setSettles] = option("settles", true);
 
+/** The share of the room that a letter keeps while it is answered, once the user moved the edge between the two. */
+export const [letterKeeps, setLetterKeeps] = choice<string>("letterKeeps", "");
+
 /** Whether a letter on the keyboard does something by itself, as in “e” for Done. */
 export const [letterKeys, setLetterKeys] = option("letterKeys", false);
 

@@ -104,6 +104,7 @@ aside.trash: { en: "What you delete stays here until your mail service clears it
 answered.short: { en: AI draft, zh: AI 草稿 }
 unanswered: { en: No answer yet, zh: 还没人回 }
 answer.invite: { en: "Write back to %{name}…", zh: "给 %{name} 回信…" }
+answer.edge: { en: Edge between the email and the reply, zh: 来信和回信之间的分界 }
 answer.waits: { en: "AI drafted a reply. It is not sent yet", zh: AI 写好了一封回信，还没发出 }
 code.copy: { en: "Copy code %{code} from %{name}", zh: "复制 %{name} 的验证码 %{code}" }
 code.take: { en: "Copy %{code}", zh: "复制 %{code}" }

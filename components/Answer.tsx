@@ -1,4 +1,16 @@
-import { createMotion, effect, type JSX, keymap, signal, Text, untracked, View } from "nsh";
+import {
+  batch,
+  createMotion,
+  effect,
+  type JSX,
+  type KeyEvent,
+  keymap,
+  PanResponder,
+  signal,
+  Text,
+  untracked,
+  View,
+} from "nsh";
 import { TextView } from "nsh/base";
 import { t } from "nsh/i18n";
 import { desk, small } from "../src/desk";
@@ -58,7 +70,7 @@ import { Comes } from "./Invitation";
 import { lettering } from "./MessageView";
 import { unfold } from "./motion";
 import { lying as shadow, paper, serif } from "./Paper";
-import { alone, type Lying, overButtons, share, sliding, want } from "./pile";
+import { alone, leaveEdge, type Lying, moveEdge, overButtons, resetEdge, share, sliding, want } from "./pile";
 import { begins } from "./rows";
 
 /**
@@ -102,7 +114,6 @@ export function Slip(props: { one: Lying }) {
                   letter={letter()}
                   crown={letter().kind() === "reply" && waits() ? <Choice own /> : undefined}
                   onClose={foldUp}
-                  onHeight={(height) => want(key, height)}
                   leaves={off()}
                 />
               )}
@@ -122,6 +133,9 @@ export function Slip(props: { one: Lying }) {
         </If>
       </View>
       <Holes seen={one().sheet !== undefined} />
+      <If when={!touch && one().out && !one().leaves}>
+        <Edge at={now().white} />
+      </If>
     </View>
   );
 }
@@ -132,6 +146,35 @@ export const Holes = (props: { seen: boolean }) => (
     class={`pointer-events-none absolute inset-x-1.5 -top-0.5 border-t-4 border-dotted border-desk transition-opacity duration-180 ${props.seen ? "" : "opacity-0"}`}
   />
 );
+
+/** The edge between a letter and what is written to it, to be moved: whichever needs more room takes it from the other. */
+function Edge(props: { at: number }) {
+  let from = 0;
+  const { panHandlers } = PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onPanResponderGrant: () => void (from = props.at),
+    // A press that moves nothing is none of that.
+    onPanResponderMove: (_, { dy }) => void (dy && moveEdge(from + dy)),
+    onPanResponderRelease: leaveEdge,
+    onPanResponderTerminate: leaveEdge,
+  });
+  const step = ({ key }: KeyEvent) => {
+    const by = key === "ArrowUp" ? -24 : key === "ArrowDown" ? 24 : 0;
+    if (by) batch(() => (moveEdge(props.at + by), leaveEdge()));
+  };
+  return (
+    <View
+      {...panHandlers}
+      role="splitter"
+      accessibilityLabel={t("answer.edge")}
+      onPress={(e) => e.clickCount === 2 && resetEdge()}
+      onKeyDown={step}
+      class={`group absolute inset-x-0 -top-1.5 h-4 cursor-ns-resize items-center rounded-[4px] ${focus}`}
+    >
+      <View class="mt-[11px] h-1 w-9 rounded-full bg-blue-ink/20 transition-colors duration-120 group-hover:bg-blue-ink/45 group-active:bg-blue-ink/60" />
+    </View>
+  );
+}
 
 /** All of the sheet is there from the start, and comes into view as it opens. */
 function Unfolded(props: { height: number; children: JSX.Element }) {

@@ -226,7 +226,6 @@ export function Composer(props: {
   /** What stands in the first line instead of what it is. */
   crown?: JSX.Element;
   onClose?: () => void;
-  onHeight?: (height: number) => void;
   margin?: number;
   asking?: Signal<Asking | null>;
   leaves?: Leaving;
@@ -258,7 +257,6 @@ export function Composer(props: {
       <Page
         flat={low()}
         margin={margin()}
-        onHeight={props.onHeight}
         stamped={letter.kind() === "new" && !low()}
         paid={props.leaves?.paid}
         gone={props.leaves !== undefined}
