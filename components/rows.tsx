@@ -58,7 +58,6 @@ import { IconButton } from "../ui/Button";
 import { focus, focusWithin } from "../ui/focus";
 import { Icon } from "../ui/Icon";
 import type { IconName } from "../ui/icons";
-import { oneLine } from "../ui/line";
 import { menuAt, menuOpen } from "../ui/Menu";
 import { Swipe } from "../ui/Swipe";
 import { Tip } from "../ui/Tip";
@@ -79,7 +78,7 @@ const [three, two] = touch
   ? ["min-h-[78px] py-2", "min-h-[60px] py-2"]
   : ["min-h-[70px] py-[5px]", "min-h-[52px] py-[5px]"];
 /** The words of its first line. */
-const name = `shrink font-semibold text-foreground ${touch ? "text-base" : "text-[15px]/[20px]"} ${oneLine}`;
+const name = `shrink truncate font-semibold text-foreground ${touch ? "text-base" : "text-[15px]/[20px]"}`;
 /** Where the words of all rows begin, whatever stands before them. */
 const INSET = touch ? "pl-[76px]" : "pl-[68px]";
 
@@ -400,7 +399,7 @@ function About(props: { thread: Thread }) {
         <If when={thread().code}>
           <Code thread={thread()} />
         </If>
-        <Text class={`min-w-0 flex-1 text-sm text-foreground ${oneLine}`}>
+        <Text class="min-w-0 flex-1 truncate text-sm text-foreground">
           <Marked
             of={thread().found?.subject.length ? thread().found!.subject : [thread().subject || t("draft.untitled")]}
           />
@@ -410,7 +409,7 @@ function About(props: { thread: Thread }) {
       <If when={third()}>
         <View class="min-h-5 flex-row items-center gap-2">
           <Text
-            class={`min-w-0 flex-1 text-small ${note() ? "text-blue-ink" : "text-aside"} ${oneLine}`}
+            class={`min-w-0 flex-1 truncate text-small ${note() ? "text-blue-ink" : "text-aside"}`}
             tooltip={note() ? <Tip label={noted(thread())} /> : undefined}
           >
             <If
@@ -514,9 +513,9 @@ export function DraftRow(props: { row: Extract<Row, { type: "draft" }> }) {
             </If>
             <Text class="text-xs text-aside">{at()}</Text>
           </View>
-          <Text class={`text-sm text-foreground ${oneLine}`}>{draft().subject || t("draft.untitled")}</Text>
+          <Text class="truncate text-sm text-foreground">{draft().subject || t("draft.untitled")}</Text>
           <View class="min-h-5 flex-row items-center gap-2">
-            <Text class={`min-w-0 flex-1 text-small text-aside ${oneLine}`}>
+            <Text class="min-w-0 flex-1 truncate text-small text-aside">
               {draft().error ? t("draft.offline") : begins(draft())}
             </Text>
             <If

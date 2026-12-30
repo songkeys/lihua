@@ -4,7 +4,6 @@ import { revert } from "../src/mail";
 import type { Activity } from "../src/native";
 import { ago, assistant, spaced } from "../src/text";
 import { Button } from "../ui/Button";
-import { oneLine } from "../ui/line";
 
 /** What files or changes a conversation. Notes and drafts already show where they are. */
 const told = [
@@ -46,7 +45,7 @@ export function Trace(props: { activity: Activity[] }) {
                 {assistant(step().agent)}
               </Text>
               <Text class="text-xs text-muted-foreground">{said(step())}</Text>
-              <Text class={`min-w-0 flex-1 text-xs text-faint ${oneLine}`}>{step().reason ?? ""}</Text>
+              <Text class="min-w-0 flex-1 truncate text-xs text-faint">{step().reason ?? ""}</Text>
               <Text class="text-xs text-faint">{ago(step().at)}</Text>
               <If
                 when={step().undoable && !step().undone}

@@ -36,7 +36,6 @@ import { openSettings } from "../src/windows";
 import { Button } from "../ui/Button";
 import { focus } from "../ui/focus";
 import { Icon } from "../ui/Icon";
-import { oneLine } from "../ui/line";
 import { touch } from "../ui/touch";
 import { laid } from "./motion";
 import { Sheet } from "./Paper";
@@ -556,17 +555,17 @@ function ItemView(props: { ref?: (row: ViewRef) => void; item: Activity }) {
               when={small()}
               else={
                 <>
-                  <Text class={`${about() ? "max-w-[40%]" : "min-w-0 shrink"} text-sm font-medium ${oneLine} ${ink()}`}>
+                  <Text class={`${about() ? "max-w-[40%]" : "min-w-0 shrink"} truncate text-sm font-medium ${ink()}`}>
                     {who()}
                   </Text>
-                  <Text class={`min-w-0 flex-1 text-sm text-muted-foreground ${oneLine}`}>{about()}</Text>
+                  <Text class="min-w-0 flex-1 truncate text-sm text-muted-foreground">{about()}</Text>
                 </>
               }
             >
               <View class="min-w-0 flex-1 py-1.5">
-                <Text class={`text-sm font-medium ${oneLine} ${ink()}`}>{who()}</Text>
+                <Text class={`truncate text-sm font-medium ${ink()}`}>{who()}</Text>
                 <If when={about()}>
-                  <Text class={`text-small text-muted-foreground ${oneLine}`}>{about()}</Text>
+                  <Text class="truncate text-small text-muted-foreground">{about()}</Text>
                 </If>
               </View>
             </If>

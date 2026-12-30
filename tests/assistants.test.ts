@@ -50,8 +50,6 @@ test("what was just sent leaves before the app quits", async () => {
   await takeOut(app, "Invoice 118");
   await app.press("label:Send");
   expect(draftTo("Invoice 118").state).toBe("queued");
-  // Once the app has quit, its clock cannot be moved any more.
-  app.clock!.pause();
   await app.quitRequest();
   await app.waitUntil(() => app.quit());
   expect(draftTo("Invoice 118")).toBe(undefined);

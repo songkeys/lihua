@@ -3,7 +3,7 @@
   "id": "io.github.songkeys.lihua",
   "version": "0.1.0",
   "build": 1,
-  "nsh": ">=0.11",
+  "nsh": ">=0.12",
   "singleInstance": true,
   "schemes": [
     "lihua"

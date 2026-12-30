@@ -6,7 +6,6 @@ import { caught, conversation, leaving, outgoing, select, spread } from "../src/
 import type { Thread } from "../src/native";
 import { face, human, moment, others, to } from "../src/text";
 import { focus } from "../ui/focus";
-import { oneLine } from "../ui/line";
 import { flight } from "./flight";
 import { settle } from "./motion";
 import { lying as shadow, paper, serif } from "./Paper";
@@ -103,15 +102,13 @@ function Small(props: { thread: Thread; at: number; many: number; from?: Place }
       >
         <View class="absolute inset-0 px-7 pt-5" style={{ opacity: from ? shows(0.3, 0.9) : 1 }}>
           <View class="flex-row items-baseline gap-2 pr-16">
-            <Text class={`min-w-0 shrink text-sm font-semibold text-foreground ${oneLine}`}>
+            <Text class="min-w-0 shrink truncate text-sm font-semibold text-foreground">
               {outgoing() ? to(others(thread())) : face(thread())}
             </Text>
             <Text class="shrink-0 text-small text-muted-foreground">{moment(thread().date)}</Text>
           </View>
           <View class="mt-1 pr-16">
-            <Text
-              class={`text-xl font-semibold tracking-[-0.012em] text-foreground ${person() ? serif : ""} ${oneLine}`}
-            >
+            <Text class={`truncate text-xl font-semibold tracking-[-0.012em] text-foreground ${person() ? serif : ""}`}>
               {thread().subject || t("draft.untitled")}
             </Text>
           </View>

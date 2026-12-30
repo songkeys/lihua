@@ -11,7 +11,6 @@ import { paletteOpen } from "../src/windows";
 import { Icon } from "../ui/Icon";
 import type { IconName } from "../ui/icons";
 import { Key } from "../ui/Key";
-import { oneLine } from "../ui/line";
 import { Marked, read } from "./rows";
 import { Sign } from "./Sign";
 
@@ -170,8 +169,8 @@ function InHand(props: { them: Thread[] }) {
         else={<Text class="text-sm font-medium text-foreground">{t("several", { count: props.them.length })}</Text>}
       >
         <Sign thread={thread} />
-        <Text class={`max-w-[50%] text-sm font-semibold text-foreground ${oneLine}`}>{senders(thread)}</Text>
-        <Text class={`min-w-0 flex-1 text-sm text-muted-foreground ${oneLine}`}>
+        <Text class="max-w-[50%] truncate text-sm font-semibold text-foreground">{senders(thread)}</Text>
+        <Text class="min-w-0 flex-1 truncate text-sm text-muted-foreground">
           {thread.subject || t("draft.untitled")}
         </Text>
       </If>
@@ -190,15 +189,15 @@ function Found(props: { thread: Thread; typed: string }) {
       <Sign thread={thread()} />
       <View class="min-w-0 flex-1">
         <View class="flex-row items-center gap-3">
-          <Text class={`max-w-[50%] text-sm font-semibold text-foreground ${oneLine}`}>
+          <Text class="max-w-[50%] truncate text-sm font-semibold text-foreground">
             <Marked of={name()} />
           </Text>
-          <Text class={`min-w-0 flex-1 text-sm text-foreground ${oneLine}`}>
+          <Text class="min-w-0 flex-1 truncate text-sm text-foreground">
             <Marked of={subject().length ? subject() : [thread().subject || t("draft.untitled")]} />
           </Text>
           <Text class="text-xs text-aside">{when(thread().date)}</Text>
         </View>
-        <Text class={`text-small text-aside ${oneLine}`}>
+        <Text class="truncate text-small text-aside">
           <Marked of={text().length ? text() : [thread().snippet]} />
         </Text>
       </View>

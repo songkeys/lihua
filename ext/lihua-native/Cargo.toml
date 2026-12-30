@@ -10,7 +10,7 @@ publish = false
 base64 = "0.22"
 lihua-core = { path = "../../crates/lihua-core" }
 lihua-sync = { path = "../../crates/lihua-sync" }
-nsh-core = "0.11.1"
+nsh-core = "0.12.0"
 qrcode = { version = "0.15", default-features = false, features = ["svg"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -23,12 +23,12 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["NSB
 objc2-user-notifications = { version = "0.3", default-features = false, features = ["UNNotificationContent", "UNNotificationRequest", "UNNotificationSound", "UNNotificationTrigger", "UNUserNotificationCenter", "block2", "std"] }
 
 [target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]
-nsh-extra = { version = "0.11.1", features = ["share"] }
+nsh-extra = { version = "0.12.0", features = ["share"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
 block2 = "0.6"
 dispatch2 = "0.3"
-nsh-platform-ios = "0.11.1"
+nsh-platform-ios = "0.12.0"
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSNotification", "NSObject", "NSOperation", "NSString", "NSURL", "block2", "std"] }
 objc2-ui-kit = { version = "0.3", default-features = false, features = ["UIApplication", "UIResponder", "UIViewController", "block2", "std"] }
@@ -36,7 +36,7 @@ objc2-ui-kit = { version = "0.3", default-features = false, features = ["UIAppli
 [target.'cfg(target_os = "android")'.dependencies]
 # `websocket` is not for web sockets: with it, NSH gives the check of certificates what it needs of Java. A packaged app
 # has it only if somebody asks.
-nsh-platform-android = { version = "0.11.1", default-features = false, features = ["websocket"] }
+nsh-platform-android = { version = "0.12.0", default-features = false, features = ["websocket"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-registry = "0.101"
