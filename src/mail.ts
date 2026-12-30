@@ -1009,9 +1009,9 @@ export function goingOn() {
   };
 }
 
-/** The same for what the user deals with. Whoever looked through the open letter is back where that lies then. */
-function dealing() {
-  if (inside()) search(null);
+/** The same for what the user deals with. Whoever looked through the open letter is back where that lies, if it goes. */
+function dealing(them?: Thread[]) {
+  if (inside() && (!them || them.some(({ id }) => id === selected()))) search(null);
   return goingOn();
 }
 
@@ -1195,7 +1195,7 @@ export const remains = (to: Page) => outgoing() && to !== "trash" && to !== "spa
 /** Moves threads somewhere else, and goes on to the next one if they were open. Gives the batch that takes it back. */
 export function put(change: Move | Filing, them = inHand(), to = change.to as Page) {
   if (!them.length) return null;
-  const goOn = dealing();
+  const goOn = dealing(them);
   const seen = inSight(to);
   let made: string | null = null;
   glide(0);
@@ -1335,7 +1335,7 @@ function decide(change: "welcome" | "block", them = inHand()) {
   const addresses = [...new Set(them.map((thread) => thread.address))];
   // Who is let in may be answered now, so their letter stays open.
   const stays = change === "welcome" && them.length === 1 && selected() === them[0].id;
-  const goOn = dealing();
+  const goOn = dealing(them);
   const to = change === "welcome" ? "inbox" : "spam";
   const seen = inSight(to);
   const was = stays ? undefined : remember(to);

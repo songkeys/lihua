@@ -63,7 +63,7 @@ import type { IconName } from "../ui/icons";
 import { Lead } from "../ui/Lead";
 import { Tip } from "../ui/Tip";
 import { touch } from "../ui/touch";
-import { BLANK, Composer, Crown, Kind, LAIN, Page, Reminder, Sender, SendRow, Signature } from "./Composer";
+import { BLANK, capsule, Composer, Crown, Kind, LAIN, Page, Reminder, Sender, SendRow, Signature } from "./Composer";
 import { ownSubject } from "./Head";
 import { DraftFiles } from "./LetterFiles";
 import { Comes } from "./Invitation";
@@ -460,8 +460,7 @@ function Question(props: { thread: Thread }) {
   );
 }
 
-/** Where one of several is picked on the blue sheet: what holds them, and each of them. */
-const capsule = "rounded-full bg-blue-ink/10 p-[3px]";
+/** One of several to pick from on the blue sheet. */
 const part = (on: boolean) =>
   `${touch ? "min-h-9" : "min-h-7"} flex-row items-center gap-1.5 rounded-full px-3 transition-colors duration-120 ${focus} ${on ? "bg-glass-press shadow-xs" : "hover:bg-blue-line active:bg-blue-line"}`;
 
@@ -744,7 +743,7 @@ function Ready(props: { draft: Draft; gone: boolean }) {
   return (
     <If when={!again()} else={<Again draft={draft()} onClose={() => again.set(false)} />}>
       <SendRow
-        answers={draft().kind === "reply"}
+        answers={draft().kind === "reply" ? draft().threadId : null}
         icon={later() ? "calendar-clock" : undefined}
         label={later() ? t("later.send.take", { time: moment(later()!, true) }) : undefined}
         idle={writing() !== null}
