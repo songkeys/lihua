@@ -206,18 +206,20 @@ impl Follower {
         let _ = timeout(PATIENCE, reach).await;
     }
 
-    /// Hands over what waits here and hears all that is new, and notes how that
-    /// went.
+    /// Hands over what waits here and hears all that is new.
+    pub async fn catch_up(&self) -> Result<()> {
+        self.hand_over().await?;
+        while self.hear(0).await?.more {}
+        Ok(self.shared.store().heard(Some(now()), None)?)
+    }
+
+    /// Does that within so long, and notes why if it cannot.
     pub async fn visit(&self, patience: Duration) -> Result<()> {
-        let visit = async {
-            self.hand_over().await?;
-            while self.hear(0).await?.more {}
-            Ok(())
-        };
         let late = || Err(Error::Lost(self.remote.host().to_owned(), "it takes too long to answer".into()));
-        let visited = timeout(patience, visit).await.unwrap_or_else(|_| late());
-        let trouble = visited.as_ref().err().map(Problem::from);
-        self.shared.store().heard(visited.is_ok().then(now), trouble.as_ref())?;
+        let visited = timeout(patience, self.catch_up()).await.unwrap_or_else(|_| late());
+        if let Err(error) = &visited {
+            self.shared.store().heard(None, Some(&Problem::from(error)))?;
+        }
         visited
     }
 }

@@ -154,33 +154,82 @@ pub fn flush(dir: impl Into<PathBuf>, machine: &Machine, patience: Duration) -> 
             while follower.fetch_words(if start.elapsed() < patience { WAIT } else { 0 }).await? {}
             return Ok(true);
         }
-        outbox::recover(&shared)?;
-        shared.store().wake(now())?;
-        let accounts = shared.store().accounts()?;
-        let visits = accounts.into_iter().map(|account| {
-            let shared = shared.clone();
-            spawn_local(async move {
-                shared.store().retry_drafts(&account.id)?;
-                let sent = outbox::send_due(&shared, &account).await;
-                let Some(server) = &account.server else { return sent.map(drop) };
-                if matches!(sent, Ok(true)) {
-                    sleep(outbox::FILING).await;
-                }
-                let visit = account::visit(&shared, &account, server, patience).await;
-                if let Err(error) = &visit {
-                    shared.store().synced(&account.id, Some(&Problem::from(error)))?;
-                }
-                sent.and(visit)
-            })
-        });
-        let mut result = Ok(true);
-        for visit in visits.collect::<Vec<_>>() {
-            if let Ok(Err(error)) = visit.await {
-                result = result.and(Err(error));
+        let visits = visit_accounts(&shared, patience).await?;
+        for Visit { account_id, came, .. } in &visits {
+            if let Err(error) = came {
+                shared.store().synced(account_id, Some(&Problem::from(error)))?;
             }
         }
-        result
+        visits.into_iter().flat_map(|visit| [visit.left, visit.came]).collect::<Result<()>>()?;
+        Ok(true)
     })
+}
+
+/// The same for a phone, which lets an app look for new mail only now and then,
+/// and has it stop within `limit`. It tells what happens as an engine does. What
+/// it had no time for waits, and so does old mail. Nobody hears that there was no
+/// connection: that is most likely over once somebody opens the app.
+pub fn visit(
+    dir: impl Into<PathBuf>,
+    machine: &Machine,
+    limit: Duration,
+    on_event: impl Fn(Event) + 'static,
+) -> Result<bool> {
+    let store = Store::open(dir)?;
+    let Some(_lock) = own(store.dir())? else { return Ok(false) };
+    let shared = Shared::new(store, machine.clone(), on_event);
+    let visit = async {
+        if let Some(follower) = Follower::of(&shared)? {
+            follower.catch_up().await?;
+            while follower.fetch_words(0).await? {}
+            return Ok(());
+        }
+        let visits = visit_accounts(&shared, Duration::ZERO).await?;
+        visits.into_iter().flat_map(|visit| [visit.left, visit.came]).collect()
+    };
+    block_on(async { timeout(limit, visit).await.unwrap_or(Ok(())) })?;
+    Ok(true)
+}
+
+/// How it went with an account: whether what was due has left, and what is new
+/// has come.
+struct Visit {
+    account_id: String,
+    left: Result<()>,
+    came: Result<()>,
+}
+
+/// One round with all accounts of a store that has mail of its own.
+async fn visit_accounts(shared: &Rc<Shared>, patience: Duration) -> Result<Vec<Visit>> {
+    outbox::recover(shared)?;
+    let due = shared.store().wake(now())?;
+    due.into_iter().for_each(|thread_id| shared.tell(Event::Due { thread_id }));
+    let accounts = shared.store().accounts()?;
+    let visits = accounts.into_iter().map(|account| {
+        let shared = shared.clone();
+        spawn_local(async move {
+            let sent = async {
+                shared.store().retry_drafts(&account.id)?;
+                outbox::send_due(&shared, &account).await
+            };
+            let sent = sent.await;
+            let came = match &account.server {
+                Some(server) => {
+                    if matches!(sent, Ok(true)) {
+                        sleep(outbox::FILING).await;
+                    }
+                    account::visit(&shared, &account, server, patience).await
+                }
+                None => Ok(()),
+            };
+            Visit { account_id: account.id, left: sent.map(drop), came }
+        })
+    });
+    let mut all = vec![];
+    for visit in visits.collect::<Vec<_>>() {
+        all.extend(visit.await);
+    }
+    Ok(all)
 }
 
 /// Brings a copy up to date that no engine keeps in step, as far as that takes a

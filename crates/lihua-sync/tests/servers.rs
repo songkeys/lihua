@@ -17,6 +17,7 @@
 mod support;
 
 use std::{
+    sync::mpsc::channel,
     thread::sleep,
     time::{Duration, Instant},
 };
@@ -25,7 +26,7 @@ use lihua_core::{
     Draft, DraftKind, DraftState, Event, Held, Place, ProblemKind, Role,
     store::{Actor, Change, Command, Search},
 };
-use lihua_sync::{Error, Machine, download, flush, search};
+use lihua_sync::{Error, Machine, download, flush, search, visit};
 use support::{
     Client, Desk, MEI, Manner, PASSWORD, Wire, aged, change, id_of, imap_server, letter, letter_of, order, post, reply,
     try_out, undo_send,
@@ -704,6 +705,35 @@ fn the_command_line_does_it_all_at_once() {
     Machine::Own.forget_password(&desk.account).unwrap();
     assert!(matches!(flush(desk.dir(), &Machine::Own, Duration::ZERO), Err(Error::NoPassword)));
     assert!(desk.account().error.is_some());
+}
+
+#[test]
+fn a_phone_looks_for_mail_now_and_then() {
+    let Some(server) = imap_server() else { return };
+    let wire = Wire::to(server);
+    let mut desk = Desk::through("phone", wire.at, server);
+    desk.other.append("INBOX", "", &letter("first@pens.example", MEI, "Friday", "Hello"));
+    desk.start_and_sync();
+    let visit = |desk: &Desk| {
+        let (tell, told) = channel();
+        let looked = visit(desk.dir(), &Machine::Own, Duration::from_secs(20), move |event| _ = tell.send(event));
+        looked.map(|looked| (looked, told.try_iter().filter(|event| *event != Event::Changed).collect::<Vec<_>>()))
+    };
+    assert_eq!(visit(&desk).unwrap(), (false, vec![]), "the app does it as long as it is open");
+    desk.act(Change::Later { until: Some(lihua_core::now() + 1_000) }, "Friday");
+    desk.stop();
+
+    desk.other.append("INBOX", "", &letter("2@pens.example", MEI, "Saturday", "Or Saturday?"));
+    sleep(Duration::from_secs(1));
+    let (looked, told) = visit(&desk).unwrap();
+    let [friday, saturday] = ["Friday", "Saturday"].map(|subject| desk.thread(subject).unwrap().id);
+    assert!(looked && told[0] == Event::Due { thread_id: friday }, "{told:?}");
+    assert!(matches!(&told[1..], [Event::Arrived { thread_id, .. }] if *thread_id == saturday), "{told:?}");
+    assert_eq!(visit(&desk).unwrap(), (true, vec![]), "it tells that once");
+
+    wire.cut();
+    assert!(visit(&desk).is_err());
+    assert_eq!(desk.account().error, None, "it may be over before anybody opens the app");
 }
 
 /// Needs `LIHUA_TEST_SMTP` too: a server that delivers to the one for IMAP.
