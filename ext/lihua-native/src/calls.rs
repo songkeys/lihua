@@ -20,7 +20,7 @@ use lihua_sync::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::{OPEN, command, tell};
+use crate::{OPEN, command, finish, tell};
 
 #[derive(Deserialize)]
 #[serde(tag = "do", rename_all = "camelCase", rename_all_fields = "camelCase")]
@@ -365,7 +365,10 @@ pub fn request(request: &str) -> Result<String, String> {
         Request::Attach { path } => told(Store::open(here()?).and_then(|store| store.attach(&path))),
         Request::Download { messages } => told(lihua_sync::download(here()?, me, &messages)),
         Request::Unsubscribe { message } => told(unsubscribe(here()?, &message)),
-        Request::Finish => Ok(finish()),
+        Request::Finish => {
+            finish();
+            Ok(Value::Null)
+        }
     };
     let answer = answer.map_or_else(|problem| json!({ "problem": problem }), |answer| json!({ "answer": answer }));
     Ok(answer.to_string())
@@ -464,15 +467,6 @@ fn unsubscribe(dir: PathBuf, id: &str) -> lihua_sync::Result<Value> {
         Unsubscribed::Page(url) | Unsubscribed::Mail(url) => Some(url),
     };
     Ok(json!({ "page": page }))
-}
-
-fn finish() -> Value {
-    // The app may still ask for things meanwhile.
-    let engine = OPEN.lock().unwrap().as_mut().and_then(|open| open.engine.stop());
-    if let Some(engine) = engine {
-        let _ = engine.join();
-    }
-    Value::Null
 }
 
 fn open() -> Answer {

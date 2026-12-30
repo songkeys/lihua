@@ -10,7 +10,9 @@ use tracing::warn;
 use crate::{
     Error, Machine, Result, Shared, SignIn, block_on, flush,
     follow::Follower,
-    keychain, outbox, own,
+    keychain,
+    names::device,
+    outbox, own,
     protocol::{About, Added, Code, Enter, Entered, Join, NewAgent, Token, Tokens, Who},
     remote::Remote,
 };
@@ -104,16 +106,6 @@ async fn hand_over(
     }
     moving.arrived(link)?;
     Ok(())
-}
-
-/// What this machine is called, for the user to know it by.
-pub fn device() -> String {
-    whoami::devicename().unwrap_or_default()
-}
-
-/// What the user of this machine is called, to go under their letters.
-pub fn user() -> String {
-    whoami::realname().unwrap_or_default()
 }
 
 fn guest(server: &str) -> Result<Remote> {

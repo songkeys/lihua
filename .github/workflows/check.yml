@@ -36,6 +36,18 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace --no-fail-fast
 
+  # The parts that only an iPhone has are compiled nowhere else.
+  iphone:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          workspaces: ext/lihua-native
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: rustup target add aarch64-apple-ios-sim
+      - run: cargo check --manifest-path ext/lihua-native/Cargo.toml --target aarch64-apple-ios-sim
+
   # Without a server the tests that need one do nothing.
   server:
     runs-on: ubuntu-latest
