@@ -22,6 +22,7 @@ import { fileOf, look, type Picture, type Place, placeOf } from "../src/pictures
 import { laidOut, openLink, pictured, showPictures, turn } from "../src/reader";
 import { Button } from "../ui/Button";
 import { type Items, menuAt } from "../ui/Menu";
+import { touch } from "../ui/touch";
 import { unfold } from "./motion";
 import { lying } from "./pile";
 
@@ -46,26 +47,39 @@ type Told = { of: string } & (
   | { does: "press" | "look"; pictures: Printed[]; at: number }
 );
 
+/** On a phone what is no wider than this stays as it is: a sign, a button. */
+const SIGN = 96;
+
 /**
  * Tells how high the page is, which is when it can be seen. Pictures that come after that open up where they belong, for
  * nothing to jump, or are just there if they come at once. One that is `bare` never gets them. It says how high it is
  * again with every picture and when it gets another width. Not when it only gets higher, or one that is as high as its
  * window would never stop. It is as much larger as all text is, but one that is too wide is made to fit. Its words keep
- * the `margin` of those above them, unless it is painted from edge to edge. In the dark one without a ground gets the
- * white that it was written on. Every link says where it leads. It tells which picture is pressed, and what is under the
- * pointer that somebody wants a menu for, unless that is words, which have the menu of the system. What it hears is which
- * of its words to mark, and it tells them before that, for only it knows how they stand there.
+ * the `margin` of those above them, unless it is painted from edge to edge, and on a phone also then if it leaves them
+ * none. In the dark one without a ground gets the white that it was written on. Every link says where it leads. It tells
+ * which picture is pressed, and what is under the pointer that somebody wants a menu for, unless that is words, which
+ * have the menu of the system. What it hears is which of its words to mark, and it tells them before that, for only it
+ * knows how they stand there.
  */
 const measure = (of: string, size: number, margin: number, bare: boolean) => `(() => {
   const tell = (what) => nsh.postMessage(JSON.stringify({ of: ${JSON.stringify(of)}, ...what }));
   const { documentElement: page, body } = document;
   for (const { style } of [page, body]) style.cssText += ";height:auto!important;min-height:0!important";
   page.style.setProperty("box-sizing", "border-box", "important");
+  if (${touch}) {
+    // iOS makes some words larger by itself, but not the lines that they stand in. All of the letter can be made larger.
+    page.style.setProperty("-webkit-text-size-adjust", "100%", "important");
+    document.querySelector("meta[name=viewport]").content += ",maximum-scale=1";
+    page.style.setProperty("--margin", "${margin}px");
+  }
   body.style.transformOrigin = "0 0";
-  if ([page, body].every((it) => getComputedStyle(it).backgroundColor === "rgba(0, 0, 0, 0)")) {
-    const ground = document.createElement("style");
-    ground.textContent = "@media (prefers-color-scheme: dark) { html { background-color: Canvas } }";
-    document.head.append(ground);
+  const none = "rgba(0, 0, 0, 0)";
+  const white = "rgb(255, 255, 255)";
+  const ground = [page, body].map((it) => getComputedStyle(it).backgroundColor).find((color) => color !== none);
+  if (!ground) {
+    const style = document.createElement("style");
+    style.textContent = "@media (prefers-color-scheme: dark) { html { background-color: Canvas } }";
+    document.head.append(style);
   }
   const inset = (by) => page.style.setProperty("padding-inline", by + "px", "important");
   const enlarge = (by) => {
@@ -75,15 +89,17 @@ const measure = (of: string, size: number, margin: number, bare: boolean) => `((
   // A long address or key goes on below if it has to, or all the other words would get small for it.
   const words = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
   while (words.nextNode())
-    if (/[!-~]{40}/.test(words.currentNode.data)) words.currentNode.parentElement.style.overflowWrap = "anywhere";
+    if (/[!-~]{${touch ? 25 : 40}}/.test(words.currentNode.data)) words.currentNode.parentElement.style.overflowWrap = "anywhere";
   const pictures = [...document.images];
   let width;
   let said = 0;
-  const painted = (element) => {
+  /** Whether that goes from edge to edge in another color. White is one if only a thin strip of the ground were beside it. */
+  const painted = (element, thin) => {
     const { left, right, height } = element.getBoundingClientRect();
     if (left > 4 || right < width - 4 || !height) return false;
     const { backgroundColor, backgroundImage } = getComputedStyle(element);
-    return backgroundImage !== "none" || !["rgba(0, 0, 0, 0)", "rgb(255, 255, 255)"].includes(backgroundColor);
+    if (backgroundImage !== "none") return true;
+    return backgroundColor === white ? thin && (ground ?? white) !== white : backgroundColor !== none;
   };
   const range = document.createRange();
   /** Where a text is, if it is one that is seen. */
@@ -93,27 +109,98 @@ const measure = (of: string, size: number, margin: number, bare: boolean) => `((
     if (!text.data.trim() || shown === false) return;
     range.selectNode(text);
     const box = range.getBoundingClientRect();
-    if (box.width > 1 && box.left >= 0) return box;
+    if (box.width > 1 && box.height > 4 && box.left >= 0) return box;
   };
   const lacking = (margin) => {
-    if ([...body.querySelectorAll("*")].some(painted)) return 0;
     const words = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
     let least = margin;
     while (words.nextNode()) least = Math.min(least, seen(words.currentNode)?.left ?? margin);
-    return margin - least;
+    const lack = margin - least;
+    const close = ${touch} && least < 6;
+    return close || ![...body.querySelectorAll("*")].some((it) => painted(it, lack < 8)) ? lack : 0;
+  };
+  /** Pictures that are still to come: the room there is for each until then, and its own style. And those that open up. */
+  const late = new Map();
+  /** What was made narrower, with the style that it had. */
+  const changed = new Map();
+  const change = (it, style) => {
+    if (!changed.has(it)) changed.set(it, it.style.cssText);
+    for (const name in style) it.style.setProperty(name, style[name], "important");
+  };
+  const asDrawn = () => {
+    for (const [it, style] of changed) {
+      if (late.has(it)) continue;
+      it.style.cssText = style;
+      changed.delete(it);
+    }
+  };
+  /** A picture that is too wide gets smaller by itself then, in the shape that it has. */
+  const shrinks = (it) => {
+    const { width, height, maxWidth } = getComputedStyle(it);
+    // Before iOS 16.4 a page can only say what stands in the tag itself.
+    const set = it.computedStyleMap?.();
+    const auto = (name) => (set ? set.get(name).value === "auto" : !it.getAttribute(name) && !it.style[name]);
+    const style = { "min-width": 0, "min-height": 0 };
+    if (!maxWidth.includes("%")) style["max-width"] = maxWidth === "none" ? "100%" : "min(100%," + maxWidth + ")";
+    // One that is still to come has no shape yet. Until then it is as high as what is written in its place.
+    if (!it.naturalWidth && auto("height")) return style;
+    // One that was only told how high to be would get as wide as it is by itself.
+    if (auto("width") && !auto("height")) style.width = width;
+    return { ...style, height: "auto", "aspect-ratio": parseFloat(width) + "/" + parseFloat(height) };
+  };
+  /**
+   * What is as wide as a window on a computer gets the same share of a phone's, and so do the margins in it, for the
+   * words to keep their size. They take more lines then, and there has to be room for those. Gmail does the like.
+   */
+  const narrow = () => {
+    const wide = page.scrollWidth;
+    if (wide <= width + 1) return;
+    const less = (margin) => Math.max(16, (margin * width) / wide) + "px";
+    const narrower = (it) => {
+      const own = it.offsetWidth;
+      const now = getComputedStyle(it);
+      // Before iOS 16.4 a page cannot say what was set, and what only came of the rest.
+      const set = it.computedStyleMap?.();
+      const style = {};
+      if (parseFloat(now.minWidth) > ${SIGN}) style["min-width"] = 0;
+      if (parseFloat(now.paddingLeft) > 16) style["padding-left"] = less(parseFloat(now.paddingLeft));
+      if (parseFloat(now.paddingRight) > 16) style["padding-right"] = less(parseFloat(now.paddingRight));
+      const says = [...it.childNodes].some((node) => node.data?.trim());
+      if (says && parseFloat(now.lineHeight) < 0.95 * parseFloat(now.fontSize)) style["line-height"] = "normal";
+      if (now.display === "block" && now.overflow === "visible" && set?.get("height").unit === "px")
+        Object.assign(style, { height: "auto", "min-height": now.height });
+      // One that was as wide as its cells were told to be is not to take all there is.
+      if (it.matches("table")) Object.assign(style, { "table-layout": "auto", "max-width": own + "px" });
+      if (set && set.get("width").unit !== "px") return style;
+      if (it.matches("tr, col")) style.width = "auto";
+      else if (it.matches("td, th")) style.width = (100 * own) / it.closest("table").offsetWidth + "%";
+      else if (own > ${SIGN}) {
+        style["box-sizing"] = "border-box";
+        if (now.display === "block") Object.assign(style, { width: "auto", "max-width": own + "px" });
+        else style.width = "min(100%," + own + "px)";
+      }
+      return style;
+    };
+    const all = [body, ...body.querySelectorAll("*:not(img)")];
+    const styles = all.map(narrower);
+    all.forEach((it, i) => change(it, styles[i]));
+    if (page.scrollWidth <= width + 1) return;
+    const breaks = all.map((it) => ({ nowrap: "normal", pre: "pre-wrap" })[getComputedStyle(it).whiteSpace]);
+    all.forEach((it, i) => breaks[i] && change(it, { "white-space": breaks[i] }));
   };
   const fit = () => {
     width = innerWidth;
+    asDrawn();
     enlarge(${size});
     // With this the body also holds what its sender put somewhere on the page, over nothing.
     body.style.transform = "scale(1)";
     inset(0);
     // Nor for a picture that is wider than the paper. It gets smaller by itself, unless a table keeps it that wide.
-    for (const it of pictures) {
-      const box = it.getBoundingClientRect();
-      if (box.width <= width) continue;
-      it.style.cssText += ";max-width:100%!important;height:auto!important;aspect-ratio:" + box.width + "/" + box.height;
-    }
+    const most = ${touch} && page.scrollWidth > width + 1 ? ${SIGN} : width;
+    const wide = pictures.filter((it) => !late.has(it) && it.getBoundingClientRect().width > most);
+    const styles = wide.map(shrinks);
+    wide.forEach((it, i) => change(it, styles[i]));
+    if (${touch}) narrow();
     // One that is too wide as it is has little room to give away.
     const lack = ${margin} && lacking(page.scrollWidth > width ? 16 : ${margin});
     inset(lack);
@@ -133,8 +220,6 @@ const measure = (of: string, size: number, margin: number, bare: boolean) => `((
     said = document.getAnimations().length ? Math.max(said, height) : height;
   };
   const high = (it) => (parseFloat(getComputedStyle(it).height) || 0) + "px";
-  /** Pictures that are still to come: the room there is for each until then, and its own style. */
-  const late = new Map();
   const wait = (it) => {
     late.set(it, [high(it), it.style.cssText]);
     it.style.setProperty("height", high(it), "important");
@@ -152,8 +237,16 @@ const measure = (of: string, size: number, margin: number, bare: boolean) => `((
     refit();
     if (!height || type === "error" || performance.now() < 150) return;
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const open = [{ height, opacity: 0 }, { height: high(target), opacity: 1 }];
-    target.animate(open, { duration: 260, easing: "ease-out" }).finished.then(refit);
+    // It is uncovered from its top, and let alone until then. What is important is not animated.
+    const all = high(target);
+    const how = { objectFit: "cover", objectPosition: "top" };
+    const open = [{ height, opacity: 0, ...how }, { height: all, opacity: 1, ...how }];
+    late.set(target, [all]);
+    if (changed.has(target)) target.style.setProperty("height", "auto");
+    target.animate(open, { duration: 260, easing: "ease-out" }).finished.then(() => {
+      late.delete(target);
+      refit();
+    });
   };
   fit();
   for (const it of pictures) if (${bare} ? !it.naturalWidth : !it.complete) wait(it);

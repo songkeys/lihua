@@ -1818,8 +1818,9 @@ pub fn original(
     } else {
         // The tables it passes on are left as they were, and the page is as wide as they need. No word makes it wider.
         // Its margins stay when all of it is made smaller to fit.
-        "body{max-width:660px;min-width:min-content;margin:0 auto;padding:20px calc(36px/var(--zoom,1));\
+        "body{max-width:660px;min-width:min-content;margin:0 auto;padding:20px calc(var(--margin,36px)/var(--zoom,1));\
          font-size:15px;line-height:1.55}\
+         @media(max-width:440px){body{font-size:16px}:where(blockquote){margin-inline-start:0}}\
          body,pre{overflow-wrap:anywhere}:where(table){line-height:normal;overflow-wrap:normal}\
          :where(blockquote){margin-inline-end:0}img{max-width:100%;height:auto}"
     };
