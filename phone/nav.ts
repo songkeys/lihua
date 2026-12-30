@@ -6,9 +6,11 @@ import { inside, leaving, picks, query, recalled, select, selected } from "../sr
 export type Route = "list" | "letter";
 export const nav = createNavStack<Route>(["list"]);
 
-/** Whether the letter is on its way out, as also a finger can take it. Until it is gone it stays what it is. */
+/** Whether the letter lies over the list. */
+export const covered = () => nav.routes().includes("letter");
+/** Whether the user is taking it off with a finger, or with Android's button. It stays what it is until it is gone. */
 const parting = signal(false);
-export const reading = () => nav.routes().includes("letter") && !parting();
+export const reading = () => covered() && !parting();
 
 /**
  * Has the letter come when one is opened, and go once there is none, and none that is still on its way to somewhere. What
@@ -22,11 +24,9 @@ export function follow() {
   effect(() => {
     const open = selected() !== null && !picks().length;
     const goes = leaving().length > 0;
-    const parts = parting();
     untracked(() => {
-      const there = nav.routes().includes("letter");
-      if (open && !there && !parts) nav.push("letter");
-      else if (!open && there && !goes) nav.remove("letter");
+      if (open && !covered()) nav.push("letter");
+      else if (!open && covered() && !goes) nav.remove("letter");
     });
   });
 }
@@ -34,24 +34,20 @@ export function follow() {
 /** Heard by the list, to go back to its top. */
 export const topped = signal(0);
 
-/** Goes back to the list. */
+/** Goes back to the list. The page leaves with the letter on it, so that is put down only after it. */
 export function back() {
-  parting.set(true);
   nav.pop();
+  queueMicrotask(() => select(null));
 }
 
 /** What the page of the letter tells of its way. */
 export const way = {
-  onTransitionStart: ({ closing }: { closing: boolean }) => parting.set(closing),
+  // One that the app has taken off is no longer there when it begins to go.
+  onTransitionStart: ({ closing }: { closing: boolean }) => parting.set(closing && covered()),
   onGestureCancel: () => parting.set(false),
-  onTransitionEnd: ({ closing }: { closing: boolean }) => closing && gone(),
-  onDismiss: () => gone(),
+  onDismiss: () =>
+    batch(() => {
+      select(null);
+      parting.set(false);
+    }),
 };
-
-function gone() {
-  if (!untracked(parting)) return;
-  batch(() => {
-    select(null);
-    parting.set(false);
-  });
-}
