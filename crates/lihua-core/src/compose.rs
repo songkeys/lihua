@@ -135,7 +135,7 @@ pub fn compose(
     let mut message = MessageBuilder::new()
         .message_id(rfc_id.as_str())
         .date(crate::now() / 1000)
-        .from((account.name.as_str(), draft.from.as_str()))
+        .from(address(&account.name, &draft.from))
         .subject(draft.subject.as_str())
         .body(body);
     // A field without an address is none.
@@ -218,7 +218,12 @@ fn lines(text: &str) -> String {
 }
 
 fn addresses(people: &[Person]) -> Address<'_> {
-    Address::new_list(people.iter().map(|p| Address::from((p.name.as_str(), p.address.as_str()))).collect())
+    Address::new_list(people.iter().map(|p| address(&p.name, &p.address)).collect())
+}
+
+/// Whoever has no name is not called by an empty one.
+fn address<'a>(name: &'a str, address: &'a str) -> Address<'a> {
+    Address::new_address((!name.is_empty()).then_some(name), address)
 }
 
 fn forward_intro(message: &Message, date: &str) -> String {
