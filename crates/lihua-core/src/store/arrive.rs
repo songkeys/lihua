@@ -519,19 +519,21 @@ fn place(
         Role::Inbox if blocked && !people::is_unwanted(db, thread_id)? => return Ok(place),
         Role::Inbox if blocked => Place::Spam,
         Role::Inbox if muted => Place::Done,
-        Role::Inbox if others && place == Place::Screener => Place::Screener,
+        // What a stranger began waits until the user writes in it, or somebody they know.
+        Role::Inbox if place == Place::Screener && !sender.own && sender.standing == Standing::New => Place::Screener,
         // Nor has anybody let them in whose first letter was thrown away.
         Role::Inbox if (!others || place.is_thrown()) && stranger && !old && screens(db, account_id)? => {
             Place::Screener
         }
         Role::Inbox => Place::Inbox,
+        Role::Sent if place == Place::Screener => Place::Inbox,
         _ if others => return Ok(place),
         Role::Spam => Place::Spam,
         Role::Trash => Place::Trash,
         _ => Place::Done,
     };
     if next == Place::Inbox && stranger {
-        db.execute("UPDATE people SET standing = 'known' WHERE address = ?", [&mail.from.address])?;
+        people::admit(db, &mail.from.address)?;
     }
     db.execute(
         "UPDATE threads SET place = ?2, later_until = NULL, woken_at = NULL WHERE id = ?1",

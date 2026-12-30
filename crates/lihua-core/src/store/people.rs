@@ -97,14 +97,24 @@ pub(super) fn wrote_to<'a>(
     let mut wrote = db.prepare_cached(
         "INSERT INTO people (address, name, sent, last_at, standing) SELECT ?1, ?2, 1, ?3, 'known'
            WHERE NOT EXISTS (SELECT 1 FROM own WHERE address = ?1)
-         ON CONFLICT DO UPDATE SET sent = sent + 1, last_at = max(last_at, ?3), name = iif(name = '', ?2, name),
-           standing = iif(standing = 'new', 'known', standing)",
+         ON CONFLICT DO UPDATE SET sent = sent + 1, last_at = max(last_at, ?3), name = iif(name = '', ?2, name)",
     )?;
     let mut from_there = db.prepare_cached("INSERT OR IGNORE INTO written_to (account_id, address) VALUES (?1, ?2)")?;
     for person in people {
         wrote.execute(params![person.address, person.name, date])?;
         from_there.execute([account_id, &person.address])?;
+        admit(db, &person.address)?;
     }
+    Ok(())
+}
+
+/// Lets a stranger in without asking the user, and what waits from them in the
+/// screener.
+pub(super) fn admit(db: &Connection, address: &str) -> Result<()> {
+    db.prepare_cached("UPDATE people SET standing = 'known' WHERE address = ? AND standing = 'new'")?
+        .execute([address])?;
+    db.prepare_cached("UPDATE threads SET place = 'inbox' WHERE address = ? AND place = 'screener'")?
+        .execute([address])?;
     Ok(())
 }
 
@@ -258,7 +268,8 @@ pub(super) fn pardon(db: &Connection, batch: &Batch, thread_id: &str) -> Result<
     }
     let standing = Standing::Known;
     set(db, &person.address, standing, person.kind)?;
-    batch.log_person(db, Verb::Welcome, &person, &Contact { standing, ..person.clone() })
+    batch.log_person(db, Verb::Welcome, &person, &Contact { standing, ..person.clone() })?;
+    take_along(db, batch, Verb::Welcome, &person.address, Place::Inbox, &[Place::Screener])
 }
 
 fn judge(
