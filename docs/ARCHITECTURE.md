@@ -162,6 +162,8 @@ These rules keep an honest agent within what the user allowed, and a misled one 
 
 **A conversation or a draft has a link** by its id: `lihua://thr_…`, which shows it and does nothing else. Most agents only make links of the web's own, so they write `https://lihua.app/open#thr_…`. That page is part of every server and goes on to the app. What stands behind the `#` stays in the browser.
 
+**Links to mail addresses** come in by the same door, on a computer whose user has made Lihua their mail app. Any page can have one, so all it does is begin a letter: to whom, about what and with which words, as plain text. A file or a hidden recipient that it names is left out.
+
 ## Sending
 
 A draft goes from editing to queued, waits out the time the user has to take it back, and is then sent once. When the user quits, their letter leaves first, then the app does, and a system that shuts down waits for both; a Lihua server only has to hear of it. Nobody quits an app on a phone. There Lihua does the same once it has been out of sight for fifteen seconds, in the half minute that iOS leaves it, or for five, as Android may stop it after ten. It begins anew with a new connection when it is back. What an agent sends by itself waits its whole minute, if need be until Lihua runs again. The moment the server has taken it, that is written down, and only then is the letter filed. It is a draft until it is in its conversation, so it is never out of sight in between. If the connection breaks while the server is taking it, nobody can know whether it went out, so it stops at "unsure" and the user decides. Neither Lihua nor an agent sends such a letter again.

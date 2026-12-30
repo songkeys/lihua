@@ -1,7 +1,8 @@
-import { colorScheme, computed, type JSX, signal, Text, View } from "nsh";
+import { colorScheme, computed, effect, type JSX, lifecycle, signal, Text, View } from "nsh";
 import { Radio, RadioGroup } from "nsh/base";
 import { t } from "nsh/i18n";
 import { allTints, palette, type Tint } from "../../src/colors";
+import { becomeMailApp, mailApp, readMailApp } from "../../src/links";
 import { attempt, following, loads, mailbox, prioritize, set, settings } from "../../src/mail";
 import { type Contact, engine } from "../../src/native";
 import {
@@ -36,7 +37,12 @@ import { Switch } from "../../ui/Switch";
 import { touch } from "../../ui/touch";
 
 export function General() {
-  void readAtLogin();
+  // The user may have chosen otherwise in the system's settings meanwhile.
+  effect(() => {
+    lifecycle();
+    void readAtLogin();
+    void readMailApp();
+  });
   return (
     <>
       <Group>
@@ -89,6 +95,14 @@ export function General() {
           />
         </Setting>
         <If when={!touch}>
+          <Setting label={t("settings.mailApp")} note={t("settings.mailApp.note")}>
+            <If
+              when={mailApp()}
+              else={<Button small label={t("settings.mailApp.become")} onPress={() => void becomeMailApp()} />}
+            >
+              <Text class="text-sm text-muted-foreground">{t("settings.mailApp.is")}</Text>
+            </If>
+          </Setting>
           <Setting
             label={t("settings.login")}
             note={t(following() ? "settings.login.note.server" : "settings.login.note")}

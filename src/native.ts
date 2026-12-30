@@ -572,6 +572,10 @@ export const engine = {
   openers: async (schemes: string[]) => JSON.parse(await Apps.openers(schemes)) as Opener[],
   /** Has a Mac tell of something, with a line that stands out under the first. */
   notify: (id: string, title: string, subtitle: string, body: string) => Apps.notify(id, title, subtitle, body),
+  /** Whether links to mail addresses lead here. */
+  isMailApp: () => Apps.isMailApp(),
+  /** Sees to that. A Mac may ask the user first, and Windows shows them where to choose. */
+  becomeMailApp: () => Apps.becomeMailApp(),
   /** Shows a file over the app, on a phone. */
   show: (path: string) => Apps.show(path),
   /** Lets the user of a phone say where a copy of a file is to lie. */
