@@ -7,12 +7,14 @@ import { aloud, nameOf } from "../src/text";
 import { focus } from "../ui/focus";
 import { popup } from "../ui/Select";
 import { Tip } from "../ui/Tip";
+import { touch } from "../ui/touch";
 import { Face } from "./Stamp";
 
 const full = ({ name, address }: Person) => aloud(name, address);
 
 /** People a letter goes to: known ones by a few letters of their name, others by address. */
 export function Recipients(props: {
+  ref: (input: InputRef) => void;
   letter: Letter;
   field: Field;
   label: string;
@@ -101,6 +103,7 @@ export function Recipients(props: {
       onFocusIn={() => focused.set(true)}
       onFocusOut={() => {
         focused.set(false);
+        listed.set(false);
         // A name written out in full is somebody too, if only one goes by it.
         const named = found().filter((p) => p.name === text().trim());
         const who = person(text()) ?? (named.length === 1 ? named[0] : null);
@@ -111,6 +114,8 @@ export function Recipients(props: {
         class="flex-1"
         open={open()}
         onOpenChange={(e) => !e.open && listed.set(false)}
+        // Under a finger a press beside it would only close it, and it takes a second one to get to the next field.
+        closeOnPressOutside={!touch}
         align="start"
         offset={4}
         popupClass={`${popup} min-w-80`}
@@ -134,7 +139,7 @@ export function Recipients(props: {
               )}
             </Each>
             <Input
-              ref={input}
+              ref={(made: InputRef) => props.ref((input = made))}
               autoFocus={props.autoFocus}
               value={text()}
               onChange={(e) => type(e.value)}
