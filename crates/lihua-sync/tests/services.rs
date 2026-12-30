@@ -2,6 +2,8 @@
 
 mod support;
 
+use std::{sync::mpsc, thread, time::Duration};
+
 use lihua_core::{
     Endpoint, Event, Hosts, Place, ProblemKind,
     store::{Change, Command},
@@ -217,6 +219,7 @@ fn a_label_of_gmails_is_the_users_to_change() {
     );
 
     // Under another name it has the same letters, which nobody looks at again.
+    desk.look_again();
     desk.rename("Clients/Pens", "Ink & 发票");
     desk.until_told();
     desk.look_again();
@@ -410,6 +413,31 @@ fn a_folder_of_qq_mails_is_a_place() {
     assert_eq!((one.place, one.folders.len()), (Place::Inbox, 0));
 }
 
+#[test]
+fn what_the_user_does_while_the_service_hears_of_something_is_told_next() {
+    let (mut desk, qq) = desk("meanwhile", Service::QqMail);
+    put(&qq, &["One", "Two", "Three"]);
+    desk.start_and_sync();
+    // A letter goes nowhere before the folder is there that it is to go into.
+    qq.meanwhile("UID STORE", desk.deed(Change::File { folder: "发票".into(), new: true }, "Two"));
+    desk.act(Change::Read, "One");
+    desk.until_told();
+    assert_eq!((qq.subjects("INBOX").len(), qq.subjects("&UXZO1mWHTvZZOQ-/&U9F5aA-")), (2, vec!["Two".into()]));
+    assert_eq!(qq.commands("CREATE").len(), 1, "which takes no archive");
+
+    // It may be the last thing they do before they close the app.
+    let (deed, (done, is_done)) = (desk.deed(Change::Done, "Three"), mpsc::channel());
+    qq.meanwhile("UID STORE", move || {
+        deed();
+        done.send(()).unwrap();
+        thread::sleep(Duration::from_millis(100));
+    });
+    desk.act(Change::Unread, "One");
+    is_done.recv().unwrap();
+    desk.stop();
+    assert_eq!(qq.subjects("INBOX"), ["One"]);
+}
+
 /// Which folder the service did not change as the user wanted, and why.
 fn refused(desk: &Desk) -> Option<(String, ProblemKind)> {
     desk.events().into_iter().find_map(|event| match event {
@@ -443,7 +471,9 @@ fn nothing_is_lost_with_a_folder_of_qq_mails() {
     desk.until("its letters leave", |_| qq.subjects(archive) == ["One"]);
     desk.look_again();
     assert_eq!((desk.account().folders, qq.commands("DELETE")), (vec![], vec![]));
+    // It is moved after one look, and the folder goes after the next.
     qq.mend();
+    desk.look_again();
     desk.look_again();
     desk.until_told();
     assert_eq!((qq.subjects(archive), qq.commands("DELETE").len()), (vec!["One".into(), "Three".into()], 1));
@@ -534,7 +564,7 @@ fn qq_mail_counts_new_mail_before_it_hands_it_over() {
     qq.mend();
     desk.refresh();
     desk.until("it is here", |desk| desk.about("Sunday") == Some((Place::Inbox, true, 1)));
-    assert_eq!(desk.told(), 1);
+    desk.until("the user hears of it", |desk| desk.told() == 1);
 
     // Nor is anything gone that it only counts.
     qq.hide();

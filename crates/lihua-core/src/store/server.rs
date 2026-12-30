@@ -43,7 +43,7 @@ pub struct Mailbox {
 }
 
 /// A flag of a message that means something here as well.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Flag {
     Seen,
     /// What is pinned here. Gmail shows a star.
@@ -97,7 +97,7 @@ pub struct Want {
     pub tries: u32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ServerChange {
     /// Into the mailbox with this role: inbox, archive, spam or trash.
     Move(Role),
