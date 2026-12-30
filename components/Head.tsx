@@ -47,34 +47,42 @@ export function Head(props: {
   const clear = untracked(marked);
   return (
     <View class="min-h-[76px]">
-      <View class="flex-row flex-wrap items-center gap-x-1 pr-20">
+      <View class="flex-row flex-wrap items-center gap-x-2 pr-20">
         <Who is={props.message.from}>
           <Text class="truncate shrink text-base font-semibold text-foreground">{props.name}</Text>
         </Who>
-        <If when={props.does}>{(does) => <Text class="text-base text-foreground">{does()}</Text>}</If>
-        <If when={from()}>
-          {(from) => (
-            <Text
-              class={`ml-1 min-w-0 shrink truncate select-text text-sm ${strange(thread()) ? "text-foreground" : "text-muted-foreground"}`}
-            >
-              {from()}
-            </Text>
-          )}
-        </If>
-        <Toward
-          of={props.message}
-          open={all()}
-          onPress={() => {
-            glide();
-            all.update((on) => !on);
-          }}
-        />
+        <If when={props.does}>{(does) => <Text class="-ml-1 text-base text-foreground">{does()}</Text>}</If>
+        {/* The address and the arrow go to the next line together. */}
+        <View class={`max-w-full shrink flex-row items-center gap-x-1 ${from() ? "" : "-ml-1.5"}`}>
+          <If when={from()}>
+            {(from) => (
+              // It gives way first, and at its beginning: whose address it is stands at its end.
+              <Text
+                class={`min-w-0 shrink-[1000] select-text text-sm ${strange(thread()) ? "text-foreground" : "text-muted-foreground"}`}
+                style={{ numberOfLines: 1, textOverflow: "ellipsis-start" }}
+              >
+                {from()}
+              </Text>
+            )}
+          </If>
+          <View class={`min-w-0 shrink ${from() ? "max-w-[65%]" : ""}`}>
+            <Toward
+              of={props.message}
+              open={all()}
+              onPress={() => {
+                glide();
+                all.update((on) => !on);
+              }}
+            />
+          </View>
+        </View>
       </View>
       <If when={all()}>
         <People of={props.message} class="mt-1.5 mb-2 pr-20" />
       </If>
       <Text
         role="header"
+        maxFontSizeMultiplier={1.5}
         class={`mt-1.5 ${subjects} ${clear ? "pr-28" : ""} select-text text-foreground ${human(thread().kind) ? "font-letter" : ""}`}
       >
         <Marked
