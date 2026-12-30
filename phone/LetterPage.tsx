@@ -102,11 +102,13 @@ function Sheet(props: { one: Lying }) {
             <Contents open={open()} head={(view) => (head = view)} />
           </View>
           <If when={strip()}>
-            <View
-              class={`overflow-hidden rounded-b-[10px] ${paper.blue}`}
-              style={{ minHeight: 54 * Math.max(1, fontScale()) }}
-            >
-              <Folded open={open()} />
+            <View>
+              <View
+                class={`overflow-hidden rounded-b-[10px] ${paper.blue}`}
+                style={{ minHeight: 54 * Math.max(1, fontScale()) }}
+              >
+                <Folded open={open()} />
+              </View>
               <Holes seen />
             </View>
           </If>
