@@ -390,6 +390,40 @@ fn commands_do_without_the_app() {
 }
 
 #[test]
+fn a_phone_hears_of_mail_while_nobody_looks_at_it() {
+    let world = World::new();
+    let wire = Wire::to(world.at);
+    let mut laptop = world.first(world.at);
+    laptop.open();
+    laptop.until("the mail is here", |it| it.says("Friday").is_some());
+    let dir = TempDir::new().unwrap();
+    lihua_sync::join(dir.path(), &wire.at.to_string(), &laptop.code()).unwrap();
+    let mut phone = Computer::new(dir);
+    let visit = |phone: &Computer| {
+        let events = phone.events.clone();
+        let on_event = move |event| events.lock().unwrap().push(event);
+        lihua_sync::visit(phone.dir(), &Machine::Own, Duration::from_secs(20), on_event)
+    };
+    assert!(visit(&phone).unwrap() && phone.says("Friday").is_some() && phone.events().is_empty());
+
+    world.hua.imap.put(&["INBOX"], &letter("2@pens.example", MEI, "Saturday", "Or Saturday?"));
+    laptop.until("it is on the server", |it| it.says("Saturday").is_some());
+    for _ in 0..2 {
+        assert!(visit(&phone).unwrap());
+        let [Event::Arrived { thread_id, .. }] = &phone.events()[..] else { panic!("{:?}", phone.events()) };
+        assert_eq!(*thread_id, phone.thread("Saturday").unwrap().id);
+        assert_eq!(phone.says("Saturday").as_deref(), Some("Or Saturday?"));
+    }
+
+    wire.cut();
+    assert!(visit(&phone).is_err() && phone.trouble().is_none(), "it may be over before anybody opens the app");
+    wire.mend();
+    phone.open();
+    phone.until("the app looks after it again", |it| it.is_looked_after());
+    assert!(!visit(&phone).unwrap());
+}
+
+#[test]
 fn accounts_are_kept_by_the_server() {
     let world = World::new();
     let list = "List-Unsubscribe: <https://bakery.example/out>\r\nSubject:";
