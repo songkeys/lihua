@@ -11,6 +11,7 @@ import { Icon } from "../../ui/Icon";
 import { Key, keys } from "../../ui/Key";
 import { Switch } from "../../ui/Switch";
 import { toast } from "../../ui/Toast";
+import { touch } from "../../ui/touch";
 
 /** What one does, and the keys for it: those of a command can be changed, any others are what they are. */
 type Entry = { does: TranslationKey; keys: Shortcut | string[] };
@@ -100,7 +101,7 @@ export function Shortcuts() {
         <Setting label={t("shortcuts.letters")} note={t("shortcuts.letters.note")}>
           <Switch label={t("shortcuts.letters")} checked={letterKeys()} onChange={setLetterKeys} />
         </Setting>
-        <Setting label={t("shortcuts.own")} note={t("shortcuts.own.note")}>
+        <Setting label={t("shortcuts.own")} note={t(touch ? "shortcuts.own.note.touch" : "shortcuts.own.note")}>
           <Button label={t("shortcuts.restore")} disabled={ownKeys() === "{}"} onPress={restore} />
         </Setting>
       </Group>

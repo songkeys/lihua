@@ -80,7 +80,7 @@ export function free(key: string) {
 export function written(stroke: string) {
   const held = stroke.split("+");
   const key = held.pop()!;
-  const main = platform.os === "macos" ? "cmd" : "ctrl";
+  const main = platform.os === "macos" || platform.os === "ios" ? "cmd" : "ctrl";
   return ["mod", "ctrl", "cmd", "alt", "shift"]
     .filter((one) => (one === "mod" ? held.includes(main) : one !== main && held.includes(one)))
     .concat(key)

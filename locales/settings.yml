@@ -210,6 +210,7 @@ shortcuts.letters: { en: Single letters work too, zh: 按单个字母就生效 }
 shortcuts.letters.note: { en: "The keys at the right, with nothing held down. While you write, letters stay letters", zh: 就是右边那一列，不用按住别的键。写信时不受影响 }
 shortcuts.own: { en: Keys of your own, zh: 换成自己习惯的 }
 shortcuts.own.note: { en: "Click one below, then press the one you want", zh: 点一下下面的按键，再按你想用的 }
+shortcuts.own.note.touch: { en: "Tap one below, then press the one you want on the keyboard", zh: 点一下下面的按键，再在键盘上按你想用的 }
 shortcuts.restore: { en: Restore Defaults, zh: 恢复默认 }
 shortcuts.restored: { en: All keys are as they were at first, zh: 全部恢复成默认的了 }
 shortcuts.choose: { en: "Press the new key for “%{name}”, or %{none} for none", zh: "按下“%{name}”的新按键，不要了就按 %{none}" }

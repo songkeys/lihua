@@ -79,7 +79,7 @@ The same letters on the same desk, laid for fingers. The size of the window deci
 
 **A phone has one of the two.** The list is always there, and the open letter lies over it until it is pushed off to the right. It is one long page with the blue strip at its foot. Two fingers make all of it larger. The sheet to write on comes up from below, and is pulled down to be put away with all that is on it. Menus and questions come up as a card, with what is done most in a row at its top, and some of the page is always left to see over it.
 
-**A tablet has both,** each with a dock under it, one for each hand. The letter follows the list as it does on a computer, and menus and questions hang from what was pressed.
+**A tablet has both,** each with a dock under it, one for each hand. The letter follows the list as it does on a computer, and menus and questions hang from what was pressed. With a keyboard it goes by the same keys too, and an iPad has them in its menu bar.
 
 **A phone that folds** keeps a column free at its side, for the clock and for what is pressed. A dock stands on end in it, and the letters have all of the height. Open, it is a tablet. Half open and held like a book, the list ends where the fold is and the letter begins after it. What somebody is writing goes on, whichever way it is folded.
 

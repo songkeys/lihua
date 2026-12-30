@@ -1,11 +1,12 @@
 // The keys of the main window. Most of those with ⌘ work from the menu bar; here are the others, which rest while the user
 // types, and the few that never rest.
-import { effect, keymap } from "nsh";
+import { cleanup, effect, keymap } from "nsh";
 import { t } from "nsh/i18n";
 import { BackHandler } from "nsh/mobile";
 import { covered } from "../phone/nav";
 import { closeMenu, menuOpen } from "../ui/Menu";
 import { toast } from "../ui/Toast";
+import { touch } from "../ui/touch";
 import { small } from "./desk";
 import { askFolder, question } from "./folders";
 import { askLater, asking } from "./later";
@@ -15,7 +16,7 @@ import { putBack, taken } from "./pictures";
 import { letterKeys, setLetterKeys } from "./prefs";
 import { keysOf, type Shortcut } from "./shortcuts";
 import { signingIn } from "./signin";
-import { openSettings, paletteOpen } from "./windows";
+import { closeSettings, inSettings, openSettings, paletteOpen, showMain } from "./windows";
 
 /** What the keys do that the user can change. */
 const runs: Record<Shortcut, () => unknown> = {
@@ -59,6 +60,7 @@ function wayOut(): (() => unknown) | null {
   if (asking()) return () => asking.set(null);
   if (question()) return () => question.set(null);
   if (signingIn()) return signingIn()!.back;
+  if (touch && !small() && inSettings()) return closeSettings;
   if (onDesk()) return () => close(onDesk()!);
   if (writing() || mail.pulled()) return foldUp;
   if (mail.picks().length || mail.choosing()) return mail.letGo;
@@ -78,6 +80,20 @@ export function bindBack() {
   });
 }
 
+/**
+ * While the user types what they look for, the arrows go through what there is, and with nothing typed Backspace takes
+ * back a filter.
+ */
+export const bindSearch = () =>
+  effect(() => {
+    // On a phone the first letter that they came to would lie over it all.
+    if (!mail.typing() || small()) return;
+    cleanup(keymap.bind({ down: () => mail.step(1), up: () => mail.step(-1) }, { when: "always", repeat: true }));
+    const filters = mail.filters();
+    if (!mail.query() && filters.length)
+      cleanup(keymap.bind("backspace", () => mail.narrow(filters.slice(0, -1)), { when: "always", forFocus: true }));
+  });
+
 /** Whether somebody who pressed such a letter was told already that they can be switched on. */
 let told = false;
 
@@ -89,7 +105,7 @@ export function bindKeys() {
   // written: letters are for that then, wherever the focus is.
   const free = (run: () => unknown) => () => {
     if (mail.closing() || paletteOpen() || taken() || asking() || question() || signingIn() || writing()) return;
-    run();
+    if (!inSettings()) run();
   };
   const tell = () => {
     if (!mail.mailbox() || told) return;
@@ -120,7 +136,11 @@ export function bindKeys() {
       if (held && unlisted.includes(what as Shortcut)) bound.push(keymap.bind(held, free(run)));
     }
     const [held] = keysOf("palette");
-    const find = () => mail.mailbox() && !mail.closing() && paletteOpen.update((open) => !open);
+    const find = () => {
+      if (!mail.mailbox() || mail.closing()) return;
+      paletteOpen.update((open) => !open);
+      showMain();
+    };
     if (held) bound.push(keymap.bind(held, find, always));
     return () => bound.forEach((remove) => remove());
   });
