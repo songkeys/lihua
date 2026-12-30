@@ -1,7 +1,7 @@
-// What the user is told of while they look at something else.
+// What the system tells the user for Lihua, and when that goes away again.
 import { expect, open, test } from "nsh/test";
 import { engine, type Thread } from "../src/native";
-import { patience } from "./start";
+import { patience, row } from "./start";
 
 /** The app as it opens again, with the notifications that lay there when it was quit. */
 async function again(told: Thread[]) {
@@ -44,6 +44,17 @@ test("a notification goes once its letter was read or dealt with, and leaves the
   await app.waitUntil(() => lying.size === 2, patience);
   expect(lying.get(read.id)).toBe(`Back as you asked: ${read.subject}`);
   engine.act({ to: "done" }, [machine, read]);
+  await app.waitUntil(() => !lying.size, patience);
+});
+
+test("who has Lihua in front of them is told as well, until they turn to what came", async () => {
+  engine.openSample(false, "Hello", "Hello");
+  const [back] = inbox().filter((thread) => !thread.unread && !thread.pinned);
+  const { app, lying } = await again([]);
+  engine.act({ to: "later", until: Date.now() + 500 }, [back]);
+  await app.waitUntil(() => lying.size === 1, patience);
+  await app.waitFor(row(back.subject), patience);
+  await app.press(row(back.subject));
   await app.waitUntil(() => !lying.size, patience);
 });
 
