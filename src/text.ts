@@ -105,7 +105,8 @@ export const senderOf = ({ from, kind }: Message) => from.name || (human(kind) ?
 /** A Lihua server as the user knows it: by its name, not by its whole address. */
 export const hostOf = (server: string) => new URL(server).host;
 
-const given = (name: string) => (/^[\p{Script=Latin}'’.-]+ /u.test(name) ? name.split(" ")[0] : name);
+/** What somebody is called among several. "The", "Dr." and "J." are no first names. */
+const given = (name: string) => (/^(?!The )[\p{Script=Latin}'’-]+ /u.test(name) ? name.split(" ")[0] : name);
 
 /** Who a thread is with, or whom it went to: "Tom Whitfield", "Tom, Leslie", "Tom, Leslie, Peter +2". */
 export const others = ({ recipients, senders }: Thread) =>
