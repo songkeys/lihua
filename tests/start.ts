@@ -13,11 +13,22 @@ type Answer = (request: Request) => object | Promise<object>;
  */
 export const patience = { timeout: 20_000 };
 
+/** What the app is opened on: how large that is, and what its system keeps free. */
+const devices = {
+  macos: { platform: "macos", width: 1240, height: 800 },
+  linux: { platform: "linux", width: 1240, height: 800 },
+  iphone: { platform: "ios", width: 402, height: 874, safeArea: { top: 62, right: 0, bottom: 34, left: 0 } },
+  ipad: { platform: "ios", width: 820, height: 1180, safeArea: { top: 32, right: 0, bottom: 20, left: 0 } },
+  /** One that folds, shut. It keeps a column free at the right, also once it is open. */
+  duo: { platform: "ios", width: 466, height: 678, safeArea: { top: 0, right: 84, bottom: 34, left: 0 } },
+} satisfies Record<string, OpenOptions>;
+type Device = keyof typeof devices;
+
 /** The app as on its first day. What it asks a server for gets these answers, and `stand` in for parts of the system. */
 export async function greet(
   answer?: Answer,
   clipboard?: string,
-  platform: "macos" | "linux" = "macos",
+  device: Device = "macos",
   stand?: OpenOptions["modules"],
 ) {
   if (engine.closeSample().mailbox) throw new Error("This is somebody's mail. Set LIHUA_DATA_DIR to an empty folder.");
@@ -27,13 +38,13 @@ export async function greet(
   const modules = { ...stand, "lihua-native": { ...native, ...stand?.["lihua-native"] } };
   const storage = { letterKeys: "yes" };
   // Its clock is moved by the steps themselves, so none of them has to wait until everything lies still.
-  const app = await open("../App.tsx", { platform, width: 1240, height: 800, modules, storage, clipboard, clock: {} });
+  const app = await open("../App.tsx", { ...devices[device], modules, storage, clipboard, clock: {} });
   await app.waitFor("label:Try with Sample Emails", patience);
   return app;
 }
 
-export async function start(answer?: Answer, platform?: "linux", stand?: OpenOptions["modules"]) {
-  const app = await greet(answer, undefined, platform, stand);
+export async function start(answer?: Answer, device?: Device, stand?: OpenOptions["modules"]) {
+  const app = await greet(answer, undefined, device, stand);
   await app.press("Try with Sample Emails");
   await app.waitFor(row("Come to Beijing"), patience);
   // The letter that greets lies over the list until it has left.

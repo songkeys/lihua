@@ -5,6 +5,7 @@ import { focus } from "./focus";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 import { Tip } from "./Tip";
+import { touch } from "./touch";
 
 /** `glass` lies on the desk, `blue` and `clear` on blue paper, the others on white. */
 type Kind = "primary" | "plain" | "glass" | "quiet" | "danger" | "blue" | "clear";
@@ -31,10 +32,13 @@ const ink: Record<Kind, [text: string, icon: string]> = {
 const press = `transition-[background-color,transform,opacity] duration-120 active:scale-[0.97] disabled:opacity-40 ${focus}`;
 
 const sizes = {
-  small: { box: "h-7 gap-1.5 px-3", text: "text-[13px]/[18px]", icon: "size-3.5 -ml-0.5" },
-  usual: { box: "h-9 gap-2 px-4", text: "text-sm", icon: "size-4 -ml-0.5" },
-  large: { box: "h-10 gap-2.5 px-5", text: "text-base", icon: "size-[18px] -ml-0.5" },
+  small: { box: "min-h-7 gap-1.5 px-3", text: "text-small", icon: "size-3.5 -ml-0.5" },
+  usual: { box: "min-h-9 gap-2 px-4", text: "text-sm", icon: "size-4 -ml-0.5" },
+  large: { box: "min-h-10 gap-2.5 px-5", text: "text-base", icon: "size-[18px] -ml-0.5" },
 };
+
+/** A finger is let miss it by a little, but not where another one may be beside it. */
+const near = touch ? { top: 8, bottom: 8 } : undefined;
 
 /** How narrow what holds the buttons has to be for some to do without their words: less so, the larger those are. */
 const narrow = () => `@max-[${Math.round(420 * fontScale())}px]`;
@@ -65,6 +69,7 @@ export function Button(props: {
       accessibilityLabel={aloud(props.label, props.of)}
       disabled={props.disabled}
       onPress={props.onPress}
+      hitSlop={near}
       tooltip={props.folds || props.shortcut ? <Tip label={props.label} shortcut={props.shortcut} /> : undefined}
       class={`shrink-0 flex-row items-center justify-center rounded-full ${size().box} ${press} ${surface[kind()]} ${props.folds ? `${narrow()}:px-2.5` : ""} ${props.class ?? ""}`}
     >
@@ -108,6 +113,7 @@ export function IconButton(props: {
       disabled={props.disabled}
       selected={props.on}
       onPress={props.onPress}
+      hitSlop={near}
       tooltip={<Tip label={props.label} shortcut={props.shortcut} />}
       class={`shrink-0 items-center justify-center rounded-full ${props.small ? "size-7" : "size-9"} ${press} ${props.on ? "bg-press" : ""} ${surface[props.blue ? "clear" : "quiet"]} ${props.class ?? ""}`}
     >

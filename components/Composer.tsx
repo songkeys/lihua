@@ -18,8 +18,8 @@ import {
 } from "nsh";
 import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
-import { desk } from "../src/desk";
-import { attach, attachDropped } from "../src/files";
+import { desk, pushed, small } from "../src/desk";
+import { attach, attachDropped, attachItems } from "../src/files";
 import { type Asking, askReminder, askSendTime, asking as here } from "../src/later";
 import {
   ahead,
@@ -46,9 +46,11 @@ import { paletteOpen } from "../src/windows";
 import { Button, IconButton } from "../ui/Button";
 import { focus } from "../ui/focus";
 import { Icon } from "../ui/Icon";
+import { type Items, MenuButton } from "../ui/Menu";
 import type { IconName } from "../ui/icons";
 import { Lead } from "../ui/Lead";
 import { Select } from "../ui/Select";
+import { touch } from "../ui/touch";
 import { LetterFiles } from "./LetterFiles";
 import { unfold } from "./motion";
 import { serif } from "./Paper";
@@ -110,6 +112,8 @@ export function Page(props: {
           contentClass="min-h-full"
           contentStyle={{ paddingHorizontal: margin() }}
           fadingEdgeLength={{ start: 8, end: more() ? 56 : 18 }}
+          keyboardDismissMode="interactive"
+          keyboardShouldPersistTaps="handled"
           onLayout={height(view)}
           onScroll={(e) => {
             top = e.offset.y;
@@ -161,9 +165,9 @@ export const Crown = (props: { margin?: number; onClose?: () => void; children: 
   const margin = () => props.margin ?? desk().letter.margin;
   return (
     <View
-      class="min-h-12 shrink-0 flex-row items-center pt-1.5"
+      class={`shrink-0 flex-row items-center pt-1.5 ${touch ? "min-h-[54px] pb-1.5" : "min-h-12"}`}
       // Where the margin is too narrow for it, only this line makes room.
-      style={{ paddingLeft: props.onClose ? Math.max(margin(), 54) : margin(), paddingRight: margin() }}
+      style={{ paddingLeft: (props.onClose ? Math.max(margin(), 54) : margin()) + pushed(), paddingRight: margin() }}
     >
       <If when={props.onClose}>
         {(close) => (
@@ -173,7 +177,7 @@ export const Crown = (props: { margin?: number; onClose?: () => void; children: 
             label={t("close")}
             shortcut="escape"
             onPress={() => close()()}
-            class="absolute top-[9px] left-2.5"
+            class={`absolute top-[9px] ${pushed() ? "left-[62px]" : "left-2.5"}`}
           />
         )}
       </If>
@@ -249,7 +253,7 @@ export function Composer(props: {
           <Crown margin={margin()} onClose={props.onClose}>
             {props.crown}
             <If when={!props.crown}>
-              <If when={!plain()} else={<Whom letter={letter} onPress={change} />}>
+              <If when={!plain()} else={<Whom letter={letter} onPress={change} class="my-[7px]" />}>
                 <Kind icon={icon()} from={letter.kind() === "new" && !letter.kept() ? `${BLANK} word` : undefined}>
                   {letter.agent ? t("draft.with", { agent: assistant(letter.agent) }) : t(kind())}
                 </Kind>
@@ -278,7 +282,7 @@ export function Composer(props: {
 }
 
 /** Whom an answer goes to and from which address, in one line. Whoever presses on it can change that. */
-function Whom(props: { letter: Letter; onPress: () => void }) {
+function Whom(props: { letter: Letter; onPress: () => void; class?: string }) {
   const { letter } = props;
   const original = untracked(() => answered(letter));
   const them = () => [...letter.to(), ...letter.cc()];
@@ -292,7 +296,7 @@ function Whom(props: { letter: Letter; onPress: () => void }) {
         accessibilityLabel={said()}
         accessibilityHint={t("compose.people")}
         onPress={props.onPress}
-        class={`-ml-2 min-h-7 max-w-full flex-row items-center gap-1 rounded-full px-2 transition-colors duration-120 hover:bg-blue-line ${focus}`}
+        class={`-ml-2 min-h-7 min-w-0 shrink flex-row items-center gap-1 rounded-[14px] px-2 py-1 transition-colors duration-120 hover:bg-blue-line ${focus} ${props.class ?? ""}`}
       >
         <Text class="min-w-0 shrink text-sm font-semibold text-blue-ink">{said()}</Text>
         <Icon name="chevron-down" class="size-3.5 tint-blue-ink/80" />
@@ -305,14 +309,20 @@ function Whom(props: { letter: Letter; onPress: () => void }) {
   );
 }
 
+/** What stands beside a field grows with the text only so far, or there would be no room for what one writes. */
+const AT_MOST = 1.4;
+const besides = () => Math.min(fontScale(), AT_MOST);
+
 /** One line at the head of a letter, as on a form: what it is for, and what is filled in, below that of the others. */
 const Line = (props: { label: string; short?: number; children: JSX.Element }) => (
   <View
     class="min-h-11 flex-row items-start border-b border-blue-ink/30 transition-colors duration-120 focus-within:border-primary"
     style={{ marginRight: props.short }}
   >
-    <View class="h-11 shrink-0 justify-center pr-2.5" style={{ minWidth: (chinese() ? 44 : 62) * fontScale() }}>
-      <Text class="text-sm text-blue-ink/85">{props.label}</Text>
+    <View class="h-11 shrink-0 justify-center pr-2.5" style={{ minWidth: (chinese() ? 44 : 62) * besides() }}>
+      <Text maxFontSizeMultiplier={AT_MOST} class="text-sm text-blue-ink/85">
+        {props.label}
+      </Text>
     </View>
     {props.children}
   </View>
@@ -342,12 +352,14 @@ function Fields(props: { letter: Letter; autoFocus: boolean; short: number }) {
         />
         <If when={!copies()}>
           <View
-            class={`mt-2 h-7 justify-center rounded-[7px] px-1.5 transition-colors duration-120 hover:bg-blue-line ${focus}`}
+            class={`mt-2 min-h-7 justify-center rounded-[7px] px-1.5 transition-colors duration-120 hover:bg-blue-line ${focus}`}
             role="button"
             accessibilityLabel={t("compose.copies")}
             onPress={more}
           >
-            <Text class="text-sm text-blue-ink/85">{t("compose.copies")}</Text>
+            <Text maxFontSizeMultiplier={AT_MOST} class="text-sm text-blue-ink/85">
+              {t("compose.copies")}
+            </Text>
           </View>
         </If>
       </Line>
@@ -470,6 +482,9 @@ export const Sender = (props: { accountId: string; from: string }) => (
   </If>
 );
 
+/** Whether the open conversation is one that an answer can settle. */
+const toSettle = () => conversation() !== null && !filed(conversation()!.thread);
+
 /** How long a letter has to lie there before it can be dealt with: the second press of two is for the one before it. */
 export const LAIN = 700;
 
@@ -478,7 +493,7 @@ export function Reminder(props: { at: number; onPress?: (by: ViewRef) => void; o
   let view!: ViewRef;
   const words = () => t("remind.back", { time: moment(props.at, true) });
   return (
-    <View class="h-8 max-w-full flex-row rounded-[8px] bg-blue-line">
+    <View class="min-h-8 max-w-full flex-row rounded-[8px] bg-blue-line">
       <View
         ref={(it) => (view = it)}
         role={props.onPress && "button"}
@@ -487,7 +502,7 @@ export function Reminder(props: { at: number; onPress?: (by: ViewRef) => void; o
         class={`min-w-0 shrink flex-row items-center gap-2 rounded-[8px] px-2.5 ${props.onPress ? `active:opacity-70 ${focus}` : ""}`}
       >
         <Icon name="alarm-clock" class="size-3.5 tint-blue-ink" />
-        <Text class="min-w-0 shrink truncate text-[13px]/[18px] text-blue-ink">{words()}</Text>
+        <Text class="min-w-0 shrink truncate text-small text-blue-ink">{words()}</Text>
       </View>
       <If when={props.onDrop}>
         {(drop) => <IconButton blue small icon="x" label={t("remind.drop")} onPress={() => drop()()} class="m-0.5" />}
@@ -516,11 +531,11 @@ export function SendRow(props: {
   remindAt?: number;
   onRemind?: (by: ViewRef) => void;
   onForget?: () => void;
+  /** Whether what becomes of the letter it answers is said elsewhere, for want of room. */
+  brief?: boolean;
   children?: JSX.Element;
 }) {
-  const answers = computed<boolean>((before = false) =>
-    props.gone ? before : props.answers && conversation() !== null && !filed(conversation()!.thread),
-  );
+  const answers = computed<boolean>((before = false) => (props.gone ? before : props.answers && toSettle()));
   const settling = (yes: boolean) => answers() && !props.remindAt && yes;
   const idle = computed(() => props.idle ?? false);
   /** When the keys came to be for this one. */
@@ -532,53 +547,80 @@ export function SendRow(props: {
     go(settling(settles() !== other));
   };
   keymap.bind({ "mod+enter": by(false), "mod+shift+enter": by(true) }, { when: "always", overFocused: true });
+  /** When it is back if nobody answers. */
+  const Back = () => (
+    <If when={props.remindAt}>{(at) => <Reminder at={at()} onPress={props.onRemind} onDrop={props.onForget} />}</If>
+  );
   return (
-    // The word that sends lies where the one that opened the sheet did, and comes first for the keys.
-    <View class="flex-row-reverse flex-wrap-reverse items-center gap-x-1 gap-y-1.5">
-      <Button
-        kind="primary"
-        icon={props.icon ?? "send"}
-        label={props.label ?? t("compose.send")}
-        shortcut="mod+enter"
-        onPress={() => go(settling(settles()))}
-        class={`ml-1.5 ${props.pale ? "opacity-45" : ""}`}
-      />
-      <If
-        when={props.remindAt}
-        else={
-          <If when={answers()}>
-            <View
-              role="checkbox"
-              accessibilityLabel={t("compose.settle")}
-              accessibilityState={{ checked: settles() }}
-              onPress={() => setSettles(!settles())}
-              class={`min-h-7 flex-row items-center gap-2 rounded-[6px] pr-1.5 ${focus}`}
-            >
-              <View
-                class={`size-4 items-center justify-center rounded-[4.5px] border transition-colors duration-120 ${settles() ? "border-primary bg-primary" : "border-blue-ink/65"}`}
-              >
-                <Icon name="check" class={`size-3 tint-primary-foreground ${settles() ? "" : "opacity-0"}`} />
-              </View>
-              <Text class="shrink text-[13px]/[18px] text-blue-ink">{t("compose.settle")}</Text>
-            </View>
-          </If>
-        }
-      >
-        {(at) => <Reminder at={at()} onPress={props.onRemind} onDrop={props.onForget} />}
+    <>
+      <If when={props.brief && props.remindAt}>
+        <View class="items-start pb-1.5">
+          <Back />
+        </View>
       </If>
-      <View class="mr-auto -ml-2 flex-row items-center">{props.children}</View>
-    </View>
+      {/* The word that sends lies where the one that opened the sheet did, and comes first for the keys. */}
+      <View class="flex-row-reverse flex-wrap-reverse items-center gap-x-1 gap-y-1.5">
+        <Button
+          kind="primary"
+          icon={props.icon ?? "send"}
+          label={props.label ?? t("compose.send")}
+          shortcut="mod+enter"
+          onPress={() => go(settling(settles()))}
+          class={`ml-1.5 ${props.pale ? "opacity-45" : ""}`}
+        />
+        <If when={!props.brief}>
+          <If when={props.remindAt} else={answers() && <Settles />}>
+            <Back />
+          </If>
+        </If>
+        <View class="mr-auto -ml-2 flex-row items-center">{props.children}</View>
+      </View>
+    </>
   );
 }
+
+/** Whether an answer settles the letter it is for, in words, to be turned off there. */
+const Settles = () => (
+  <View
+    role="checkbox"
+    accessibilityLabel={t("compose.settle")}
+    accessibilityState={{ checked: settles() }}
+    onPress={() => setSettles(!settles())}
+    class={`min-h-7 flex-row items-center gap-2 rounded-[6px] pr-1.5 ${focus}`}
+  >
+    <View
+      class={`size-4 items-center justify-center rounded-[4.5px] border transition-colors duration-120 ${settles() ? "border-primary bg-primary" : "border-blue-ink/65"}`}
+    >
+      <Icon name="check" class={`size-3 tint-primary-foreground ${settles() ? "" : "opacity-0"}`} />
+    </View>
+    <Text class="shrink text-small text-blue-ink">{t("compose.settle")}</Text>
+  </View>
+);
 
 function Actions(props: { letter: Letter; asking?: Signal<Asking | null>; gone: boolean }) {
   const { letter } = props;
   let later!: ViewRef;
   let remindMe!: ViewRef;
+  let more!: ViewRef;
   const formats = signal(false);
   /** One that was only taken out again leaves when it was to, and says so. */
   const planned = () => (plan(letter) ? t("later.send.take", { time: moment(plan(letter)!, true) }) : undefined);
+  const askLater = (by: ViewRef) =>
+    complete(letter) && askSendTime((at) => send(letter, { at }), by, props.asking ?? here);
   const askWhen = (by: ViewRef) => askReminder((at) => remind(letter, at), by, props.asking ?? here);
+  /** Whether all of it has to be in one line: on a phone, and on a tablet under a letter that is hardly wider. */
+  const brief = () => small() || (touch && isAnswer(letter) && desk().letter.width < 540 * fontScale());
+  /** What there is no room for then beside the word that sends. It is said in words. */
+  const rest = (): Items => [
+    [
+      { icon: "calendar-clock", label: t("compose.sendLater…"), onSelect: () => void askLater(more) },
+      { icon: "alarm-clock", label: t("act.remind…"), onSelect: () => askWhen(more) },
+    ],
+    isAnswer(letter) && toSettle() && !ahead(letter.remindAt())
+      ? [{ label: t("compose.settle"), checked: settles(), onSelect: () => setSettles(!settles()) }]
+      : [],
+    [{ icon: "trash-2", label: t("compose.discard"), destructive: true, onSelect: () => discard(letter) }],
+  ];
   return (
     <>
       <If when={letter.lacks()}>
@@ -608,6 +650,7 @@ function Actions(props: { letter: Letter; asking?: Signal<Asking | null>; gone: 
         remindAt={ahead(letter.remindAt())}
         onRemind={askWhen}
         onForget={() => letter.remindAt.set(null)}
+        brief={brief()}
       >
         <IconButton
           blue
@@ -616,25 +659,45 @@ function Actions(props: { letter: Letter; asking?: Signal<Asking | null>; gone: 
           on={formats()}
           onPress={() => formats.set(!formats())}
         />
-        <IconButton blue icon="paperclip" label={t("compose.attach")} onPress={() => void attach(letter)} />
-        <IconButton
-          ref={(view) => (later = view)}
-          blue
-          icon="calendar-clock"
-          label={t("compose.sendLater")}
-          onPress={() => complete(letter) && askSendTime((at) => send(letter, { at }), later, props.asking ?? here)}
-        />
-        <IconButton
-          ref={(view) => (remindMe = view)}
-          blue
-          icon="alarm-clock"
-          label={t("act.remind")}
-          onPress={() => askWhen(remindMe)}
-        />
-        <If when={!props.asking && letter.kind() === "new"}>
-          <IconButton blue icon="external-link" label={t("compose.window")} onPress={() => popOut(letter)} />
+        <If
+          when={touch}
+          else={<IconButton blue icon="paperclip" label={t("compose.attach")} onPress={() => void attach(letter)} />}
+        >
+          <MenuButton items={() => attachItems(letter)}>
+            {(open) => <IconButton blue icon="paperclip" label={t("compose.attach")} on={open()} />}
+          </MenuButton>
         </If>
-        <IconButton blue icon="trash-2" label={t("compose.discard")} onPress={() => discard(letter)} />
+        <If
+          when={brief()}
+          else={
+            <>
+              <IconButton
+                ref={(view) => (later = view)}
+                blue
+                icon="calendar-clock"
+                label={t("compose.sendLater")}
+                onPress={() => askLater(later)}
+              />
+              <IconButton
+                ref={(view) => (remindMe = view)}
+                blue
+                icon="alarm-clock"
+                label={t("act.remind")}
+                onPress={() => askWhen(remindMe)}
+              />
+              <If when={!touch && !props.asking && letter.kind() === "new"}>
+                <IconButton blue icon="external-link" label={t("compose.window")} onPress={() => popOut(letter)} />
+              </If>
+              <IconButton blue icon="trash-2" label={t("compose.discard")} onPress={() => discard(letter)} />
+            </>
+          }
+        >
+          <MenuButton items={rest}>
+            {(open) => (
+              <IconButton ref={(view) => (more = view)} blue icon="ellipsis" label={t("act.more")} on={open()} />
+            )}
+          </MenuButton>
+        </If>
       </SendRow>
     </>
   );

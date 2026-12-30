@@ -10,10 +10,11 @@ import { deed, time } from "./meetings";
 import { engine, type Draft } from "./native";
 import { face, spaced } from "./text";
 import { toast } from "../ui/Toast";
+import { touch } from "../ui/touch";
 import { mainOpen, showMain } from "./windows";
 
-/** Whether the user has the mail before them, and sees what happens to it. */
-const watched = () => mainOpen() && Boolean(Window.get("main")?.state()?.focused);
+/** Whether the user has the mail before them, and sees what happens to it. A phone lets Lihua run only while they do. */
+const watched = () => touch || (mainOpen() && Boolean(Window.get("main")?.state()?.focused));
 
 /**
  * A notification. It goes by the id of its conversation, or by that of a letter that did not leave. What is `back` was
@@ -58,10 +59,12 @@ function sweep() {
 }
 
 export function alerts() {
-  effect(() => {
-    if (mailbox() === "own") void Notifications.requestPermission();
-  });
-  effect(() => void Notifications.setBadge(unread()));
+  if (!touch) {
+    effect(() => {
+      if (mailbox() === "own") void Notifications.requestPermission();
+    });
+    effect(() => void Notifications.setBadge(unread()));
+  }
   void Storage.getItem("told").then((told) => {
     lying = [...(JSON.parse(told ?? "[]") as Told[]), ...lying];
     sweep();

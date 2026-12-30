@@ -1,6 +1,7 @@
 // "Not now": when mail comes back, or when a letter leaves.
 import { cleanup, type Signal, signal, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
+import { column } from "./desk";
 import { awaits, filed, following, inHand, later } from "./mail";
 import type { Thread } from "./native";
 
@@ -11,7 +12,7 @@ export type Asking = {
   /** What the button says that takes a day and an hour. */
   take: (time: string) => string;
   by?: ViewRef;
-  side: "top" | "right" | "bottom";
+  side: "top" | "right" | "bottom" | "left";
   done: (at: number) => void;
   /** Leaves it until somebody writes back, where that may happen. */
   wait?: () => void;
@@ -26,6 +27,8 @@ export function stand(name: string, view: ViewRef) {
   cleanup(() => places.get(name) === view && places.delete(name));
 }
 export const placeAt = (name: string) => places.get(name);
+/** At which side of a button over or under a letter such a question is: beside a dock that stands on end. */
+export const sideOf = () => (column() ? "left" : "bottom");
 export const buttonFor = (them: Thread[]) => `button ${them.map(({ id }) => id).join()}`;
 
 /** For the letters in hand that is their button, if there is one, and for all others the row in the list. */
@@ -50,7 +53,7 @@ export function askLater(them = inHand(), at = placeOf(them)) {
   asking.set({
     ...question(awaited),
     by: places.get(at),
-    side: at === buttonFor(them) ? "bottom" : "right",
+    side: at === buttonFor(them) ? sideOf() : "right",
     done: (until) => later(until, them),
     // What is out of the way comes back by itself when they answer.
     wait: awaited && !them.every(filed) ? () => later(null, them) : undefined,

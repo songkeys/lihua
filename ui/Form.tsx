@@ -1,6 +1,8 @@
 import type { JSX } from "nsh";
 import { type InputRef, Text, View } from "nsh";
 import { Input } from "nsh/base";
+import { small } from "../src/desk";
+import { keys, touch } from "./touch";
 
 /** Settings that belong together, and what they have in common where that needs a word. */
 export function Group(props: { title?: string; note?: string; children: JSX.Element }) {
@@ -26,11 +28,13 @@ export function Setting(props: {
   /** The note says that something is wrong. */
   wrong?: boolean;
   lead?: JSX.Element;
+  /** What one writes there may be long, so on a phone it has a line of its own, from edge to edge. */
+  wide?: boolean;
   children?: JSX.Element;
 }) {
   return (
     <View class="min-h-14 flex-row flex-wrap items-center gap-x-6 gap-y-3 border-t border-border py-3.5 first:border-t-0">
-      <View class="min-w-0 shrink grow basis-44 flex-row items-center gap-3">
+      <View class={`min-w-0 shrink grow flex-row items-center gap-3 ${props.lead ? "basis-60" : "basis-44"}`}>
         {props.lead}
         <View class="min-w-0 flex-1 gap-0.5">
           <Text class="text-base text-foreground">{props.label}</Text>
@@ -39,7 +43,9 @@ export function Setting(props: {
           </If>
         </View>
       </View>
-      <View class="max-w-full shrink-0 flex-row items-center gap-2">{props.children}</View>
+      <View class={`${props.wide && small() ? "w-full" : "max-w-full"} shrink-0 flex-row items-center gap-2`}>
+        {props.children}
+      </View>
     </View>
   );
 }
@@ -56,6 +62,7 @@ export const Labeled = (props: { label: string; children: JSX.Element }) => (
 export function Field(props: {
   ref?: (field: InputRef) => void;
   label: string;
+  takes?: keyof typeof keys;
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
@@ -68,8 +75,11 @@ export function Field(props: {
   onBlur?: () => void;
   class?: string;
 }) {
-  const size = () =>
-    props.multiline ? "min-h-[72px] py-2 text-sm" : props.large ? "min-h-9 py-1.5 text-base" : "min-h-8 py-1.5 text-sm";
+  const size = () => {
+    if (props.multiline) return touch ? "min-h-[92px] py-2.5 text-base" : "min-h-[72px] py-2 text-sm";
+    if (touch) return "min-h-11 py-2 text-base";
+    return props.large ? "min-h-9 py-1.5 text-base" : "min-h-8 py-1.5 text-sm";
+  };
   return (
     <Input
       ref={props.ref}
@@ -85,7 +95,8 @@ export function Field(props: {
       autoFocus={props.autoFocus}
       selectTextOnFocus={props.selected}
       autoCorrect={false}
-      class={`rounded-[8px] border border-input bg-paper px-2.5 text-foreground placeholder:text-faint focus:ring-2 focus:ring-ring ${size()} ${props.class ?? ""}`}
+      {...(props.takes && keys[props.takes])}
+      class={`${touch ? "rounded-[10px] px-3" : "rounded-[8px] px-2.5"} border border-input bg-paper text-foreground placeholder:text-faint focus:ring-2 focus:ring-ring ${size()} ${props.class ?? ""}`}
     />
   );
 }

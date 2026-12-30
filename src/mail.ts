@@ -3,6 +3,7 @@
 import { announce, batch, computed, effect, Keyboard, LayoutAnimation, network, signal, untracked } from "nsh";
 import { t } from "nsh/i18n";
 import { complain, meanwhile, toast } from "../ui/Toast";
+import { small } from "./desk";
 import { around, type Match, matchesIn, saidIn } from "./find";
 import {
   type Account,
@@ -435,7 +436,7 @@ const stops = () =>
 const opens = (row: Stop) => (row.type === "draft" && row.draft.kind === "reply" ? row.draft.threadId : null) ?? row.id;
 
 /** Whether a row is the open one, or among those that were picked. */
-export const isOn = (row: Stop) => (picked().size ? picked().has(row.id) : selected() === opens(row));
+export const isOn = (row: Stop) => (picked().size || choosing() ? picked().has(row.id) : selected() === opens(row));
 
 /** At most this many letters lie on the desk at once, or are on their way. */
 const SPREAD = 5;
@@ -694,6 +695,7 @@ export function select(id: string | null, { at, out = false, through = false, se
   batch(() => {
     if (id) uncover(id);
     picked.set(none);
+    choosing.set(false);
     selected.set(id);
     read(id, at);
     pulled.set(out || failed().some((draft) => draft.threadId === id));
@@ -725,8 +727,12 @@ export const takenOut = (draft: Draft) => draft.state !== "editing";
 const open = (row: Stop, how: How = {}) =>
   select(opens(row), { out: row.type === "draft" && takenOut(row.draft), ...how });
 
-/** There is always a letter open, as long as there is one. The first comes up by itself, and stays unread at that. */
+/**
+ * There is always a letter open, as long as there is one. The first comes up by itself, and stays unread at that. Where
+ * there is only room for the list or a letter, one is in the list until one takes one up.
+ */
 function openFirst() {
+  if (small()) return;
   const [first] = stops();
   if (first) open(first, { seen: Infinity });
 }
@@ -743,9 +749,15 @@ let anchor: string | null = null;
 
 const threadIds = () => rows().flatMap((row) => ("thread" in row ? [row.id] : []));
 
-/** Takes several threads in hand; one alone is simply opened. */
+/** Whether a press on a letter picks it, for whoever has no keys to say so. */
+export const choosing = signal(false);
+
+/** Whether letters are picked by hand, for which even one alone counts: on a phone they are never picked otherwise. */
+const oneByOne = () => small() || choosing();
+
+/** Takes several threads in hand; one alone is simply opened, unless more are to come to it. */
 function pick(ids: string[], last: string | null) {
-  if (ids.length < 2) return select(ids[0] ?? null);
+  if (ids.length < (oneByOne() ? 1 : 2)) return select(ids[0] ?? null);
   clearTimeout(reading);
   batch(() => {
     picked.set(new Set(ids));
@@ -756,15 +768,15 @@ function pick(ids: string[], last: string | null) {
 
 /** Picks a thread beside what is open or picked already, or puts it back. */
 export function pickAlso(id: string) {
-  const ids = new Set(picked().size ? picked() : threadIds().filter((other) => other === selected()));
+  const ids = new Set(picked().size || choosing() ? picked() : threadIds().filter((other) => other === selected()));
   if (!ids.delete(id)) ids.add(id);
   // The last one stays open.
-  pick(ids.size ? [...ids] : [id], id);
+  pick(ids.size || oneByOne() ? [...ids] : [id], id);
   anchor = id;
 }
 
 /** Lets go of those that were picked, and leaves the last of them open. */
-export const letGo = () => select(picks().at(-1)?.id ?? null);
+export const letGo = () => select(small() ? null : (picks().at(-1)?.id ?? selected()));
 
 /** Picks everything from where the range began to this thread. */
 export function pickTo(id: string) {
@@ -938,7 +950,8 @@ export function move(by: number) {
  */
 export function goingOn() {
   const all = stops();
-  const at = place();
+  // Whoever picks some from the list of a phone stays there.
+  const at = small() && picked().size ? -1 : place();
   const held = picked().size ? [...picked()] : [selected() ?? ""];
   return (gone: Set<string>, seen = PASSED) => {
     if (!held.some((id) => gone.has(id))) return;
@@ -1063,7 +1076,7 @@ export const keeps = ({ place }: Thread) => ["inbox", "later", "done"].includes(
  * one deals with what was not sent yet, and not with the letter that it answers.
  */
 export const inHand = () =>
-  picked().size ? picks() : conversation() && !amongDrafts() ? [conversation()!.thread] : [];
+  picked().size || choosing() ? picks() : conversation() && !amongDrafts() ? [conversation()!.thread] : [];
 
 /** How long a letter takes to where it is put, and how much of that it lies there for its mark to come down. */
 export const FLIGHT = 560;
@@ -1100,7 +1113,8 @@ export function fly(...them: Leaving[]) {
 /** What the user has before them, the open letter or those they picked, for those of it to fly there that are dealt with. */
 function inSight(to: Page): Leaving[] {
   const open = conversation();
-  return open ? [{ id: open.thread.id, to, open }] : spread().map((thread) => ({ id: thread.id, to, thread }));
+  if (open) return [{ id: open.thread.id, to, open }];
+  return small() ? [] : spread().map((thread) => ({ id: thread.id, to, thread }));
 }
 /** What was taken back, on its way from where it was put, over what is open meanwhile. */
 export const returning = signal<{ ids: string[]; from: Where; over: Open | null } | null>(null);

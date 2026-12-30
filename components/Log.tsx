@@ -12,7 +12,7 @@ import {
   type ViewRef,
 } from "nsh";
 import { t } from "nsh/i18n";
-import { desk, RAIL, TOP } from "../src/desk";
+import { desk, RAIL, small, TOP } from "../src/desk";
 import { openDraft } from "../src/letters";
 import {
   account,
@@ -37,6 +37,7 @@ import { Button } from "../ui/Button";
 import { focus } from "../ui/focus";
 import { Icon } from "../ui/Icon";
 import { oneLine } from "../ui/line";
+import { touch } from "../ui/touch";
 import { laid } from "./motion";
 import { Sheet } from "./Paper";
 import { Sign } from "./Sign";
@@ -116,18 +117,8 @@ const MANY = 100;
 /** What stands beside the words: who did it, and when. The time takes more room with AM and PM. */
 const margin = () => Math.max(1, fontScale()) * (localeSettings().hourCycle.startsWith("h1") ? 64 : 48);
 
-/** What assistants did, newest first, each with a way back: a note they left on the desk. */
+/** What assistants did: a note they left on the desk. */
 export function Log() {
-  const most = signal(RECENT);
-  /** All on the days that are here as a whole. Of the first one there may be more to read. */
-  const all = computed(() => {
-    const first = toldAll() ? null : dayOf(work().at(-1)!);
-    return batches(work()).filter(({ items }) => dayOf(items[0]) !== first);
-  });
-  const shown = computed(() => stints(all().slice(0, most())));
-  effect(() => {
-    if (all().length < most() && !toldAll()) queueMicrotask(tellMore);
-  });
   const room = () => desk().width - RAIL;
   const width = () => Math.min(680 * Math.max(1, fontScale()), room() - 40);
   const comes = laid(untracked(desk).room.height);
@@ -143,23 +134,44 @@ export function Log() {
       }}
     >
       <Scroll class="min-h-0 shrink" contentClass="px-11 pt-9 pb-10" fadingEdgeLength={{ start: 32, end: 32 }}>
-        <Text role="header" class="text-2xl font-semibold tracking-[-0.01em] text-foreground">
-          {t(all().length ? "page.activity" : "empty.activity")}
-        </Text>
-        <If when={all().length} else={<Nothing />}>
-          <Each of={shown()} key={(stint) => stint.id}>
-            {(stint) => <StintView stint={stint()} />}
-          </Each>
-          <If when={all().length > most() || !toldAll()}>
-            <Act
-              label={t("activity.earlier")}
-              onPress={() => most.update((now) => now + RECENT)}
-              class="mt-7 -ml-2.5 self-start"
-            />
-          </If>
-        </If>
+        <Told />
       </Scroll>
     </Sheet>
+  );
+}
+
+/** What stands on it, newest first, each with a way back. On phones and tablets the page has a title already. */
+export function Told() {
+  const most = signal(RECENT);
+  /** All on the days that are here as a whole. Of the first one there may be more to read. */
+  const all = computed(() => {
+    const first = toldAll() ? null : dayOf(work().at(-1)!);
+    return batches(work()).filter(({ items }) => dayOf(items[0]) !== first);
+  });
+  const shown = computed(() => stints(all().slice(0, most())));
+  effect(() => {
+    if (all().length < most() && !toldAll()) queueMicrotask(tellMore);
+  });
+  return (
+    <>
+      <If when={!touch || !all().length}>
+        <Text role="header" class={`text-2xl font-semibold tracking-[-0.01em] text-foreground ${touch ? "mt-6" : ""}`}>
+          {t(all().length ? "page.activity" : "empty.activity")}
+        </Text>
+      </If>
+      <If when={all().length} else={<Nothing />}>
+        <Each of={shown()} key={(stint) => stint.id}>
+          {(stint) => <StintView stint={stint()} />}
+        </Each>
+        <If when={all().length > most() || !toldAll()}>
+          <Act
+            label={t("activity.earlier")}
+            onPress={() => most.update((now) => now + RECENT)}
+            class="mt-7 -ml-2.5 self-start"
+          />
+        </If>
+      </If>
+    </>
   );
 }
 
@@ -538,10 +550,24 @@ function ItemView(props: { ref?: (row: ViewRef) => void; item: Activity }) {
             >
               {(thread) => <Sign thread={thread()} />}
             </If>
-            <Text class={`${about() ? "max-w-[40%]" : "min-w-0 shrink"} text-sm font-medium ${oneLine} ${ink()}`}>
-              {who()}
-            </Text>
-            <Text class={`min-w-0 flex-1 text-sm text-muted-foreground ${oneLine}`}>{about()}</Text>
+            <If
+              when={small()}
+              else={
+                <>
+                  <Text class={`${about() ? "max-w-[40%]" : "min-w-0 shrink"} text-sm font-medium ${oneLine} ${ink()}`}>
+                    {who()}
+                  </Text>
+                  <Text class={`min-w-0 flex-1 text-sm text-muted-foreground ${oneLine}`}>{about()}</Text>
+                </>
+              }
+            >
+              <View class="min-w-0 flex-1 py-1.5">
+                <Text class={`text-sm font-medium ${oneLine} ${ink()}`}>{who()}</Text>
+                <If when={about()}>
+                  <Text class={`text-small text-muted-foreground ${oneLine}`}>{about()}</Text>
+                </If>
+              </View>
+            </If>
             {end()}
           </View>
         }
@@ -594,7 +620,8 @@ function Act(props: {
       accessibilityLabel={aloud(props.label, props.of)}
       accessibilityElementsHidden={props.hidden}
       onPress={props.onPress}
-      class={`group h-7 shrink-0 justify-center rounded-full px-2.5 transition-colors duration-120 hover:bg-hover active:bg-press ${focus} ${props.hidden ? "invisible" : ""} ${props.class ?? ""}`}
+      hitSlop={touch ? 8 : 0}
+      class={`group min-h-7 shrink-0 justify-center rounded-full px-2.5 transition-colors duration-120 hover:bg-hover active:bg-press ${focus} ${props.hidden ? "invisible" : ""} ${props.class ?? ""}`}
     >
       <Text
         class={`text-sm font-medium group-hover:text-foreground ${props.quiet ? "text-muted-foreground" : "text-primary"}`}

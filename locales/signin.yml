@@ -1,9 +1,9 @@
 _version: 2
 
-place.here: { en: This computer, zh: 这台电脑 }
-place.here.note: { en: The copy is on this computer only. Mail comes and goes only while Lihua is open., zh: 只在这台电脑上存一份，开着李华时才收发。 }
+place.here: { en: This device, zh: 这台设备 }
+place.here.note: { en: The copy is on this device only. Mail comes and goes only while Lihua is open., zh: 只在这台设备上存一份，开着李华时才收发。 }
 place.official: { en: Lihua’s server, zh: 李华的服务器 }
-place.official.note: { en: "Works even while your computer is off, and all your devices show the same.", zh: 电脑关着也照样收发，几台设备上都一样。 }
+place.official.note: { en: "Works even while your devices are off, and all of them show the same.", zh: 设备都关着也照样收发，每一台上看到的都一样。 }
 place.own: { en: Your own server, zh: 自己的服务器 }
 place.own.note: { en: "Does the same, but you set it up and look after it.", zh: 本领一样，不过要自己搭、自己照看。 }
 
@@ -25,13 +25,13 @@ signin.count: { en: "%{count} of %{all} characters", zh: "填了 %{count} 位，
 signin.over: { en: "%{count} characters, but there should be %{all}", zh: "填了 %{count} 位，应该只有 %{all} 位" }
 signin.length: { en: "%{all} characters", zh: "一共 %{all} 位" }
 signin.whole: { en: "All %{all} characters are there", zh: "%{all} 位，齐了" }
-signin.keychain: { en: "It stays on this computer, encrypted.", zh: 只存在这台电脑上，加密保存。 }
+signin.keychain: { en: "It stays on this device, encrypted.", zh: 只存在这台设备上，加密保存。 }
 
 signin.signed: { en: "My name is", zh: 我的名字是 }
 signin.signed.label: { en: Your name, zh: 你的名字 }
 signin.signed.note: { en: "Without a name, people only see your address.", zh: 不写的话，收信的人只看到邮箱地址。 }
 
-signin.kept: { en: "Lihua keeps a copy on this computer. Everything stays in your mailbox too.", zh: 李华在这台电脑上存一份，原来的邮箱里都还在。 }
+signin.kept: { en: "Lihua keeps a copy on this device. Everything stays in your mailbox too.", zh: 李华在这台设备上存一份，原来的邮箱里都还在。 }
 signin.kept.server: { en: "%{host} gets and keeps your mail.", zh: "%{host} 替你收信、存信。" }
 signin.kept.server…: { en: Keep It on a Server…, zh: 存到服务器上… }
 signin.kept.change…: { en: Change…, zh: 更改… }
@@ -72,7 +72,7 @@ signin.stamped.returning: { en: Done, zh: 登录好了 }
 signin.anew: { en: Start Fresh with Just This Mailbox, zh: 只用这个邮箱，从头开始 }
 signin.title.again: { en: Sign in again, zh: 重新登录 }
 signin.again…: { en: Sign In Again…, zh: 重新登录… }
-signin.again.stranger: { en: "This does not lead to your mail on %{host}. Try the mailbox you signed in with before. If you have deleted everything there, unlink this computer under Settings › Devices, then add your accounts anew.", zh: "这样登录，进不到你在 %{host} 上的邮件。先试试你原来登录用的那个邮箱。要是你已经把那边的数据全删了，就到“设置 › 设备”里解除这台电脑的连接，再重新添加邮箱。" }
+signin.again.stranger: { en: "This does not lead to your mail on %{host}. Try the mailbox you signed in with before. If you have deleted everything there, unlink this device under Settings › Devices, then add your accounts anew.", zh: "这样登录，进不到你在 %{host} 上的邮件。先试试你原来登录用的那个邮箱。要是你已经把那边的数据全删了，就到“设置 › 设备”里解除这台设备的连接，再重新添加邮箱。" }
 signin.expired: { en: "%{service} no longer takes the old %{code}. Enter a new one.", zh: "%{service} 不再接受原来的%{code}了，重新填一个。" }
 
 signin.server: { en: Server settings, zh: 服务器设置 }
@@ -100,11 +100,11 @@ signin.title.move: { en: Move to a server, zh: 搬到服务器 }
 signin.move: { en: Move My Mail, zh: 开始搬 }
 signin.move.please: { en: "Please move my mail to %{host}.", zh: "请把我的邮件搬到 %{host}。" }
 signin.move.invitation: { en: The code you were given. It works only once., zh: 邀请你的人给的码，只能用一次。 }
-signin.move.all: { en: "Emails, drafts, what you put off for later and your settings all go along. This computer keeps a copy.", zh: 邮件、草稿、稍后处理的信和设置都会搬过去，这台电脑上也留一份。 }
-signin.move.passwords: { en: "%{host} signs in to %{emails} by itself from then on, so it gets your sign-in details. It keeps them encrypted, and they are deleted from this computer.", zh: "以后由 %{host} 登录 %{emails}，所以登录信息也会交给它，加密保存；这台电脑上的会删掉。" }
+signin.move.all: { en: "Emails, drafts, what you put off for later and your settings all go along. This device keeps a copy.", zh: 邮件、草稿、稍后处理的信和设置都会搬过去，这台设备上也留一份。 }
+signin.move.passwords: { en: "%{host} signs in to %{emails} by itself from then on, so it gets your sign-in details. It keeps them encrypted, and they are deleted from this device.", zh: "以后由 %{host} 登录 %{emails}，所以登录信息也会交给它，加密保存；这台设备上的会删掉。" }
 signin.move.time: { en: "This can take a few minutes, and Lihua cannot be used meanwhile.", zh: 可能要几分钟，这期间李华用不了。 }
-signin.move.livesThere: { en: "Somebody signs in to %{host} with %{email} already. If that is you, on another device, then remove your accounts here under Settings › Accounts, press “Add Email Account…” and sign in to %{host}. If it is somebody you share this one with, you need another mailbox of your own to sign in there with: remove only this one, move the rest, and add it again afterwards.", zh: "%{host} 上已经有人在用 %{email} 登录。如果那就是你，是在别的设备上登录的，就先到“设置 › 邮箱”里移除这台电脑上的邮箱，再点“添加邮箱…”，登录 %{host}。如果是和你共用这个邮箱的人，你得有一个自己的邮箱才能登录那边：只移除这一个，把其余的搬过去，之后再把它加回来。" }
-signin.move.shut: { en: "Somebody on %{host} has %{email} too. If that is you, on another device, then remove your accounts here under Settings › Accounts, press “Add Email Account…” and sign in to %{host} with the mailbox you use there. If it is somebody you share this one with, just move: the two of you stay apart.", zh: "%{host} 上已经有人添加了 %{email}。如果那就是你，是从别的设备添加的，就先到“设置 › 邮箱”里移除这台电脑上的邮箱，再点“添加邮箱…”，用你在那边登录的邮箱登录 %{host}。如果是和你共用这个邮箱的人，直接搬就行，你们各用各的。" }
+signin.move.livesThere: { en: "Somebody signs in to %{host} with %{email} already. If that is you, on another device, then remove your accounts here under Settings › Accounts, press “Add Email Account…” and sign in to %{host}. If it is somebody you share this one with, you need another mailbox of your own to sign in there with: remove only this one, move the rest, and add it again afterwards.", zh: "%{host} 上已经有人在用 %{email} 登录。如果那就是你，是在别的设备上登录的，就先到“设置 › 邮箱”里移除这台设备上的邮箱，再点“添加邮箱…”，登录 %{host}。如果是和你共用这个邮箱的人，你得有一个自己的邮箱才能登录那边：只移除这一个，把其余的搬过去，之后再把它加回来。" }
+signin.move.shut: { en: "Somebody on %{host} has %{email} too. If that is you, on another device, then remove your accounts here under Settings › Accounts, press “Add Email Account…” and sign in to %{host} with the mailbox you use there. If it is somebody you share this one with, just move: the two of you stay apart.", zh: "%{host} 上已经有人添加了 %{email}。如果那就是你，是从别的设备添加的，就先到“设置 › 邮箱”里移除这台设备上的邮箱，再点“添加邮箱…”，用你在那边登录的邮箱登录 %{host}。如果是和你共用这个邮箱的人，直接搬就行，你们各用各的。" }
 signin.move.anew: { en: Move Anyway, zh: 照样搬过去 }
 signin.move.refused: { en: "%{service} did not let %{host} in to %{email}, so nothing was moved.", zh: "%{service} 没有让 %{host} 登录 %{email}，所以什么都没有搬。" }
 signin.moving: { en: Moving…, zh: 正在搬… }

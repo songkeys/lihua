@@ -23,7 +23,8 @@ import { Icon } from "../ui/Icon";
 import type { IconName } from "../ui/icons";
 import { Key } from "../ui/Key";
 import { type Items, MenuButton } from "../ui/Menu";
-import { Marked } from "./rows";
+import { rowText, touch } from "../ui/touch";
+import { FACE, Marked } from "./rows";
 import { Face } from "./Stamp";
 
 /**
@@ -60,10 +61,10 @@ function Pill(props: { of: Filter; icon?: IconName; onPress?: () => void }) {
       accessibilityLabel={props.of.label}
       accessibilityState={{ selected: on() }}
       onPress={props.onPress}
-      class={`h-7 max-w-full flex-row items-center gap-1 rounded-full px-3 ring-1 transition-colors duration-120 ${props.icon ? "pr-2" : ""} ${focus} ${on() ? "bg-primary ring-primary" : "bg-glass ring-border hover:bg-glass-press"}`}
+      class={`${touch ? "min-h-9" : "min-h-7"} max-w-full flex-row items-center gap-1 rounded-full px-3 ring-1 transition-colors duration-120 ${props.icon ? "pr-2" : ""} ${focus} ${on() ? "bg-primary ring-primary" : "bg-glass ring-border hover:bg-glass-press"}`}
     >
       <Text
-        class={`min-w-0 shrink truncate text-[13px]/[18px] font-medium ${on() ? "text-primary-foreground" : "text-foreground"}`}
+        class={`min-w-0 shrink truncate text-small font-medium ${on() ? "text-primary-foreground" : "text-foreground"}`}
       >
         {props.of.label}
       </Text>
@@ -95,18 +96,18 @@ export function OfferRow(props: { offer: Offer }) {
       accessibilityLabel={aloud(offer().label, offer().aside)}
       accessibilityState={{ selected: isAt(offer()) }}
       onPress={() => take(offer())}
-      class={`min-h-10 flex-row items-center gap-3 rounded-[12px] pr-3 pl-5 transition-colors duration-120 active:bg-glass ${focusWithin} ${isAt(offer()) ? "bg-glass-press" : "hover:bg-glass-hover"}`}
+      class={`${touch ? "min-h-12" : "min-h-10"} flex-row items-center gap-3 rounded-[12px] pr-3 pl-5 transition-colors duration-120 active:bg-glass ${focusWithin} ${isAt(offer()) ? "bg-glass-press" : "hover:bg-glass-hover"}`}
     >
-      <View class="w-9 items-center">
-        <If when={offer().icon}>{(icon) => <Icon name={icon()} class="size-4" />}</If>
+      <View class="items-center" style={{ width: FACE }}>
+        <If when={offer().icon}>{(icon) => <Icon name={icon()} class={touch ? "size-5" : "size-4"} />}</If>
         <If when={offer().company}>{(address) => <Face machine of={address()} name={offer().label} size={28} />}</If>
         <If when={offer().company ? undefined : offer().who}>
           {(who) => <Face of={who().address} name={nameOf(who())} size={28} />}
         </If>
       </View>
-      <Text class="min-w-0 shrink truncate text-sm text-foreground">{offer().label}</Text>
-      <Text class="min-w-0 flex-1 truncate text-[13px]/[18px] text-aside">{offer().aside}</Text>
-      <If when={offer().shortcut}>{(shortcut) => <Key shortcut={shortcut()} />}</If>
+      <Text class={`min-w-0 shrink truncate ${rowText} text-foreground`}>{offer().label}</Text>
+      <Text class="min-w-0 flex-1 truncate text-small text-aside">{offer().aside}</Text>
+      <If when={touch ? undefined : offer().shortcut}>{(shortcut) => <Key shortcut={shortcut()} />}</If>
     </View>
   );
 }
@@ -122,7 +123,7 @@ export function MatchRow(props: { match: Match }) {
       onPress={() => goTo(props.match)}
       class={`rounded-[12px] py-2 pr-3 pl-5 transition-colors duration-120 active:bg-glass ${focusWithin} ${isAt(props.match) ? "bg-glass-press" : "hover:bg-glass-hover"}`}
     >
-      <Text class="line-clamp-2 text-[13px]/[18px] text-muted-foreground">
+      <Text class="line-clamp-2 text-small text-muted-foreground">
         <Marked of={words()} />
       </Text>
     </View>
@@ -132,7 +133,7 @@ export function MatchRow(props: { match: Match }) {
 /** What else can be typed. Each begins one of these, and the field goes on with what may follow. */
 export const Operators = () => (
   <View class="pt-4 pr-2 pl-5">
-    <Text class="pb-2 text-[13px]/[18px] font-semibold text-muted-foreground">{t("search.ways")}</Text>
+    <Text class="pb-2 text-small font-semibold text-muted-foreground">{t("search.ways")}</Text>
     <View class="flex-row flex-wrap gap-1.5">
       <Each of={operators}>
         {(operator) => (
@@ -140,7 +141,7 @@ export const Operators = () => (
             role="button"
             accessibilityLabel={operator()}
             onPress={() => take({ words: operator(), filters: filters() })}
-            class={`h-6 justify-center rounded-[7px] bg-glass px-2 ring-1 ring-border transition-colors duration-120 hover:bg-glass-press ${focus}`}
+            class={`${touch ? "min-h-9 px-3" : "min-h-6 px-2"} justify-center rounded-[7px] bg-glass ring-1 ring-border transition-colors duration-120 hover:bg-glass-press ${focus}`}
           >
             <Text class="font-mono text-xs text-muted-foreground">{operator()}</Text>
           </View>
@@ -157,9 +158,7 @@ export const Nothing = () => (
       <Text role="header" class="text-base font-semibold text-foreground">
         {found()?.unclear ? t("search.unclear", { text: query()?.trim() ?? "" }) : t("empty.search")}
       </Text>
-      <Text class="pt-1 text-[13px]/[18px] text-muted-foreground">
-        {t(filters().length ? "search.wider" : "search.again")}
-      </Text>
+      <Text class="pt-1 text-small text-muted-foreground">{t(filters().length ? "search.wider" : "search.again")}</Text>
     </View>
   </If>
 );

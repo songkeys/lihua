@@ -2,6 +2,7 @@
 import { batch, computed, type InputRef, linkedSignal, openUrl, reduceMotion, signal, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { complain, toast } from "../ui/Toast";
+import { small } from "./desk";
 import { close, forget, onDesk, tidy } from "./letters";
 import {
   accounts,
@@ -31,7 +32,7 @@ import {
   type Who,
 } from "./native";
 import { chinese, hostOf, offline, spaced } from "./text";
-import { openSettings, settingsOpen, showMain } from "./windows";
+import { closeSettings, openSettings, showMain } from "./windows";
 
 /** What the sheet asks for: a mailbox, where mail is to be kept, a code from another device, or whether to move it all. */
 type Page = "account" | "place" | "code" | "move";
@@ -454,7 +455,7 @@ function signInForm(account: Account | null, moves: boolean) {
       const { server } = keeper()!;
       doing.set("moving");
       moving.set(null);
-      settingsOpen.set(false);
+      closeSettings();
       tidy();
       forget();
       await done(await closed(engine.moveIn(server, invitation().trim() || null, anew() ? "new" : "anybody")));
@@ -564,7 +565,8 @@ function lay(form: SignInForm) {
     signingIn.set(form);
     form.focus();
   });
-  showMain();
+  // On a phone it lies over the settings, and one comes back to them.
+  if (!small()) showMain();
 }
 
 /** For how long the sheet goes back over the edge of the window, where it lies among the mail. */

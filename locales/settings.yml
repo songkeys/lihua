@@ -74,6 +74,7 @@ level.draft.note: { en: "Also write emails, which leave only once you have read 
 level.send.note: { en: "Also send without asking you, but only to people you have written to from the same account", zh: 还能不问你就把信发出去，但只能发给你用同一个邮箱写过信的人 }
 
 agents.about: { en: "Assistants such as Claude Code and Codex do things on your computer when you ask them to. Let one use Lihua, and it finds emails for you, sorts your mail and has replies ready to read. Nothing it writes goes out until you press Send, unless you allow that.", zh: Claude Code、Codex 这样的 AI 助手，能听你的话在电脑上做事。允许它们使用李华，它们就能帮你找信、整理邮件，把回信写好等你过目。除非你另外允许，它们写的信都要你点了发送才会寄出。 }
+agents.away: { en: "Assistants such as Claude Code and Codex work on a computer, and your mail is on this device only, where they cannot read it. Once you move it to a Lihua server, they can find emails for you, sort your mail and have replies ready to read.", zh: Claude Code、Codex 这样的 AI 助手在电脑上做事，而你的邮件只放在这台设备上，它们读不到。搬到李华服务器以后，它们就能帮你找信、整理邮件，把回信写好等你过目。 }
 agents.on: { en: Let AI assistants use Lihua, zh: 允许 AI 助手使用李华 }
 agents.on.note: { en: You can set a limit for each account under Accounts, zh: 每个邮箱可以在“邮箱”里单独限制 }
 agents.level: { en: What they may do, zh: 它们可以做什么 }
@@ -106,14 +107,14 @@ agents.direct.once: { en: "The token is shown only now. Whoever has it can use y
 agents.direct.remove.title: { en: "Take the token away from %{name}?", zh: "收回 %{name} 的令牌？" }
 agents.direct.remove.note: { en: It can no longer work with your mail on the server., zh: 它就不能再使用服务器上的邮件了。 }
 
-devices.alone: { en: Your mail is on this computer only, zh: 邮件只放在这台电脑上 }
+devices.alone: { en: Your mail is on this device only, zh: 邮件只放在这台设备上 }
 devices.alone.note: { en: It comes in and goes out while Lihua is open, zh: 李华开着的时候才收发邮件 }
 devices.several: { en: Want it on several devices?, zh: 想在几台设备上用？ }
-devices.alone.how: { en: "A Lihua server can get and keep your mail for you, even while this computer is off. All your devices then show the same.", zh: 可以让一台李华服务器替你收信、存信：电脑关着也照样收发，每台设备上看到的都一样。 }
+devices.alone.how: { en: "A Lihua server can get and keep your mail for you, even while this device is off. All your devices then show the same.", zh: 可以让一台李华服务器替你收信、存信：这台设备关着也照样收发，每台设备上看到的都一样。 }
 devices.move…: { en: Move to a Server…, zh: 搬到服务器… }
-devices.connected: { en: Connected. It gets and sends your mail even while this computer is off, zh: 已连接。这台电脑关着，它也照样收发 }
+devices.connected: { en: Connected. It gets and sends your mail even while this device is off, zh: 已连接。这台设备关着，它也照样收发 }
 devices.linked: { en: Your devices, zh: 你的设备 }
-devices.this: { en: This computer, zh: 这台电脑 }
+devices.this: { en: This device, zh: 这台设备 }
 devices.unused: { en: Not used yet, zh: 还没用过 }
 devices.recent: { en: Used within the last hour, zh: 一小时内用过 }
 devices.used: { en: "Last used %{ago}", zh: "%{ago}用过" }
@@ -129,18 +130,18 @@ devices.remove.title: { en: "Remove %{name}?", zh: "移除 %{name}？" }
 devices.remove.note: { en: It gets nothing new from the server. The mail that is on it already stays there until it is unlinked., zh: 它不能再从服务器取到新内容。已经在那台设备上的邮件，要在那边解除连接才会删除。 }
 devices.unlink: { en: Unlink, zh: 解除连接 }
 devices.unlink…: { en: Unlink…, zh: 解除连接… }
-devices.unlink.title: { en: "Unlink this computer from %{host}?", zh: "解除这台电脑和 %{host} 的连接？" }
-devices.unlink.note: { en: Your mail is deleted from this computer. The server keeps it and goes on looking after it., zh: 这台电脑上的邮件会删除。服务器上的还在，照常收发。 }
+devices.unlink.title: { en: "Unlink this device from %{host}?", zh: "解除这台设备和 %{host} 的连接？" }
+devices.unlink.note: { en: Your mail is deleted from this device. The server keeps it and goes on looking after it., zh: 这台设备上的邮件会删除。服务器上的还在，照常收发。 }
 devices.unlinking: { en: Unlinking…, zh: 正在解除连接… }
-devices.unlink.still: { en: Unlink this computer anyway?, zh: 仍然解除连接？ }
+devices.unlink.still: { en: Unlink this device anyway?, zh: 仍然解除连接？ }
 devices.unlink.anyway: { en: Unlink Anyway, zh: 仍然解除 }
 devices.unlink.lost: { en: "The server has not heard of everything you did here yet. Changes that would be lost: %{count}.", zh: "有 %{count} 项改动还没同步到服务器，现在解除就没有了。" }
-devices.unlink.unheard: { en: This computer stays on the list there until you remove it from another device., zh: 这台电脑会留在服务器的设备列表里，之后可以从别的设备上移除。 }
+devices.unlink.unheard: { en: This device stays on the list there until you remove it from another device., zh: 这台设备会留在服务器的设备列表里，之后可以从别的设备上移除。 }
 devices.moveOut: { en: Everything on the server, zh: 服务器上的全部内容 }
 devices.moveOut.note: { en: "Accounts, mail, drafts and settings, for all your devices", zh: 邮箱、邮件、草稿和设置，所有设备共用 }
 devices.moveOut…: { en: Delete…, zh: 删除… }
 devices.moveOut.title: { en: "Delete everything on %{host}?", zh: "删除 %{host} 上的全部内容？" }
-devices.moveOut.text: { en: "%{host} deletes your accounts, mail, drafts and settings, and this computer is unlinked. What is in the mailboxes themselves stays there. Other devices keep their copies until you unlink them too.", zh: "%{host} 会删除你的邮箱、邮件、草稿和设置，这台电脑也会解除连接。邮箱网站上的信不受影响。别的设备上的副本，要在那边解除连接才会删除。" }
+devices.moveOut.text: { en: "%{host} deletes your accounts, mail, drafts and settings, and this device is unlinked. What is in the mailboxes themselves stays there. Other devices keep their copies until you unlink them too.", zh: "%{host} 会删除你的邮箱、邮件、草稿和设置，这台设备也会解除连接。邮箱网站上的信不受影响。别的设备上的副本，要在那边解除连接才会删除。" }
 devices.moveOut.yes: { en: Delete Everything, zh: 全部删除 }
 devices.movingOut: { en: Deleting…, zh: 正在删除… }
 
@@ -180,11 +181,12 @@ account.signsIn.alone: { en: "You sign in to %{host} with this one. To turn it o
 account.remove: { en: Remove Account, zh: 移除邮箱 }
 account.remove…: { en: Remove Account…, zh: 移除邮箱… }
 account.remove.title: { en: "Remove %{email}?", zh: "移除 %{email}？" }
-account.remove.note: { en: "Its mail and drafts are deleted from this computer, along with anything you set to Later or Send Later. What is in the mailbox itself stays there.", zh: 它的邮件、草稿、稍后提醒和定时发送会从这台电脑上删除，邮箱网站上的信不受影响。 }
+account.remove.note: { en: "Its mail and drafts are deleted from this device, along with anything you set to Later or Send Later. What is in the mailbox itself stays there.", zh: 它的邮件、草稿、稍后提醒和定时发送会从这台设备上删除，邮箱网站上的信不受影响。 }
 account.remove.note.server: { en: "Its mail and drafts are deleted from %{host} and from all your devices, along with anything you set to Later or Send Later. What is in the mailbox itself stays there.", zh: "它的邮件、草稿、稍后提醒和定时发送会从 %{host} 和你的所有设备上删除，邮箱网站上的信不受影响。" }
 
 swipes.note: { en: "Push an email in the list aside with two fingers. Pushed further, it does something else.", zh: 在列表里用双指把信往旁边扫。扫得远一点，就做另一件事。 }
 swipes.note.near: { en: Push an email in the list aside with two fingers., zh: 在列表里用双指把信往旁边扫。 }
+swipes.note.touch: { en: "Push an email in the list aside. Pushed further, it does something else.", zh: 在列表里把信往旁边推。推得远一点，就做另一件事。 }
 swipes.right: { en: Swipe right, zh: 往右扫 }
 swipes.right.far: { en: Swipe further right, zh: 往右扫远一点 }
 swipes.left: { en: Swipe left, zh: 往左扫 }

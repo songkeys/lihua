@@ -6,6 +6,7 @@ import {
   Image,
   keymap,
   linkedSignal,
+  type PanEvent,
   type PixelSize,
   type PressEvent,
   reduceMotion,
@@ -20,7 +21,7 @@ import {
 } from "nsh";
 import { Dialog } from "nsh/base";
 import { t } from "nsh/i18n";
-import { TOP } from "../src/desk";
+import { desk, small, under } from "../src/desk";
 import {
   copyPicture,
   type Look,
@@ -38,11 +39,14 @@ import { IconButton } from "../ui/Button";
 import type { IconName } from "../ui/icons";
 import { menuAt, PointerMenu } from "../ui/Menu";
 import { Toaster } from "../ui/Toast";
+import { touch } from "../ui/touch";
 import { through } from "./flight";
 import { bring, settle } from "./motion";
 
 /** What stays dark around a picture at least. Under it lies what can be done with it. */
-const AROUND = { x: 56, y: 72 };
+const around = () => (small() ? { x: 0, y: BAR + foot() + 8 } : { x: 56, y: 72 });
+const BAR = 44;
+const foot = () => Math.max(16, under());
 
 /** A picture out of its letter, in the dark, and those beside it there. */
 export function Viewer() {
@@ -55,6 +59,7 @@ export function Viewer() {
       onCancel={putBack}
       autoFocus={false}
       accessibilityLabel={t("picture")}
+      statusBar={{ foreground: "light" }}
       class="absolute inset-0"
     >
       <Each of={looking() ? [looking()!] : []}>{(look) => <Row look={look()} />}</Each>
@@ -74,6 +79,13 @@ function Row(props: { look: Look }) {
   const width = () => windowSize().width;
   const dark = createAnimatedValue(0);
   effect(() => (taken() ? bring(dark, 1, settle) : void home(dark)));
+
+  /** How far a finger has pulled it up or down. Pulled away it is put back from there. */
+  const pull = createAnimatedValue(0);
+  const letGo = ({ translation, velocity }: PanEvent) => {
+    if (Math.abs(translation.y) > FAR / 4 || Math.abs(velocity.y) > 900) putBack();
+    else bring(pull, 0, { ...settle, velocity: velocity.y });
+  };
 
   let row!: ScrollRef;
   const near = (index: number) => Math.max(0, Math.min(index, last));
@@ -107,7 +119,7 @@ function Row(props: { look: Look }) {
 
   return (
     <>
-      <View class="absolute inset-0 bg-night" style={{ opacity: dark }} />
+      <View class="absolute inset-0 bg-night" style={{ opacity: dark.mul(pull.interpolate(pulled(FAR, 0.35))) }} />
       <Scroll
         ref={row}
         horizontal
@@ -121,28 +133,58 @@ function Row(props: { look: Look }) {
       >
         <Each of={all}>
           {(one, index) => (
-            <View class="h-full" style={{ width: width() }} onPress={putBack}>
+            <View
+              class="h-full"
+              style={{ width: width() }}
+              onPress={putBack}
+              pan={touch && !closer() ? { y: pull } : undefined}
+              panActivation={touch && !closer() ? { activeOffsetY: 10, failOffsetX: 10 } : undefined}
+              onPanEnd={touch && !closer() ? letGo : undefined}
+            >
               <If when={Math.abs(index() - at()) < 2}>
-                <Sheet picture={one()} first={index() === first} here={index() === at()} dark={dark} closer={closer} />
+                <Sheet
+                  picture={one()}
+                  first={index() === first}
+                  here={index() === at()}
+                  dark={dark}
+                  pull={pull}
+                  closer={closer}
+                />
               </If>
             </View>
           )}
         </Each>
       </Scroll>
-      <View class="pointer-events-box-none absolute inset-x-0 bottom-4 items-center" style={{ opacity: dark }}>
-        <View class="h-11 flex-row items-center gap-0.5 rounded-full bg-night-high px-1 ring-1 ring-night-ink/12">
+      <View
+        class={`absolute inset-x-0 items-center ${touch && closer() ? "pointer-events-none" : "pointer-events-box-none"}`}
+        style={{ bottom: foot(), opacity: dark.mul(pull.interpolate(pulled(FAR / 4, 0))) }}
+      >
+        <View
+          class={`flex-row items-center gap-0.5 rounded-full bg-night-high px-1 ring-1 ring-night-ink/12 transition-opacity duration-160 ${touch && closer() ? "opacity-0" : ""}`}
+          style={{ height: BAR }}
+        >
           <If when={last}>
-            <Tool icon="chevron-left" does="picture.previous" shortcut="left" disabled={!at()} onPress={() => go(-1)} />
-            <Text class="min-w-11 text-center text-sm text-night-ink" style={{ fontVariant: ["tabular-nums"] }}>
+            <If when={!touch}>
+              <Tool
+                icon="chevron-left"
+                does="picture.previous"
+                shortcut="left"
+                disabled={!at()}
+                onPress={() => go(-1)}
+              />
+            </If>
+            <Text class="min-w-11 px-1 text-center text-sm text-night-ink" style={{ fontVariant: ["tabular-nums"] }}>
               {`${at() + 1} / ${last + 1}`}
             </Text>
-            <Tool
-              icon="chevron-right"
-              does="picture.next"
-              shortcut="right"
-              disabled={at() === last}
-              onPress={() => go(1)}
-            />
+            <If when={!touch}>
+              <Tool
+                icon="chevron-right"
+                does="picture.next"
+                shortcut="right"
+                disabled={at() === last}
+                onPress={() => go(1)}
+              />
+            </If>
             <Rule />
           </If>
           <Tool
@@ -151,8 +193,22 @@ function Row(props: { look: Look }) {
             shortcut="mod+c"
             onPress={() => void copy()}
           />
-          <Tool icon="download" does="picture.save" shortcut="mod+s" onPress={() => void savePicture(picture())} />
-          <Tool icon="external-link" does="picture.open" onPress={() => void openPicture(picture())} />
+          <If
+            when={touch}
+            else={
+              <>
+                <Tool
+                  icon="download"
+                  does="picture.save"
+                  shortcut="mod+s"
+                  onPress={() => void savePicture(picture())}
+                />
+                <Tool icon="external-link" does="picture.open" onPress={() => void openPicture(picture())} />
+              </>
+            }
+          >
+            <Tool icon="share" does="picture.share" onPress={() => void savePicture(picture())} />
+          </If>
           <Rule />
           <Tool icon="x" does="picture.back" shortcut="escape" onPress={putBack} />
         </View>
@@ -162,6 +218,11 @@ function Row(props: { look: Look }) {
     </>
   );
 }
+
+/** So far a finger has to pull for a picture to be as good as gone. */
+const FAR = 400;
+/** What goes from 1 to `least` as it is pulled `far`, up or down. */
+const pulled = (far: number, least: number) => ({ inputRange: [-far, 0, far], outputRange: [least, 1, least] });
 
 const Rule = () => <View class="mx-1.5 h-4 w-px bg-night-ink/20" />;
 
@@ -189,6 +250,7 @@ type SheetProps = {
   first: boolean;
   here: boolean;
   dark: AnimatedValue;
+  pull: AnimatedValue;
   /** Whether the one that is here is seen closer. */
   closer: Signal<boolean>;
 };
@@ -242,7 +304,8 @@ function Print(props: SheetProps & { known: Known }) {
   const box = computed(() => {
     const { width, height } = windowSize();
     const most = Math.max(1, (known.place?.width ?? 0) / size.width);
-    const scale = Math.min((width - 2 * AROUND.x) / size.width, (height - 2 * AROUND.y) / size.height, most);
+    const { x, y } = around();
+    const scale = Math.min((width - 2 * x) / size.width, (height - 2 * y) / size.height, most);
     return { width: size.width * scale, height: size.height * scale };
   });
 
@@ -259,8 +322,9 @@ function Print(props: SheetProps & { known: Known }) {
   async function back() {
     const place = await picture.place();
     const middle = place && place.y + place.height / 2;
-    there.set(middle && middle > TOP && middle < windowSize().height ? place : undefined);
+    there.set(middle && middle > desk().top && middle < windowSize().height ? place : undefined);
     lens?.zoomTo({ scale: 1, animated: !reduceMotion() });
+    if (there()) void home(props.pull);
     await home(out);
     if (!taken()) looking.set(null);
   }
@@ -311,8 +375,11 @@ function Print(props: SheetProps & { known: Known }) {
       maximumZoomScale={Math.max(4, 2 * deep())}
       centerContent
       scrollbar={false}
+      // Until then a finger moves the picture itself.
+      scrollable={!touch || closer()}
       onScroll={({ zoomScale }) => props.here && closer.set(zoomScale > 1.01)}
       class="absolute inset-0"
+      style={{ transform: [{ translateY: props.pull }, { scale: props.pull.interpolate(pulled(FAR, 0.8)) }] }}
     >
       <View
         role="image"

@@ -1,7 +1,7 @@
 // The open letter with the blue sheet under it that it is answered on, and how the two share the room beside the list.
 // Each is as high as what it says, as long as there is as much room.
 import { type AnimatedValue, computed, effect, fontScale, type MouseEvent, signal, untracked, type ViewRef } from "nsh";
-import { desk, TOP } from "../src/desk";
+import { desk } from "../src/desk";
 import { advised, answerable, asked, beside, foremost, onDesk, sheetOf, written } from "../src/letters";
 import {
   after,
@@ -21,6 +21,7 @@ import {
 } from "../src/mail";
 import type { Draft, Thread } from "../src/native";
 import { laidOut } from "../src/reader";
+import { touch } from "../ui/touch";
 import { follow, QUICK } from "./motion";
 
 /** What lies there. What leaves is the very thing that lay there, so each has a `key` of its own. */
@@ -210,8 +211,12 @@ const LEAST = 220;
 const KEEPS = 0.42;
 
 /** Whether what an assistant advises about an invitation stands over the buttons, as there is no room for it beside them. */
-export const overButtons = (open: Open) =>
-  desk().letter.width < 600 * fontScale() && asked(open)?.main.meeting!.answer === null && advised(open) !== undefined;
+export function overButtons(open: Open) {
+  const meeting = asked(open)?.main.meeting;
+  if (!meeting || desk().letter.width >= 600 * fontScale()) return false;
+  // Those for a finger are larger, and leave no room beside them.
+  return touch || (meeting.answer === null && advised(open) !== undefined);
+}
 
 /**
  * How high the edge of the blue sheet is that looks out from under a letter: a line, two about what an agent wrote there
@@ -219,8 +224,14 @@ export const overButtons = (open: Open) =>
  */
 export function edge(open: Open) {
   const draft = foremost(open.thread.id);
-  const lines = strange(open.thread) ? 122 : overButtons(open) ? 112 : draft && draft.state !== "editing" ? 70 : 54;
-  return Math.round(lines * Math.max(1, fontScale()));
+  /** The larger words of a tablet go on in a second line there. */
+  const narrow = touch && desk().letter.width < 600 * fontScale();
+  const lines = () => {
+    if (strange(open.thread)) return narrow ? 146 : 122;
+    if (overButtons(open)) return narrow && advised(open) ? 138 : 112;
+    return draft && draft.state !== "editing" ? 70 : 54;
+  };
+  return Math.round(lines() * Math.max(1, fontScale()));
 }
 
 /** How a letter and the blue sheet under it share the room. */
@@ -248,7 +259,7 @@ export const tall = computed(() => {
 /** The middle of what lies there, about which it turns and flies. */
 export const centre = () => ({
   x: desk().letter.left + desk().letter.width / 2,
-  y: TOP + (tall() || desk().room.height) / 2,
+  y: desk().top + (tall() || desk().room.height) / 2,
 });
 
 /**

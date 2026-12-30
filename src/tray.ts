@@ -9,7 +9,7 @@ import { closing, mailbox } from "./mail";
 import { heardOfTray, inTray, setHeardOfTray } from "./prefs";
 import { showMain } from "./windows";
 
-export const hasTray = platform.os !== "macos";
+export const hasTray = platform.desktop && platform.os !== "macos";
 
 export const quit = () => void leave().finally(() => Application.quit());
 

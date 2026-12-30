@@ -122,7 +122,7 @@ export function Daylight(props: { at: { x: number; y: number }; clear: boolean; 
         beam: by(4),
         at: [x, y],
         reach: Math.max(420, windowSize().height * 0.56),
-        words: [desk().middle, desk().rest - desk().fold / 2 - desk().above - 38],
+        words: [desk().said.left + desk().said.width / 2, desk().rest - desk().fold / 2 - desk().above - 38],
         lean: over(1),
         sun: over(2),
         ...strength[scheme()],

@@ -16,7 +16,7 @@ import {
   type ViewRef,
 } from "nsh";
 import { t } from "nsh/i18n";
-import { desk, doorstep, TOP } from "../src/desk";
+import { desk, doorstep } from "../src/desk";
 import { OWN } from "../src/faces";
 import { beside, onDesk, openDraft } from "../src/letters";
 import {
@@ -39,6 +39,7 @@ import { sheet, signingIn } from "../src/signin";
 import { face, human, nameOf, people, senderOf, spaced, to } from "../src/text";
 import { Button } from "../ui/Button";
 import { Tip } from "../ui/Tip";
+import { touch } from "../ui/touch";
 import { Lone, Slip } from "./Answer";
 import { Kind } from "./Composer";
 import { flight } from "./flight";
@@ -56,8 +57,8 @@ import { People, Toward } from "./Who";
 
 /** Where the light falls: on what the user has before them. */
 export function lit() {
-  const { width, height, middle } = desk();
-  const y = (TOP + height) / 2;
+  const { width, height, middle, top } = desk();
+  const y = (top + height) / 2;
   if (!mailbox()) return { x: sheet() ? doorstep().pair + doorstep().letter + doorstep().blue / 2 : width / 2, y };
   return tall() && (page() !== "activity" || query() !== null) ? centre() : { x: middle, y };
 }
@@ -70,7 +71,7 @@ export function Reader() {
   const middle = (one: Lying) => {
     if (!one.leaves?.sheet) return centre();
     const { white, blue } = share(one);
-    return { x: centre().x, y: TOP + white + blue / 2 };
+    return { x: centre().x, y: desk().top + white + blue / 2 };
   };
   return (
     <>
@@ -130,7 +131,7 @@ function Behind(props: { seen: boolean }) {
             ref={sliding(tall)}
             class={`absolute rounded-[8px] ${there() ? "" : "pointer-events-none"} ${mine(shown()) ? paper.blue : paper.white}`}
             style={{
-              top: TOP,
+              top: desk().top,
               left: desk().letter.left,
               width: desk().letter.width,
               height: tall(),
@@ -250,7 +251,7 @@ function Letter(props: { one: Lying }) {
     <View
       ref={sliding(all, seen)}
       class="absolute"
-      style={{ top: TOP, left: desk().letter.left, width: desk().letter.width, height: all() }}
+      style={{ top: desk().top, left: desk().letter.left, width: desk().letter.width, height: all() }}
     >
       <View class={`absolute inset-0 rounded-[8px] ${ground()}`} style={{ boxShadow: shadow() }} />
       <View
@@ -285,6 +286,7 @@ function Words(props: { open: Open; turned?: boolean; ahead?: boolean }) {
   /** Whoever has the screen read to them starts at what the letter is about. */
   let head!: ViewRef;
   effect(() => {
+    if (touch) scroll.zoomTo({ scale: 1, animated: false });
     scroll.scrollTo({ y: 0, animated: false });
     if (!seen()) return;
     setTimeout(() => setAccessibilityFocus(head), 60);
@@ -307,6 +309,8 @@ function Words(props: { open: Open; turned?: boolean; ahead?: boolean }) {
         fadingEdgeLength={laidOut(main()) ? 0 : { start: 14, end: 20 }}
         onScroll={(e) => (top = e.offset.y)}
         onLayout={(e) => (height = e.bounds.size.height)}
+        maximumZoomScale={touch ? 4 : 1}
+        keyboardShouldPersistTaps="handled"
       >
         <View
           ref={words}
@@ -314,35 +318,7 @@ function Words(props: { open: Open; turned?: boolean; ahead?: boolean }) {
           style={{ paddingHorizontal: desk().letter.margin }}
           onLayout={(e) => want(id(), e.bounds.size.height)}
         >
-          <Each of={[props.open]} key={({ thread }) => thread.id}>
-            {(open) => (
-              <View ref={(view) => (head = view)}>
-                <If when={!open().main.outgoing} else={<Own thread={open().thread} message={open().main} />}>
-                  <Top open={open()} />
-                </If>
-              </View>
-            )}
-          </Each>
-          <View class="mt-4">
-            <If when={main().meeting && !main().outgoing} else={<MessageBody message={main()} />}>
-              <Invitation message={main()} among={props.open.messages} />
-            </If>
-          </View>
-          <If when={others(props.open).length}>
-            <View class={`mt-8 border-t ${main().outgoing ? "border-blue-line" : "border-border"}`}>
-              <Each of={others(props.open)} key={(message: Message) => message.id}>
-                {(message) => (
-                  <MessageRow
-                    message={message()}
-                    among={props.open.messages}
-                    thread={thread()}
-                    on={main().outgoing ? "blue" : "white"}
-                  />
-                )}
-              </Each>
-            </View>
-          </If>
-          <Trace activity={props.open.activity} />
+          <Contents open={props.open} head={(view) => (head = view)} />
         </View>
       </Scroll>
       <If when={props.ahead ? undefined : props.open.news}>{(news) => <News of={news()} />}</If>
@@ -350,8 +326,46 @@ function Words(props: { open: Open; turned?: boolean; ahead?: boolean }) {
   );
 }
 
+/** Its head first, which is there anew for another letter. */
+export function Contents(props: { open: Open; head?: (view: ViewRef) => void }) {
+  const main = () => props.open.main;
+  return (
+    <>
+      <Each of={[props.open]} key={({ thread }) => thread.id}>
+        {(open) => (
+          <View ref={props.head}>
+            <If when={!open().main.outgoing} else={<Own thread={open().thread} message={open().main} />}>
+              <Top open={open()} />
+            </If>
+          </View>
+        )}
+      </Each>
+      <View class="mt-4">
+        <If when={main().meeting && !main().outgoing} else={<MessageBody message={main()} />}>
+          <Invitation message={main()} among={props.open.messages} />
+        </If>
+      </View>
+      <If when={others(props.open).length}>
+        <View class={`mt-8 border-t ${main().outgoing ? "border-blue-line" : "border-border"}`}>
+          <Each of={others(props.open)} key={(message: Message) => message.id}>
+            {(message) => (
+              <MessageRow
+                message={message()}
+                among={props.open.messages}
+                thread={props.open.thread}
+                on={main().outgoing ? "blue" : "white"}
+              />
+            )}
+          </Each>
+        </View>
+      </If>
+      <Trace activity={props.open.activity} />
+    </>
+  );
+}
+
 /** Over the end of a letter: that another one came to the conversation, for whoever wants to turn to it. */
-function News(props: { of: Message }) {
+export function News(props: { of: Message }) {
   const said = () => spaced(t("news", { name: senderOf(props.of) }));
   effect(() => announce(said()));
   return (

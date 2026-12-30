@@ -14,6 +14,7 @@ import checkCheck from "../assets/icons/check-check.svg";
 import chevronDown from "../assets/icons/chevron-down.svg";
 import chevronLeft from "../assets/icons/chevron-left.svg";
 import chevronRight from "../assets/icons/chevron-right.svg";
+import chevronUp from "../assets/icons/chevron-up.svg";
 import circleAlert from "../assets/icons/circle-alert.svg";
 import circleCheck from "../assets/icons/circle-check.svg";
 import clock from "../assets/icons/clock.svg";
@@ -63,6 +64,8 @@ import search from "../assets/icons/search.svg";
 import send from "../assets/icons/send.svg";
 import server from "../assets/icons/server.svg";
 import settings from "../assets/icons/settings.svg";
+import share from "../assets/icons/share.svg";
+import smartphone from "../assets/icons/smartphone.svg";
 import sofa from "../assets/icons/sofa.svg";
 import squarePen from "../assets/icons/square-pen.svg";
 import squareTerminal from "../assets/icons/square-terminal.svg";
@@ -94,6 +97,7 @@ export const icons = {
   "chevron-down": chevronDown,
   "chevron-left": chevronLeft,
   "chevron-right": chevronRight,
+  "chevron-up": chevronUp,
   "circle-alert": circleAlert,
   "circle-check": circleCheck,
   clock,
@@ -143,6 +147,8 @@ export const icons = {
   send,
   server,
   settings,
+  share,
+  smartphone,
   sofa,
   "square-pen": squarePen,
   "square-terminal": squareTerminal,

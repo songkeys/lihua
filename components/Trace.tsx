@@ -41,7 +41,7 @@ export function Trace(props: { activity: Activity[] }) {
       <View class="mt-6 border-t border-border pt-3">
         <Each of={steps()} key={(step) => step.id}>
           {(step) => (
-            <View class="h-7 flex-row items-center gap-1.5">
+            <View class="min-h-7 flex-row items-center gap-1.5">
               <Text class={`text-xs font-medium ${step().undone ? "text-muted-foreground" : "text-foreground"}`}>
                 {assistant(step().agent)}
               </Text>

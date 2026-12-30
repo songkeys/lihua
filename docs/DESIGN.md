@@ -65,6 +65,20 @@ A letter from a person has three lines, and each says one thing: who wrote, in h
 
 What is new has a dot at the far left, before the face of whoever wrote, and nothing else about it is different. Dots, faces and words each stand in a column of their own, and the names of the parts begin where the faces do. The time is at the end of the first line. Where the pointer is, three buttons take its place and cover nothing else.
 
+## On phones and tablets
+
+The same letters on the same desk, laid for fingers. The size of the window decides how, so an iPad in a narrow window is a phone, and a phone that unfolds is a tablet. [`phone/`](../phone) has the pages of a small screen and the docks. All else is what a computer has.
+
+**What is pressed often is where the thumbs are.** There is no room for a rail and a row of icons, so a dock of glass lies at the foot, and beside it a round piece of blue paper to write on. The glass is white by day and dark by night, thick enough for its words to be read over a letter of any colour. The dock has five places that never move. In the list they are the inbox, Later, Done, the search and, behind the cat, everywhere else. Over a letter they are what becomes of it: back, Later, Done, Delete and the rest. So a letter goes where it will be found. Whoever looks for something types in the dock, right over the keys.
+
+**A phone has one of the two.** The list is always there, and the open letter lies over it until it is pushed off to the right. It is one long page with the blue strip at its foot. Two fingers make all of it larger. The sheet to write on comes up from below, and is pulled down to be put away with all that is on it. Menus and questions come up as a card, with what is done most in a row at its top, and some of the page is always left to see over it.
+
+**A tablet has both,** each with a dock under it, one for each hand. The letter follows the list as it does on a computer, and menus and questions hang from what was pressed.
+
+**A phone that folds** keeps a column free at its side, for the clock and for what is pressed. A dock stands on end in it, and the letters have all of the height. Open, it is a tablet. Half open and held like a book, the list ends where the fold is and the letter begins after it. What somebody is writing goes on, whichever way it is folded.
+
+A press that is held opens the menu of a row, a file, a picture or an older letter. In that of a row one also begins to pick several. Pushing a row aside does what it does on a touchpad. What stands in the rows is one to three points larger than on a computer and follows the size that is set for the whole phone, and whatever is pressed has 44 points or more.
+
 ## Light and colour
 
 The desk is a shader, [`components/light.ts`](../components/light.ts). It is drawn when something changes and costs nothing otherwise. A soft pool of light goes on to whatever is taken up next. When a page is empty the light of the whole window falls on the desk, with the shadows of its bars; that is all the reward there is. The colour and the slant of the light are those of the hour, and at night the moon shines. Whoever puts a letter off sees the window in the light of the time they point at: from tonight to tomorrow the moon goes down, and the sun comes up on the other side. Words are read in that light too, so its colours are only as strong as a contrast of 4.5 to 1 allows.

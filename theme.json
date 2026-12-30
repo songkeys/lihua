@@ -4,6 +4,8 @@
       "radius": "8px",
       "text-xs": "12px",
       "text-xs--line-height": "16px",
+      "text-small": "13px",
+      "text-small--line-height": "18px",
       "text-sm": "14px",
       "text-sm--line-height": "20px",
       "text-base": "15px",

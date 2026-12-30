@@ -5,6 +5,7 @@ import { readFile } from "fs/promises";
 import { fileURLToPath, pathToFileURL } from "url";
 import type { Item, Items } from "../ui/Menu";
 import { toast, trying } from "../ui/Toast";
+import { touch } from "../ui/touch";
 import { type File, openFile, revealItem, saveFile } from "./files";
 import { onDesk } from "./letters";
 import { conversation, page, query } from "./mail";
@@ -100,9 +101,13 @@ export function pictureItems(picture: Picture, view?: () => void): Items {
   const copy = async () => (await copyPicture(picture)) && toast(t("said.copied.quietly"), undefined, 2500);
   const items: Item[] = [
     { label: t("picture.copy"), icon: "copy", onSelect: () => void copy() },
-    { label: t("picture.save"), icon: "download", onSelect: () => void savePicture(picture) },
-    ...(typeof from === "string" ? [] : [revealItem(from)]),
-    { label: t("picture.open"), icon: "external-link", onSelect: () => void openPicture(picture) },
+    ...(touch
+      ? [{ label: t("picture.share"), icon: "share", onSelect: () => void savePicture(picture) } as const]
+      : [
+          { label: t("picture.save"), icon: "download", onSelect: () => void savePicture(picture) } as const,
+          ...(typeof from === "string" ? [] : [revealItem(from)]),
+          { label: t("picture.open"), icon: "external-link", onSelect: () => void openPicture(picture) } as const,
+        ]),
   ];
   return [view ? [{ label: t("picture.view"), icon: "image", onSelect: view }, ...items] : items];
 }

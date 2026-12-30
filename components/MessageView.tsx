@@ -27,7 +27,7 @@ import { aloud, coming, fullDate, human, moment, senderOf } from "../src/text";
 import { Button, IconButton } from "../ui/Button";
 import { focus } from "../ui/focus";
 import { oneLine } from "../ui/line";
-import { menuAt, MenuButton } from "../ui/Menu";
+import { asking, menuAt, MenuButton } from "../ui/Menu";
 import { Tip } from "../ui/Tip";
 import { Attachments } from "./Attachments";
 import { unfold } from "./motion";
@@ -133,7 +133,7 @@ function Drawn(props: { it: TextViewImage; link?: string; of: Message; among: Am
         ref={(it) => (view = it)}
         // A press on one in a link is one on the link.
         onPress={link || sign() ? undefined : closer}
-        onContextMenu={(e) => menuAt(e.pagePosition, itemsAt(props.of, link, sign() ? undefined : picture, closer))}
+        {...asking(() => itemsAt(props.of, link, sign() ? undefined : picture, closer))}
         class={`max-w-full overflow-hidden ${sign() ? "" : "rounded-[8px]"}`}
         style={{
           width: size().width,
@@ -249,8 +249,8 @@ export function MessageRow(props: { message: Message; among: Message[]; thread: 
         accessibilityLabel={aloud(who(), moment(message().date), says())}
         accessibilityState={{ expanded: open() }}
         onPress={toggle}
-        onContextMenu={(e) => menuAt(e.pagePosition, messageItems(message()))}
-        class={`group -mx-3 my-1.5 h-12 flex-row items-center gap-3 rounded-[10px] px-3 transition-colors duration-120 ${piece()} ${message().outgoing ? "hover:bg-blue-low" : "hover:bg-hover"} ${focus}`}
+        {...asking(() => messageItems(message()))}
+        class={`group -mx-3 my-1.5 min-h-12 flex-row items-center gap-3 rounded-[10px] px-3 transition-colors duration-120 ${piece()} ${message().outgoing ? "hover:bg-blue-low" : "hover:bg-hover"} ${focus}`}
       >
         <Face
           of={message().outgoing ? OWN : message().from.address}

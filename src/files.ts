@@ -1,5 +1,5 @@
 // What leaves the app for the rest of the machine: codes and files.
-import { Clipboard, platform } from "nsh";
+import { Clipboard, type PickedFile, type PickedImage, Picker, platform } from "nsh";
 import type { RichEditorPastedFiles } from "nsh/base";
 import { FileDialog, openPath, revealPath } from "nsh/desktop";
 import { t } from "nsh/i18n";
@@ -8,6 +8,7 @@ import { basename } from "path";
 import { fileURLToPath } from "url";
 import type { Item, Items } from "../ui/Menu";
 import { meanwhile, toast, trying } from "../ui/Toast";
+import { touch } from "../ui/touch";
 import { fill, type Letter } from "./letters";
 import { following } from "./mail";
 import { type Attachment, type DraftFile, engine, type Message } from "./native";
@@ -22,19 +23,32 @@ export type File = Pick<DraftFile, "id" | "name">;
 /** Waits for work on a file, which may have to come from the server first. */
 const fetching = <T>({ name }: File, work: Promise<T>) => meanwhile(t("file.fetching", { name }), work);
 
-/** Opens a copy, so that nothing done to it changes the letter. */
+/** A copy of it under its own name, so that nothing done to it changes the letter. */
+async function copyOf(file: File) {
+  const copy = `${process.cacheDir}/opened/${file.id}/${file.name}`;
+  if (!(await exists(copy))) await fetching(file, engine.saveFile(file.id, copy));
+  return copy;
+}
+
 export const openFile = (file: File) =>
   trying(async () => {
-    const copy = `${process.cacheDir}/opened/${file.id}/${file.name}`;
-    if (!(await exists(copy))) await fetching(file, engine.saveFile(file.id, copy));
-    await openPath(copy);
+    const copy = await copyOf(file);
+    await (touch ? engine.show(copy) : openPath(copy));
   });
 
+/** On a phone the user says where to in the same sheet that also sends it on. */
 export const saveFile = (file: File) =>
   trying(async () => {
+    if (touch) return engine.share(await copyOf(file));
     const to = await FileDialog.saveFile({ fileName: file.name });
     if (to) await fetching(file, engine.saveFile(file.id, to));
   });
+
+export const saveItem = (file: File): Item => ({
+  label: t(touch ? "file.share" : "file.save"),
+  icon: touch ? "share" : "download",
+  onSelect: () => void saveFile(file),
+});
 
 /** Shows a file where this computer has it. */
 export const revealItem = (file: File): Item => ({
@@ -84,22 +98,44 @@ export const attachDropped = (letter: Letter, drop: { uris: string[] }) =>
     drop.uris.filter((uri) => uri.startsWith("file://")).map((uri) => fileURLToPath(uri)),
   );
 
+/** Writes down what has no file of its own yet. */
+const written = (files: { name: string; data: Uint8Array }[]) =>
+  Promise.all(
+    files.map(async ({ name, data }, i) => {
+      const folder = `${process.cacheDir}/pasted/${Date.now()}-${i}`;
+      await mkdir(folder, { recursive: true });
+      await writeFile(`${folder}/${name}`, data);
+      return `${folder}/${name}`;
+    }),
+  );
+
 /** Files copied elsewhere, and pictures that are only on the clipboard. */
 export async function attachPasted(letter: Letter, paste: RichEditorPastedFiles) {
   if (paste.uris.length) return attachDropped(letter, paste);
-  const paths = paste.files.map(async ({ name, data }, i) => {
-    const folder = `${process.cacheDir}/pasted/${Date.now()}-${i}`;
-    await mkdir(folder, { recursive: true });
-    await writeFile(`${folder}/${name}`, data);
-    return `${folder}/${name}`;
-  });
-  return add(letter, await Promise.all(paths));
+  return add(letter, await written(paste.files));
+}
+
+/** A phone keeps photos apart from files, and hands over what is in them. */
+export function attachItems(letter: Letter): Items {
+  const from = (pick: () => Promise<(PickedFile | PickedImage)[]>) => () =>
+    void trying(async () => {
+      const files = (await pick()).flatMap(({ file }) => file ?? []);
+      const read = files.map(async (file) => ({ name: file.name, data: new Uint8Array(await file.arrayBuffer()) }));
+      letter.editor.focus();
+      await add(letter, await written(await Promise.all(read)));
+    });
+  return [
+    [
+      { label: t("file.photos"), icon: "image", onSelect: from(() => Picker.pickImages({ multiple: true })) },
+      { label: t("file.files"), icon: "folder", onSelect: from(() => Picker.pickFiles({ multiple: true })) },
+    ],
+  ];
 }
 
 export const attachmentItems = (file: Attachment): Items => [
   [
-    { label: t("file.open"), icon: "external-link", onSelect: () => void openFile(file) },
-    { label: t("file.save"), icon: "download", onSelect: () => void saveFile(file) },
-    revealItem(file),
+    { label: t("file.open"), icon: touch ? "file" : "external-link", onSelect: () => void openFile(file) },
+    saveItem(file),
+    ...(touch ? [] : [revealItem(file)]),
   ],
 ];

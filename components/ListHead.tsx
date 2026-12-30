@@ -78,7 +78,7 @@ const Name = (props: { of: string }) => (
 );
 
 /** The name of a folder, with what can be done to that behind it. */
-function Folder() {
+export function Folder() {
   let button!: ViewRef;
   effect(() => stand(NAME, button));
   return (

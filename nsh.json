@@ -21,6 +21,16 @@
     "linux": "assets/icon.svg",
     "web": "assets/icon.svg"
   },
+  "ios": {
+    "infoPlist": {
+      "NSPhotoLibraryAddUsageDescription": "Lihua puts the pictures there that you choose to save."
+    },
+    "infoPlistStrings": {
+      "zh-Hans": {
+        "NSPhotoLibraryAddUsageDescription": "把你选择存储的图片放进相册。"
+      }
+    }
+  },
   "dependencies": {
     "lihua-native": {
       "path": "ext/lihua-native"
@@ -82,6 +92,8 @@
       ]
     },
     "picker": true,
+    "share": true,
+    "statusBar": true,
     "webview": {
       "hosts": []
     },
@@ -97,6 +109,7 @@
   "tailwind": {
     "fontFamily": {
       "letter": "'Sitka Text', ui-serif, 'Songti SC', 'Noto Serif', 'Liberation Serif', 'Noto Serif CJK SC', 'Noto Serif SC', serif"
-    }
+    },
+    "fontSize": { "small": 13 }
   }
 }

@@ -395,6 +395,20 @@ export function Original(props: { message: Message; inset?: boolean }) {
   );
 }
 
+/**
+ * An empty page, out of sight. The system has programs of its own for pages, which start with the first web view and end
+ * with the last. As long as this one is there, a letter is seen in half the time, which it has while it comes in.
+ */
+export const Awake = () => (
+  <WebView
+    class="pointer-events-none absolute size-px opacity-0"
+    html="<p></p>"
+    javaScriptEnabled={false}
+    incognito
+    accessibilityElementsHidden
+  />
+);
+
 /** What there is to know about a letter that is shown as it was sent: that its pictures were not loaded. */
 export const Ways = (props: { of: Message; class?: string }) => (
   <If when={laidOut(props.of) && props.of.remoteImages && !pictured(props.of)}>

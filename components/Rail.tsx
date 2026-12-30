@@ -50,7 +50,7 @@ import { Tip } from "../ui/Tip";
 import { bring, follow } from "./motion";
 
 /** Where letters go once they are dealt with, for them to fly there. */
-const places = new Map<Where, ViewRef>();
+export const places = new Map<Where, ViewRef>();
 export const placeOf = (page: Where) => places.get(page);
 
 /** Some room is left where another kind of place begins, as much as the lowest window has. */
@@ -142,11 +142,11 @@ function Here(props: { at?: Bounds; seen: boolean }) {
   );
 }
 
-/** Gives way for a moment when something comes to it. */
-function pulse(page: Page) {
+/** Gives way for a moment when something comes to one of these. */
+export function pulse(...pages: Where[]) {
   const push = createAnimatedValue(0);
   effect(() => {
-    if (landing() !== page) return;
+    if (!pages.includes(landing()!)) return;
     push.set(1);
     bring(push, 0, { stiffness: 260, damping: 12 });
   });
