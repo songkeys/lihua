@@ -200,6 +200,7 @@ export function MessageBody(props: { message: Message; inset?: boolean }) {
 export function MessageRow(props: { message: Message; among: Message[]; thread: Thread; on: "white" | "blue" }) {
   const message = () => props.message;
   const doubtful = () => caught(props.thread);
+  const about = () => message().ownSubject && message().subject;
   const says = () => (message().meeting && !message().outgoing ? inShort(message(), props.among) : message().snippet);
   const news = untracked(() => !outgoing() && props.message.unread && !props.message.meeting);
   // It unfolds too for whoever goes to what was found in it.
@@ -220,6 +221,7 @@ export function MessageRow(props: { message: Message; among: Message[]; thread: 
   const who = () => (message().outgoing ? t("me") : senderOf(message()));
   const other = () => message().outgoing === (props.on === "white");
   const piece = () => (other() ? (message().outgoing ? "bg-blue" : "bg-paper") : "");
+  const ink = () => (message().outgoing ? "text-blue-ink" : "text-foreground");
   const quiet = () => (message().outgoing ? "text-blue-ink/85" : "text-muted-foreground");
   const line = () => (props.on === "blue" ? "border-blue-line" : "border-border");
   return (
@@ -236,6 +238,16 @@ export function MessageRow(props: { message: Message; among: Message[]; thread: 
               <People of={message()} class="mb-4" />
             </If>
             <Ways of={message()} class="mb-4" />
+            <If when={about()}>
+              {(about) => (
+                <Text
+                  role="header"
+                  class={`mb-2 text-lg font-semibold select-text ${ink()} ${human(message().kind) ? "font-letter" : ""}`}
+                >
+                  {about()}
+                </Text>
+              )}
+            </If>
             <MessageBody inset message={message()} />
             <View class="mt-3 -mb-2 -ml-2.5 flex-row self-start">
               <Acts of={message()} name={who()} thread={props.thread} blue={message().outgoing} />
@@ -246,7 +258,7 @@ export function MessageRow(props: { message: Message; among: Message[]; thread: 
     >
       <View
         role="button"
-        accessibilityLabel={aloud(who(), moment(message().date), says())}
+        accessibilityLabel={aloud(who(), moment(message().date), about(), says())}
         accessibilityState={{ expanded: open() }}
         onPress={toggle}
         {...asking(() => messageItems(message()))}
@@ -259,11 +271,17 @@ export function MessageRow(props: { message: Message; among: Message[]; thread: 
           doubtful={doubtful()}
           size={28}
         />
-        <Text class={`shrink-0 text-sm font-medium ${message().outgoing ? "text-blue-ink" : "text-foreground"}`}>
-          {who()}
-        </Text>
+        <Text class={`shrink-0 text-sm font-medium ${ink()}`}>{who()}</Text>
         <View class="min-w-0 flex-1 flex-row items-center">
-          <If when={open()} else={<Text class={`min-w-0 flex-1 text-sm ${oneLine} ${quiet()}`}>{says()}</Text>}>
+          <If
+            when={open()}
+            else={
+              <Text class={`min-w-0 flex-1 text-sm ${oneLine} ${quiet()}`}>
+                <If when={about()}>{(about) => <Text class={ink()}>{`${about()}\u2003`}</Text>}</If>
+                {says()}
+              </Text>
+            }
+          >
             <View class="-ml-2.5 min-w-0 shrink">
               <Toward of={message()} open={all()} onPress={() => all.update((on) => !on)} />
             </View>

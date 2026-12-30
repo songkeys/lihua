@@ -6,11 +6,11 @@ use std::{
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use lihua_core::{
-    self as core, Attachment, Held, Look, Message, Person, Place, Problem, ProblemKind, Store,
+    self as core, Attachment, Held, Look, Message, Person, Place, Problem, ProblemKind, Store, Thread,
     body::{self, Document},
     compose, sample,
     store::{self, Actor, Change, Command, Filter, Part, Standing, Sweep, View, Whose},
-    when,
+    subject, when,
 };
 use lihua_sync::{
     Face, Machine, MicrosoftPage, SignIn, Unsubscribed,
@@ -287,6 +287,8 @@ struct Page {
 struct Shown {
     #[serde(flatten)]
     message: Message,
+    /// Its conversation is called something else, and not only for want of a "Re:".
+    own_subject: bool,
     /// Clean HTML for the native text view, and what it quotes.
     html: String,
     history: String,
@@ -562,13 +564,12 @@ fn answer(store: &mut Store, call: Call) -> Answer {
 /// A conversation with everything the reader shows about it.
 fn thread(store: &Store, id: &str) -> Answer {
     let thread = store.thread(id).map_err(text)?;
-    let doubtful = matches!(thread.place, Place::Screener | Place::Spam | Place::Trash);
     let mut messages = store.messages(id).map_err(text)?;
     if thread.place == Place::Spam {
         // Whoever sent it would only learn that somebody reads it.
         messages.iter_mut().for_each(|message| message.unsubscribe = None);
     }
-    let messages = messages.into_iter().map(|message| show(message, doubtful));
+    let messages = messages.into_iter().map(|message| show(message, &thread));
     Ok(json!({
         "messages": messages.collect::<Vec<_>>(),
         "thread": thread,
@@ -580,7 +581,7 @@ fn thread(store: &Store, id: &str) -> Answer {
 /// How the text of a letter mentions a picture that came with it.
 const PICTURE: &str = "src=\"cid:";
 
-fn show(mut message: Message, doubtful: bool) -> Shown {
+fn show(mut message: Message, thread: &Thread) -> Shown {
     if let Some(meeting) = &mut message.meeting {
         meeting.notes = Document::from_text(&meeting.notes).html();
     }
@@ -597,13 +598,15 @@ fn show(mut message: Message, doubtful: bool) -> Shown {
         }
         local
     };
+    let about = subject::read(&message.subject).1;
     Shown {
+        own_subject: thread.meeting.is_none() && !about.is_empty() && about != subject::read(&thread.subject).1,
         html: local(document.html()),
         history: local(document.history_html()),
         page: message.html.is_some() && message.held == Held::Whole,
         designed: document.designed,
         remote_images: document.remote_images,
-        doubtful,
+        doubtful: matches!(thread.place, Place::Screener | Place::Spam | Place::Trash),
         message,
     }
 }

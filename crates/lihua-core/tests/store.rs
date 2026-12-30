@@ -52,10 +52,12 @@ impl Mail {
 
     fn arrive(&mut self, role: Role, at: Option<(i64, u32)>, id: &str, from: &str, re: &str, body: &str) -> Arrived {
         self.clock += 60_000;
-        let reference = if re.is_empty() { String::new() } else { format!("References: <{re}>\r\n") };
-        let raw = format!(
-            "From: {from}\r\nTo: hua@lihua.example\r\nMessage-ID: <{id}>\r\n{reference}Subject: About {id}\r\n\r\n{body}\r\n"
-        );
+        let about = if re.is_empty() {
+            format!("Subject: About {id}")
+        } else {
+            format!("References: <{re}>\r\nSubject: Re: About {re}")
+        };
+        let raw = format!("From: {from}\r\nTo: hua@lihua.example\r\nMessage-ID: <{id}>\r\n{about}\r\n\r\n{body}\r\n");
         let mail = mime::read(raw.as_bytes(), self.clock, Held::Whole).unwrap();
         self.store.arrive(&self.account, &Letter { at, ..Letter::new(role, &mail) }).unwrap()
     }
@@ -250,6 +252,27 @@ fn a_reply_brings_a_finished_conversation_back() {
     assert_eq!((shown.subject.as_str(), shown.snippet.as_str()), ("About 1", "Or Saturday?"));
     // One sender, once, however she signs.
     assert_eq!(shown.senders, ["Mei"]);
+}
+
+#[test]
+fn a_conversation_is_called_what_its_newest_letter_is_about() {
+    let mut mail = mail();
+    let mut called = |id: &str, from: &str, subject: &str| {
+        let raw =
+            format!("From: {from}\r\nMessage-ID: <{id}>\r\nReferences: <1>\r\nSubject: {subject}\r\n\r\nHello\r\n");
+        mail.clock += 60_000;
+        let letter = mime::read(raw.as_bytes(), mail.clock, Held::Whole).unwrap();
+        let thread = mail.store.arrive(&mail.account, &Letter::new(Role::Inbox, &letter)).unwrap().thread_id;
+        mail.store.thread(&thread).unwrap().subject
+    };
+    const SHOP: &str = "shop@lamps.example";
+    assert_eq!(called("1", SHOP, "Fwd: Your lamp"), "Fwd: Your lamp");
+    assert_eq!(called("2", SHOP, "AW: Your lamp"), "Fwd: Your lamp");
+    assert_eq!(called("3", SHOP, "Re: It is on its way"), "It is on its way");
+    // These two say nothing new about it.
+    assert_eq!(called("4", SHOP, ""), "It is on its way");
+    assert_eq!(called("5", "MAILER-DAEMON@mx.example", "Undelivered"), "It is on its way");
+    assert_eq!(called("6", SHOP, "Re: Your lamp"), "Fwd: Your lamp");
 }
 
 #[test]

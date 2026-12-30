@@ -51,11 +51,9 @@ export function Head(props: {
     if (strange(thread())) return address;
     return !human(thread().kind) && name() !== domainOf(address) ? domainOf(address) : null;
   };
-  /** What the conversation is about, or the letter itself if it does not only say "Re:" before that. */
   const about = () => {
-    const { found, meeting, subject } = thread();
-    const its = props.message.subject;
-    if (!meeting && !its.endsWith(subject)) return [its || t("draft.untitled")];
+    const { found, subject } = thread();
+    if (props.message.ownSubject) return [props.message.subject];
     return found?.subject.length ? found.subject : [subject || t("draft.untitled")];
   };
   /** Whether everybody it names is there to be seen. That is for one letter, and not for the next in its place. */

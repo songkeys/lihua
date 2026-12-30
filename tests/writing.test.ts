@@ -69,16 +69,17 @@ test("a conversation is opened at its newest letter, also where the user wrote t
   expect(app.shows("label:/^Write back to Leslie Grant/")).toBe(true);
 });
 
-test("a letter with a subject of its own has that over it, and not the one of its conversation", async () => {
+test("a conversation that turned to something else is called that, and an older letter what it was", async () => {
   const app = await start();
   engine.setSettings({ undoSendSeconds: 0 });
   const [letter, own] = ["Table manners (urgent)", "Where to sit"];
   const { id } = engine.threads({ view: "inbox", account: null, limit: 100 }).find((one) => one.subject === letter)!;
   const answer = engine.reply(engine.thread(id).messages[0].id, false);
   engine.send(engine.write(null, { ...answer, subject: own, body: "Where they tell you to." }), Date.now());
-  await app.waitUntil(() => engine.thread(id).messages.length === 2, patience);
-  await app.press(row(letter));
+  await app.waitFor(row(own), patience);
+  await app.press(row(own));
   expect(app.shows(`role:header[${own}]`)).toBe(true);
+  expect(app.shows("label:/^Leslie Grant, .*, Table manners .*, Li Hua, help/")).toBe(true);
 });
 
 test("an answer that was begun goes to everybody once that is asked for", async () => {

@@ -10,7 +10,7 @@ use super::{
 };
 use crate::{
     Answer, Attachment, DraftState, Error, Kind, Level, Look, Meeting, Message, Method, Note, Person, Place, Result,
-    Thread, Verb, now,
+    Thread, Verb, now, subject,
 };
 
 /// The most conversations an agent may change with one command.
@@ -385,6 +385,13 @@ struct Line {
     is_answer: bool,
 }
 
+impl Line {
+    /// What it is about, without the "Re:" before that.
+    fn about(&self) -> &str {
+        subject::read(&self.subject).1
+    }
+}
+
 /// Whether a message only tells somebody if the user comes to a meeting. That
 /// shows where they were asked, and it does not count as a letter.
 const IS_ANSWER: &str = "(outgoing AND ifnull(meeting ->> 'method' = 'reply', FALSE))";
@@ -494,7 +501,11 @@ pub(super) fn refresh(db: &Connection, id: &str) -> Result<()> {
     // What a guest says is news of it, and what the user said is not.
     let meeting = about(|l| !l.outgoing).map(|it| Meeting { notes: String::new(), guests: vec![], ..it.clone() });
     // A meeting may be called something else by now, and letters about one put more than that over them.
-    let title = lines[0].meeting.as_ref().map(|first| &about(|_| false).unwrap_or(first).title);
+    let title = lines[0].meeting.as_ref().map(|first| &*about(|_| false).unwrap_or(first).title);
+    // Any other conversation may turn to something else, so it is called what its newest letter is about. One that comes
+    // back is about the one that did not get through.
+    let newest = lines.iter().rev().filter(|l| l.kind != Kind::Returned).map(Line::about).find(|it| !it.is_empty());
+    let name = newest.filter(|it| *it != lines[0].about()).unwrap_or(&lines[0].subject);
     db.prepare_cached(&format!(
         "UPDATE threads SET kind = ?2, senders = ?3, recipients = ?4, address = ?5, subject = ?6, snippet = ?7, date = ?8,
            sort_at = max(?8, ifnull(woken_at, 0)), sent_at = ?9, count = ?10, unread = ?11, pinned = ?12,
@@ -507,7 +518,7 @@ pub(super) fn refresh(db: &Connection, id: &str) -> Result<()> {
         to_json(&senders)?,
         to_json(&recipients)?,
         received.map_or("", |l| &l.from.address),
-        title.filter(|title| !title.is_empty()).unwrap_or(&lines[0].subject),
+        title.filter(|title| !title.is_empty()).unwrap_or(name),
         last.snippet,
         last.date,
         sent_at,
