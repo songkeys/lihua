@@ -43,7 +43,7 @@ pub enum Command {
     /// what is not wanted. Narrow it with
     /// from: to: with: subject: filename: account: folder:NAME
     /// has:attachment|pdf|image|document|spreadsheet|presentation|video|audio|note|code
-    /// is:unread|read|pinned|unanswered|person|invitation|newsletter|notice
+    /// is:unread|read|pinned|priority|unanswered|person|invitation|newsletter|notice
     /// in:inbox|later|done|sent|spam|trash|anywhere
     /// on:2026-03-04 after:2026-03 before:yesterday newer_than:7d older_than:3m.
     /// Give the whole search in single quotes:
@@ -137,6 +137,18 @@ pub enum Command {
     },
     /// Turn a sender away: their mail is spam from now on, and so is what is not done yet
     Block {
+        /// An address, or a conversation for whoever wrote last in it
+        #[arg(value_name = "ADDRESS|THREAD")]
+        address: String,
+    },
+    /// Have what a sender writes come before all other mail, be it a person or not
+    Prioritize {
+        /// An address, or a conversation for whoever wrote last in it
+        #[arg(value_name = "ADDRESS|THREAD")]
+        address: String,
+    },
+    /// Have it lie among the other mail again
+    Deprioritize {
         /// An address, or a conversation for whoever wrote last in it
         #[arg(value_name = "ADDRESS|THREAD")]
         address: String,

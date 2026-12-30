@@ -93,11 +93,13 @@ CREATE TABLE threads (
   has_attachments INTEGER NOT NULL DEFAULT 0,
   code TEXT,
   -- what the last letter about a meeting in it says, but for notes and guests
-  meeting TEXT
+  meeting TEXT,
+  -- the address of the priority sender who wrote last in it
+  priority TEXT
 ) STRICT;
 CREATE INDEX threads_by_place ON threads (place, sort_at DESC);
 -- The inbox in its order, and all it takes to count it.
-CREATE INDEX threads_to_count ON threads (place, pinned DESC, sort_at DESC, kind, unread, account_id);
+CREATE INDEX threads_to_count ON threads (place, pinned DESC, sort_at DESC, kind, unread, account_id, priority);
 CREATE INDEX threads_by_date ON threads (date DESC);
 CREATE INDEX threads_sent ON threads (sent_at DESC) WHERE sent_at IS NOT NULL;
 CREATE INDEX threads_pinned ON threads (date DESC) WHERE pinned;

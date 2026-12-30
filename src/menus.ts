@@ -136,6 +136,7 @@ export function threadItems(
     ],
     ...(reading ? readingItems(bar, rest) : []),
     [
+      ...(them.length === 1 && mail.keeps(one) ? priorityItems(one) : []),
       // An invitation is one, whoever it is from.
       ...(them.length === 1 && one.kind !== "invitation" && !strange(one) && fromOthers(one)
         ? [
@@ -162,6 +163,15 @@ export function threadItems(
           })),
     ],
   ];
+}
+
+/** Who wrote in it may come before all others already, and else it is the last one that can. */
+function priorityItems(one: Thread): Item[] {
+  const { address, priority } = one;
+  if (priority)
+    return [{ label: t("act.deprioritize"), icon: "star-off", onSelect: () => mail.prioritize(priority, false) }];
+  if (!mail.fromOthers(one)) return [];
+  return [{ label: t("act.prioritize"), icon: "user-round-star", onSelect: () => mail.prioritize(address) }];
 }
 
 /** What only makes sense for the conversation that is open. */

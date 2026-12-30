@@ -13,6 +13,8 @@ pub enum Standing {
     /// Has never been let in or turned away.
     New,
     Known,
+    /// What they write comes before all other mail.
+    Priority,
     /// Their mail is spam.
     Blocked,
 }
@@ -22,6 +24,7 @@ impl Standing {
         match self {
             Standing::New => "new",
             Standing::Known => "known",
+            Standing::Priority => "priority",
             Standing::Blocked => "blocked",
         }
     }
@@ -58,6 +61,7 @@ fn read(row: &Row) -> rusqlite::Result<Contact> {
         sent: row.get("sent")?,
         standing: match &*row.get::<_, String>("standing")? {
             "known" => Standing::Known,
+            "priority" => Standing::Priority,
             "blocked" => Standing::Blocked,
             _ => Standing::New,
         },
@@ -144,8 +148,15 @@ pub(super) fn check(db: &Connection, actor: &Actor, address: &str) -> Result<()>
 }
 
 impl Store {
+    /// Who has an address, and what they are: as the user says, or else as their
+    /// last mail looks.
     pub fn contact(&self, address: &str) -> Result<Option<Contact>> {
-        find(&self.db, address)
+        let Some(mut contact) = find(&self.db, address)? else { return Ok(None) };
+        if contact.kind.is_none() {
+            let last = "SELECT kind FROM threads WHERE address = ? ORDER BY date DESC LIMIT 1";
+            contact.kind = one(&self.db, last, [address], |r| r.get(0))?;
+        }
+        Ok(Some(contact))
     }
 
     /// People whose name or address has a word starting with `text`: those
@@ -206,9 +217,10 @@ impl Store {
         Ok(found)
     }
 
-    /// The senders the user has turned away, the last one heard from first.
-    pub fn blocked(&self) -> Result<Vec<Contact>> {
-        all(&self.db, "SELECT * FROM people WHERE standing = 'blocked' ORDER BY last_at DESC, address", [], read)
+    /// The senders the user stands like this with, the last one heard from first.
+    pub fn senders(&self, standing: Standing) -> Result<Vec<Contact>> {
+        let sql = "SELECT * FROM people WHERE standing = ? ORDER BY last_at DESC, address";
+        all(&self.db, sql, [standing.as_str()], read)
     }
 
     /// Whether the user has let an address in, or has mail from it on the desk.
@@ -216,7 +228,8 @@ impl Store {
     /// where no account has a server, is nobody's mail.
     pub fn deals_with(&self, address: &str) -> Result<bool> {
         let sql = "SELECT EXISTS (SELECT 1 FROM accounts WHERE server IS NOT NULL)
-            AND CASE (SELECT standing FROM people WHERE address = ?1) WHEN 'known' THEN 1 WHEN 'blocked' THEN 0
+            AND CASE (SELECT standing FROM people WHERE address = ?1)
+              WHEN 'known' THEN 1 WHEN 'priority' THEN 1 WHEN 'blocked' THEN 0
               ELSE EXISTS (SELECT 1 FROM threads WHERE address = ?1 AND place IN ('inbox', 'later', 'done')) END";
         Ok(self.db.prepare_cached(sql)?.query_row([address], |r| r.get(0))?)
     }
@@ -248,12 +261,28 @@ impl Store {
 }
 
 pub(super) fn welcome(db: &Connection, by: &By, address: &str) -> Result<Outcome> {
-    judge(db, by, address, Verb::Welcome, Standing::Known, Place::Inbox, &[Place::Screener])
+    let person = judged(db, by, address)?;
+    // Whoever comes first was let in already.
+    let standing = if person.standing == Standing::Priority { person.standing } else { Standing::Known };
+    judge(db, by, &person, Verb::Welcome, standing, Place::Inbox, &[Place::Screener])
 }
 
 pub(super) fn block(db: &Connection, by: &By, address: &str) -> Result<Outcome> {
     let from = [Place::Screener, Place::Inbox, Place::Later];
-    judge(db, by, address, Verb::Block, Standing::Blocked, Place::Spam, &from)
+    judge(db, by, &judged(db, by, address)?, Verb::Block, Standing::Blocked, Place::Spam, &from)
+}
+
+pub(super) fn prioritize(db: &Connection, by: &By, address: &str) -> Result<Outcome> {
+    let person = judged(db, by, address)?;
+    judge(db, by, &person, Verb::Prioritize, Standing::Priority, Place::Inbox, &[Place::Screener])
+}
+
+pub(super) fn deprioritize(db: &Connection, by: &By, address: &str) -> Result<Outcome> {
+    let person = judged(db, by, address)?;
+    if person.standing != Standing::Priority {
+        return Err(Error::Refused(format!("{} is no priority sender", person.address)));
+    }
+    judge(db, by, &person, Verb::Deprioritize, Standing::Known, Place::Inbox, &[])
 }
 
 /// Whoever is a stranger is let in as a letter of theirs is taken out of Spam or
@@ -263,7 +292,8 @@ pub(super) fn pardon(db: &Connection, batch: &Batch, thread_id: &str) -> Result<
     let row = |r: &Row| Ok((r.get::<_, String>(0)?, r.get::<_, Place>(1)?));
     let Some((address, place)) = one(db, of, [thread_id], row)? else { return Ok(()) };
     let Some(person) = sender(db, &address)? else { return Ok(()) };
-    if person.standing == Standing::Known || person.standing == Standing::Blocked && place != Place::Spam {
+    let turned_away = person.standing == Standing::Blocked && place == Place::Spam;
+    if person.standing != Standing::New && !turned_away {
         return Ok(());
     }
     let standing = Standing::Known;
@@ -275,16 +305,18 @@ pub(super) fn pardon(db: &Connection, batch: &Batch, thread_id: &str) -> Result<
 fn judge(
     db: &Connection,
     by: &By,
-    address: &str,
+    person: &Contact,
     verb: Verb,
     standing: Standing,
     to: Place,
     from: &[Place],
 ) -> Result<Outcome> {
-    let person = judged(db, by, address)?;
     let batch = Batch::new(by, None);
     set(db, &person.address, standing, person.kind)?;
-    batch.log_person(db, verb, &person, &Contact { standing, ..person.clone() })?;
+    batch.log_person(db, verb, person, &Contact { standing, ..person.clone() })?;
+    if (person.standing == Standing::Priority) != (standing == Standing::Priority) {
+        threads::rank(db, &person.address)?;
+    }
     take_along(db, &batch, verb, &person.address, to, from)?;
     Ok(batch.outcome())
 }

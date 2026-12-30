@@ -162,7 +162,12 @@ fn row(out: &mut String, thread: &Thread, accounts: &[Account], zone: &TimeZone,
     if thread.kind != Kind::Person {
         facts.push(thread.kind.to_string());
     }
-    for (is, what) in [(thread.pinned, "pinned"), (thread.muted, "muted"), (thread.has_attachments, "files")] {
+    for (is, what) in [
+        (thread.priority.is_some(), "priority"),
+        (thread.pinned, "pinned"),
+        (thread.muted, "muted"),
+        (thread.has_attachments, "files"),
+    ] {
         if is {
             facts.push(what.into());
         }
@@ -428,8 +433,8 @@ pub fn log(items: &[Activity], zone: &TimeZone) -> String {
         }
         for item in batch {
             let id = item.thread_id.as_deref().or(item.draft_id.as_deref()).unwrap_or(&item.id);
-            let _ = writeln!(out, "  {:<11} {}  {}", item.verb, line(&item.who, 40), dim(line(&item.subject, 80)));
-            let _ = writeln!(out, "  {:<11} {}", "", dim(id));
+            let _ = writeln!(out, "  {:<12} {}  {}", item.verb, line(&item.who, 40), dim(line(&item.subject, 80)));
+            let _ = writeln!(out, "  {:<12} {}", "", dim(id));
         }
     }
     if out.is_empty() { "Nothing yet.".into() } else { out }

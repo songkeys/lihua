@@ -12,7 +12,7 @@ export type Kind = "person" | "invitation" | "code" | "notice" | "newsletter" | 
 export type Sweep = "invitations" | "notices" | "newsletters" | "old";
 export type Level = "off" | "read" | "triage" | "draft" | "send";
 /** What of the mail that comes to an account the user is told of at once. Each has less than the one before it. */
-export type Notify = "everything" | "people" | "known" | "nothing";
+export type Notify = "everything" | "people" | "known" | "priority" | "nothing";
 export type DraftState = "editing" | "waiting" | "queued" | "sending" | "sent" | "failed" | "unsure" | "declined";
 export type Verb =
   | "done"
@@ -35,6 +35,8 @@ export type Verb =
   | "decline"
   | "welcome"
   | "block"
+  | "prioritize"
+  | "deprioritize"
   | "unsubscribe"
   | "sort"
   | Reading;
@@ -184,6 +186,8 @@ export type Thread = {
   date: number;
   unread: boolean;
   pinned: boolean;
+  /** The address of the priority sender who wrote last in it, if one did. */
+  priority: string | null;
   muted: boolean;
   count: number;
   hasAttachments: boolean;
@@ -356,7 +360,9 @@ export type Look = { at: number; row: number };
 
 export type Counts = {
   inbox: number;
-  /** What of it people wrote, or is pinned. */
+  /** What of it priority senders wrote and is not pinned. */
+  priority: number;
+  /** What of the rest people wrote, or is pinned. */
   people: number;
   invitations: number;
   /** These two are without the codes somebody may be waiting for. */
@@ -393,7 +399,7 @@ export type Contact = {
   name: string;
   received: number;
   sent: number;
-  standing: "new" | "known" | "blocked";
+  standing: "new" | "known" | "priority" | "blocked";
   kind: Kind | null;
 };
 
@@ -447,7 +453,8 @@ export type Happened =
 export type Moving = { account: string | null; share: number };
 
 type Part = "people" | "invitations" | "codes" | "notices" | "newsletters";
-type Page = { view: View; account?: string | null; part?: Part; limit: number };
+/** With `priority` it is only what comes first, or only the rest. */
+type Page = { view: View; account?: string | null; part?: Part; priority?: boolean; limit: number };
 
 const call = <T>(name: string, args: object = {}) => JSON.parse(Mail.call(JSON.stringify({ do: name, ...args }))) as T;
 
@@ -497,6 +504,9 @@ export const engine = {
   undo: (id: string) => order<Outcome>("undo", { id }),
   welcome: (address: string) => order<Outcome>("welcome", { address }),
   block: (address: string) => order<Outcome>("block", { address }),
+  /** Has what a sender writes come before all other mail, or lie among it again. */
+  prioritize: (address: string) => order<Outcome>("prioritize", { address }),
+  deprioritize: (address: string) => order<Outcome>("deprioritize", { address }),
   sort: (address: string, kind: Kind) => order<Outcome>("sort", { address, kind }),
   /** Makes a folder, unless there is one of that name, and says what it is called. */
   makeFolder: (account: string, name: string) => order<string>("makeFolder", { account, name }),
@@ -507,8 +517,8 @@ export const engine = {
   contacts: (text: string) => call<Contact[]>("contacts", { text }),
   correspondents: (text: string, limit: number) => call<Correspondent[]>("correspondents", { text, limit }),
   contact: (address: string) => call<Contact | null>("contact", { address }),
-  /** The senders the user has turned away. */
-  blocked: () => call<Contact[]>("blocked"),
+  /** The senders the user has turned away, or wants to hear from first. */
+  senders: (standing: "blocked" | "priority") => call<Contact[]>("senders", { standing }),
   /** The picture of whoever writes from an address, or the logo of a `company`, and whether `findFace` may know more. */
   face: (address: string, company: boolean) =>
     call<{ picture: string | null; due: boolean }>("face", { address, company }),

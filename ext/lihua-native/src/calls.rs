@@ -9,7 +9,7 @@ use lihua_core::{
     self as core, Attachment, Held, Look, Message, Person, Place, Problem, ProblemKind, Store,
     body::{self, Document},
     compose, sample,
-    store::{self, Actor, Change, Command, Filter, Part, Sweep, View, Whose},
+    store::{self, Actor, Change, Command, Filter, Part, Standing, Sweep, View, Whose},
     when,
 };
 use lihua_sync::{
@@ -77,8 +77,10 @@ enum Call {
     Contact {
         address: String,
     },
-    /// The senders the user has turned away.
-    Blocked,
+    /// The senders the user has turned away, or wants to hear from first.
+    Senders {
+        standing: Standing,
+    },
     /// What is here of the looks of whoever writes from an address.
     Face {
         address: String,
@@ -270,6 +272,7 @@ struct Page {
     view: View,
     account: Option<String>,
     part: Option<Part>,
+    priority: Option<bool>,
     limit: u32,
 }
 
@@ -510,6 +513,7 @@ fn answer(store: &mut Store, call: Call) -> Answer {
             view: page.view,
             account_id: page.account,
             part: page.part,
+            priority: page.priority,
             limit: page.limit,
             ..Filter::default()
         })),
@@ -524,7 +528,7 @@ fn answer(store: &mut Store, call: Call) -> Answer {
         Call::Contacts { text } => json(store.contacts(&text, 6)),
         Call::Correspondents { text, limit } => json(store.correspondents(&text, limit)),
         Call::Contact { address } => json(store.contact(&address)),
-        Call::Blocked => json(store.blocked()),
+        Call::Senders { standing } => json(store.senders(standing)),
         Call::Face { address, company } => json(lihua_sync::face(store, &address, company)),
         Call::ChooseFace { address, picture } => {
             let picture = picture.map(|it| STANDARD.decode(it)).transpose().map_err(text)?;

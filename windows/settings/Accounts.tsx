@@ -213,7 +213,7 @@ function Details(props: { of: Account }) {
           <Select
             label={t("account.notify")}
             value={account().notify}
-            options={(["everything", "people", "known", "nothing"] as const).map((value) => ({
+            options={(["everything", "people", "known", "priority", "nothing"] as const).map((value) => ({
               value,
               title: t(`notify.${value}`),
               note: t(`notify.${value}.note`),

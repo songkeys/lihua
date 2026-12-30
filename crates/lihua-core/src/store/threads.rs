@@ -82,10 +82,16 @@ pub struct Filter {
     pub view: View,
     pub account_id: Option<String>,
     pub part: Option<Part>,
+    /// Only what comes first, or only the rest.
+    pub priority: Option<bool>,
     pub unread: bool,
     pub limit: u32,
     pub offset: u32,
 }
+
+/// Which of the threads `t` come before all others in the inbox: a priority
+/// sender wrote in them. What is pinned has a place of its own.
+pub(super) const PRIORITY: &str = "(t.priority IS NOT NULL AND NOT t.pinned)";
 
 /// Letters by who sends them. What is pinned lies among those people wrote.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -124,8 +130,8 @@ impl Part {
     }
 }
 
-/// A part of the inbox to clear at once. What is pinned stays, and so does a
-/// code that somebody may be waiting for.
+/// A part of the inbox to clear at once. What is pinned or comes first stays,
+/// and so does a code that somebody may be waiting for.
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Sweep {
@@ -358,6 +364,10 @@ pub(super) fn change(
 const FOLDERS: &str = "(SELECT json_group_array(DISTINCT f.value ORDER BY f.value)
     FROM messages m, json_each(m.folders) f WHERE m.thread_id = ?1)";
 
+/// The priority sender who wrote last in a thread.
+const FIRST: &str = "(SELECT from_address FROM messages JOIN people ON address = from_address
+    WHERE thread_id = threads.id AND standing = 'priority' AND NOT outgoing ORDER BY date DESC LIMIT 1)";
+
 /// A message as the list of conversations needs to know it.
 struct Line {
     id: String,
@@ -488,7 +498,7 @@ pub(super) fn refresh(db: &Connection, id: &str) -> Result<()> {
     db.prepare_cached(&format!(
         "UPDATE threads SET kind = ?2, senders = ?3, recipients = ?4, address = ?5, subject = ?6, snippet = ?7, date = ?8,
            sort_at = max(?8, ifnull(woken_at, 0)), sent_at = ?9, count = ?10, unread = ?11, pinned = ?12,
-           has_attachments = ?13, code = ?14, meeting = ?15, folders = {FOLDERS}
+           has_attachments = ?13, code = ?14, meeting = ?15, folders = {FOLDERS}, priority = {FIRST}
          WHERE id = ?1"
     ))?
     .execute(params![
@@ -508,6 +518,14 @@ pub(super) fn refresh(db: &Connection, id: &str) -> Result<()> {
         received.and_then(|l| l.code.as_ref()),
         meeting.as_ref().map(to_json).transpose()?,
     ])?;
+    Ok(())
+}
+
+/// Notes in which threads somebody who wrote in them comes first now, or no longer.
+pub(super) fn rank(db: &Connection, address: &str) -> Result<()> {
+    let theirs = "SELECT thread_id FROM messages WHERE from_address = ?";
+    let sql = format!("UPDATE threads SET priority = {FIRST} WHERE id IN ({theirs})");
+    db.prepare_cached(&sql)?.execute([address])?;
     Ok(())
 }
 
@@ -563,6 +581,7 @@ pub(super) fn read(row: &Row, zone: &TimeZone) -> rusqlite::Result<Thread> {
         date: row.get("date")?,
         unread: row.get("unread")?,
         pinned: row.get("pinned")?,
+        priority: row.get("priority")?,
         folders: json(row, "folders")?,
         muted: row.get("muted")?,
         count: row.get("count")?,
@@ -618,6 +637,7 @@ impl Store {
                  WHERE {condition} AND {part} AND t.account_id = ifnull(?1, t.account_id)
                    AND (NOT ?2 OR t.unread) AND (NOT ?5 OR {OPEN_TO_AGENTS})
                    AND (?6 IS NULL OR EXISTS (SELECT 1 FROM json_each(t.folders) WHERE value = ?6))
+                   AND (?7 IS NULL OR {PRIORITY} = ?7)
                  ORDER BY {order} LIMIT ?3 OFFSET ?4",
             ),
             params![
@@ -626,7 +646,8 @@ impl Store {
                 filter.limit,
                 filter.offset,
                 filter.actor.agent().is_some(),
-                folder
+                folder,
+                filter.priority
             ],
             |row| {
                 let thread = read(row, &zone)?;
@@ -754,8 +775,8 @@ impl Store {
         all(
             &self.db,
             &format!(
-                "SELECT id, count FROM threads t WHERE place = 'inbox' AND {} AND account_id = ifnull(?1, account_id)
-                   AND id NOT IN (SELECT thread_id FROM messages WHERE row > ?2)",
+                "SELECT id, count FROM threads t WHERE place = 'inbox' AND {} AND NOT {PRIORITY}
+                   AND account_id = ifnull(?1, account_id) AND id NOT IN (SELECT thread_id FROM messages WHERE row > ?2)",
                 sweep.condition(look.at)
             ),
             params![account_id, look.row],

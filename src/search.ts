@@ -113,6 +113,7 @@ const known = (folders: string[]): Known[] => [
   { text: "has:audio", label: t("search.audio"), icon: "file", also: "recordings, 录音" },
   unread(),
   { text: "is:pinned", label: t("pinned"), icon: "pin", also: "starred, flagged, 星标" },
+  { text: "is:priority", label: t("part.priority"), icon: "user-round-star", also: "vip, important, 重要" },
   { text: "is:unanswered", label: t("search.unanswered"), icon: "reply", also: "没回, 未回复" },
   { text: "is:person", label: t("part.people"), icon: "user-round" },
   { text: "is:invitation", label: t("part.invitations"), icon: "calendar-clock", also: "meetings, 会议" },

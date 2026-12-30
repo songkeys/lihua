@@ -21,10 +21,10 @@ test("somebody who was turned away is let in again in the settings, and that tak
   engine.block(address);
   await app.keyboard.press("mod+,");
   await app.press("label:/^Unblock, /");
-  expect(engine.blocked()).toEqual([]);
+  expect(engine.senders("blocked")).toEqual([]);
   expect(app.shows("text:Unblock")).toBe(false);
   await app.press("label:Undo");
-  expect(engine.blocked().map((one) => one.address)).toEqual([address]);
+  expect(engine.senders("blocked").map((one) => one.address)).toEqual([address]);
 });
 
 test("who is blocked takes only their own letters along", async () => {
@@ -47,11 +47,11 @@ test("whoever a letter names is a press away, with their address and what can be
   await app.press("label:Copy Address");
   expect(app.clipboard()).toBe("peter@novak.example");
   await app.press("Block Sender");
-  expect(engine.blocked().map((one) => one.address)).toEqual(["peter@novak.example"]);
+  expect(engine.senders("blocked").map((one) => one.address)).toEqual(["peter@novak.example"]);
   // Only who wrote it takes a letter along.
   expect(placeOf("Reading group: what next?")).toBe("inbox");
   await app.press("label:Undo");
-  expect(engine.blocked()).toEqual([]);
+  expect(engine.senders("blocked")).toEqual([]);
   await app.press("label:Leslie Grant, leslie@grant.example >> nth=0");
   // The other card is gone by then.
   await app.wait(500);
@@ -73,4 +73,25 @@ test("somebody has the picture that was chosen for them until it is taken away",
   await app.press("Remove Picture");
   await card();
   expect(app.shows("text:Remove Picture")).toBe(false);
+});
+
+test("what priority senders write comes before all others, until they are none any more", async () => {
+  const app = await start();
+  const inbox = () => app.texts().join("\n");
+  await app.rightClick(row("Table manners (urgent)"));
+  await app.press("Prioritize Sender");
+  // Whose it is wrote in another conversation too, and asks the user to a meeting.
+  const all = /Priority\n3[^]*Table manners[^]*Reading group: Lu Xun[^]*what next[^]*Pinned[^]*Mei Lin[^]*People\n5/;
+  expect(inbox()).toMatch(all);
+  await app.press("label:Undo");
+  expect(inbox()).not.toContain("Priority");
+  // It may be a machine as well.
+  await app.press(row("Your November statement is ready"));
+  await app.keyboard.press("mod+k");
+  await app.type("label:Commands", "vip");
+  await app.keyboard.press("enter");
+  expect(inbox()).toMatch(/Priority\n1[^]*Your November statement is ready[^]*Pinned/);
+  await app.keyboard.press("mod+,");
+  await app.press("label:/^Remove, /");
+  expect(engine.senders("priority")).toEqual([]);
 });

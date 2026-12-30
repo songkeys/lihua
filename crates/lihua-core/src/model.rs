@@ -171,6 +171,9 @@ named! {
         People = "people",
         /// Of that, what those write whom the user has written to.
         Known = "known",
+        /// Of that, codes and what comes back. All of these have what priority
+        /// senders write, be they people or not.
+        Priority = "priority",
         Nothing = "nothing",
     }
 }
@@ -243,6 +246,9 @@ named! {
         Welcome = "welcome",
         /// Turned a sender away.
         Block = "block",
+        /// Had what a sender writes come before all other mail, or no longer.
+        Prioritize = "prioritize",
+        Deprioritize = "deprioritize",
         Unsubscribe = "unsubscribe",
         /// Moved a sender between people and machines.
         Sort = "sort",
@@ -567,6 +573,8 @@ pub struct Thread {
     pub date: i64,
     pub unread: bool,
     pub pinned: bool,
+    /// The address of the priority sender who wrote last in it, if one did.
+    pub priority: Option<String>,
     /// The user's folders that some of it is in, by name.
     pub folders: Vec<String>,
     pub muted: bool,
@@ -838,16 +846,19 @@ pub struct Look {
 pub struct Counts {
     pub look: Look,
     pub inbox: u32,
-    /// How much of it people wrote, or is pinned.
+    /// How much of it priority senders wrote and is not pinned.
+    pub priority: u32,
+    /// How much of the rest people wrote, or is pinned.
     pub people: u32,
     pub invitations: u32,
     /// These two are without the codes somebody may be waiting for.
     pub notices: u32,
     pub newsletters: u32,
-    /// How much of it nothing was added to for two weeks and is not pinned.
+    /// How much of it nothing was added to for two weeks, but for what is pinned
+    /// or comes first.
     pub old: u32,
-    /// Letters from people and invitations not read yet; what machines send does
-    /// not count.
+    /// Letters from priority senders and people, and invitations, not read yet;
+    /// what machines send does not count.
     pub unread: u32,
     pub later: u32,
     /// When the next of those comes back, in milliseconds.
