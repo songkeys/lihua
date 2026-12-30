@@ -46,7 +46,10 @@ function holds({ id, back }: Told) {
 }
 
 function tell(id: string, title: string, body: string, back = false) {
-  keep([...lying.filter((one) => one.id !== id), { id, back }]);
+  const told = { id, back };
+  // It may lie open here already, or have been read on another device.
+  if (!holds(told)) return;
+  keep([...lying.filter((one) => one.id !== id), told]);
   void Notifications.show({ id, title, body });
 }
 
@@ -80,8 +83,8 @@ export function alerts() {
     const { thread, messages } = engine.thread(event.threadId);
     const subject = thread.subject || t("draft.untitled");
     const due = event.type === "due" && t(awaits(thread) ? "alert.unanswered" : "alert.due", { subject });
-    if (watched()) {
-      // Someone looking at the inbox sees new mail come in. What is back is no news, so that is said.
+    if (touch) {
+      // Phones get no notifications yet. New mail is seen in the list there, but what is back is no news in it.
       if (due) toast(due, { label: t("open"), run: () => reveal(thread.id) });
       return;
     }
@@ -96,6 +99,8 @@ export function alerts() {
     const what = thread.code
       ? t("alert.code", { code: thread.code })
       : `${subject}\n${meeting ? time(meeting) : thread.snippet}`;
+    // Also while Lihua is in front. Who reads or writes a letter does not look at the list, and one that comes to the
+    // conversation that lies open waits below it until they turn to it.
     tell(thread.id, title, due || what, Boolean(due));
   });
 
