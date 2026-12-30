@@ -513,14 +513,15 @@ fn each_account_says_what_the_user_is_told_of() {
                 ("rex waits", "rex@pitch.example", ""),
                 ("notice", "noreply@shop.example", ""),
                 ("the school", "noreply@school.example", ""),
+                ("the user", "hua@lihua.example", ""),
             ],
         )
     };
-    assert_eq!(told("everything"), [true; 9]);
-    assert_eq!(told("people"), [true, true, true, true, true, true, false, false, true]);
-    assert_eq!(told("known"), [true, true, true, true, false, false, false, false, true]);
-    assert_eq!(told("priority"), [false, false, true, true, false, false, false, false, true]);
-    assert_eq!(told("nothing"), [false; 9]);
+    assert_eq!(told("everything"), [true; 10]);
+    assert_eq!(told("people"), [true, true, true, true, true, true, false, false, true, false]);
+    assert_eq!(told("known"), [true, true, true, true, false, false, false, false, true, false]);
+    assert_eq!(told("priority"), [false, false, true, true, false, false, false, false, true, false]);
+    assert_eq!(told("nothing"), [false; 10]);
 }
 
 #[test]
