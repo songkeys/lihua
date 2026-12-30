@@ -383,7 +383,10 @@ function About(props: { thread: Thread }) {
   const note = () => (outgoing() || found() ? null : thread().note);
   const chip = () => (outgoing() ? null : answer(thread()));
   const meeting = () => (found() || note() ? null : meets(thread()));
-  const says = () => note()?.text ?? guestSays(thread()) ?? (person() ? thread().snippet : "");
+  /** The last words are the user's own, where the name over them is that of somebody else. */
+  const mine = () => !outgoing() && awaits(thread()) && !thread().recipients.length;
+  const words = () => (mine() && thread().snippet ? t("mine", { words: thread().snippet }) : thread().snippet);
+  const says = () => note()?.text ?? guestSays(thread()) ?? (person() ? words() : "");
   const end = () => (
     <>
       <If when={chip()}>{(chip) => <Chip icon={chips[chip()]}>{t(chip())}</Chip>}</If>

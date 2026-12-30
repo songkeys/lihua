@@ -7,7 +7,7 @@ import { askItems, readable } from "./assistants";
 import { pages } from "./commands";
 import { askFolder, askName, askNew, drop } from "./folders";
 import { askLater, laterName } from "./later";
-import { answer, compose, forward, writing } from "./letters";
+import { answer, compose, forward, toAnswer, writing } from "./letters";
 import { linkTo } from "./links";
 import * as mail from "./mail";
 import { defers, filed, fromOthers, strange } from "./mail";
@@ -177,11 +177,11 @@ function priorityItems(one: Thread): Item[] {
 /** What only makes sense for the conversation that is open. */
 function readingItems(bar: boolean, rest: boolean): Items {
   const open = mail.conversation();
-  if (!open || open.main.outgoing) return [];
+  if (!open) return [];
   const message = open.main;
   return [
     // The menu bar has these for every letter.
-    bar || strange(open.thread) ? [] : writingItems(message),
+    bar || strange(open.thread) ? [] : writingItems(message, toAnswer(open)),
     [
       ...ownItems(message),
       // That of a newsletter has a button too.
@@ -192,17 +192,18 @@ function readingItems(bar: boolean, rest: boolean): Items {
   ];
 }
 
-const writingItems = (message: Message): Item[] => [
+/** Another letter than the one that goes on may be what an answer goes `to`. */
+const writingItems = (message: Message, to = message): Item[] => [
   // Whoever was not let in yet gets no answer.
   ...(strange(mail.conversation()!.thread)
     ? []
     : ([
-        { label: t("act.reply"), tile: t("act.reply"), icon: "reply", onSelect: () => answer(false, message) },
+        { label: t("act.reply"), tile: t("act.reply"), icon: "reply", onSelect: () => answer(false, to) },
         {
           label: t("act.replyAll"),
           tile: t("act.replyAll"),
           icon: "reply-all",
-          onSelect: () => answer(true, message),
+          onSelect: () => answer(true, to),
         },
       ] as const)),
   {

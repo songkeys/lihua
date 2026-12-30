@@ -59,6 +59,16 @@ export type App = Awaited<ReturnType<typeof start>>;
 /** A letter in the list, which comes before the one that is open. */
 export const row = (subject: string) => `label:/, ${subject.replace(/[()?#[\]]/g, "\\$&")}, / >> nth=0`;
 
+/** What the bank writes, which names a month. */
+export const statement = () =>
+  engine.threads({ view: "inbox", account: null, limit: 100 }).find(({ address }) => address.startsWith("statements"))!
+    .subject;
+
+/** Shows the letters too that came before today, which are folded away. How many these are goes by the hour. */
+export async function unfold(app: App) {
+  for (const more = "text:/^Show \\d+ more$/ >> nth=0"; app.shows(more);) await app.press(more);
+}
+
 /** Whether it is the letter that lies open. */
 export const isOpen = (app: App, subject: string) => app.accessibility(row(subject))?.selected === true;
 

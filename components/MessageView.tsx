@@ -17,7 +17,7 @@ import { OWN } from "../src/faces";
 import { missingPictures } from "../src/files";
 import { asides, type Match } from "../src/find";
 import { answer, forward } from "../src/letters";
-import { came, caught, cutOff, inside, isAt, matches, strange } from "../src/mail";
+import { came, caught, cutOff, inside, isAt, matches, outgoing, strange } from "../src/mail";
 import { inShort } from "../src/meetings";
 import { itemsAt, messageItems } from "../src/menus";
 import { engine, type Message, type Thread } from "../src/native";
@@ -194,14 +194,14 @@ export function MessageBody(props: { message: Message; inset?: boolean }) {
 
 /**
  * Another letter of the conversation: one line, until somebody wants to read it. Unread ones are open, except for those
- * about a meeting, of which the line says enough, and on the blue sheet of a letter that the user wrote. Whatever is not
- * of its colour lies there on a piece of its own, which needs no line to part it from the next.
+ * about a meeting, of which the line says enough, and among what the user sent. Whatever is not of the colour of the
+ * sheet lies there on a piece of its own, which needs no line to part it from the next.
  */
 export function MessageRow(props: { message: Message; among: Message[]; thread: Thread; on: "white" | "blue" }) {
   const message = () => props.message;
   const doubtful = () => caught(props.thread);
   const says = () => (message().meeting && !message().outgoing ? inShort(message(), props.among) : message().snippet);
-  const news = untracked(() => props.on === "white" && props.message.unread && !props.message.meeting);
+  const news = untracked(() => !outgoing() && props.message.unread && !props.message.meeting);
   // It unfolds too for whoever goes to what was found in it.
   const asked = came(({ message }) => message === props.message.id);
   const open = linkedSignal(() => asked() > 0 || news);

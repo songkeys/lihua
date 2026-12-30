@@ -31,6 +31,7 @@ import {
   standing,
   takeOut,
   throwOut,
+  toAnswer,
   unsent,
   why,
   writeOwn,
@@ -150,8 +151,8 @@ export function Folded(props: { open: Open }) {
   const is = (begun: boolean) => (draft() && (draft()!.state === "editing") === begun ? draft() : undefined);
   /** That of a meeting is asked first, unless something else waits there for the user's word. */
   const meets = () => (!is(false) || advised(props.open) ? asked(props.open) : null);
-  const name = () => senderOf(props.open.main);
-  const many = () => props.open.main.to.length + props.open.main.cc.length > 1;
+  const letter = () => toAnswer(props.open) ?? props.open.main;
+  const many = () => letter().to.length + letter().cc.length > 1;
   return (
     <If
       when={!strange(thread()) && !meets()}
@@ -169,7 +170,7 @@ export function Folded(props: { open: Open }) {
             else={
               <Line
                 icon="reply"
-                says={spaced(t("answer.invite", { name: name() }))}
+                says={spaced(t("answer.invite", { name: senderOf(letter()) }))}
                 shortcut="reply"
                 onPress={() => answer(false)}
               >

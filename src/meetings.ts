@@ -1,7 +1,6 @@
 // What the app says of a meeting that a letter is about.
 import { locale } from "nsh";
 import { t } from "nsh/i18n";
-import { isUser } from "./mail";
 import type { Attachment, Meeting, Message } from "./native";
 import { aloud, clock, date, day, daysAgo, listed, timed } from "./text";
 
@@ -20,11 +19,7 @@ export function next({ start, end, allDay, repeats }: Meeting) {
   return allDay ? { from: here(from), to: here(Math.max(from, to - 1)) } : { from, to };
 }
 
-const over = (meeting: Meeting) => next(meeting).to + (meeting.allDay ? DAY : 0) < Date.now();
-
-/** Whether it is for the user to say if they come. */
-export const asks = (meeting: Meeting | null): meeting is Meeting =>
-  meeting?.method === "request" && !isUser(meeting.organizer.address) && !over(meeting);
+export const over = (meeting: Meeting) => next(meeting).to + (meeting.allDay ? DAY : 0) < Date.now();
 
 /** The day of a meeting. “Friday” is one to come, so last Friday goes by its date. */
 const on = (at: number) => (daysAgo(at) > 1 ? date(at) : day(at));

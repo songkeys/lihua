@@ -34,6 +34,20 @@ test("an invitation stays where it is once it is answered, and may be answered d
   expect([placeOf(walk), app.shows("text:/accepts this invitation/")]).toEqual(["inbox", false]);
 });
 
+test("an invitation is still there to be answered after the user wrote back to it", async () => {
+  const app = await start();
+  engine.setSettings({ undoSendSeconds: 0 });
+  const walk = "The pier, with the paper signs";
+  await app.press(row(walk));
+  await app.keyboard.press("r");
+  await app.type("label:Write…", "Shall I bring the paper?");
+  await app.keyboard.press("mod+shift+enter");
+  await app.waitUntil(() => !app.shows("text:Sending…"), patience);
+  await app.press(row("Come to Beijing"));
+  await app.press(row(walk));
+  expect(app.shows("text:Will you be there?")).toBe(true);
+});
+
 test("what an agent would answer is on the slip, and goes only if the user says the same", async () => {
   const app = await start();
   expect(answers().map(({ state }) => state)).toEqual(["waiting"]);

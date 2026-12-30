@@ -2,6 +2,7 @@ _version: 2
 
 you: { en: you, zh: 我 }
 me: { en: Me, zh: 我 }
+mine: { en: "Me: %{words}", zh: "我：%{words}" }
 to: { en: "To %{names}", zh: "发给 %{names}" }
 read: { en: Read, zh: 已读 }
 unread: { en: Unread, zh: 未读 }

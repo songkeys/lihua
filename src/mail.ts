@@ -19,6 +19,7 @@ import {
   listen,
   type Look,
   type Mailbox,
+  type Meeting,
   type Message,
   type Move,
   type Outcome,
@@ -31,6 +32,7 @@ import {
   type Thread,
   type Verb,
 } from "./native";
+import { over } from "./meetings";
 import { heardOfDone, lookedAt, setHeardOfDone, setLookedAt } from "./prefs";
 import type { Letter } from "./letters";
 import {
@@ -221,19 +223,19 @@ let covered = (): unknown => null;
 export const coverWith = (what: typeof covered) => (covered = what);
 /** The one that can be read, as nothing does. */
 export const legible = () => (covered() ? null : conversation());
-/**
- * What lies under the main letter, from the newest on. Those that only tell somebody if the user comes are left out: that
- * shows where they were asked.
- */
+/** Whether a letter only tells somebody if the user comes to a meeting. That shows where they were asked. */
+const tells = ({ outgoing, meeting }: Message) => outgoing && meeting?.method === "reply";
+/** What lies under the main letter, from the newest on. */
 export const others = ({ messages, main }: Open) =>
-  messages
-    .filter(({ id, outgoing, meeting }) => id !== main.id && !(outgoing && meeting?.method === "reply"))
-    .reverse();
+  messages.filter((one) => one.id !== main.id && !tells(one)).reverse();
 
 export const accountOf = (id: string) => accounts().find((a) => a.id === id);
 /** Whether an address is one of the user's own. */
 export const isUser = (address: string) =>
   accounts().some(({ email, aliases }) => [email, ...aliases].includes(address.toLowerCase()));
+/** Whether it is for the user to say if they come to a meeting. */
+export const asks = (meeting: Meeting | null): meeting is Meeting =>
+  meeting?.method === "request" && !isUser(meeting.organizer.address) && !over(meeting);
 /** Whether somebody else than the user wrote in a thread. In the user's name anybody can write, so that says nothing. */
 export const fromOthers = (thread: Thread) => writer(thread) !== undefined && !isUser(thread.address);
 /** The accounts whose letters are shown. */
@@ -627,12 +629,18 @@ function answered({ before, hide }: NonNullable<typeof asked>) {
 const foundIn = (id: string) =>
   rows().flatMap((row) => ("thread" in row && row.id === id ? [row.thread.found?.messageId] : []))[0];
 
+/**
+ * Whether it is a letter of the user's own that lies on top of a conversation. The newest one does, whoever wrote it. But
+ * among what the user sent it is theirs that one looks for, and an invitation has the card with it that it is answered on.
+ */
+export const ownOnTop = (thread: Thread) => outgoing() || (thread.senders.at(-1) === "" && !asks(thread.meeting));
+
 /** A conversation as it is opened `at` one of its letters, or as it stays open after it was `before`. */
 export function unfolded(id: string, at = foundIn(id), before?: Open | null): Open {
   const open = engine.thread(id);
-  const { messages } = open;
-  // Among what the user sent it is their own that one looks for, and else the newest that came.
-  const newest = messages.findLast((message) => message.outgoing === outgoing()) ?? messages.at(-1)!;
+  const { messages, thread } = open;
+  const own = ownOnTop(thread);
+  const newest = messages.findLast((one) => one.outgoing === own && (outgoing() || !tells(one))) ?? messages.at(-1)!;
   const main = messages.find((message) => message.id === at) ?? newest;
   // Whoever looks at what they sent may not know that there is an answer.
   const there = new Set(before?.messages.map((message) => message.id));

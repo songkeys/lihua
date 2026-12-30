@@ -1,7 +1,7 @@
 // Who may write, and what is known of them.
 import { expect, test } from "nsh/test";
 import { engine } from "../src/native";
-import { placeOf, row, start } from "./start";
+import { placeOf, row, start, statement, unfold } from "./start";
 
 test("someone new is let in from their letter", async () => {
   const app = await start();
@@ -86,11 +86,12 @@ test("what priority senders write comes before all others, until they are none a
   await app.press("label:Undo");
   expect(inbox()).not.toContain("Priority");
   // It may be a machine as well.
-  await app.press(row("Your November statement is ready"));
+  await unfold(app);
+  await app.press(row(statement()));
   await app.keyboard.press("mod+k");
   await app.type("label:Commands", "vip");
   await app.keyboard.press("enter");
-  expect(inbox()).toMatch(/Priority\n1[^]*Your November statement is ready[^]*Pinned/);
+  expect(inbox()).toMatch(/Priority\n1[^]*statement is ready[^]*Pinned/);
   await app.keyboard.press("mod+,");
   await app.press("label:/^Remove, /");
   expect(engine.senders("priority")).toEqual([]);
