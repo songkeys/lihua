@@ -33,6 +33,8 @@ pub struct Imap {
     state: Arc<Mutex<State>>,
 }
 
+type Work = Box<dyn FnOnce() + Send>;
+
 struct State {
     service: Service,
     mailboxes: Vec<Mailbox>,
@@ -47,6 +49,8 @@ struct State {
     /// Mail the mailboxes of the user's own.
     hides: bool,
     said: Vec<String>,
+    /// What happens before the answer to the next command that begins like this.
+    meanwhile: Option<(&'static str, Work)>,
 }
 
 struct Mailbox {
@@ -112,8 +116,17 @@ impl Imap {
         };
         let mailboxes = names.iter().map(mailbox).collect();
         let hides = service == Service::Yahoo;
-        let state =
-            State { service, mailboxes, mails: vec![], mod_seq: 1, late: None, down: false, hides, said: vec![] };
+        let state = State {
+            service,
+            mailboxes,
+            mails: vec![],
+            mod_seq: 1,
+            late: None,
+            down: false,
+            hides,
+            said: vec![],
+            meanwhile: None,
+        };
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let imap = Imap { at: listener.local_addr().unwrap(), state: Arc::new(Mutex::new(state)) };
         let state = imap.state.clone();
@@ -190,6 +203,11 @@ impl Imap {
     /// Has a letter come between a look at the inbox and one at the others.
     pub fn deliver_after_the_inbox(&self, raw: &str) {
         self.with(|state| state.late = Some(raw.to_owned()));
+    }
+
+    /// Has something happen once the next command that begins like this has come, before its answer.
+    pub fn meanwhile(&self, like: &'static str, work: impl FnOnce() + Send + 'static) {
+        self.with(|state| state.meanwhile = Some((like, Box::new(work))));
     }
 
     /// Leaves a gap in the uids of a mailbox.
@@ -341,7 +359,14 @@ impl Connection {
                 line.push_str(&self.line()?);
             }
             let (tag, command) = line.split_once(' ')?;
-            self.state.lock().unwrap().said.push(command.to_owned());
+            let meanwhile = {
+                let mut state = self.state.lock().unwrap();
+                state.said.push(command.to_owned());
+                state.meanwhile.take_if(|(like, _)| command.starts_with(*like))
+            };
+            if let Some((_, work)) = meanwhile {
+                work();
+            }
             let end = self.answer(command)?;
             self.say(&format!("{tag} {end}"))?;
         }

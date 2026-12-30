@@ -242,6 +242,15 @@ impl<Other> Desk<Other> {
         outcome.batch.unwrap()
     }
 
+    /// The same, for whoever does it on another thread.
+    pub fn deed(&self, change: Change, subject: &str) -> impl FnOnce() + Send + 'static {
+        let (mut store, thread) = (Store::open(self.dir.path()).unwrap(), self.thread(subject).unwrap().id);
+        move || {
+            let act = Command::Act { change, threads: vec![thread.into()], reason: None };
+            assert_eq!(order::<Outcome>(&mut store, act).failed(), 0);
+        }
+    }
+
     /// The user makes a folder.
     pub fn make(&mut self, name: &str) {
         let (account, name) = (self.account.id.clone(), name.into());

@@ -419,9 +419,14 @@ impl<'a, S: Service> Session<'a, S> {
             if self.again.is_some_and(|again| again <= Instant::now()) {
                 return Ok(());
             }
+            let leaving = self.signal.leaving.get();
             self.catch_up().await?;
-            if self.signal.leaving.get() {
+            if leaving {
                 return Ok(());
+            }
+            if self.signal.leaving.get() {
+                // Once more, for what the user did last.
+                continue;
             }
             if !self.look_back().await? {
                 self.wait().await?;
@@ -831,6 +836,10 @@ impl<'a, S: Service> Session<'a, S> {
             return Ok(false);
         }
         let retry = !mem::replace(&mut self.retried, true);
+        // What the user does from here on waits for the next time. Half of it
+        // would not do, and a folder they make now is not there before that.
+        let wanted = self.shared.store().wants(&self.account.id)?;
+        let wanted: HashSet<_> = wanted.into_iter().map(|want| (want.message_id, want.change)).collect();
         // A letter can go into a folder once there is one.
         let mut news = self.tell_folders(false, retry).await?;
         let labels = self.service.ways().gmail;
@@ -846,7 +855,9 @@ impl<'a, S: Service> Session<'a, S> {
             let mut work: Vec<Batch> = vec![];
             let wants = self.shared.store().wants(&self.account.id)?;
             for mut want in wants {
-                let its_turn = turn(want.change) == now && (want.tries == 0 || retry);
+                let its_turn = turn(want.change) == now
+                    && (want.tries == 0 || retry)
+                    && wanted.contains(&(want.message_id.clone(), want.change));
                 // Without a place, it was moved on another device. Where to is
                 // known after a full round.
                 want.locations.retain(|at| shows(&self.folders, at));
