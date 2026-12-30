@@ -26,6 +26,7 @@ import {
   answered,
   complete,
   discard,
+  type Field,
   isAnswer,
   type Letter,
   newcomers,
@@ -77,7 +78,7 @@ export function Page(props: {
   onHeight?: (height: number) => void;
   /** It is there to be read: where it goes on below, it says so. */
   reads?: boolean;
-  /** The rest of the page is the letter's too: what a press on it does. */
+  /** The rest of the page, from the last word on, is the letter's too: what a press on it does. */
   onRest?: () => void;
   /** Whether the place for its stamp is seen before it is sent, and whether the stamp comes down on it now. */
   stamped?: boolean;
@@ -124,7 +125,9 @@ export function Page(props: {
             {props.children}
           </View>
           <If when={props.onRest}>
-            {(run) => <View class="flex-1 cursor-text" focusable={false} accessible={false} onPress={run()} />}
+            {(run) => (
+              <View class="-mt-4 min-h-4 flex-1 cursor-text" focusable={false} accessible={false} onPress={run()} />
+            )}
           </If>
         </Scroll>
         <If when={more() && !props.gone}>
@@ -313,9 +316,15 @@ function Whom(props: { letter: Letter; onPress: () => void; class?: string }) {
 const AT_MOST = 1.4;
 const besides = () => Math.min(fontScale(), AT_MOST);
 
-/** One line at the head of a letter, as on a form: what it is for, and what is filled in, below that of the others. */
-const Line = (props: { label: string; short?: number; children: JSX.Element }) => (
+/**
+ * One line at the head of a letter, as on a form: what it is for, and what is filled in, below that of the others. A press
+ * anywhere on it leads to its field.
+ */
+const Line = (props: { label: string; short?: number; onPress?: () => void; children: JSX.Element }) => (
   <View
+    accessible={false}
+    focusable={false}
+    onPress={props.onPress}
     class="min-h-11 flex-row items-start border-b border-blue-ink/30 transition-colors duration-120 focus-within:border-primary"
     style={{ marginRight: props.short }}
   >
@@ -337,13 +346,14 @@ function Fields(props: { letter: Letter; autoFocus: boolean; short: number }) {
     glide();
     copies.set(true);
   };
-  let subject: InputRef | undefined;
+  const inputs: { [field in Field | "subject"]?: InputRef } = {};
   /** Tab goes from the people on to the subject, over what is seldom needed between them. */
-  const on = () => (subject ?? letter.editor).focus();
+  const on = () => (inputs.subject ?? letter.editor).focus();
   return (
     <View>
-      <Line label={t("compose.to")} short={props.short}>
+      <Line label={t("compose.to")} short={props.short} onPress={() => inputs.to?.focus()}>
         <Recipients
+          ref={(input) => (inputs.to = input)}
           letter={letter}
           field="to"
           label={t("compose.to")}
@@ -364,11 +374,17 @@ function Fields(props: { letter: Letter; autoFocus: boolean; short: number }) {
         </If>
       </Line>
       <If when={copies()}>
-        <Line label={t("compose.cc")}>
-          <Recipients letter={letter} field="cc" label={t("compose.cc")} autoFocus={asked} />
+        <Line label={t("compose.cc")} onPress={() => inputs.cc?.focus()}>
+          <Recipients
+            ref={(input) => (inputs.cc = input)}
+            letter={letter}
+            field="cc"
+            label={t("compose.cc")}
+            autoFocus={asked}
+          />
         </Line>
-        <Line label={t("compose.bcc")}>
-          <Recipients letter={letter} field="bcc" label={t("compose.bcc")} />
+        <Line label={t("compose.bcc")} onPress={() => inputs.bcc?.focus()}>
+          <Recipients ref={(input) => (inputs.bcc = input)} letter={letter} field="bcc" label={t("compose.bcc")} />
         </Line>
       </If>
       <If when={addresses(letter).length > 1}>
@@ -377,8 +393,8 @@ function Fields(props: { letter: Letter; autoFocus: boolean; short: number }) {
         </Line>
       </If>
       <If when={!isAnswer(letter)}>
-        <Line label={t("compose.subject")}>
-          <Subject ref={(input) => (subject = input)} letter={letter} />
+        <Line label={t("compose.subject")} onPress={() => inputs.subject?.focus()}>
+          <Subject ref={(input) => (inputs.subject = input)} letter={letter} />
         </Line>
       </If>
     </View>
@@ -443,7 +459,7 @@ function Address(props: { letter: Letter }) {
     });
   };
   return (
-    <View class="my-1.5 -ml-2.5 min-w-0 flex-1 items-start">
+    <View class={`${touch ? "my-0.5 -ml-3" : "my-1.5 -ml-2.5"} min-w-0 flex-1 items-start`}>
       <Select
         blue
         label={t("compose.from.label")}

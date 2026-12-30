@@ -1,4 +1,4 @@
-import { type JSX, platform, Scroll, Text, View, windowSize } from "nsh";
+import { type JSX, keyboardFrame, platform, Scroll, Text, View, windowSize } from "nsh";
 import { Dialog, Tab, Tabs } from "nsh/base";
 import { Window } from "nsh/desktop";
 import { t } from "nsh/i18n";
@@ -67,10 +67,16 @@ export function SettingsWindow() {
 
 /** On a tablet, which has no other windows, it lies over the mail. */
 export function SettingsCard() {
-  const size = () => {
+  /** In the middle of what the keys leave free. */
+  const place = () => {
     const { width, height } = windowSize();
-    const room = width - 48 - 2 * (column()?.width ?? 0);
-    return { width: Math.min(room, 800), height: Math.min(height - 2 * Math.max(clear(), under()) - 12, 720) };
+    const room = height - keyboardFrame().height;
+    const tall = Math.min(room - 2 * Math.max(clear(), under()) - 12, 720);
+    return {
+      width: Math.min(width - 48 - 2 * (column()?.width ?? 0), 800),
+      height: tall,
+      marginTop: (room - tall) / 2,
+    };
   };
   return (
     <Dialog
@@ -79,8 +85,8 @@ export function SettingsCard() {
       onOpenChange={(e) => !e.open && closeSettings()}
       accessibilityLabel={t("settings")}
       backdropClass="bg-scrim"
-      class="m-auto overflow-hidden rounded-[26px] shadow-2xl ring-1 ring-border"
-      style={size()}
+      class="mx-auto overflow-hidden rounded-[26px] shadow-2xl ring-1 ring-border"
+      style={place()}
     >
       <Sections
         class="pt-5"
