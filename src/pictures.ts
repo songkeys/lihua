@@ -28,7 +28,7 @@ export type Picture = {
 export type Look = { all: Picture[]; at: number };
 
 /** What is under a picture that is looked at. When that is no longer there, nor is the picture. */
-const under = computed(() => [page(), query() === null, conversation()?.thread.id, onDesk()?.id].join());
+const under = computed(() => [page(), query() === null, conversation()?.thread.id, onDesk() === null].join());
 /** What is looked at, until it is back in its letter. */
 export const looking = linkedSignal<Look | null>(() => (under(), null));
 const leaving = linkedSignal(() => (looking(), false));

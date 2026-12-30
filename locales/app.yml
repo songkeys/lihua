@@ -390,7 +390,7 @@ compose.sendLater: { en: Send Later, zh: 定时发送 }
 compose.sendLater…: { en: Send Later…, zh: 定时发送… }
 compose.attach: { en: Attach Files…, zh: 添加附件… }
 compose.formats: { en: Text Style, zh: 文字样式 }
-compose.window: { en: Open in a Window, zh: 在新窗口中写 }
+compose.window: { en: Open in New Window, zh: 在新窗口打开 }
 compose.discard: { en: Delete Draft, zh: 删除草稿 }
 recipient.remove: { en: Press to remove, zh: 点按移除 }
 recipient.added: { en: "%{name} added", zh: "已添加 %{name}" }

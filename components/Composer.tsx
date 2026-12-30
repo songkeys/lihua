@@ -22,6 +22,7 @@ import { desk, low, pushed, small } from "../src/desk";
 import { attach, attachDropped, attachItems } from "../src/files";
 import { type Asking, askReminder, askSendTime, asking as here } from "../src/later";
 import {
+  about,
   ahead,
   answered,
   complete,
@@ -40,8 +41,9 @@ import {
   stray,
   writing,
 } from "../src/letters";
-import { accountOf, accounts, conversation, filed, glide, type Leaving } from "../src/mail";
+import { accountOf, accounts, filed, glide, type Leaving } from "../src/mail";
 import { setSettles, settles } from "../src/prefs";
+import { keyOf } from "../src/shortcuts";
 import { assistant, chinese, listed, moment, nameOf, to } from "../src/text";
 import { paletteOpen } from "../src/windows";
 import { Button, IconButton } from "../ui/Button";
@@ -171,33 +173,64 @@ export function Page(props: {
 }
 
 /**
- * The first line of a blue sheet: what it is, and in the corner before it the way to put it away. The pointer comes from
- * the list and goes back there, so that is the near corner.
+ * The first line of a blue sheet: what it is, and in the corner before it the way to put it away, and the way out into a
+ * window of its own. The pointer comes from the list and goes back there, so that is the near corner.
  */
-export const Crown = (props: { margin?: number; onClose?: () => void; children: JSX.Element }) => {
+export const Crown = (props: {
+  margin?: number;
+  onClose?: () => void;
+  onPopOut?: () => void;
+  children: JSX.Element;
+}) => {
   const margin = () => props.margin ?? desk().letter.margin;
+  /** What the buttons take there. */
+  const corner = () => (props.onPopOut ? 86 : 54);
+  const close = { icon: "x", label: t("close"), shortcut: "escape" } as const;
   return (
     <View
       class={`shrink-0 flex-row items-center pt-1.5 ${touch ? "min-h-[54px] pb-1.5" : "min-h-12"}`}
-      // Where the margin is too narrow for it, only this line makes room.
-      style={{ paddingLeft: (props.onClose ? Math.max(margin(), 54) : margin()) + pushed(), paddingRight: margin() }}
+      // Where the margin is too narrow for them, only this line makes room.
+      style={{
+        paddingLeft: (props.onClose ? Math.max(margin(), corner()) : margin()) + pushed(),
+        paddingRight: margin(),
+      }}
     >
       <If when={props.onClose}>
-        {(close) => (
-          <IconButton
-            blue
-            icon="x"
-            label={t("close")}
-            shortcut="escape"
-            onPress={() => close()()}
-            class={`absolute top-[9px] ${pushed() ? "left-[62px]" : "left-2.5"}`}
-          />
+        {(run) => (
+          <If
+            when={props.onPopOut}
+            else={
+              <IconButton
+                blue
+                {...close}
+                onPress={() => run()()}
+                class={`absolute top-[9px] ${pushed() ? "left-[62px]" : "left-2.5"}`}
+              />
+            }
+          >
+            {(popOut) => (
+              <View role="group" class={`absolute top-[11px] left-2.5 flex-row gap-0.5 ${capsule}`}>
+                <IconButton blue small {...close} onPress={() => run()()} />
+                <IconButton
+                  blue
+                  small
+                  icon="external-link"
+                  label={t("compose.window")}
+                  shortcut={keyOf("window")}
+                  onPress={() => popOut()()}
+                />
+              </View>
+            )}
+          </If>
         )}
       </If>
       <View class="min-w-0 flex-1 flex-row flex-wrap items-center gap-x-3">{props.children}</View>
     </View>
   );
 };
+
+/** What holds some buttons on blue paper that belong together. */
+export const capsule = "rounded-full bg-blue-ink/10 p-[3px]";
 
 /** What a letter is, over its words. `from` names what these words were before. */
 export const Kind = (props: { icon: IconName; bad?: boolean; from?: string; children: string }) => (
@@ -262,7 +295,11 @@ export function Composer(props: {
         gone={props.leaves !== undefined}
         onRest={() => letter.editor.focus()}
         crown={
-          <Crown margin={margin()} onClose={props.onClose}>
+          <Crown
+            margin={margin()}
+            onClose={props.onClose}
+            onPopOut={touch || props.asking ? undefined : () => popOut(letter)}
+          >
             {props.crown}
             <If when={!props.crown}>
               <If when={!plain()} else={<Whom letter={letter} onPress={change} class="my-[7px]" />}>
@@ -507,8 +544,11 @@ export const Sender = (props: { accountId: string; from: string }) => (
   </If>
 );
 
-/** Whether the open conversation is one that an answer can settle. */
-const toSettle = () => conversation() !== null && !filed(conversation()!.thread);
+/** Whether a conversation is one that an answer can settle. */
+const toSettle = (threadId: string | null) => {
+  const thread = about(threadId)?.thread;
+  return thread !== undefined && !filed(thread);
+};
 
 /** How long a letter has to lie there before it can be dealt with: the second press of two is for the one before it. */
 export const LAIN = 700;
@@ -537,11 +577,12 @@ export function Reminder(props: { at: number; onPress?: (by: ViewRef) => void; o
 }
 
 /**
- * Sends a letter. One that answers the open conversation usually settles it, and says so in words the user can turn
- * off. ⌘↩ does the same, and with Shift the other of the two.
+ * Sends a letter. One that answers a conversation usually settles it, and says so in words the user can turn off. ⌘↩
+ * does the same, and with Shift the other of the two.
  */
 export function SendRow(props: {
-  answers: boolean;
+  /** The conversation it answers, if it does. */
+  answers: string | null;
   label?: string;
   icon?: IconName;
   /** Whether there is something missing that it does not go without. Whoever presses all the same is told what. */
@@ -560,7 +601,7 @@ export function SendRow(props: {
   brief?: boolean;
   children?: JSX.Element;
 }) {
-  const answers = computed<boolean>((before = false) => (props.gone ? before : props.answers && toSettle()));
+  const answers = computed<boolean>((before = false) => (props.gone ? before : toSettle(props.answers)));
   const settling = (yes: boolean) => answers() && !props.remindAt && yes;
   const idle = computed(() => props.idle ?? false);
   /** When the keys came to be for this one. */
@@ -641,7 +682,7 @@ function Actions(props: { letter: Letter; asking?: Signal<Asking | null>; gone: 
       { icon: "calendar-clock", label: t("compose.sendLater…"), onSelect: () => void askLater(more) },
       { icon: "alarm-clock", label: t("act.remind…"), onSelect: () => askWhen(more) },
     ],
-    isAnswer(letter) && toSettle() && !ahead(letter.remindAt())
+    isAnswer(letter) && toSettle(letter.threadId) && !ahead(letter.remindAt())
       ? [{ label: t("compose.settle"), checked: settles(), onSelect: () => setSettles(!settles()) }]
       : [],
     [{ icon: "trash-2", label: t("compose.discard"), destructive: true, onSelect: () => discard(letter) }],
@@ -664,7 +705,7 @@ function Actions(props: { letter: Letter; asking?: Signal<Asking | null>; gone: 
         </View>
       </If>
       <SendRow
-        answers={isAnswer(letter) && !props.asking}
+        answers={isAnswer(letter) ? letter.threadId : null}
         asking={props.asking}
         gone={props.gone}
         idle={!props.asking && writing() !== letter}
@@ -710,9 +751,6 @@ function Actions(props: { letter: Letter; asking?: Signal<Asking | null>; gone: 
                 label={t("act.remind")}
                 onPress={() => askWhen(remindMe)}
               />
-              <If when={!touch && !props.asking && letter.kind() === "new"}>
-                <IconButton blue icon="external-link" label={t("compose.window")} onPress={() => popOut(letter)} />
-              </If>
               <IconButton blue icon="trash-2" label={t("compose.discard")} onPress={() => discard(letter)} />
             </>
           }

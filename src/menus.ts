@@ -8,7 +8,7 @@ import { askItems, readable } from "./assistants";
 import { pages } from "./commands";
 import { askFolder, askName, askNew, drop } from "./folders";
 import { askLater, laterName } from "./later";
-import { answer, compose, forward, inWindows, toAnswer, writing } from "./letters";
+import { answer, compose, forward, inWindows, popOut, toAnswer, writing } from "./letters";
 import { linkTo } from "./links";
 import * as mail from "./mail";
 import { defers, filed, fromOthers, strange } from "./mail";
@@ -330,10 +330,19 @@ export const menuBar = () =>
             disabled: away || mail.mailbox() !== "own",
             onSelect: mail.fetchMail,
           },
-          // Not by its role: the menu with that is where the system lists the windows.
           ...(touch
             ? []
-            : [line, { label: t("menu.close"), shortcut: usual("mod+w"), onSelect: () => Menu.perform("close") }]),
+            : [
+                line,
+                {
+                  label: t("compose.window"),
+                  shortcut: key("window", true),
+                  disabled: mail.closing() || inSettings() || !writing(),
+                  onSelect: () => popOut(writing()!),
+                },
+                // Not by its role: the menu with that is where the system lists the windows.
+                { label: t("menu.close"), shortcut: usual("mod+w"), onSelect: () => Menu.perform("close") },
+              ]),
         ],
       },
       {

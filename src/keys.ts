@@ -10,7 +10,7 @@ import { touch } from "../ui/touch";
 import { small } from "./desk";
 import { askFolder, question } from "./folders";
 import { askLater, asking } from "./later";
-import { answer, close, compose, foldUp, forward, onDesk, respond, throwLit, writing } from "./letters";
+import { answer, close, compose, foldUp, forward, onDesk, popOut, respond, throwLit, writing } from "./letters";
 import * as mail from "./mail";
 import { putBack, taken } from "./pictures";
 import { letterKeys, setLetterKeys } from "./prefs";
@@ -31,6 +31,7 @@ const runs: Record<Shortcut, () => unknown> = {
   replyAll: () => answer(true),
   forward: () => forward(),
   compose: () => compose(),
+  window: () => writing() && popOut(writing()!),
   // Yes and no, to whatever is asked under the letter.
   welcome: () => (mail.inHand().every(mail.strange) ? mail.welcome() : respond("accepted")),
   block: () => (mail.inHand().every(mail.strange) ? mail.block() : respond("declined")),
