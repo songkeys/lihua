@@ -46,8 +46,11 @@ impl Open {
     /// where nobody sees it, only for `visits` to do its work.
     fn go_on(&mut self) -> lihua_core::Result<()> {
         #[cfg(any(target_os = "ios", target_os = "android"))]
-        if away::is_away() {
-            return Ok(());
+        {
+            if away::is_away() {
+                return Ok(());
+            }
+            notices::stop(&self.store);
         }
         if self.engine.is_none() {
             self.engine = Some(keep(self.store.dir())?);
@@ -119,7 +122,7 @@ impl Apps {
 
     /// Tells of something in a notification, with a line that stands out. Only on a Mac.
     pub async fn notify(id: String, title: String, subtitle: String, body: String) {
-        notices::show(&id, &title, &subtitle, &body, true);
+        notices::show(&id, &title, &subtitle, &body, true, None);
     }
 
     /// Takes away what a phone told of while Lihua was not open, as far as it does not wait for the user any more or they
@@ -174,11 +177,20 @@ fn keep(dir: &Path) -> lihua_core::Result<Engine> {
     #[cfg(any(target_os = "ios", target_os = "android"))]
     let mail = dir.to_owned();
     Engine::start(dir, Machine::Own, move |event| {
-        // Nobody sees what the app would say.
         #[cfg(any(target_os = "ios", target_os = "android"))]
-        if matches!(event, Event::Arrived { .. } | Event::Due { .. } | Event::NotSent { .. }) && away::is_away() {
-            let _ = Store::open(&mail).and_then(|store| notices::tell(&store, &[event]));
-            return;
+        match &event {
+            // Nobody sees what the app would say.
+            Event::Arrived { .. } | Event::Due { .. } | Event::NotSent { .. } if away::is_away() => {
+                let _ = Store::open(&mail).and_then(|store| notices::tell(&store, &[event]));
+                return;
+            }
+            // The phone has said so before the user came.
+            Event::Due { thread_id }
+                if Store::open(&mail).and_then(|store| store.was_reminded(thread_id)).unwrap_or(false) =>
+            {
+                return;
+            }
+            _ => {}
         }
         // The watch sees every change to the store, whoever made it.
         if event != Event::Changed {

@@ -13,9 +13,12 @@ UIBackgroundModes = ["fetch"]
 [package.metadata.nsh.android]
 # `build.rs` compiles what is in `android/`.
 libraries = ["target/lihua.jar"]
-# To look for mail also after the phone was started anew.
+# To look for mail and to remind of letters also after the phone was started anew.
 permissions = ["RECEIVE_BOOT_COMPLETED"]
-application = ['<service android:name="io.github.songkeys.lihua.Visits" android:process=":mail" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false"/>']
+application = [
+  '<service android:name="io.github.songkeys.lihua.Visits" android:process=":mail" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false"/>',
+  '<receiver android:name="io.github.songkeys.lihua.Reminders" android:process=":mail" android:exported="false"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/></intent-filter></receiver>',
+]
 
 [dependencies]
 base64 = "0.22"
