@@ -18,7 +18,7 @@ import {
 } from "nsh";
 import { Input, OtpInput, type OtpInputRef, Progress, Radio, RadioGroup } from "nsh/base";
 import { t } from "nsh/i18n";
-import { desk, small } from "../src/desk";
+import { desk, low, small } from "../src/desk";
 import { onDesk } from "../src/letters";
 import { accounts } from "../src/mail";
 import type { Endpoint, Hosts, Provider } from "../src/native";
@@ -138,33 +138,20 @@ function Asks(props: {
   effect(() => void (form.doing() && announce(t(`signin.${form.doing()!}`))));
   /** Whether there is room for what else there is to know: over the keyboard of a small screen there may be none. */
   const roomy = signal(true);
-  return (
-    <View class="flex-1 pb-6 text-pretty" onLayout={(e) => roomy.set(e.bounds.size.height > 440)}>
-      {/* Once it is stamped it leaves by itself. */}
-      <Crown margin={LEFT} onClose={() => done() || putAway()}>
-        <Kind icon={form.moves ? "server" : "mail"}>{t(`signin.title${what()}`)}</Kind>
-      </Crown>
-      <View class={`min-h-[70px] pt-1.5 ${sides}`}>
-        <Text
-          role="header"
-          maxFontSizeMultiplier={1.15}
-          class="pr-14 font-letter text-2xl font-semibold tracking-[-0.01em] text-blue-ink"
-        >
-          {props.title}
-        </Text>
-        {props.asked}
-      </View>
-      <Postage paid={done()} waits={form.working() && !done()} class={CORNER} />
-      <Scroll
-        class="min-h-0 shrink"
-        contentClass={`${sides} pt-1 pb-2`}
-        fadingEdgeLength={{ start: 12, end: 24 }}
-        // What there is to do first may be long, and is easier to read without a phone's keyboard.
-        keyboardDismissMode="on-drag"
-        keyboardShouldPersistTaps="handled"
+  const Title = () => (
+    <View class={`min-h-[70px] pt-1.5 ${sides}`}>
+      <Text
+        role="header"
+        maxFontSizeMultiplier={1.15}
+        class="pr-14 font-letter text-2xl font-semibold tracking-[-0.01em] text-blue-ink"
       >
-        {props.children}
-      </Scroll>
+        {props.title}
+      </Text>
+      {props.asked}
+    </View>
+  );
+  const Rest = () => (
+    <>
       <View class={`shrink-0 flex-row items-center gap-1.5 pt-2.5 ${sides}`}>
         <Button
           ref={(view) => (form.at.go = view)}
@@ -219,13 +206,49 @@ function Asks(props: {
       <If when={form.doing() === "moving"}>
         <Underway />
       </If>
-      <View
-        class={`mt-auto shrink-0 pt-4 transition-opacity duration-120 ${sides} ${roomy() ? "" : "pointer-events-none opacity-0"}`}
-        disabled={!roomy()}
-        accessibilityElementsHidden={!roomy()}
+    </>
+  );
+  return (
+    <View class={`flex-1 text-pretty ${low() ? "" : "pb-6"}`} onLayout={(e) => roomy.set(e.bounds.size.height > 440)}>
+      {/* Once it is stamped it leaves by itself. */}
+      <Crown margin={LEFT} onClose={() => done() || putAway()}>
+        <Kind icon={form.moves ? "server" : "mail"}>{t(`signin.title${what()}`)}</Kind>
+      </Crown>
+      <If when={!low()}>
+        <Title />
+      </If>
+      <Postage
+        paid={done()}
+        waits={form.working() && !done()}
+        class={`${CORNER} ${low() && !done() ? "opacity-0" : ""}`}
+      />
+      {/* On a low screen all of it is scrolled: over the keyboard there is room for a line. */}
+      <Scroll
+        class="min-h-0 shrink"
+        fadingEdgeLength={{ start: 12, end: low() ? 6 : 24 }}
+        // What there is to do first may be long, and is easier to read without a phone's keyboard.
+        keyboardDismissMode="on-drag"
+        keyboardShouldPersistTaps="handled"
       >
-        {props.end}
-      </View>
+        <If when={low()}>
+          <Title />
+        </If>
+        <View class={`${sides} pt-1 pb-2`}>{props.children}</View>
+        <If when={low()}>
+          <Rest />
+          <View class={`pt-6 pb-6 ${sides}`}>{props.end}</View>
+        </If>
+      </Scroll>
+      <If when={!low()}>
+        <Rest />
+        <View
+          class={`mt-auto shrink-0 pt-4 transition-opacity duration-120 ${sides} ${roomy() ? "" : "pointer-events-none opacity-0"}`}
+          disabled={!roomy()}
+          accessibilityElementsHidden={!roomy()}
+        >
+          {props.end}
+        </View>
+      </If>
     </View>
   );
 }

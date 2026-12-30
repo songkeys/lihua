@@ -47,6 +47,18 @@ test("the way back from a letter that was found leads to what was found, where i
   await app.waitFor(row("Come to Beijing"));
 });
 
+test("a phone that lies on its side leaves room to write", async () => {
+  const app = await start(undefined, "pixel");
+  await app.setViewport(923, 411);
+  await app.press(row(LETTER));
+  await app.press("role:button[Reply]");
+  await app.setKeyboardHeight(200);
+  const [to, send, text] = ["label:/^To /", "label:Send", "label:Write…"].map((it) => app.layout(it)!);
+  // What there is to press stands beside whom it is to, and three lines fit between that and the keyboard.
+  expect(send.y).toBeLessThan(to.y + to.height);
+  expect(text.y + 3 * 24).toBeLessThan(411 - 200);
+});
+
 test("on a tablet the list stays beside the letter and goes on with it", async () => {
   const app = await start(undefined, "ipad");
   await app.press(row(LETTER));

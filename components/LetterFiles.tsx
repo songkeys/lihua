@@ -42,12 +42,12 @@ const Name = (props: { of: DraftFile }) => (
 );
 
 /** The files that leave with a letter, while it is written. */
-export function LetterFiles(props: { letter: Letter }) {
+export function LetterFiles(props: { letter: Letter; class?: string }) {
   const { files, coming } = props.letter;
   const all = () => files().reduce((sum, file) => sum + (file.size ?? 0), 0);
   return (
     <If when={files().length || coming()}>
-      <View class={scraps}>
+      <View class={`${scraps} ${props.class ?? ""}`}>
         <Each of={files()} key={(file) => file.id}>
           {(file) => (
             <View class={`${scrap} pr-0.5`}>

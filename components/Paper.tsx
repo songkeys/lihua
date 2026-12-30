@@ -16,6 +16,11 @@ export const paper = {
   blue: "bg-blue bg-linear-124 from-blue from-20% to-blue-low",
 };
 
+/** A sheet that stands on the keyboard goes on behind it: where a phone on its side has its camera there are no keys. */
+export const Behind = (props: { class: string }) => (
+  <View class={`pointer-events-none absolute inset-x-0 top-full h-[480px] ${props.class}`} />
+);
+
 const shade = (steps: [string, number][], ink: string, edge: string) => {
   const part = (share: number) =>
     tinted(ink, tint()) +

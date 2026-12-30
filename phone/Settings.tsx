@@ -1,7 +1,7 @@
-import { effect, type JSX, safeArea, Scroll, Text, untracked, View } from "nsh";
+import { effect, type JSX, keyboardFrame, safeArea, Scroll, Text, untracked, View } from "nsh";
 import { createNavStack, NavPage, NavStack, Sheet } from "nsh/base";
 import { t } from "nsh/i18n";
-import { paper } from "../components/Paper";
+import { Behind, paper } from "../components/Paper";
 import { desk, pushed, sides } from "../src/desk";
 import { version } from "../src/updates";
 import { closeSettings, type Section, section, settingsOpen } from "../src/windows";
@@ -31,36 +31,45 @@ export function Settings() {
       backdropClass="bg-scrim"
       accessibilityLabel={t("settings")}
     >
-      <View class={`flex-1 overflow-hidden rounded-t-[22px] shadow-2xl ${paper.white}`}>
-        <NavStack state={nav} class="flex-1">
-          {(route) => (
-            <NavPage headerVisible={false} class="bg-paper">
-              <If
-                when={route !== "all"}
-                else={
-                  <Page title={t("settings")} icon="x" label={t("close")} onLeave={closeSettings}>
-                    <View class="-mx-3">
-                      <Each of={listed()}>{(id) => <Entry of={id()} onPress={() => nav.push(id())} />}</Each>
-                    </View>
-                    <If when={version}>
-                      <Text class="text-sm text-muted-foreground">{t("update.version", { version: version! })}</Text>
-                    </If>
-                  </Page>
-                }
-              >
-                <Page
-                  title={t(`settings.${route as Section}`)}
-                  icon="chevron-left"
-                  label={t("back")}
-                  onLeave={() => nav.pop()}
+      <View class="flex-1">
+        <Behind class="bg-paper" />
+        <View class={`flex-1 overflow-hidden rounded-t-[22px] shadow-2xl ${paper.white}`}>
+          <NavStack state={nav} class="flex-1">
+            {(route) => (
+              <NavPage headerVisible={false} class="bg-paper">
+                <If
+                  when={route !== "all"}
+                  else={
+                    <Page title={t("settings")} icon="x" label={t("close")} onLeave={closeSettings}>
+                      <View class="-mx-3">
+                        <Each of={listed()}>{(id) => <Entry of={id()} onPress={() => nav.push(id())} />}</Each>
+                      </View>
+                      <If when={version}>
+                        <Text class="text-sm text-muted-foreground">{t("update.version", { version: version! })}</Text>
+                      </If>
+                    </Page>
+                  }
                 >
-                  {sections[route as Section][1]()}
-                </Page>
-              </If>
-            </NavPage>
-          )}
-        </NavStack>
-        <Toaster style={{ left: desk().room.left, width: desk().room.width, bottom: safeArea().bottom }} />
+                  <Page
+                    title={t(`settings.${route as Section}`)}
+                    icon="chevron-left"
+                    label={t("back")}
+                    onLeave={() => nav.pop()}
+                  >
+                    {sections[route as Section][1]()}
+                  </Page>
+                </If>
+              </NavPage>
+            )}
+          </NavStack>
+          <Toaster
+            style={{
+              left: desk().room.left,
+              width: desk().room.width,
+              bottom: Math.max(safeArea().bottom, keyboardFrame().height + 8),
+            }}
+          />
+        </View>
       </View>
     </Sheet>
   );
@@ -69,7 +78,8 @@ export function Settings() {
 /** One page of it, with the way out at its top left as on every sheet. */
 function Page(props: { title: string; icon: IconName; label: string; onLeave: () => void; children: JSX.Element }) {
   return (
-    <View class="flex-1" style={sides()}>
+    // On the keyboard, a sheet goes on behind it by what is kept free at the foot of the screen.
+    <View class="flex-1" style={{ ...sides(), paddingBottom: keyboardFrame().height ? safeArea().bottom : 0 }}>
       <View class="flex-row pt-2.5" style={{ paddingLeft: 10 + pushed() }}>
         <IconButton icon={props.icon} label={props.label} onPress={props.onLeave} />
       </View>
