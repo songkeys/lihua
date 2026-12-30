@@ -2,8 +2,8 @@ import { colorScheme, computed, type JSX, signal, Text, View } from "nsh";
 import { Radio, RadioGroup } from "nsh/base";
 import { t } from "nsh/i18n";
 import { allTints, palette, type Tint } from "../../src/colors";
-import { attempt, following, loads, mailbox, set, settings } from "../../src/mail";
-import { engine } from "../../src/native";
+import { attempt, following, loads, mailbox, prioritize, set, settings } from "../../src/mail";
+import { type Contact, engine } from "../../src/native";
 import {
   type Appearance,
   appearance,
@@ -109,7 +109,8 @@ export function General() {
       </Group>
       <If when={mailbox()}>
         <Letters />
-        <Blocked />
+        <Senders of="priority" />
+        <Senders of="blocked" />
       </If>
     </>
   );
@@ -247,29 +248,26 @@ function Letters() {
   );
 }
 
-/** So many of those who were turned away show at first, and so many more every time. */
+/** So many of them show at first, and so many more every time. */
 const FEW = 5;
 const MORE = 20;
 
-/** The senders the user turned away, for whoever thinks better of it. */
-function Blocked() {
-  const blocked = computed(() => (loads(), engine.blocked()));
+/** The senders the user wants to hear from first, or not at all, for whoever thinks better of it. */
+function Senders(props: { of: "priority" | "blocked" }) {
+  const them = computed(() => (loads(), engine.senders(props.of)));
   const shown = signal(FEW);
-  const rest = () => blocked().length - shown();
+  const rest = () => them().length - shown();
+  const back = (one: Contact) => {
+    if (props.of === "priority") return prioritize(one.address, false);
+    attempt(() => engine.welcome(one.address), spaced(t("said.welcome", { name: nameOf(one) })));
+  };
   return (
-    <If when={blocked().length}>
-      <Group title={t("settings.blocked")} note={t("settings.blocked.note")}>
-        <Each of={blocked().slice(0, shown())} key={({ address }) => address}>
+    <If when={them().length}>
+      <Group title={t(`settings.${props.of}`)} note={t(`settings.${props.of}.note`)}>
+        <Each of={them().slice(0, shown())} key={({ address }) => address}>
           {(one) => (
             <Setting label={nameOf(one())} note={one().name ? one().address : undefined}>
-              <Button
-                small
-                label={t("settings.blocked.back")}
-                of={nameOf(one())}
-                onPress={() =>
-                  attempt(() => engine.welcome(one().address), spaced(t("said.welcome", { name: nameOf(one()) })))
-                }
-              />
+              <Button small label={t(`settings.${props.of}.back`)} of={nameOf(one())} onPress={() => back(one())} />
             </Setting>
           )}
         </Each>
@@ -277,7 +275,7 @@ function Blocked() {
           <View class="flex-row border-t border-border pt-3">
             <Button
               kind="quiet"
-              label={t("settings.blocked.more", { count: Math.min(rest(), MORE) })}
+              label={t("settings.senders.more", { count: Math.min(rest(), MORE) })}
               onPress={() => shown.update((n) => n + MORE)}
               class="-ml-4"
             />

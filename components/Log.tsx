@@ -282,6 +282,8 @@ function whatWasDone(items: Activity[], name: Name) {
   switch (verb) {
     case "welcome":
     case "block":
+    case "prioritize":
+    case "deprioritize":
     case "unsubscribe":
     case "sort": {
       // The letters that moved along with a sender are in there too.
@@ -586,10 +588,14 @@ function ItemView(props: { ref?: (row: ViewRef) => void; item: Activity }) {
                 machine={!human(engine.contact(person().address)?.kind ?? "person")}
                 size={28}
               />
-              <Text class={`min-w-0 shrink truncate text-sm font-medium ${ink()}`}>{nameOf(person())}</Text>
-              <If when={person().name}>
-                <Text class="min-w-0 shrink truncate text-sm text-muted-foreground">{person().address}</Text>
-              </If>
+              <View class={`min-w-0 shrink ${small() ? "" : "flex-row items-center gap-3"}`}>
+                <Text class={`min-w-0 shrink truncate text-sm font-medium ${ink()}`}>{nameOf(person())}</Text>
+                <If when={person().name}>
+                  <Text class={`min-w-0 shrink truncate text-muted-foreground ${small() ? "text-small" : "text-sm"}`}>
+                    {person().address}
+                  </Text>
+                </If>
+              </View>
             </Who>
             {end()}
           </View>

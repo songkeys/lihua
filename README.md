@@ -16,13 +16,13 @@ The name: for decades every Chinese student has written letters for a boy called
 
 ## What it does
 
-- **People first.** Letters from people are on top. Updates and newsletters stand below them, a few of each, and one press clears all of a kind. Sign-in codes are there to copy.
+- **People first.** Letters from people are on top. Updates and newsletters stand below them, a few of each, and one press clears all of a kind. Sign-in codes are there to copy. Make somebody a priority sender, be it your boss or your child's school, and what they write comes before all other mail.
 - **One after the other.** One letter is always open, with the sheet for your answer right under it. When you are done with it, the next one lies there.
 - **You see who it is from.** Companies come with their logo, and people with a stamp of their own. It shows their picture where there is one, or the one you give them, and so does your own. Press on anybody a letter names for their address, all mail with them, or to block them.
 - **New senders wait.** People and newsletters that write to you for the first time stand by themselves until you let them in, or don't. Receipts, tickets and codes come straight through.
 - **Invitations** say when, where and who else comes. Accept, Maybe or Decline is one press, and the organizer's calendar hears of it. All letters about one meeting are one conversation.
 - **Later** brings a letter back on the day you choose, or sooner if someone writes. A letter you send can come back too, if nobody has answered it by then.
-- **Notifications** are set for each mailbox: every email, people and codes, only people you know, or nothing.
+- **Notifications** are set for each mailbox: every email, people and codes, only people you know, only priority senders, or nothing.
 - **Pins and folders** are those of your mail service. What has a star in Gmail is pinned here, and the other way round. Make, rename or delete a folder here, and it is so there.
 - **Letters that read well.** What people write is set in the same type at a comfortable width, and newsletters, tickets and receipts look the way their sender made them. Any letter can be seen the other way too. No scripts run. Pictures from the internet show by themselves unless you switch that off. In spam, in deleted mail and in what still waits to be let in, they show only when you ask. A press on a picture opens it in the same window.
 - **Writing** with formatting and attachments, now or on Friday at three, and a few seconds to take a sent letter back. An answer leaves from the address its letter came to. Drafts are those of your mail service, so a letter you began on your phone can be finished here, and the other way round.

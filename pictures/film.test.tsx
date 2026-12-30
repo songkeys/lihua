@@ -30,6 +30,12 @@ const written = async (app: App) => {
   await app.type("label:写点什么…", "我订了老地方，七点。");
 };
 
+/** Has whoever wrote the open letter come first, or no longer, but for the last key. */
+const vip = async (app: App) => {
+  await app.keyboard.press("mod+k");
+  await app.type("label:命令", "vip");
+};
+
 const said = (app: App) => app.type("label:写点什么…", "好，周五见。");
 
 const films: Record<string, Film> = {
@@ -61,6 +67,8 @@ const films: Record<string, Film> = {
   },
   pin: { before: key("down", "down"), go: key("mod+shift+p") },
   unpin: { before: then(key("down", "down"), key("mod+shift+p")), go: key("mod+shift+p") },
+  first: { before: then(key("down", "down", "down"), vip), go: key("enter") },
+  unfirst: { before: then(key("down", "down", "down"), vip, key("enter"), vip), go: key("enter") },
   two: { before: key("down"), go: key("shift+down") },
   three: { before: then(key("down"), key("shift+down")), go: key("shift+down") },
   one: { before: then(key("down"), key("shift+down", "shift+down")), go: key("escape") },

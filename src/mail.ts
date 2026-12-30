@@ -57,6 +57,7 @@ import {
   face,
   moment,
   month,
+  nameOf,
   senderOf,
   spaced,
   when,
@@ -66,10 +67,10 @@ import {
 export type Page = Exclude<Place, "screener"> | "pinned" | "sent" | "drafts" | "folder" | "activity";
 
 /**
- * What the inbox is made of, in this order: what people wrote, what asks the user to a meeting, those who write for the
- * first time, and machines.
+ * What the inbox is made of, in this order: what priority senders wrote, what people did, what asks the user to a meeting,
+ * those who write for the first time, and machines.
  */
-const parts = ["people", "invitations", "screener", "notices", "newsletters"] as const;
+const parts = ["priority", "people", "invitations", "screener", "notices", "newsletters"] as const;
 export type Part = (typeof parts)[number];
 
 /** A thread in the list, and its time as this page tells it. */
@@ -90,7 +91,14 @@ export type Row =
 
 const PAGE = 100;
 /** How many letters of each part the inbox shows at first, so that every part is in reach. */
-const FEW: Record<Part, number> = { people: 30, invitations: 4, screener: 3, notices: 4, newsletters: 4 };
+const FEW: Record<Part, number> = {
+  priority: 10,
+  people: 30,
+  invitations: 4,
+  screener: 3,
+  notices: 4,
+  newsletters: 4,
+};
 /** That many more are shown right away: a line for them would take as much room. */
 const SPARE = 2;
 
@@ -153,6 +161,7 @@ export const settings = stored<Settings>({
 });
 export const counts = stored<Counts>({
   inbox: 0,
+  priority: 0,
   people: 0,
   invitations: 0,
   notices: 0,
@@ -173,7 +182,14 @@ export const unread = signal(0);
 export const fetching = signal<Record<string, { done: number; total: number }>>({});
 /** What lies on the page. The inbox lies in its parts. */
 export const threads = signal<Thread[]>([]);
-const empty: Record<Part, Thread[]> = { people: [], invitations: [], screener: [], notices: [], newsletters: [] };
+const empty: Record<Part, Thread[]> = {
+  priority: [],
+  people: [],
+  invitations: [],
+  screener: [],
+  notices: [],
+  newsletters: [],
+};
 const inbox = signal(empty);
 /** Those with a sign-in code that somebody is probably waiting for now: they lie on top. */
 export const codes = signal<Thread[]>([]);
@@ -281,14 +297,16 @@ function section(part: Part): Row[] {
   const shown = count > most()[part] + SPARE ? all.slice(0, most()[part]) : all;
   const rest = count - shown.length;
   const first = all.slice(shown.length).map(row);
-  const sweeps = part === "people" || part === "screener" ? undefined : part;
+  const sweeps = part === "priority" || part === "people" || part === "screener" ? undefined : part;
   // What is pinned lies among the letters from people, before all others. Whoever is new waits where they are.
   const pinned = part === "people" ? shown.filter((thread) => thread.pinned) : [];
   const others = shown.slice(pinned.length);
+  // That people wrote the letters on top goes without saying.
+  const named = part !== "people" || pinned.length > 0 || inbox().priority.length > 0;
   return [
     ...(pinned.length ? [{ type: "label", id: "label pinned", text: t("part.pinned") } as const] : []),
     ...pinned.map(row),
-    ...((part !== "people" || pinned.length) && others.length
+    ...(named && others.length
       ? [{ type: "label", id: `label ${part}`, text: t(`part.${part}`), count: count - pinned.length, sweeps } as const]
       : []),
     ...others.map(row),
@@ -410,8 +428,9 @@ export const arriving = computed(
 
 /** Whether the inbox is what one looks at, and not something found. */
 export const home = () => page() === "inbox" && query() === null;
-/** By what the list knows a letter. One that is pinned comes up in a part of its own, and is gone where it was. */
-export const known = (thread: Thread) => (thread.pinned && home() ? `pinned ${thread.id}` : thread.id);
+/** By what the list knows a letter. One that is pinned or comes first now comes up in that part, and is gone where it was. */
+export const known = ({ id, pinned, priority }: Thread) =>
+  home() && (pinned || priority) ? `${pinned ? "pinned" : "priority"} ${id}` : id;
 /** Whether it is what was not sent yet. */
 export const amongDrafts = () => page() === "drafts" && query() === null;
 
@@ -559,9 +578,13 @@ export function load() {
     } else if (shown === "inbox") {
       const of = (part: Part) => {
         const list = { account: account(), limit: most()[part] + SPARE };
-        return engine.threads(part === "screener" ? { ...list, view: part } : { ...list, view: "inbox", part });
+        if (part === "screener") return engine.threads({ ...list, view: part });
+        // What comes first lies in no other part.
+        const what = part === "priority" ? { priority: true } : { part, priority: false };
+        return engine.threads({ ...list, view: "inbox", ...what });
       };
-      codes.set(keep(codes(), engine.threads({ view: "inbox", account: account(), part: "codes", limit: PAGE })));
+      const waited = { view: "inbox", account: account(), part: "codes", priority: false, limit: PAGE } as const;
+      codes.set(keep(codes(), engine.threads(waited)));
       inbox.set(Object.fromEntries(parts.map((part) => [part, keep(inbox()[part], of(part))])) as typeof empty);
     } else if (shown === "drafts" || shown === "activity") threads.set([]);
     else {
@@ -1242,14 +1265,15 @@ function mark(to: keyof typeof marks, them: Thread[], before = () => {}) {
 
 /** What was just pinned, or is not any more, until the others have made room for its words where it is now. */
 export const moving = signal<string[]>([]);
+function makeRoom(ids: string[]) {
+  if (!home()) return;
+  moving.set(ids);
+  setTimeout(() => moving.set([]), 90);
+}
 export function togglePin(all = inHand()) {
   const them = all.filter(keeps);
   glide();
-  mark(them.every((one) => one.pinned) ? "unpin" : "pin", them, () => {
-    if (!home()) return;
-    moving.set(them.map(({ id }) => id));
-    setTimeout(() => moving.set([]), 90);
-  });
+  mark(them.every((one) => one.pinned) ? "unpin" : "pin", them, () => makeRoom(them.map(({ id }) => id)));
 }
 /** What is muted goes to Done, with whatever else is written in it, until it is wanted back. */
 export function toggleMute(them = inHand()) {
@@ -1325,6 +1349,19 @@ export const byHand = ({ kind }: Thread) => kind === "person" || kind === "retur
 export function sort(one: Thread) {
   const to = byHand(one) ? "notice" : "person";
   attempt(() => engine.sort(one.address, to), t(`said.sort.${to}`));
+}
+
+/** Has what somebody writes come before all other mail, or lie among it again: also what is here. */
+export function prioritize(address: string, first = true) {
+  const name = nameOf(engine.contact(address) ?? { name: "", address });
+  const said = spaced(t(first ? "said.prioritize" : "said.deprioritize", { name }));
+  const theirs = () => rows().flatMap((row) => ("thread" in row && row.thread.priority === address ? [row.id] : []));
+  const before = theirs();
+  glide();
+  batch(() => {
+    attempt(() => engine[first ? "prioritize" : "deprioritize"](address), said);
+    makeRoom([...before, ...theirs()]);
+  });
 }
 
 /** Removes an account and its mail. Without any, the app greets as on its first day, unless a server looks after it. */

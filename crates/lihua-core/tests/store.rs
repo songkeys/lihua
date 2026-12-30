@@ -383,16 +383,16 @@ fn strangers_wait_and_blocked_senders_vanish() {
     let batch = mail.order::<Outcome>(&Actor::User, block).batch.unwrap();
     let again = mail.receive("3", "rex@pitch.example", "", "Did you see my mail?");
     assert_eq!((mail.place(&pitch), mail.place(&again)), (Place::Spam, Place::Spam));
-    assert_eq!(mail.store.blocked().unwrap()[0].address, "rex@pitch.example");
+    assert_eq!(mail.store.senders(Standing::Blocked).unwrap()[0].address, "rex@pitch.example");
     // Taking one of their letters out of Spam lets them in again.
     let back = mail.act(&Actor::User, Change::Inbox, &again).unwrap();
-    assert!(mail.store.blocked().unwrap().is_empty());
+    assert!(mail.store.senders(Standing::Blocked).unwrap().is_empty());
     mail.undo(&back);
-    assert_eq!((mail.place(&again), mail.store.blocked().unwrap().len()), (Place::Spam, 1));
+    assert_eq!((mail.place(&again), mail.store.senders(Standing::Blocked).unwrap().len()), (Place::Spam, 1));
     mail.undo(&batch);
     assert_eq!(mail.place(&pitch), Place::Screener);
     assert_eq!(mail.store.contact("rex@pitch.example").unwrap().unwrap().standing, Standing::New);
-    assert!(mail.store.blocked().unwrap().is_empty());
+    assert!(mail.store.senders(Standing::Blocked).unwrap().is_empty());
 }
 
 #[test]
@@ -491,6 +491,8 @@ fn each_account_says_what_the_user_is_told_of() {
         let sent = mime::read(raw.as_bytes(), mail.clock, Held::Whole).unwrap();
         mail.store.arrive(&mail.account, &Letter::new(Role::Sent, &sent)).unwrap();
         mail.know("tom@pens.example");
+        mail.receive("a priority sender", "noreply@school.example", "", "Hello");
+        mail.order::<Outcome>(&Actor::User, Command::Prioritize { address: "noreply@school.example".into() });
         let mut told = |role: Role, letters: &[(&str, &str, &str)]| {
             let each = letters.iter().map(|(id, from, re)| {
                 let body = if *id == "code" { "Your verification code is 482913" } else { "Hello" };
@@ -510,13 +512,64 @@ fn each_account_says_what_the_user_is_told_of() {
                 ("rex knocks", "rex@pitch.example", ""),
                 ("rex waits", "rex@pitch.example", ""),
                 ("notice", "noreply@shop.example", ""),
+                ("the school", "noreply@school.example", ""),
             ],
         )
     };
-    assert_eq!(told("everything"), [true; 8]);
-    assert_eq!(told("people"), [true, true, true, true, true, true, false, false]);
-    assert_eq!(told("known"), [true, true, true, true, false, false, false, false]);
-    assert_eq!(told("nothing"), [false; 8]);
+    assert_eq!(told("everything"), [true; 9]);
+    assert_eq!(told("people"), [true, true, true, true, true, true, false, false, true]);
+    assert_eq!(told("known"), [true, true, true, true, false, false, false, false, true]);
+    assert_eq!(told("priority"), [false, false, true, true, false, false, false, false, true]);
+    assert_eq!(told("nothing"), [false; 9]);
+}
+
+#[test]
+fn what_priority_senders_write_comes_first() {
+    let mut mail = mail();
+    let prioritize = |address: &str| Command::Prioritize { address: address.into() };
+    let first = |mail: &Mail| {
+        let filter = Filter { priority: Some(true), limit: 9, ..Filter::default() };
+        mail.store.threads(&filter).unwrap().into_iter().map(|thread| thread.id).collect::<Vec<_>>()
+    };
+    let counts = |mail: &Mail| {
+        let counts = mail.store.counts(None).unwrap();
+        (counts.inbox, counts.priority, counts.people, counts.notices, counts.unread)
+    };
+    mail.know("tom@pens.example");
+    let trip = mail.receive("trip", "noreply@school.example", "", "The school trip");
+    mail.receive("pens", "noreply@shop.example", "", "Your pens are on their way");
+    let plan = mail.receive("plan", "tom@pens.example", "", "Lunch, all of us?");
+    let call = mail.receive("call", "mei@pens.example", "", "Do you have a minute?");
+    assert_eq!((mail.place(&call), counts(&mail)), (Place::Screener, (4, 0, 2, 2, 2)));
+
+    // It may be a machine, and somebody new, whom that lets in.
+    mail.order::<Outcome>(&Actor::User, prioritize("noreply@school.example"));
+    let batch = mail.order::<Outcome>(&Actor::User, prioritize("Mei@pens.example")).batch.unwrap();
+    assert_eq!(first(&mail), [&*call, &*trip]);
+    assert_eq!(counts(&mail), (5, 2, 2, 1, 4));
+    // Nobody puts it away unseen with all the rest.
+    mail.sweep(Sweep::Notices);
+    assert_eq!((mail.place(&trip), counts(&mail).3), (Place::Inbox, 0));
+
+    // A conversation of others comes first as Mei writes in it, and not where it is pinned.
+    mail.receive("yes", "mei@pens.example", "plan", "Yes!");
+    mail.receive("good", "tom@pens.example", "yes", "Good.");
+    assert_eq!(first(&mail), [&*plan, &*call, &*trip]);
+    assert_eq!(mail.store.thread(&plan).unwrap().priority.as_deref(), Some("mei@pens.example"));
+    mail.act(&Actor::User, Change::Pin, &plan).unwrap();
+    assert_eq!(first(&mail), [&*call, &*trip]);
+
+    // To let her in changes nothing, and what nobody is cannot be ended.
+    mail.order::<Outcome>(&Actor::User, Command::Welcome { address: "mei@pens.example".into() });
+    assert_eq!(first(&mail), [&*call, &*trip]);
+    let deprioritize = |address: &str| Command::Deprioritize { address: address.into() };
+    mail.order::<Outcome>(&Actor::User, deprioritize("noreply@school.example"));
+    assert_eq!(first(&mail), [&*call]);
+    let why = mail.refused(&Actor::User, deprioritize("noreply@school.example"));
+    assert_eq!(why, "noreply@school.example is no priority sender");
+    mail.undo(&batch);
+    assert_eq!((mail.place(&call), first(&mail).len()), (Place::Screener, 0));
+    assert_eq!(mail.store.thread(&plan).unwrap().priority, None);
 }
 
 #[test]
@@ -755,10 +808,11 @@ fn the_user_says_what_a_sender_is() {
     let mut mail = mail();
     mail.know("orders@bakery.example");
     let thread = mail.receive("1", "orders@bakery.example", "", "It is me, Ada, from the bakery");
-    assert_eq!(mail.store.thread(&thread).unwrap().kind, Kind::Notice);
+    let sender = |mail: &Mail| mail.store.contact("orders@bakery.example").unwrap().unwrap().kind;
+    assert_eq!((mail.store.thread(&thread).unwrap().kind, sender(&mail)), (Kind::Notice, Some(Kind::Notice)));
     let sort = Command::Sort { address: "orders@bakery.example".into(), kind: Kind::Person };
     mail.order::<Outcome>(&Actor::User, sort);
-    assert_eq!(mail.store.thread(&thread).unwrap().kind, Kind::Person);
+    assert_eq!((mail.store.thread(&thread).unwrap().kind, sender(&mail)), (Kind::Person, Some(Kind::Person)));
 
     // It decides what rings, too. A code is waited for all the same.
     mail.tell("people");
@@ -2160,7 +2214,7 @@ fn whoever_was_only_caught_as_spam_is_still_a_stranger() {
     }
     mail.act(&Actor::User, Change::Inbox, &forged).unwrap();
     assert!(mail.store.contact(me).unwrap().is_none());
-    let blocked = mail.store.blocked().unwrap();
+    let blocked = mail.store.senders(Standing::Blocked).unwrap();
     assert_eq!(blocked.iter().map(|person| &*person.name).collect::<Vec<_>>(), ["Max"]);
 }
 

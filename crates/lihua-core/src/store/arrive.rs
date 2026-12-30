@@ -255,8 +255,8 @@ fn is_told(
     Arrived { message_id, thread_id, .. }: &Arrived,
 ) -> Result<bool> {
     let level = "SELECT notify FROM accounts WHERE id = ?";
-    // A code is waited for, whoever sends it.
-    let awaited = mail.kind == Kind::Code || sender.kind == Kind::Returned;
+    // A code is waited for, whoever sends it, and so is all that a priority sender writes.
+    let awaited = mail.kind == Kind::Code || sender.kind == Kind::Returned || sender.standing == Standing::Priority;
     let theirs = matches!(sender.kind, Kind::Person | Kind::Invitation);
     Ok(match db.prepare_cached(level)?.query_row([account_id], |r| r.get(0))? {
         Notify::Everything => true,
@@ -265,6 +265,7 @@ fn is_told(
         Notify::People => awaited || theirs,
         // An answer to the user may come from a colleague of whom they wrote to.
         Notify::Known => awaited || theirs && (sender.written || wrote_in(db, thread_id)?),
+        Notify::Priority => awaited,
         Notify::Nothing => false,
     })
 }

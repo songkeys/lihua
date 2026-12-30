@@ -106,7 +106,7 @@ struct SearchMail {
     /// Words, all of which a letter has to have, and any of from: to: with: subject:
     /// filename: account: folder:NAME
     /// has:attachment|pdf|image|document|spreadsheet|presentation|video|audio|note|code
-    /// is:unread|read|pinned|unanswered|person|invitation|newsletter|notice
+    /// is:unread|read|pinned|priority|unanswered|person|invitation|newsletter|notice
     /// in:inbox|later|done|sent|spam|trash|anywhere on:2026-03-04 after:2026-03
     /// before:yesterday newer_than:7d older_than:3m. "In quotes" words stand next to each
     /// other, OR between two makes one enough, and a minus sign turns one around: -from:tom
@@ -242,8 +242,9 @@ struct DecideSender {
     /// than the user
     sender: String,
     /// "welcome" lets them in, "block" makes what they write spam, also what is
-    /// not done yet, and the others say what they are
-    #[schemars(extend("enum" = ["welcome", "block", "person", "notice", "newsletter"]))]
+    /// not done yet, "prioritize" has it come before all other mail and
+    /// "deprioritize" no longer, and the others say what they are
+    #[schemars(extend("enum" = ["welcome", "block", "prioritize", "deprioritize", "person", "notice", "newsletter"]))]
     decision: String,
 }
 
@@ -476,6 +477,8 @@ impl Lihua {
         self.run(context, move |session| match &*p.decision {
             "welcome" => run::welcome(session, &p.sender),
             "block" => run::block(session, &p.sender),
+            "prioritize" => run::prioritize(session, &p.sender),
+            "deprioritize" => run::deprioritize(session, &p.sender),
             kind => run::sort(session, &p.sender, kind.parse()?),
         })
         .await

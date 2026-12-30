@@ -81,6 +81,7 @@ tidied.short: { en: "%{count} done for you", zh: "替你处理了 %{count} 封" 
 several: { en: "%{count} selected", zh: "选了 %{count} 封" }
 several.drop: { en: Clear Selection, zh: 取消选择 }
 next: { en: "Next: %{name}", zh: "下一封：%{name}" }
+part.priority: { en: Priority, zh: 重要来信 }
 part.pinned: { en: Pinned, zh: 置顶 }
 part.people: { en: People, zh: 真人来信 }
 part.invitations: { en: Invitations, zh: 会议邀请 }
@@ -175,6 +176,8 @@ act.unread: { en: Mark as Unread, zh: 标为未读 }
 act.mute: { en: Mute Conversation, zh: 这个对话不再提醒 }
 act.unmute: { en: Unmute Conversation, zh: 恢复提醒 }
 act.welcome: { en: Accept Sender, zh: 收下 TA 的信 }
+act.prioritize: { en: Prioritize Sender, zh: 设为重要发件人 }
+act.deprioritize: { en: Remove from Priority, zh: 不再设为重要 }
 act.block: { en: Block Sender, zh: 不收 TA 的信 }
 act.spam: { en: Report Spam, zh: 标为垃圾邮件 }
 act.trash: { en: Delete, zh: 删除 }
@@ -220,6 +223,8 @@ said.sort.person: { en: "From now on their emails stand at the top, with those f
 said.sort.notice: { en: From now on their emails go under Updates, zh: 以后 TA 的信都归到“通知” }
 said.swept: { en: "%{count} done", zh: "%{count} 封处理完了" }
 said.welcome: { en: "%{name} can write to you", zh: "以后收 %{name} 的信" }
+said.prioritize: { en: "%{name}’s emails come first from now on", zh: "以后 %{name} 的信排在最前面" }
+said.deprioritize: { en: "%{name}’s emails lie among the others again", zh: "%{name} 的信不再排在最前面" }
 said.block: { en: "%{name} is blocked. They are not told", zh: "不再收 %{name} 的信，对方不会知道" }
 said.fetching: { en: Looking for new mail…, zh: 正在查收… }
 said.fetched: { en: Up to date, zh: 已是最新 }
@@ -508,6 +513,8 @@ activity.did.ask: { en: "I wrote %{what} to %{name}. It goes out once you say so
 activity.did.send: { en: "I sent %{what} to %{name}.", zh: "我给 %{name} 发了%{what}。" }
 activity.did.welcome: { en: "I let mail from %{name} in.", zh: "我收下了 %{name} 的信。" }
 activity.did.block: { en: "I blocked %{name}.", zh: "我替你挡住了 %{name} 的信。" }
+activity.did.prioritize: { en: "I put mail from %{name} before all other.", zh: "我把 %{name} 设成了重要发件人。" }
+activity.did.deprioritize: { en: "I no longer put mail from %{name} first.", zh: "我把 %{name} 从重要发件人里移除了。" }
 activity.did.unsubscribe: { en: "I unsubscribed you from %{name}.", zh: "我退订了 %{name}。" }
 activity.did.sort: { en: "I sorted the mail from %{name}.", zh: "我给 %{name} 的来信归了类。" }
 

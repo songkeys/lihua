@@ -5,7 +5,7 @@ import { t } from "nsh/i18n";
 import { small } from "../src/desk";
 import { choosePicture, OWN, onStamp, removePicture } from "../src/faces";
 import { writeTo } from "../src/letters";
-import { attempt, block, caught, conversation, isUser, take, welcome } from "../src/mail";
+import { attempt, block, caught, conversation, isUser, prioritize, take, welcome } from "../src/mail";
 import { engine, type Message, type Person } from "../src/native";
 import { lettersOf } from "../src/search";
 import { aloud, human, nameOf, people, spaced } from "../src/text";
@@ -82,6 +82,7 @@ function Card(props: { of: Person; onDone: () => void }) {
   const person = human(kind ?? thread?.kind ?? "person");
   const doubtful = thread && caught(thread);
   const waits = received > 0 && standing === "new";
+  const first = standing === "priority";
   const decide = (to: "welcome" | "block") => () => {
     if (thread) return { welcome, block }[to]([thread]);
     attempt(() => engine[to](address), spaced(t(`said.${to}`, { name: nameOf(props.of) })));
@@ -106,6 +107,15 @@ function Card(props: { of: Person; onDone: () => void }) {
       : []),
     ...(waits || standing === "blocked"
       ? [{ label: t("act.welcome"), icon: "user-round-check", run: decide("welcome") } as const]
+      : []),
+    ...((received || sent) && !waits && standing !== "blocked"
+      ? [
+          {
+            label: t(first ? "act.deprioritize" : "act.prioritize"),
+            icon: first ? "star-off" : "user-round-star",
+            run: () => prioritize(address, !first),
+          } as const,
+        ]
       : []),
     ...(received && standing !== "blocked"
       ? [{ label: t("act.block"), icon: "ban", run: decide("block") } as const]

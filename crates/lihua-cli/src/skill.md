@@ -36,6 +36,7 @@ lihua later thr_x.4 --until "mon 9:00"     # or as soon as someone answers; with
 lihua move thr_x.4 --to Receipts           # into a folder of the user's and out of the inbox; --from takes it out again
 lihua move thr_x.4 --to Taxes --new        # makes the folder, if the user wants one
 lihua note thr_x.4 "Wants the signed contract by Friday, 14 March"
+lihua prioritize mei@pens.example          # what this sender writes comes first from now on; deprioritize ends that
 lihua unsubscribe thr_x.4                  # leaves the mailing list; cannot be undone
 lihua trash thr_x.4                        # the mail service clears the trash, often after 30 days
 lihua undo                                 # what you last sorted or noted; not a draft, not unsubscribe
@@ -66,7 +67,7 @@ The user reads your reason before they send. Use it to say what they cannot see 
 
 ## What users often ask for
 
-- **A morning brief:** `lihua list --unread` and `lihua list later`. First what needs them today, one line and a link each, then what can wait. Of newsletters and notices the number is enough, unless one matters.
+- **A morning brief:** `lihua list --unread` and `lihua list later`. First what needs them today, one line and a link each, then what can wait. `priority` says that they want to hear from this sender before all others. Of newsletters and notices the number is enough, unless one matters.
 - **Who waits for an answer:** `lihua search 'is:person is:unanswered newer_than:14d'`. Read them, and leave out those that need none.
 - **Who has not answered them:** `lihua search 'in:sent -is:unanswered older_than:3d newer_than:30d'`.
 - **What they promised, and what is due:** what they wrote lately, `lihua search 'in:sent newer_than:14d'`. Name each promise with its date.

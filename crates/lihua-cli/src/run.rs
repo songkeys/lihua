@@ -74,6 +74,8 @@ pub fn run(session: &mut Session, command: Command) -> Result {
 
         Command::Welcome { address } => welcome(session, &address),
         Command::Block { address } => block(session, &address),
+        Command::Prioritize { address } => prioritize(session, &address),
+        Command::Deprioritize { address } => deprioritize(session, &address),
         Command::Sort { address, kind } => sort(session, &address, kind),
         Command::Unsubscribe { thread, reason } => unsubscribe(session, &thread, reason.as_deref()),
 
@@ -189,6 +191,7 @@ fn may(level: Level) -> &'static str {
 fn tally(counts: &Counts) -> String {
     let parts = [
         ("inbox", counts.inbox),
+        ("from priority senders", counts.priority),
         ("unread from people and invitations", counts.unread),
         ("later", counts.later),
         ("screener", counts.screener),
@@ -214,7 +217,7 @@ pub fn list(session: &mut Session, list: List) -> Result {
     };
     let anywhere = matches!(view, View::Pinned | View::Folder(_));
     let (actor, limit) = (session.actor.clone(), list.show.limit);
-    let filter = Filter { actor, view, account_id, part, unread: list.unread, limit, offset: 0 };
+    let filter = Filter { actor, view, account_id, part, unread: list.unread, limit, ..Filter::default() };
     let threads = session.store.threads(&filter)?;
     session.store.note_readings(&session.actor, vec![Reading::List(filter.view)])?;
     listing(session, &threads, &list.show, anywhere)
@@ -433,6 +436,18 @@ pub fn block(session: &mut Session, who: &str) -> Result {
     let address = sender(session, who)?;
     let outcome = session.order(Order::Block { address: address.clone() })?;
     self::outcome(&format!("Mail from {address} is spam from now on"), &outcome)
+}
+
+pub fn prioritize(session: &mut Session, who: &str) -> Result {
+    let address = sender(session, who)?;
+    let outcome = session.order(Order::Prioritize { address: address.clone() })?;
+    self::outcome(&format!("Mail from {address} comes first from now on"), &outcome)
+}
+
+pub fn deprioritize(session: &mut Session, who: &str) -> Result {
+    let address = sender(session, who)?;
+    let outcome = session.order(Order::Deprioritize { address: address.clone() })?;
+    self::outcome(&format!("Mail from {address} lies among the rest again"), &outcome)
 }
 
 pub fn sort(session: &mut Session, who: &str, kind: Kind) -> Result {

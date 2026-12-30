@@ -669,7 +669,7 @@ fn whim(dice: &mut Dice, store: &Store, account: &str) -> Option<Command> {
     let drafts = store.drafts().unwrap();
     let draft = dice.pick(&drafts).cloned();
     let folder = |dice: &mut Dice| (*dice.pick(&["Bills", "Notes", "Notes/Old", "Taxes"]).unwrap()).to_owned();
-    Some(match dice.roll(18) {
+    Some(match dice.roll(19) {
         0..=6 => {
             let changes = [
                 Change::Done,
@@ -712,6 +712,8 @@ fn whim(dice: &mut Dice, store: &Store, account: &str) -> Option<Command> {
         16 => Command::MakeFolder { account: account.to_owned(), name: folder(dice) },
         17 if dice.one_in(3) => Command::DropFolder { account: account.to_owned(), folder: folder(dice) },
         17 => Command::RenameFolder { account: account.to_owned(), folder: folder(dice), name: folder(dice) },
+        18 if dice.one_in(3) => Command::Deprioritize { address: (*dice.pick(&PEOPLE)?).into() },
+        18 => Command::Prioritize { address: (*dice.pick(&PEOPLE)?).into() },
         _ => {
             let change = json!({ "signature": format!("Hua {}", dice.roll(9)) });
             Command::UpdateAccount { id: account.to_owned(), change: change.as_object()?.clone() }

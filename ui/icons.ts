@@ -69,6 +69,7 @@ import smartphone from "../assets/icons/smartphone.svg";
 import sofa from "../assets/icons/sofa.svg";
 import squarePen from "../assets/icons/square-pen.svg";
 import squareTerminal from "../assets/icons/square-terminal.svg";
+import starOff from "../assets/icons/star-off.svg";
 import strikethrough from "../assets/icons/strikethrough.svg";
 import sunrise from "../assets/icons/sunrise.svg";
 import textQuote from "../assets/icons/text-quote.svg";
@@ -78,6 +79,7 @@ import type from "../assets/icons/type.svg";
 import undo2 from "../assets/icons/undo-2.svg";
 import userRound from "../assets/icons/user-round.svg";
 import userRoundCheck from "../assets/icons/user-round-check.svg";
+import userRoundStar from "../assets/icons/user-round-star.svg";
 import video from "../assets/icons/video.svg";
 import x from "../assets/icons/x.svg";
 
@@ -152,6 +154,7 @@ export const icons = {
   sofa,
   "square-pen": squarePen,
   "square-terminal": squareTerminal,
+  "star-off": starOff,
   strikethrough,
   sunrise,
   "text-quote": textQuote,
@@ -161,6 +164,7 @@ export const icons = {
   "undo-2": undo2,
   "user-round": userRound,
   "user-round-check": userRoundCheck,
+  "user-round-star": userRoundStar,
   video,
   x,
 };

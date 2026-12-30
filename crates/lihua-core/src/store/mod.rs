@@ -49,8 +49,8 @@ pub use words::Words;
 
 use crate::{Account, Counts, Error, Level, Look, Result, Server, Settings, ids, now};
 
-/// Lihua 0.1.0 went out with 19. Whoever changes this writes the step from the one before too.
-const SCHEMA: i64 = 19;
+/// Lihua 0.1.0 went out with 20. Whoever changes this writes the step from the one before too.
+const SCHEMA: i64 = 20;
 
 /// Whose mail a store holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -235,21 +235,24 @@ impl Store {
             [account_id],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
-        let at = now();
+        let (at, first) = (now(), threads::PRIORITY);
         let old = Sweep::Old.condition(at);
         let [people, invitations, notices, newsletters] =
-            [Part::People, Part::Invitations, Part::Notices, Part::Newsletters].map(|part| part.condition(at));
+            [Part::People, Part::Invitations, Part::Notices, Part::Newsletters]
+                .map(|part| format!("({} AND NOT {first})", part.condition(at)));
         Ok(self.db.query_row(
             &format!(
                 "SELECT
                    (SELECT ifnull(max(row), 0) FROM messages) AS row,
                    count(*) FILTER (WHERE place = 'inbox') AS inbox,
+                   count(*) FILTER (WHERE place = 'inbox' AND {first}) AS priority,
                    count(*) FILTER (WHERE place = 'inbox' AND {people}) AS people,
                    count(*) FILTER (WHERE place = 'inbox' AND {invitations}) AS invitations,
                    count(*) FILTER (WHERE place = 'inbox' AND {notices}) AS notices,
                    count(*) FILTER (WHERE place = 'inbox' AND {newsletters}) AS newsletters,
-                   count(*) FILTER (WHERE place = 'inbox' AND {old}) AS old,
-                   count(*) FILTER (WHERE place = 'inbox' AND unread AND ({people} OR {invitations})) AS unread,
+                   count(*) FILTER (WHERE place = 'inbox' AND {old} AND NOT {first}) AS old,
+                   count(*) FILTER (WHERE place = 'inbox' AND unread AND ({first} OR {people} OR {invitations}))
+                     AS unread,
                    count(*) FILTER (WHERE place = 'later') AS later,
                    (SELECT min(later_until) FROM threads WHERE place = 'later' AND account_id = ifnull(?1, account_id)) AS back,
                    count(*) FILTER (WHERE place = 'screener') AS screener,
@@ -266,6 +269,7 @@ impl Store {
                 Ok(Counts {
                     look: Look { at, row: r.get("row")? },
                     inbox: r.get("inbox")?,
+                    priority: r.get("priority")?,
                     people: r.get("people")?,
                     invitations: r.get("invitations")?,
                     notices: r.get("notices")?,

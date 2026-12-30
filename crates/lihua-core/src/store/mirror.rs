@@ -34,7 +34,7 @@ pub(super) const KINDS: [Kind; 9] = [
         table: "threads",
         key: "id",
         columns: "id account_id place later_until woken_at pinned folders* muted note* kind senders* recipients* \
-                  address subject snippet date sort_at sent_at count unread has_attachments code meeting*",
+                  address subject snippet date sort_at sent_at count unread has_attachments code meeting* priority",
     },
     Kind {
         name: "message",

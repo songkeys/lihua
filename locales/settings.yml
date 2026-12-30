@@ -58,10 +58,13 @@ settings.images.note: { en: "Faces and logos too. Senders can then tell when you
 settings.gravatar: { en: Get people’s pictures from Gravatar, zh: 从 Gravatar 取头像 }
 settings.gravatar.note: { en: Many people keep one there for everyone to see. Gravatar can then tell whom you write with, zh: 很多人把头像公开放在那里。Gravatar 会因此知道你和谁通信 }
 
+settings.priority: { en: Priority senders, zh: 重要发件人 }
+settings.priority.note: { en: Their emails come before all others., zh: 他们的来信排在最前面。 }
+settings.priority.back: { en: Remove, zh: 移除 }
 settings.blocked: { en: Blocked senders, zh: 不收谁的信 }
 settings.blocked.note: { en: Their emails go straight to spam. They do not learn of it., zh: 他们的来信会直接进垃圾邮件，对方不会知道。 }
 settings.blocked.back: { en: Unblock, zh: 恢复 }
-settings.blocked.more: { en: "Show %{count} More", zh: "再显示 %{count} 位" }
+settings.senders.more: { en: "Show %{count} More", zh: "再显示 %{count} 位" }
 
 level.off: { en: Nothing, zh: 不允许 }
 level.read: { en: Only read, zh: 只能看信 }
@@ -69,7 +72,7 @@ level.triage: { en: Read and sort, zh: 看信、整理 }
 level.draft: { en: "Read, sort and draft", zh: 看信、整理、写草稿 }
 level.send: { en: "Read, sort, draft and send", zh: 看信、整理、写草稿、发送 }
 level.read.note: { en: "Find and read emails, and change nothing", zh: 能找信、看信，不能改动 }
-level.triage.note: { en: "Also mark emails done, put them off, delete them or report spam, and accept or block senders. You can undo all of that, until your mail service clears its spam and trash. They can also unsubscribe from lists, which cannot be undone", zh: 还能替你把信处理完、放进稍后提醒、删除、标为垃圾邮件，收下或不收某个人的信，这些都能撤销，垃圾邮件和删除的信要赶在邮箱清掉之前；也能替你退订，退订不能撤销 }
+level.triage.note: { en: "Also mark emails done, put them off, delete them or report spam, and accept, prioritize or block senders. You can undo all of that, until your mail service clears its spam and trash. They can also unsubscribe from lists, which cannot be undone", zh: 还能替你把信处理完、放进稍后提醒、删除、标为垃圾邮件，收下、不收某个人的信，或者把 TA 设为重要发件人，这些都能撤销，垃圾邮件和删除的信要赶在邮箱清掉之前；也能替你退订，退订不能撤销 }
 level.draft.note: { en: "Also write emails, which leave only once you have read them and press Send", zh: 还能写好信等你看，你点了发送才会寄出 }
 level.send.note: { en: "Also send without asking you, but only to people you have written to from the same account", zh: 还能不问你就把信发出去，但只能发给你用同一个邮箱写过信的人 }
 
@@ -170,6 +173,8 @@ notify.people: { en: People and codes, zh: 真人来信和验证码 }
 notify.people.note: { en: Also invitations to meetings, zh: 会议邀请也算 }
 notify.known: { en: People you know, zh: 认识的人 }
 notify.known.note: { en: "Those you wrote to, and codes", zh: 你写过信的人，还有验证码 }
+notify.priority: { en: Priority senders, zh: 重要发件人 }
+notify.priority.note: { en: "Those you prioritize, and codes", zh: 你设为重要的人，还有验证码 }
 notify.nothing: { en: Nothing, zh: 不通知 }
 notify.nothing.note: { en: Emails come in quietly, zh: 照常收信，只是不出声 }
 account.agents: { en: Limit AI assistants, zh: 限制 AI 助手 }

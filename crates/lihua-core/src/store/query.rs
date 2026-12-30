@@ -326,6 +326,7 @@ impl Query {
             ("is", "unread") => self.thread.require(not, "t.unread", []),
             ("is", "read") => self.thread.require(not, "NOT t.unread", []),
             ("is", "pinned" | "starred") => self.thread.require(not, "t.pinned", []),
+            ("is", "priority") => self.thread.require(not, "t.priority IS NOT NULL", []),
             ("is", "muted") => self.thread.require(not, "t.muted", []),
             ("is", "unanswered") => self.thread.require(not, "t.sent_at IS NULL OR t.sent_at < t.date", []),
             ("is", kind @ ("person" | "code" | "notice" | "newsletter" | "returned" | "invitation")) => {

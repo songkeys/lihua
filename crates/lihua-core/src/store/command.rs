@@ -41,6 +41,15 @@ pub enum Command {
     Block {
         address: String,
     },
+    /// Has what a sender writes come before all other mail, be it a person or
+    /// a machine. Whoever is new is let in.
+    Prioritize {
+        address: String,
+    },
+    /// Has it lie among the other mail again.
+    Deprioritize {
+        address: String,
+    },
     /// Says what a sender is, for the mail they have sent and will send.
     Sort {
         address: String,
@@ -175,6 +184,8 @@ pub(super) fn carry_out(db: &Connection, by: &By, command: &Command) -> Result<V
         C::Undo { id } => json(activity::undo(db, by, id)?),
         C::Welcome { address } => json(people::welcome(db, by, address)?),
         C::Block { address } => json(people::block(db, by, address)?),
+        C::Prioritize { address } => json(people::prioritize(db, by, address)?),
+        C::Deprioritize { address } => json(people::deprioritize(db, by, address)?),
         C::Sort { address, kind } => json(people::sort(db, by, address, *kind)?),
         C::Write { over, write } => json(drafts::write(db, by, over.as_deref(), write)?),
         C::Send { draft, at, reason } => json(drafts::send(db, by, draft, *at, reason.as_deref())?),

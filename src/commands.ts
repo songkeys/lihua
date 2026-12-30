@@ -55,6 +55,8 @@ const also: Record<string, string> = {
   unread: "read 已读 未读",
   original: "html 网页",
   unsubscribe: "取消订阅",
+  prioritize: "vip important favorite star 星标 特别关注 优先",
+  deprioritize: "vip important favorite star 星标 特别关注 优先",
   block: "blacklist 拉黑 屏蔽 黑名单",
   spam: "junk 垃圾",
   trash: "delete 删除 扔掉",
@@ -155,6 +157,12 @@ export function commands(them = mail.inHand()): Command[] {
     if (readable(them))
       for (const { name, ask } of assistants(them))
         rarely(`ask ${name} ai assistant 助手`, t("ask.one", { name }), "bot", ask);
+    if (single && mail.keeps(one)) {
+      if (one.priority)
+        rarely("deprioritize", t("act.deprioritize"), "star-off", () => mail.prioritize(one.priority!, false));
+      else if (mail.fromOthers(one))
+        rarely("prioritize", t("act.prioritize"), "user-round-star", () => mail.prioritize(one.address));
+    }
     if (!stranger && them.every(mail.fromOthers)) rarely("block", t("act.block"), "ban", block);
     if (!them.every(({ place }) => place === "spam"))
       rarely("spam", t("act.spam"), "octagon-alert", () => mail.spam(them));

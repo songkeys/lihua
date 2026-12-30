@@ -67,6 +67,8 @@ const english: Record<string, string> = {
   "放进文件夹…": "Move to Folder…",
   "放进哪个文件夹？": "Which folder?",
   信纸: "Letterhead",
+  设为重要发件人: "Prioritize Sender",
+  海港银行: "Harbour Bank",
 };
 let zh = true;
 const say = (word: string) => (zh ? word : (english[word] ?? word));
@@ -243,6 +245,23 @@ const scenes: Record<string, Scene> = {
     await press(app, "escape");
     await app.press(`role:button[/^${say("邮箱")}/]`);
     await take("menu-cat");
+  },
+  /** Those whose letters come first: in the menu of one, in the list, on their card and in the settings. */
+  async priority(app, take) {
+    for (const name of ["海港银行", "小姨"]) {
+      await app.press(from(name));
+      await app.rightClick(from(name));
+      if (name === "小姨") await take("priority-menu");
+      await app.press(`role:menuitem[${say("设为重要发件人")}]`);
+    }
+    await app.scroll(from("小姨"), -5000);
+    await take("priority", 1200);
+    await app.press(`label:/^${say("小姨")}(, |，).*@/ >> nth=0`);
+    await take("priority-card");
+    await press(app, "escape", "mod+,");
+    await app.press(`label:${say("设置")} >> text:${say("通用")}`);
+    await app.scroll(`role:header[${say("通用")}]`, 5000);
+    await take("priority-settings", 600, "settings");
   },
   async folders(app, take) {
     const tab = `role:tab[${say("文件夹")}]`;
