@@ -15,7 +15,7 @@ import { SignIn } from "./SignIn";
 import { Stamp } from "./Stamp";
 
 /** The letter below, as it leaves the desk. */
-const GREETING = "greeting";
+export const GREETING = "greeting";
 /** Whether it is dealt with, on its way to the others that are. */
 export const greeted = () => leaving().some(({ id }) => id === GREETING);
 
@@ -145,7 +145,7 @@ export function Welcome() {
 }
 
 /** The letter is read, so it goes to the others that are dealt with, and the sample is what lies under it. */
-function look() {
+export function look() {
   lookAround();
   // How many letters there are is not told anew while one flies, so it has to be known by then.
   requestAnimationFrame(() => fly({ id: GREETING, to: "done" }));
@@ -160,7 +160,7 @@ const UNDER = 14;
 const CAT = { right: 0.37, tail: 0.04, down: 0.39 };
 
 /** What the letter says. Where there is less room it is set smaller, so that all of it is in view. */
-function Letter() {
+export function Letter() {
   const low = () => doorstep().low;
   const Words = (props: { class?: string; children: string }) => (
     <Text

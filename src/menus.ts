@@ -73,8 +73,13 @@ export function threadItems(
   const unread = them.some((one) => one.unread);
   const often = (...items: Item[]) => (rest ? [] : items);
   const inbox: Item = { label: t("act.inbox"), icon: "inbox", onSelect: () => mail.toInbox(them) };
-  const done = { label: t("act.done"), icon: "check", onSelect: () => mail.finish(them) } as const;
-  const later = { label: t(`${laterName(them)}…`), icon: "alarm-clock", onSelect: () => askLater(them, at) } as const;
+  const done = { label: t("act.done"), tile: t("act.done"), icon: "check", onSelect: () => mail.finish(them) } as const;
+  const later = {
+    label: t(`${laterName(them)}…`),
+    tile: t("act.later"),
+    icon: "alarm-clock",
+    onSelect: () => askLater(them, at),
+  } as const;
   return [
     [
       ...(all(filed) ? [] : often({ ...done, shortcut: key("done", bar) })),
@@ -106,6 +111,7 @@ export function threadItems(
       ...(them.some(mail.keeps)
         ? often({
             label: t(pinned ? "act.unpin" : "act.pin"),
+            tile: t(pinned ? "act.unpin" : "act.pin"),
             icon: pinned ? "pin-off" : "pin",
             shortcut: key("pin", bar),
             onSelect: () => mail.togglePin(them),
@@ -122,6 +128,7 @@ export function threadItems(
           ]),
       {
         label: t(unread ? "act.read" : "act.unread"),
+        tile: t(unread ? "read" : "unread"),
         icon: unread ? "mail-open" : "mail",
         shortcut: key("read", bar),
         onSelect: () => mail.toggleRead(them),
@@ -147,6 +154,7 @@ export function threadItems(
         ? []
         : often({
             label: t("act.trash"),
+            tile: t("act.trash"),
             icon: "trash-2",
             // Not from the menu bar, or Delete would be taken from whoever types.
             shortcut: bar ? undefined : keyOf("trash"),
@@ -179,10 +187,20 @@ const writingItems = (message: Message): Item[] => [
   ...(strange(mail.conversation()!.thread)
     ? []
     : ([
-        { label: t("act.reply"), icon: "reply", onSelect: () => answer(false, message) },
-        { label: t("act.replyAll"), icon: "reply-all", onSelect: () => answer(true, message) },
+        { label: t("act.reply"), tile: t("act.reply"), icon: "reply", onSelect: () => answer(false, message) },
+        {
+          label: t("act.replyAll"),
+          tile: t("act.replyAll"),
+          icon: "reply-all",
+          onSelect: () => answer(true, message),
+        },
       ] as const)),
-  { label: t("act.forward"), icon: "forward", onSelect: () => forward(message) },
+  {
+    label: t("act.forward"),
+    tile: t("act.forward.word"),
+    icon: "forward",
+    onSelect: () => forward(message),
+  },
 ];
 
 /** What is about the letter as it lies there. One that came as a page is shown as it was sent, or by its words alone. */

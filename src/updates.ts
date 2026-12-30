@@ -3,6 +3,7 @@ import { effect, openUrl, signal } from "nsh";
 import { Application } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { checkForUpdate, downloadUpdate, installOnQuit, shellInfo } from "nsh/updater";
+import { touch } from "../ui/touch";
 import { leave } from "./letters";
 import { updatesItself } from "./prefs";
 import { openSettings } from "./windows";
@@ -12,6 +13,8 @@ const HOUR = 3_600_000;
 
 /** The version that runs. There is none, and nothing newer either, where the app was started from its source. */
 export const version = shellInfo().version;
+/** Whether it gets newer ones by itself. On a phone they come from where the app came from. */
+export const renews = !touch && Boolean(version);
 
 type Step =
   | { is: "idle" | "looking" | "latest" | "unreachable" }
@@ -53,7 +56,7 @@ export async function look(asked = false) {
 /** Looks from time to time, as long as the user wants that. */
 export const keepUp = () =>
   effect(() => {
-    if (!version || !updatesItself()) return;
+    if (!renews || !updatesItself()) return;
     // Not while the app still starts.
     const first = setTimeout(() => void look(), 20_000);
     const later = setInterval(() => void look(), 4 * HOUR);

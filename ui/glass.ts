@@ -1,0 +1,12 @@
+import { colorScheme, platform, token } from "nsh";
+
+/** What floats over letters that go on under it. iOS has glass of its own, and what is painted on that hides it. */
+export const glass =
+  platform.os === "ios" && parseFloat(platform.version) >= 26
+    ? "glass backdrop-blur-xl"
+    : "glass bg-popover backdrop-blur-xl shadow-lg ring-1 ring-border";
+
+/** What it is tinted with, for the words on it to be read over letters of every color. */
+export const inGlass = () => ({
+  glassTintColor: colorScheme() === "dark" ? `${token("background").slice(0, 7)}b3` : "#ffffff66",
+});

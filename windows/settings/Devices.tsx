@@ -1,41 +1,38 @@
 import { announce, effect, Text, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { copyLink, letIn, moveOut, pairing, unlink } from "../../src/devices";
-import { cutOff, following } from "../../src/mail";
+import { cutOff, following, mailbox } from "../../src/mail";
 import type { Following, Token } from "../../src/native";
 import { isOfficial, moveMail, signIn } from "../../src/signin";
 import { aloud, clock, hostOf, lastUsed, offline, trouble } from "../../src/text";
 import { Button } from "../../ui/Button";
 import { Group, Setting } from "../../ui/Form";
 import { Icon } from "../../ui/Icon";
+import { DEVICE } from "../../ui/touch";
 
 /** Where the mail is kept: on this computer alone, or on a server that other devices can be linked to. */
 export function Devices() {
   return (
-    <If
-      when={following()}
-      else={
-        <>
-          <Group>
-            <Setting
-              label={t("devices.alone")}
-              note={t("devices.alone.note")}
-              lead={<Icon name="laptop" class="size-5" />}
-            />
-          </Group>
-          <Group title={t("devices.several")}>
-            <View class="gap-4">
-              <Text class="text-base text-muted-foreground">{t("devices.alone.how")}</Text>
-              <Button label={t("devices.move…")} onPress={moveMail} class="self-start" />
-            </View>
-          </Group>
-        </>
-      }
-    >
+    // Unlinked, there is none, while the settings go down on a phone.
+    <If when={following()} else={mailbox() && <Alone />}>
       {(server) => <Linked to={server()} />}
     </If>
   );
 }
+
+const Alone = () => (
+  <>
+    <Group>
+      <Setting label={t("devices.alone")} note={t("devices.alone.note")} lead={<Icon name={DEVICE} class="size-5" />} />
+    </Group>
+    <Group title={t("devices.several")}>
+      <View class="gap-4">
+        <Text class="text-base text-muted-foreground">{t("devices.alone.how")}</Text>
+        <Button label={t("devices.move…")} onPress={moveMail} class="self-start" />
+      </View>
+    </Group>
+  </>
+);
 
 function Linked(props: { to: Following }) {
   const tokens = letIn();

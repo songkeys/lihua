@@ -11,6 +11,7 @@ import { LaterPanel } from "./components/LaterPanel";
 import { ListHead } from "./components/ListHead";
 import { Log } from "./components/Log";
 import { laid } from "./components/motion";
+import { Awake } from "./components/Original";
 import { Palette } from "./components/Palette";
 import { Picked } from "./components/Picked";
 import { tall } from "./components/pile";
@@ -20,9 +21,14 @@ import { SigningIn } from "./components/SignIn";
 import { ThreadList } from "./components/ThreadList";
 import { Viewer } from "./components/Viewer";
 import { greeted, Welcome } from "./components/Welcome";
+import { Docks } from "./phone/Dock";
+import { Hello, SignInSheet } from "./phone/Hello";
+import { Pane } from "./phone/ListPage";
+import { Phone } from "./phone/Phone";
+import { Settings } from "./phone/Settings";
 import { alerts } from "./src/alerts";
 import { followAssistants } from "./src/assistants";
-import { desk, TOP } from "./src/desk";
+import { desk, small, TOP } from "./src/desk";
 import { bindKeys } from "./src/keys";
 import { asking } from "./src/later";
 import { alone, followDrafts, onDesk } from "./src/letters";
@@ -36,8 +42,9 @@ import { keepUp } from "./src/updates";
 import { inSettings, mainOpen, showMain } from "./src/windows";
 import { PointerMenu } from "./ui/Menu";
 import { Toaster } from "./ui/Toast";
+import { touch } from "./ui/touch";
 import { LetterWindows } from "./windows/LetterWindow";
-import { SettingsWindow } from "./windows/SettingsWindow";
+import { SettingsCard, SettingsWindow } from "./windows/SettingsWindow";
 
 /** Whether it is letters that lie on the desk, and not the list of what the assistants did. */
 const onStage = () => page() !== "activity" || query() !== null;
@@ -51,11 +58,11 @@ const greets = computed(() => !mailbox() || answer() !== null || greeting() || g
  */
 function Asleep() {
   /** Where the letter ends that lies on it. */
-  const under = () => TOP + tall();
+  const under = () => desk().top + tall();
   const busy = () => onDesk() !== null || signingIn() !== null || picks().length > 0 || greeting();
   return (
     <Cat
-      at={{ x: desk().middle, y: desk().rest }}
+      at={{ x: desk().nap, y: desk().rest }}
       size={desk().cat}
       seen={!busy() && onStage() && under() < desk().rest + 0.38 * desk().cat}
       // Its body reaches a quarter of its size down from the middle of it.
@@ -74,15 +81,19 @@ function Desk() {
     <View class="absolute inset-0">
       <Asleep />
       <View class="pointer-events-box-none absolute inset-0" style={{ opacity }}>
-        <Rail />
-        <ListHead />
-        <Bar />
+        <If when={!touch} else={<Pane />}>
+          <Rail />
+          <ListHead />
+          <Bar />
+          <If when={onStage()}>
+            <ThreadList />
+          </If>
+        </If>
         <If when={onStage()}>
-          <ThreadList />
           <Headline />
         </If>
       </View>
-      <If when={onStage()} else={<Log />}>
+      <If when={onStage()} else={!touch && <Log />}>
         <View class="pointer-events-box-none absolute inset-0" style={first}>
           <Reader />
         </View>
@@ -102,15 +113,40 @@ function Desk() {
           )}
         </Each>
       </If>
+      <If when={touch}>
+        <Docks />
+      </If>
     </View>
   );
 }
 
 /** The middle of what lies beside the list as high as the room is. */
-const middle = () => ({ x: desk().middle, y: TOP + desk().room.height / 2 });
+const middle = () => ({ x: desk().middle, y: desk().top + desk().room.height / 2 });
 
 function Main() {
   bindKeys();
+  return (
+    <>
+      <If when={small()} else={<Wide />}>
+        <If when={mailbox()}>
+          <Phone />
+        </If>
+        <If when={greets()}>
+          <Hello />
+        </If>
+        <Settings />
+        <SignInSheet />
+      </If>
+      {/* On computers a sheet of paper keeps its web view. */}
+      <If when={touch && mailbox()}>
+        <Awake />
+      </If>
+    </>
+  );
+}
+
+/** Where there is room for the list and a letter beside it. */
+function Wide() {
   return (
     <Daylight at={lit()} clear={mailbox() !== null && nothing() && !onDesk() && !signingIn()}>
       <If when={mailbox()}>
@@ -127,7 +163,16 @@ function Main() {
       <Hold />
       {/* At the foot of the list, where the eye and the pointer are. */}
       <If when={!inSettings()}>
-        <Toaster style={{ left: desk().list.left, width: desk().list.width - 8, bottom: 14 }} />
+        <Toaster
+          style={
+            touch
+              ? { left: 12, width: desk().list.width - 16, bottom: desk().list.foot }
+              : { left: desk().list.left, width: desk().list.width - 8, bottom: 14 }
+          }
+        />
+      </If>
+      <If when={touch}>
+        <SettingsCard />
       </If>
     </Daylight>
   );
@@ -163,8 +208,11 @@ mount(() => {
       >
         <Main />
       </Window>
-      <LetterWindows />
-      <SettingsWindow />
+      {/* Elsewhere there is one window, and what else is open lies in it. */}
+      <If when={platform.desktop}>
+        <LetterWindows />
+        <SettingsWindow />
+      </If>
     </>
   );
 });

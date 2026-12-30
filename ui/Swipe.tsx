@@ -15,6 +15,7 @@ import {
 import { Haptics } from "nsh/mobile";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
+import { touch } from "./touch";
 
 /** What becomes of a row that is pushed aside. */
 export type Act = {
@@ -48,8 +49,8 @@ const FAR = 180;
  * from the other side, it has to show there as long for the near one too: whoever only takes it back often goes too far.
  */
 const SEEN = 200;
-/** No list is as wide, so a row that is pushed this far is out of it. */
-const OUT = 420;
+/** No list is as wide, so a row that is pushed this far is out of it. On a phone the list is all there is. */
+const OUT = touch ? 620 : 420;
 
 /** What is uncovered beside a row. */
 type Push = {
@@ -67,8 +68,9 @@ type Push = {
 const room = ({ near, far }: Side) => (near || far ? OUT : 0);
 
 /**
- * A row that two fingers push aside. It is a view that scrolls sideways, so that it follows them as anything that scrolls
- * does. As it snaps to its place, NSH moves either it or the list, whichever way they go first.
+ * A row that is pushed aside, by two fingers on a touchpad or by one on a screen. It is a view that scrolls sideways, so
+ * that it follows them as anything that scrolls does. As it snaps to its place, NSH moves either it or the list, whichever
+ * way they go first.
  */
 export function Swipe(props: { id: string; sides: Sides; children?: JSX.Element }) {
   let scroll!: ScrollRef;
@@ -198,6 +200,8 @@ export function Swipe(props: { id: string; sides: Sides; children?: JSX.Element 
       wheelLineHeight={0.01}
       scrollbar={false}
       accessible={false}
+      // A row that was looked for is opened by one press, with the keyboard still there.
+      keyboardShouldPersistTaps="handled"
       contentInset={{ left: lead(), right: room(sides().left) }}
       scrollValue={place}
       onScroll={moved}
@@ -248,10 +252,12 @@ function Uncovered(props: { push: Push; place: AnimatedValue }) {
     .interpolate({ inputRange: [-FAR, -NEAR, NEAR, FAR], outputRange: [0.7, 0, 0, 0.7], extrapolate: "clamp" })
     .mul(ahead)
     .add(far);
+  const right = () => props.push.to === "right";
   // The ground is as wide as OUT. At the right it is only moved there, or there would be so much more to scroll to.
   return (
     <View
-      class={`absolute inset-y-0 w-[420px] flex-row items-center rounded-[12px] ${props.push.goes ? "opacity-0 transition-opacity duration-200" : "transition-colors duration-80"} ${props.push.to === "right" ? "right-full mr-1.5 justify-end" : "right-0 translate-x-[426px]"} ${on() ? `bg-${props.push.tones[0]}` : `bg-${props.push.tones[0]}-soft`}`}
+      class={`absolute inset-y-0 flex-row items-center rounded-[12px] ${props.push.goes ? "opacity-0 transition-opacity duration-200" : "transition-colors duration-80"} ${right() ? "right-full mr-1.5 justify-end" : "right-0"} ${on() ? `bg-${props.push.tones[0]}` : `bg-${props.push.tones[0]}-soft`}`}
+      style={{ width: OUT, transform: right() ? undefined : [{ translateX: OUT + 6 }] }}
     >
       <If when={props.push.tones[1]}>
         {(tone) => <View class={`absolute inset-0 rounded-[12px] bg-${tone()}`} style={{ opacity: turning }} />}

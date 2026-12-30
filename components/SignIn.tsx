@@ -10,6 +10,7 @@ import {
   lifecycle,
   openUrl,
   Scroll,
+  signal,
   Text,
   untracked,
   View,
@@ -17,7 +18,7 @@ import {
 } from "nsh";
 import { Input, OtpInput, type OtpInputRef, Progress, Radio, RadioGroup } from "nsh/base";
 import { t } from "nsh/i18n";
-import { desk, TOP } from "../src/desk";
+import { desk, small } from "../src/desk";
 import { onDesk } from "../src/letters";
 import { accounts } from "../src/mail";
 import type { Endpoint, Hosts, Provider } from "../src/native";
@@ -42,6 +43,7 @@ import type { IconName } from "../ui/icons";
 import { Lead } from "../ui/Lead";
 import { Select } from "../ui/Select";
 import { toast } from "../ui/Toast";
+import { DEVICE, keys } from "../ui/touch";
 import { Said, untilElse } from "./Answer";
 import { CORNER, Crown, Kind } from "./Composer";
 import { bring, slide } from "./motion";
@@ -85,12 +87,12 @@ export function SigningIn(props: { form: SignInForm }) {
     <View
       class={`absolute rounded-[8px] ${paper.blue}`}
       style={{
-        top: TOP,
+        top: desk().top,
         height: desk().room.height,
         width: width(),
         left: desk().room.left + (desk().room.width - width()) / 2,
         boxShadow: lying(),
-        transform: [{ translateY: by(desk().height - TOP) }, { rotateZ: by(4) }],
+        transform: [{ translateY: by(desk().height - desk().top) }, { rotateZ: by(4) }],
       }}
       disabled={!here()}
       accessibilityElementsHidden={!here()}
@@ -134,8 +136,10 @@ function Asks(props: {
   const later = () =>
     form.page() === "account" && form.known() && !props.ready && Boolean(form.provider()?.passwordPage);
   effect(() => void (form.doing() && announce(t(`signin.${form.doing()!}`))));
+  /** Whether there is room for what else there is to know: over the keyboard of a small screen there may be none. */
+  const roomy = signal(true);
   return (
-    <View class="flex-1 pb-6 text-pretty">
+    <View class="flex-1 pb-6 text-pretty" onLayout={(e) => roomy.set(e.bounds.size.height > 440)}>
       {/* Once it is stamped it leaves by itself. */}
       <Crown margin={LEFT} onClose={() => done() || putAway()}>
         <Kind icon={form.moves ? "server" : "mail"}>{t(`signin.title${what()}`)}</Kind>
@@ -151,7 +155,14 @@ function Asks(props: {
         {props.asked}
       </View>
       <Postage paid={done()} waits={form.working() && !done()} class={CORNER} />
-      <Scroll class="min-h-0 shrink" contentClass={`${sides} pt-1 pb-2`} fadingEdgeLength={{ start: 12, end: 24 }}>
+      <Scroll
+        class="min-h-0 shrink"
+        contentClass={`${sides} pt-1 pb-2`}
+        fadingEdgeLength={{ start: 12, end: 24 }}
+        // What there is to do first may be long, and is easier to read without a phone's keyboard.
+        keyboardDismissMode="on-drag"
+        keyboardShouldPersistTaps="handled"
+      >
         {props.children}
       </Scroll>
       <View class={`shrink-0 flex-row items-center gap-1.5 pt-2.5 ${sides}`}>
@@ -208,7 +219,13 @@ function Asks(props: {
       <If when={form.doing() === "moving"}>
         <Underway />
       </If>
-      <View class={`mt-auto shrink-0 pt-4 ${sides}`}>{props.end}</View>
+      <View
+        class={`mt-auto shrink-0 pt-4 transition-opacity duration-120 ${sides} ${roomy() ? "" : "pointer-events-none opacity-0"}`}
+        disabled={!roomy()}
+        accessibilityElementsHidden={!roomy()}
+      >
+        {props.end}
+      </View>
     </View>
   );
 }
@@ -240,6 +257,7 @@ function Underway() {
 function Line(props: {
   ref?: (field: InputRef) => void;
   says: string;
+  takes?: keyof typeof keys;
   label?: string;
   value: string;
   onChange: (value: string) => void;
@@ -260,7 +278,8 @@ function Line(props: {
         <Text class="font-letter text-lg text-blue-ink">{props.says}</Text>
         <View
           class="flex-1 flex-row items-center gap-2 border-b border-blue-ink/65 focus-within:border-primary"
-          style={{ minWidth: props.code ? 208 * fontScale() : 200 }}
+          // On a phone an address has the whole width. What is shorter stays behind its words.
+          style={{ minWidth: props.code ? 208 * fontScale() : props.takes === "address" ? 240 : 200 }}
         >
           <Input
             ref={props.ref}
@@ -276,6 +295,8 @@ function Line(props: {
             autoFocus={props.autoFocus}
             autoCorrect={false}
             autoCapitalize="none"
+            returnKeyType="go"
+            {...(props.takes && keys[props.takes])}
             class={`h-11 min-w-0 flex-1 text-blue-ink placeholder:text-blue-ink/85 ${props.code ? "font-mono text-lg" : "font-letter text-xl"}`}
           />
           {props.children}
@@ -334,6 +355,7 @@ function Mailbox(props: { form: SignInForm }) {
               <Line
                 ref={(field) => (form.at.address = field)}
                 says={t("signin.mine")}
+                takes="address"
                 autoFocus
                 readonly={form.working()}
                 placeholder={t("signin.example")}
@@ -508,6 +530,7 @@ function Password(props: { form: SignInForm }) {
           ref={(field) => (form.at.password = field)}
           says={spaced(t("signin.is", { code: codeOf(form.provider()) }))}
           label={codeOf(form.provider())}
+          takes="password"
           masked={!page()}
           code={page() !== null}
           readonly={form.working()}
@@ -587,6 +610,7 @@ function Signed(props: { form: SignInForm }) {
         <Line
           ref={(field) => (form.at.name = field)}
           says={t("signin.signed")}
+          takes="name"
           label={t("signin.signed.label")}
           placeholder={t("signin.signed.label")}
           readonly={form.working()}
@@ -611,6 +635,8 @@ function Signed(props: { form: SignInForm }) {
             placeholder={t("signin.signed.label")}
             readonly={form.working()}
             autoCorrect={false}
+            returnKeyType="go"
+            {...keys.name}
             class="h-11 min-w-0 shrink border-b border-blue-ink/65 text-right font-letter text-xl text-primary placeholder:text-blue-ink/85 focus:border-primary"
           />
         </View>
@@ -637,7 +663,7 @@ function Kept(props: { form: SignInForm }) {
       </If>
       <If when={form.first()}>
         <Aside
-          icon={keeper() ? "server" : "laptop"}
+          icon={keeper() ? "server" : DEVICE}
           says={keeper() ? t("signin.kept.server", { host: hostOf(keeper()!.server) }) : t("signin.kept")}
           leads={t(keeper() ? "signin.kept.change…" : "signin.kept.server…")}
           onPress={show("place")}
@@ -676,7 +702,7 @@ function Where(props: { form: SignInForm }) {
     <Asks form={form} title={t("signin.place")} ready={place() !== "own" || typed().trim() !== ""} onGo={form.keep}>
       <RadioGroup axis="vertical" accessibilityLabel={t("signin.place")} class="mt-2 gap-2.5">
         <If when={!form.moves && !form.returning()}>
-          <Choice form={form} place="here" icon="laptop" />
+          <Choice form={form} place="here" icon={DEVICE} />
         </If>
         <Choice form={form} place="official" icon="cloud" />
         <Choice form={form} place="own" icon="server" />
@@ -684,6 +710,7 @@ function Where(props: { form: SignInForm }) {
           <View class="pt-1">
             <Line
               says={t("signin.address")}
+              takes="server"
               autoFocus
               readonly={form.working()}
               placeholder="lihua.example.com"
@@ -779,9 +806,9 @@ function Code(props: { form: SignInForm }) {
         value={form.code()}
         onChange={(e) => form.code.set(e.value)}
         onComplete={() => void form.link()}
-        class="mt-6 flex-row gap-4"
-        groupClass="flex-row gap-1"
-        cellClass="h-10 w-[30px] items-center justify-center rounded-[8px] border border-blue-ink/65 bg-paper/50 font-mono text-lg text-blue-ink focus:ring-2 focus:ring-ring"
+        class="mt-6 w-full max-w-[348px] flex-row gap-4"
+        groupClass="flex-1 flex-row gap-1"
+        cellClass="h-10 flex-1 items-center justify-center rounded-[8px] border border-blue-ink/65 bg-paper/50 font-mono text-lg text-blue-ink focus:ring-2 focus:ring-ring"
         caretClass="h-5 w-px bg-blue-ink"
       />
     </Asks>
@@ -827,6 +854,7 @@ function ServerFields(props: { form: SignInForm }) {
           <Labeled label={t("signin.username")}>
             <Field
               label={t("signin.username")}
+              takes="address"
               value={form.server()!.username}
               onChange={(username) => change({ username })}
               onSubmit={form.submit}
@@ -850,19 +878,22 @@ function EndpointFields(props: {
   const name = (field: string) => `${props.label} ${field}`;
   return (
     <Labeled label={props.label}>
-      <View class="flex-row items-center gap-2">
+      {/* On a phone the host has a line of its own. */}
+      <View class="flex-row flex-wrap items-center gap-2">
         <Field
           ref={props.onHost}
-          class="min-w-0 flex-1"
+          class={small() ? "w-full" : "min-w-0 flex-1"}
           label={name(t("signin.host"))}
+          takes="server"
           placeholder="mail.example.com"
           value={props.at.host}
           onChange={(host) => change({ host: host.trim() })}
           onSubmit={props.onSubmit}
         />
         <Field
-          class="w-[60px]"
+          class={small() ? "w-20" : "w-[60px]"}
           label={name(t("signin.port"))}
+          takes="number"
           value={String(props.at.port || "")}
           onChange={(port) => change({ port: Math.min(Number(port.replace(/\D/g, "").slice(0, 5)), 65535) })}
           onSubmit={props.onSubmit}

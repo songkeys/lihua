@@ -9,7 +9,8 @@ import { IconButton } from "../ui/Button";
 import { focus } from "../ui/focus";
 import { Icon } from "../ui/Icon";
 import type { IconName } from "../ui/icons";
-import { menuAt } from "../ui/Menu";
+import { asking } from "../ui/Menu";
+import { touch } from "../ui/touch";
 
 /** Whether a file is shown as a picture: it is here, and its sender and its name both say that it is one. */
 const shows = (file: Attachment) => file.path !== null && file.mime.startsWith("image/") && isPicture(file);
@@ -52,12 +53,7 @@ export function Attachments(props: { files: Attachment[] }) {
               role="button"
               accessibilityLabel={file().name}
               onPress={() => closer(file())}
-              onContextMenu={(e) =>
-                menuAt(
-                  e.pagePosition,
-                  pictureItems(picture(file()), () => closer(file())),
-                )
-              }
+              {...asking(() => pictureItems(picture(file()), () => closer(file())))}
               class={`group overflow-hidden rounded-[10px] ring-1 ring-border active:opacity-85 ${focus}`}
             >
               <Image src={pathToFileURL(file().path!).href} class="h-44 w-64 object-cover" />
@@ -73,7 +69,7 @@ export function Attachments(props: { files: Attachment[] }) {
               role="button"
               accessibilityLabel={fileLabel(file())}
               onPress={() => void openFile(file())}
-              onContextMenu={(e) => menuAt(e.pagePosition, attachmentItems(file()))}
+              {...asking(() => attachmentItems(file()))}
               class={`min-h-12 max-w-full flex-row items-center py-1.5 gap-2.5 rounded-[10px] border border-input pr-2 pl-3 transition-colors duration-120 hover:bg-hover active:bg-press ${focus}`}
             >
               <Icon name={icon(file())} />
@@ -83,7 +79,9 @@ export function Attachments(props: { files: Attachment[] }) {
                   {(bytes) => <Text class="text-xs text-muted-foreground">{size(bytes())}</Text>}
                 </If>
               </View>
-              <Save file={file()} class="ml-1" />
+              <If when={!touch}>
+                <Save file={file()} class="ml-1" />
+              </If>
             </View>
           )}
         </Each>

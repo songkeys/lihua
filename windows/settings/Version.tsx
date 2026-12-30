@@ -1,6 +1,6 @@
 import { Text, View } from "nsh";
 import { t } from "nsh/i18n";
-import { look, newer, percent, restart, showRelease, step, version } from "../../src/updates";
+import { look, newer, percent, renews, restart, showRelease, step, version } from "../../src/updates";
 import { Button } from "../../ui/Button";
 
 /** Which version this is, and what there is to do about a newer one. */
@@ -21,14 +21,16 @@ export function Version() {
       <If
         when={newer()}
         else={
-          <Button
-            small
-            kind="quiet"
-            label={busy() ?? t("update.check")}
-            disabled={busy() !== null}
-            onPress={() => void look(true)}
-            class="-ml-3"
-          />
+          renews && (
+            <Button
+              small
+              kind="quiet"
+              label={busy() ?? t("update.check")}
+              disabled={busy() !== null}
+              onPress={() => void look(true)}
+              class="-ml-3"
+            />
+          )
         }
       >
         {(one) => (

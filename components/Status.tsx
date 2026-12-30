@@ -27,9 +27,7 @@ export function Status() {
     <>
       <If when={mailbox() === "sample"}>
         <Card>
-          <Text class="min-w-0 flex-1 basis-[140px] text-[13px]/[18px] text-muted-foreground">
-            {t("status.sample")}
-          </Text>
+          <Text class="min-w-0 flex-1 basis-[140px] text-small text-muted-foreground">{t("status.sample")}</Text>
           <AddAccount />
         </Card>
       </If>
@@ -37,7 +35,7 @@ export function Status() {
         {(problem) => (
           <Card>
             <Icon name="cloud-off" class="size-4" />
-            <Text class="min-w-0 flex-1 text-[13px]/[18px] text-muted-foreground">{trouble(problem())}</Text>
+            <Text class="min-w-0 flex-1 text-small text-muted-foreground">{trouble(problem())}</Text>
           </Card>
         )}
       </If>
@@ -51,7 +49,7 @@ export function Status() {
       </If>
       <If when={well() && !arriving() && !accounts().length}>
         <Card>
-          <Text class="min-w-0 flex-1 text-[13px]/[18px] text-muted-foreground">{t("status.empty")}</Text>
+          <Text class="min-w-0 flex-1 text-small text-muted-foreground">{t("status.empty")}</Text>
           <AddAccount />
         </Card>
       </If>
@@ -69,7 +67,7 @@ function Fetching() {
   };
   return (
     <Card>
-      <Text class="text-[13px]/[18px] text-muted-foreground">{t("status.fetching")}</Text>
+      <Text class="text-small text-muted-foreground">{t("status.fetching")}</Text>
       <Progress
         value={share() ?? 0}
         indeterminate={share() === null}
@@ -94,7 +92,7 @@ function CutOff(props: { from: Following }) {
   return (
     <Card>
       <Heading of={problem()}>{hostOf(props.from.server)}</Heading>
-      <Text class="w-full text-[13px]/[18px] text-muted-foreground">{said()}</Text>
+      <Text class="w-full text-small text-muted-foreground">{said()}</Text>
       <If when={signedOut()} else={<Again />}>
         <SignIn account={null} />
       </If>
@@ -107,7 +105,7 @@ function Trouble(props: { account: Account }) {
   return (
     <Card>
       <Heading of={problem()}>{props.account.label}</Heading>
-      <Text class="w-full text-[13px]/[18px] text-muted-foreground">{trouble(problem())}</Text>
+      <Text class="w-full text-small text-muted-foreground">{trouble(problem())}</Text>
       <If when={curable(problem())} else={<Again />}>
         <SignIn account={props.account} />
       </If>

@@ -1,5 +1,18 @@
-import { computed, effect, type JSX, linkedSignal, type PressEvent, Text, View, type ViewRef } from "nsh";
+import {
+  computed,
+  effect,
+  type JSX,
+  linkedSignal,
+  platform,
+  type PressEvent,
+  signal,
+  Text,
+  View,
+  type ViewRef,
+} from "nsh";
 import { t } from "nsh/i18n";
+import { Haptics } from "nsh/mobile";
+import { desk } from "../src/desk";
 import { copyCode } from "../src/files";
 import { askLater, laterName, stand } from "../src/later";
 import { foremost, goesTo, isUp, openDraft, sending, standing } from "../src/letters";
@@ -9,6 +22,7 @@ import {
   accounts,
   awaits,
   block,
+  choosing,
   defers,
   filed,
   finish,
@@ -39,15 +53,16 @@ import { dayOf, time } from "../src/meetings";
 import { threadItems } from "../src/menus";
 import { type Draft, engine, type Meeting, type Sweep, type Thread } from "../src/native";
 import { keyOf } from "../src/shortcuts";
-import { aloud, assistant, face, grouped, human, moment, others, senders, to, when } from "../src/text";
+import { aloud, assistant, face, grouped, human, listed, moment, others, senders, to, when } from "../src/text";
 import { IconButton } from "../ui/Button";
 import { focus, focusWithin } from "../ui/focus";
 import { Icon } from "../ui/Icon";
 import type { IconName } from "../ui/icons";
 import { oneLine } from "../ui/line";
-import { menuAt } from "../ui/Menu";
+import { menuAt, menuOpen } from "../ui/Menu";
 import { Swipe } from "../ui/Swipe";
 import { Tip } from "../ui/Tip";
+import { touch } from "../ui/touch";
 import { Comes } from "./Invitation";
 import { point, pointed } from "./pile";
 import { among, draftSides, sides } from "./pushes";
@@ -57,32 +72,41 @@ import { Face } from "./Stamp";
 const row = `flex-row items-center gap-3 rounded-[12px] pr-3 pl-5 transition-colors duration-120 active:bg-glass ${focusWithin}`;
 /** The one that is open is the only one with a place of its own. */
 const lit = (on: boolean) => (on ? "bg-glass-press" : "hover:bg-glass-hover");
+/** How wide the face beside a letter is, or what stands in its place. */
+export const FACE = touch ? 44 : 36;
+/** How high a letter of a person is, and one that a machine sent. */
+const [three, two] = touch
+  ? ["min-h-[78px] py-2", "min-h-[60px] py-2"]
+  : ["min-h-[70px] py-[5px]", "min-h-[52px] py-[5px]"];
+/** The words of its first line. */
+const name = `shrink font-semibold text-foreground ${touch ? "text-base" : "text-[15px]/[20px]"} ${oneLine}`;
 /** Where the words of all rows begin, whatever stands before them. */
-const INSET = "pl-[68px]";
+const INSET = touch ? "pl-[76px]" : "pl-[68px]";
 
 /** What stands over a part of the inbox, over the letters of a day, or over what was found in one. */
 export function Label(props: { text: string; sweeps?: Sweep; count?: number; at?: string }) {
   return (
     <View class="min-h-11 flex-row items-end gap-1.5 pt-4 pr-1 pl-5">
-      <Text role="header" class="pb-1.5 text-[13px]/[18px] font-semibold text-muted-foreground">
+      <Text role="header" class="pb-1.5 text-small font-semibold text-muted-foreground">
         {props.text}
       </Text>
       <If when={props.count}>
-        <Text class="flex-1 pb-1.5 text-[13px]/[18px] text-aside">{props.count}</Text>
+        <Text class="flex-1 pb-1.5 text-small text-aside">{props.count}</Text>
       </If>
       <If when={props.at}>
         <Text class="pr-2 pb-1.5 text-xs text-aside">{props.at}</Text>
       </If>
-      <If when={props.sweeps}>
+      <If when={choosing() ? undefined : props.sweeps}>
         {(what) => (
           <View
             role="button"
             accessibilityLabel={aloud(props.text, t("part.done", { count: props.count ?? 0 }))}
             onPress={() => sweep(what())}
-            class={`mb-0.5 h-7 flex-row items-center gap-1 rounded-full px-2.5 transition-colors duration-120 hover:bg-glass-hover active:bg-glass ${focus}`}
+            hitSlop={touch ? 8 : 0}
+            class={`mb-0.5 min-h-7 flex-row items-center gap-1 rounded-full px-2.5 transition-colors duration-120 hover:bg-glass-hover active:bg-glass ${focus}`}
           >
             <Icon name="check" class="size-3 tint-done" />
-            <Text class="text-[13px]/[18px] text-muted-foreground">{t("part.done", { count: props.count ?? 0 })}</Text>
+            <Text class="text-small text-muted-foreground">{t("part.done", { count: props.count ?? 0 })}</Text>
           </View>
         )}
       </If>
@@ -96,19 +120,50 @@ export const More = (props: { part: Part; count: number }) => (
     role="button"
     accessibilityLabel={aloud(t(`part.${props.part}`), t("part.more", { count: props.count }))}
     onPress={() => unfold(props.part)}
-    class={`h-9 flex-row items-center gap-1 rounded-[12px] ${INSET} transition-colors duration-120 hover:bg-glass-hover active:bg-glass ${focus}`}
+    class={`${touch ? "min-h-11" : "min-h-9"} flex-row items-center gap-1 rounded-[12px] ${INSET} transition-colors duration-120 hover:bg-glass-hover active:bg-glass ${focus}`}
   >
-    <Text class="text-[13px]/[18px] text-muted-foreground">{t("part.more", { count: props.count })}</Text>
+    <Text class="text-small text-muted-foreground">{t("part.more", { count: props.count })}</Text>
     <Icon name="chevron-down" class="size-3" />
   </View>
 );
 
-/** Opens a thread, or picks it along with others the way lists on the desktop do. */
+/** Opens a thread, or picks it along with others: with keys as lists on the desktop do, or once one was picked by hand. */
 function press(id: string, { modifiers }: PressEvent) {
   if (modifiers.shift) pickTo(id);
-  else if (modifiers.platform || modifiers.control) pickAlso(id);
+  else if (modifiers.platform || modifiers.control || choosing()) pickAlso(id);
   else select(id);
 }
+
+/** The thread whose menu was asked for last. As long as that is open, its row shows what it is about. */
+const asked = signal<string | null>(null);
+
+/** Asks what is to be done with a thread. A finger that rests on it has no other way to pick it. */
+function ask(thread: Thread, { pagePosition, position }: Pick<PressEvent, "pagePosition" | "position">) {
+  const items = threadItems(among(thread), { at: thread.id });
+  if (!touch) return menuAt(pagePosition, items);
+  void Haptics.impact();
+  asked.set(thread.id);
+  const pick = () => {
+    choosing.set(true);
+    pickAlso(thread.id);
+  };
+  const { left, width } = desk().list;
+  menuAt(
+    { x: left + width - 24, y: pagePosition.y - position.y },
+    choosing() ? items : [[{ label: t("act.pick"), icon: "circle-check", onSelect: pick }], ...items],
+  );
+}
+
+/** Whether a letter is among those that are picked: on the corner of the face beside it, where nothing has to make room for it. */
+const Picked = (props: { on: boolean }) => (
+  <View
+    class={`absolute -right-1 -bottom-0.5 size-5 items-center justify-center rounded-full ${props.on ? "border-2 border-paper bg-primary" : "border-[1.5px] border-faint/70 bg-paper"}`}
+  >
+    <If when={props.on}>
+      <Icon name="check" class="size-3 tint-primary-foreground" />
+    </If>
+  </View>
+);
 
 /** What can be done to a row without opening it, in the place of its time while the pointer is there. */
 function Quick(props: { thread: Thread }) {
@@ -227,7 +282,7 @@ const readDraft = (draft: Draft) =>
 /** Something in a few words, on a scrap of paper of its own. */
 const Chip = (props: { icon: IconName; red?: boolean; children: string }) => (
   <View
-    class={`h-[19px] shrink-0 flex-row items-center gap-1 rounded-[5px] px-1.5 ring-1 ${props.red ? "bg-destructive-soft ring-destructive/25" : "bg-blue ring-blue-line"}`}
+    class={`min-h-[19px] shrink-0 flex-row items-center gap-1 rounded-[5px] px-1.5 ring-1 ${props.red ? "bg-destructive-soft ring-destructive/25" : "bg-blue ring-blue-line"}`}
   >
     <Icon name={props.icon} class={`size-3 ${props.red ? "tint-destructive" : "tint-blue-ink"}`} />
     <Text class={`text-[11px]/[15px] font-medium ${props.red ? "text-destructive" : "text-blue-ink"}`}>
@@ -244,7 +299,7 @@ export function ThreadRow(props: { thread: Thread; at: string }) {
   const thread = () => props.thread;
   const person = () => human(thread().kind);
   /** Whether buttons come up where the pointer is, in the place of the time. */
-  const quick = () => !picks().length;
+  const quick = () => platform.desktop && !picks().length;
   /** What is taken back is there at once, but its words only once the rows that were there have made room for them. */
   const back = computed(() => returning()?.ids.includes(thread().id) ?? false);
   const comes = linkedSignal(back);
@@ -262,18 +317,26 @@ export function ThreadRow(props: { thread: Thread; at: string }) {
         onPress={(e) => press(thread().id, e)}
         onMouseMove={(e) => point(thread().id, e)}
         onMouseLeave={() => pointed.set(null)}
-        onContextMenu={(e) => menuAt(e.pagePosition, threadItems(among(thread()), { at: thread().id }))}
-        class={`${quick() ? "group" : ""} ${person() ? "min-h-[70px]" : "min-h-[52px]"} py-[5px] ${row} ${lit(on())}`}
+        onContextMenu={(e) => ask(thread(), e)}
+        onLongPress={touch ? (e) => ask(thread(), e) : undefined}
+        class={`${quick() ? "group" : ""} ${person() ? three : two} ${row} ${lit(on() || (menuOpen() && asked() === thread().id))}`}
       >
-        <If when={thread().unread && !outgoing()}>
-          <View class="absolute top-1/2 left-1.5 -mt-1 size-2 rounded-full bg-primary" />
+        <If when={thread().unread && !outgoing() && !choosing()}>
+          <View
+            class={`absolute top-1/2 rounded-full bg-primary ${touch ? "left-[5px] -mt-[5px] size-2.5" : "left-1.5 -mt-1 size-2"}`}
+          />
         </If>
-        <Sign thread={thread()} size={36} />
+        <View>
+          <Sign thread={thread()} size={FACE} />
+          <If when={choosing()}>
+            <Picked on={on()} />
+          </If>
+        </View>
         <View
           class={`min-w-0 flex-1 ${comes() || moving().includes(thread().id) ? "opacity-0" : "transition-opacity duration-180"}`}
         >
           <View class="flex-row items-center gap-1.5">
-            <Text class={`shrink text-[15px]/[20px] font-semibold text-foreground ${oneLine}`}>{nameIn(thread())}</Text>
+            <Text class={name}>{nameIn(thread())}</Text>
             <If when={thread().count > 1}>
               <Text class="text-xs text-aside">{thread().count}</Text>
             </If>
@@ -344,7 +407,7 @@ function About(props: { thread: Thread }) {
       <If when={third()}>
         <View class="min-h-5 flex-row items-center gap-2">
           <Text
-            class={`min-w-0 flex-1 text-[13px]/[18px] ${note() ? "text-blue-ink" : "text-aside"} ${oneLine}`}
+            class={`min-w-0 flex-1 text-small ${note() ? "text-blue-ink" : "text-aside"} ${oneLine}`}
             tooltip={note() ? <Tip label={noted(thread())} /> : undefined}
           >
             <If
@@ -386,7 +449,7 @@ export function Marked(props: { of: string[] }): JSX.Element {
   );
 }
 
-/** A sign-in code, ready to copy: in the list, or as what a letter is there for. */
+/** A sign-in code, ready to copy: in the list, or as what a letter is there for. While one picks, a press is for its row. */
 export function Code(props: { thread: Thread; main?: boolean }) {
   const code = () => grouped(props.thread.code!);
   return (
@@ -394,11 +457,12 @@ export function Code(props: { thread: Thread; main?: boolean }) {
       role="button"
       accessibilityLabel={t("code.copy", { code: code(), name: face(props.thread) })}
       onPress={() => copyCode(props.thread.code!)}
-      class={`shrink-0 flex-row items-center rounded-full transition-[background-color,transform] duration-120 active:scale-[0.97] ${focus} ${props.main ? "h-10 gap-2 self-start bg-primary px-5 hover:bg-primary/90 active:bg-primary/80" : "h-6 gap-1.5 bg-glass px-2.5 ring-1 ring-border hover:bg-glass-press"}`}
+      hitSlop={touch ? 8 : 0}
+      class={`shrink-0 flex-row items-center rounded-full transition-[background-color,transform] duration-120 active:scale-[0.97] ${focus} ${choosing() ? "pointer-events-none" : ""} ${props.main ? "min-h-10 gap-2 self-start bg-primary px-5 hover:bg-primary/90 active:bg-primary/80" : "min-h-6 gap-1.5 bg-glass px-2.5 ring-1 ring-border hover:bg-glass-press"}`}
     >
       <Icon name="copy" class={props.main ? "size-4 tint-primary-foreground" : "size-3"} />
       <Text
-        class={`font-semibold ${props.main ? "text-base text-primary-foreground" : "text-[13px]/[18px] text-foreground"}`}
+        class={`font-semibold ${props.main ? "text-base text-primary-foreground" : "text-small text-foreground"}`}
         style={{ fontVariant: ["tabular-nums"], letterSpacing: 0.6 }}
       >
         {props.main ? t("code.take", { code: code() }) : code()}
@@ -408,7 +472,8 @@ export function Code(props: { thread: Thread; main?: boolean }) {
 }
 
 /** The words of a letter that goes out, in one line. */
-export const begins = (draft: Draft) => engine.opening(draft) || t("draft.empty");
+export const begins = (draft: Draft) =>
+  engine.opening(draft) || listed(draft.files.map(({ name }) => name)) || t("draft.empty");
 
 export function DraftRow(props: { row: Extract<Row, { type: "draft" }> }) {
   const draft = () => props.row.draft;
@@ -417,6 +482,8 @@ export function DraftRow(props: { row: Extract<Row, { type: "draft" }> }) {
   const back = () => stuck(draft());
   const waits = () => draft().state === "waiting";
   const on = () => isUp(props.row);
+  let place!: ViewRef;
+  effect(() => stand(draft().id, place));
   const at = () => {
     if (sending(draft())) return t("draft.sending");
     return draft().state === "declined" ? t("draft.rewriting") : when(draft().sendAt ?? draft().updatedAt);
@@ -424,18 +491,20 @@ export function DraftRow(props: { row: Extract<Row, { type: "draft" }> }) {
   return (
     <Swipe id={draft().id} sides={draftSides(draft())}>
       <View
+        ref={place}
         role="button"
         accessibilityLabel={readDraft(draft())}
         accessibilityState={{ selected: on() }}
         onPress={() => openDraft(draft())}
-        class={`min-h-[70px] py-[5px] ${row} ${lit(on())}`}
+        class={`${three} ${row} ${lit(on())}`}
       >
-        <Face of={draft().to[0]?.address || names()} name={goesTo(draft())} size={36} />
+        <Face of={draft().to[0]?.address || names()} name={goesTo(draft())} size={FACE} />
         <View class="min-w-0 flex-1">
           <View class="flex-row items-center gap-1.5">
-            <Text class={`shrink text-[15px]/[20px] font-semibold text-foreground ${oneLine}`}>
-              {page() === "drafts" ? names() : to(names())}
-            </Text>
+            <Text class={name}>{page() === "drafts" ? names() : to(names())}</Text>
+            <If when={draft().files.length}>
+              <Icon name="paperclip" class="size-3 tint-aside" />
+            </If>
             <View class="flex-1" />
             <If when={draft().state === "queued" && !sending(draft())}>
               <Icon name="clock" class="size-3 tint-aside" />
@@ -444,7 +513,7 @@ export function DraftRow(props: { row: Extract<Row, { type: "draft" }> }) {
           </View>
           <Text class={`text-sm text-foreground ${oneLine}`}>{draft().subject || t("draft.untitled")}</Text>
           <View class="min-h-5 flex-row items-center gap-2">
-            <Text class={`min-w-0 flex-1 text-[13px]/[18px] text-aside ${oneLine}`}>
+            <Text class={`min-w-0 flex-1 text-small text-aside ${oneLine}`}>
               {draft().error ? t("draft.offline") : begins(draft())}
             </Text>
             <If

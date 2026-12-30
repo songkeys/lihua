@@ -2,6 +2,7 @@ import { signal, Text, View } from "nsh";
 import { Collapsible, Radio, RadioGroup } from "nsh/base";
 import { t } from "nsh/i18n";
 import { Stamp } from "../../components/Stamp";
+import { reach } from "../../src/assistants";
 import { choosePicture, OWN, onStamp, removePicture } from "../../src/faces";
 import { person } from "../../src/letters";
 import { accounts, agents, attempt, cutOff, drafts, following, removeAccount, settings } from "../../src/mail";
@@ -17,6 +18,7 @@ import { Lead } from "../../ui/Lead";
 import { Select } from "../../ui/Select";
 import { Switch } from "../../ui/Switch";
 import { complain } from "../../ui/Toast";
+import { touch } from "../../ui/touch";
 import { levels } from "./Assistants";
 
 export function Accounts() {
@@ -168,29 +170,35 @@ function Details(props: { of: Account }) {
   const edit = (what: Partial<Account>) => attempt(() => engine.updateAccount(account().id, what));
   return (
     <View class="pb-5 pl-6">
-      <Setting label={t("account.label")} note={t("account.label.note")}>
+      <Setting wide label={t("account.label")} note={t("account.label.note")}>
         {/* Without a name it goes by its address. */}
         <Field
           label={t("account.label")}
           value={account().label === account().email ? "" : account().label}
           placeholder={account().email}
           onChange={(label) => edit({ label: label.trim() ? label : account().email })}
-          class="w-60"
+          class="w-60 grow"
         />
       </Setting>
       {/* Microsoft puts the name that it knows on what is sent, whatever it says here. */}
       <If when={!isMicrosoft(account())}>
-        <Setting label={t("account.name")} note={t("account.name.note")}>
-          <Field label={t("account.name")} value={account().name} onChange={(name) => edit({ name })} class="w-60" />
+        <Setting wide label={t("account.name")} note={t("account.name.note")}>
+          <Field
+            label={t("account.name")}
+            takes="name"
+            value={account().name}
+            onChange={(name) => edit({ name })}
+            class="w-60 grow"
+          />
         </Setting>
       </If>
-      <Setting label={t("account.signature")} note={t("account.signature.note")}>
+      <Setting wide label={t("account.signature")} note={t("account.signature.note")}>
         <Field
           multiline
           label={t("account.signature")}
           value={account().signature}
           onChange={(signature) => edit({ signature })}
-          class="w-60"
+          class="w-60 grow"
         />
       </Setting>
       <Aliases of={account()} onChange={(aliases) => edit({ aliases })} />
@@ -199,19 +207,22 @@ function Details(props: { of: Account }) {
           <Colors value={account().color} onChange={(color) => edit({ color })} />
         </Setting>
       </If>
-      <Setting label={t("account.notify")} note={t("account.notify.note")}>
-        <Select
-          label={t("account.notify")}
-          value={account().notify}
-          options={(["everything", "people", "known", "nothing"] as const).map((value) => ({
-            value,
-            title: t(`notify.${value}`),
-            note: t(`notify.${value}.note`),
-          }))}
-          onChange={(notify) => edit({ notify })}
-        />
-      </Setting>
-      <If when={settings().agents || agents().length}>
+      {/* A phone hears of no mail as long as Lihua is not open. */}
+      <If when={!touch}>
+        <Setting label={t("account.notify")} note={t("account.notify.note")}>
+          <Select
+            label={t("account.notify")}
+            value={account().notify}
+            options={(["everything", "people", "known", "nothing"] as const).map((value) => ({
+              value,
+              title: t(`notify.${value}`),
+              note: t(`notify.${value}.note`),
+            }))}
+            onChange={(notify) => edit({ notify })}
+          />
+        </Setting>
+      </If>
+      <If when={reach() && (settings().agents || agents().length)}>
         <Setting label={t("account.agents")} note={t("account.agents.note")}>
           <Select
             label={t("account.agents")}
@@ -268,15 +279,16 @@ function Aliases(props: { of: Account; onChange: (aliases: string[]) => void }) 
     else typed.set(null);
   };
   return (
-    <Setting label={t("account.aliases")} note={t("account.aliases.note")}>
+    <Setting wide label={t("account.aliases")} note={t("account.aliases.note")}>
       <Field
         multiline
         label={t("account.aliases")}
+        takes="address"
         value={typed() ?? props.of.aliases.join("\n")}
         placeholder={t("account.aliases.each")}
         onChange={change}
         onBlur={leave}
-        class="w-60"
+        class="w-60 grow"
       />
     </Setting>
   );
@@ -293,10 +305,10 @@ function Colors(props: { value: number; onChange: (color: number) => void }) {
             accessibilityLabel={`${t("account.color")} ${color() + 1}`}
             checked={props.value === color()}
             onChange={() => props.onChange(color())}
-            class={`group size-8 items-center justify-center rounded-full ${focus}`}
+            class={`group ${touch ? "size-11" : "size-8"} items-center justify-center rounded-full ${focus}`}
           >
             <View
-              class={`size-5 items-center justify-center rounded-full group-checked:size-6 bg-account-${color() + 1}`}
+              class={`${touch ? "size-7 group-checked:size-8" : "size-5 group-checked:size-6"} items-center justify-center rounded-full bg-account-${color() + 1}`}
             >
               <Icon name="check" class="hidden size-3.5 tint-paper group-checked:flex" />
             </View>

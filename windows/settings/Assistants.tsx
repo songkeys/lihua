@@ -1,9 +1,11 @@
 import { announce, Clipboard, effect, type JSX, signal, Text, View, type ViewRef } from "nsh";
 import { Radio, RadioGroup } from "nsh/base";
 import { t } from "nsh/i18n";
+import { reach } from "../../src/assistants";
 import { letIn } from "../../src/devices";
 import { agents, attempt, cutOff, following, mailbox, set, settings } from "../../src/mail";
 import { type Agent, engine, type Level } from "../../src/native";
+import { moveMail } from "../../src/signin";
 import { ago, assistant, hostOf, lastUsed } from "../../src/text";
 import { Button, IconButton } from "../../ui/Button";
 import { focus } from "../../ui/focus";
@@ -13,12 +15,27 @@ import { Lead } from "../../ui/Lead";
 import { MenuButton } from "../../ui/Menu";
 import { Select } from "../../ui/Select";
 import { Switch } from "../../ui/Switch";
+import { touch } from "../../ui/touch";
 
 /** How far an assistant may go. Each step takes in those before it. */
 export const levels = (): { value: Level; title: string }[] =>
   (["off", "read", "triage", "draft", "send"] as const).map((level) => ({ value: level, title: t(`level.${level}`) }));
 
-export function Assistants() {
+export const Assistants = () => (
+  <If
+    when={reach()}
+    else={
+      <View class="gap-4">
+        <Text class="text-base text-muted-foreground">{t("agents.away")}</Text>
+        <Button label={t("devices.move…")} onPress={moveMail} class="self-start" />
+      </View>
+    }
+  >
+    <InReach />
+  </If>
+);
+
+function InReach() {
   const title = () => t(agents().length ? "agents.level.new" : "agents.level");
   return (
     <>
@@ -41,9 +58,12 @@ export function Assistants() {
         <Group title={title()}>
           <Levels label={title()} value={settings().agentLevel} onChange={(agentLevel) => set({ agentLevel })} />
         </Group>
-        <Group title={t("agents.connect")} note={t("agents.connect.note")}>
-          <Connect />
-        </Group>
+        {/* On a phone there is nothing to be connected with. */}
+        <If when={!touch}>
+          <Group title={t("agents.connect")} note={t("agents.connect.note")}>
+            <Connect />
+          </Group>
+        </If>
         <If when={cutOff() ? null : following()}>{(server) => <OnTheServer at={server().server} />}</If>
       </If>
     </>

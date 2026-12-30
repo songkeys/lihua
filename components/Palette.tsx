@@ -198,7 +198,7 @@ function Found(props: { thread: Thread; typed: string }) {
           </Text>
           <Text class="text-xs text-aside">{when(thread().date)}</Text>
         </View>
-        <Text class={`text-[13px]/[18px] text-aside ${oneLine}`}>
+        <Text class={`text-small text-aside ${oneLine}`}>
           <Marked of={text().length ? text() : [thread().snippet]} />
         </Text>
       </View>

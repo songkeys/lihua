@@ -27,12 +27,13 @@ import {
 } from "../../src/prefs";
 import { nameOf, spaced } from "../../src/text";
 import { hasTray } from "../../src/tray";
-import { version } from "../../src/updates";
+import { renews } from "../../src/updates";
 import { Button } from "../../ui/Button";
 import { focus } from "../../ui/focus";
 import { Group, Setting } from "../../ui/Form";
 import { Select } from "../../ui/Select";
 import { Switch } from "../../ui/Switch";
+import { touch } from "../../ui/touch";
 
 export function General() {
   void readAtLogin();
@@ -70,7 +71,7 @@ export function General() {
             onChange={setTextSize}
             of={(Object.keys(textSizes) as TextSize[]).map((size) => ({
               value: size,
-              name: t(`settings.text.${size}`),
+              name: t(touch && size === "usual" ? "settings.system" : `settings.text.${size}`),
               picture: () => <Letter times={textSizes[size]} />,
             }))}
           />
@@ -87,18 +88,20 @@ export function General() {
             ]}
           />
         </Setting>
-        <Setting
-          label={t("settings.login")}
-          note={t(following() ? "settings.login.note.server" : "settings.login.note")}
-        >
-          <Switch label={t("settings.login")} checked={atLogin()} onChange={setAtLogin} />
-        </Setting>
+        <If when={!touch}>
+          <Setting
+            label={t("settings.login")}
+            note={t(following() ? "settings.login.note.server" : "settings.login.note")}
+          >
+            <Switch label={t("settings.login")} checked={atLogin()} onChange={setAtLogin} />
+          </Setting>
+        </If>
         <If when={hasTray}>
           <Setting label={t("settings.tray")} note={t("settings.tray.note")}>
             <Switch label={t("settings.tray")} checked={inTray()} onChange={setInTray} />
           </Setting>
         </If>
-        <If when={version}>
+        <If when={renews}>
           <Setting label={t("settings.updates")} note={t("settings.updates.note")}>
             <Switch label={t("settings.updates")} checked={updatesItself()} onChange={setUpdatesItself} />
           </Setting>

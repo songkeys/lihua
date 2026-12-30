@@ -7,8 +7,9 @@ import type { Thread } from "../src/native";
 import { Button } from "../ui/Button";
 import { Field } from "../ui/Form";
 import { Icon } from "../ui/Icon";
-import { changeOver, Panel, panelField, Title } from "../ui/Panel";
+import { changeOver, lit, Panel, panelField, panelRow, Title } from "../ui/Panel";
 import { Select } from "../ui/Select";
+import { rowText, touch } from "../ui/touch";
 
 /** Asks into which folder letters go, or what a folder is called, next to what it is about. */
 export const FolderPanel = () => (
@@ -25,7 +26,7 @@ function askInstead(ask: Question) {
 
 type Of<What> = Extract<Question, { what: What }>;
 
-const ROW = 38;
+const ROW = touch ? 48 : 38;
 const same = (one: string, other: string) => one.toLowerCase() === other.toLowerCase();
 const within = (them: Thread[], name: string) => them.every(({ folders }) => folders.includes(name));
 
@@ -61,20 +62,20 @@ function Folders(props: { of: Of<"file">; onClose: () => void }) {
         onQueryChange={({ query }) => text.set(query)}
         placeholder={t("folder.placeholder")}
         accessibilityLabel={t("folder.title")}
-        autoFocus
+        autoFocus={!touch}
         onCancel={props.onClose}
         onSelect={({ id }) => choose(id)}
         {...panelField("mx-3 mt-1 mb-2")}
         listClass="px-2 pb-2"
         // Room for all of them, so that nothing moves while one is looked for, and a part of the next where there are more.
         listStyle={{ height: Math.min(names.length + 1, 8.5) * ROW + 8 }}
-        itemClass="rounded-[10px] px-3 focus:bg-selected active:bg-press"
+        itemClass={`${panelRow} ${lit}`}
         renderItem={({ id, label }) => {
           const there = id.startsWith("in ");
           return (
             <View class="flex-row items-center gap-3" style={{ minHeight: ROW }}>
               <Icon name={there ? "folder" : "folder-plus"} />
-              <Text class="min-w-0 shrink grow truncate text-sm text-foreground">{label}</Text>
+              <Text class={`min-w-0 shrink grow truncate ${rowText} text-foreground`}>{label}</Text>
               <If when={there && within(them, label)}>
                 <Icon name="check" class="tint-primary" />
               </If>
@@ -116,7 +117,7 @@ function Name(props: { of: Of<"make"> | Of<"rename">; onClose: () => void }) {
           value={name()}
           onChange={name.set}
           onSubmit={done}
-          class="h-9 rounded-[12px]"
+          class={touch ? "rounded-[18px]" : "min-h-9 rounded-[12px]"}
         />
         <View class="flex-row items-center justify-between gap-3">
           <View class="min-w-0 shrink">

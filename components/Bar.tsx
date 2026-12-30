@@ -202,7 +202,7 @@ function One() {
               icon="mail-x"
               label={t("act.unsubscribe")}
               onPress={() => void unsubscribe(message())}
-              class="h-[34px] px-3"
+              class="min-h-[34px] px-3"
             />
           </If>
         )}

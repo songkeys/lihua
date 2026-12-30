@@ -5,7 +5,8 @@ import { t } from "nsh/i18n";
 import type { Items } from "../ui/Menu";
 import type { IconName } from "../ui/icons";
 import { toast } from "../ui/Toast";
-import { accountOf, mailbox, settings, stored } from "./mail";
+import { touch } from "../ui/touch";
+import { accountOf, following, mailbox, settings, stored } from "./mail";
 import { engine, type Opener, type Thread } from "./native";
 import { openSettings } from "./windows";
 
@@ -45,9 +46,12 @@ export const followAssistants = () =>
     void engine.openers(apps.map(([, link]) => scheme(link))).then(openers.set);
   });
 
+/** Assistants work on computers. Mail that is only on a phone or a tablet is out of their reach. */
+export const reach = () => !touch || following() !== null || mailbox() === "sample";
+
 /** Whether assistants may read them. */
 export const readable = (them: Thread[]) =>
-  settings().agents && them.every(({ accountId }) => accountOf(accountId)?.agentLevel !== "off");
+  reach() && settings().agents && them.every(({ accountId }) => accountOf(accountId)?.agentLevel !== "off");
 
 /** How to read these letters, in one line. */
 function words(them: Thread[]) {

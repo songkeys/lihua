@@ -20,7 +20,8 @@ import { Button, IconButton } from "../ui/Button";
 import { focus } from "../ui/focus";
 import { Icon } from "../ui/Icon";
 import type { IconName } from "../ui/icons";
-import { changeOver, Panel, panelField, Title } from "../ui/Panel";
+import { changeOver, lit, Panel, panelField, panelRow, Title } from "../ui/Panel";
+import { rowText, touch } from "../ui/touch";
 import { lightOf } from "./Daylight";
 
 /** Asks for a time next to what it is for. */
@@ -59,7 +60,7 @@ const icons: Record<Time["id"], IconName> = {
 
 type Row = { id: string; label: string; icon: IconName; aside?: string; at?: number; run: () => void };
 
-const ROW = 42;
+const ROW = touch ? 48 : 42;
 
 /** What somebody typed as a time, or why it is none. */
 type Reading = number | "gone" | "unknown";
@@ -113,7 +114,8 @@ function Times(props: { ask: Asking; onPoint: () => void; onClose: () => void })
       placeholder={t("later.placeholder")}
       accessibilityLabel={title}
       searchAccessibilityLabel={t("later.type")}
-      autoFocus
+      // A keyboard on the screen would hide half of what there is to choose from.
+      autoFocus={!touch}
       onCancel={props.onClose}
       onHighlightChange={({ highlighted }) => show(rows().find(({ id }) => id === highlighted))}
       onSelect={({ id }) => run(rows().find((row) => row.id === id))}
@@ -127,7 +129,7 @@ function Times(props: { ask: Asking; onPoint: () => void; onClose: () => void })
       listClass="px-2"
       listStyle={room}
       // Alone, the time that was typed need not stand out among others.
-      itemClass={`rounded-[10px] px-3 active:bg-press ${typed() === null ? "focus:bg-selected" : ""}`}
+      itemClass={`${panelRow} ${typed() === null ? lit : ""}`}
       {...panelField("m-3 mt-2")}
       searchSuffix={
         <If when={typeof typed() === "number" ? rows()[0] : undefined}>
@@ -159,8 +161,8 @@ function Times(props: { ask: Asking; onPoint: () => void; onClose: () => void })
         return (
           <View class="flex-row items-center gap-3" style={{ minHeight: ROW }}>
             <Icon name={row.icon} />
-            <Text class="grow text-sm text-foreground">{row.label}</Text>
-            <Text class="min-w-0 shrink truncate text-sm text-muted-foreground">{row.aside ?? ""}</Text>
+            <Text class={`grow ${rowText} text-foreground`}>{row.label}</Text>
+            <Text class={`min-w-0 shrink truncate ${rowText} text-muted-foreground`}>{row.aside ?? ""}</Text>
           </View>
         );
       }}
@@ -286,7 +288,7 @@ function Dates(props: { ask: Asking; onBack: () => void; onClose: () => void }) 
                 checked={hour() === part()[1]}
                 disabled={gone(part()[1])}
                 onChange={() => set(part()[1])}
-                class={`group h-9 justify-center rounded-full px-2.5 transition-colors duration-120 hover:bg-hover active:bg-press checked:!bg-primary disabled:opacity-40 ${focus}`}
+                class={`group min-h-9 justify-center rounded-full px-2.5 transition-colors duration-120 hover:bg-hover active:bg-press checked:!bg-primary disabled:opacity-40 ${focus}`}
               >
                 <Text class="text-sm font-medium text-foreground group-checked:text-primary-foreground">
                   {t(`later.part.${part()[0]}`)}
@@ -301,7 +303,7 @@ function Dates(props: { ask: Asking; onBack: () => void; onClose: () => void }) 
           min={date() === today ? hourOf(now) : undefined}
           hourCycle={localeSettings().hourCycle.startsWith("h1") ? "h12" : "h23"}
           accessibilityLabel={t("later.hour")}
-          class="h-9 flex-row items-center rounded-[10px] border border-input px-2 focus-within:border-ring"
+          class="min-h-9 flex-row items-center rounded-[10px] border border-input px-2 focus-within:border-ring"
           segmentClass="rounded-[5px] px-0.5 text-sm text-foreground focus:bg-primary focus:text-primary-foreground"
           separatorClass="text-sm text-muted-foreground"
         />

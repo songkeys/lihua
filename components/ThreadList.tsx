@@ -111,7 +111,7 @@ export function ThreadList() {
                   role="button"
                   accessibilityLabel={`${row().text} ${row().count}`}
                   onPress={() => list.scrollToIndex({ index: row().index, viewOffset: 4, animated: true })}
-                  class={`h-7 flex-row items-center gap-1 rounded-full px-1.5 transition-colors duration-120 hover:bg-glass-hover active:bg-glass ${focus}`}
+                  class={`min-h-7 flex-row items-center gap-1 rounded-full px-1.5 transition-colors duration-120 hover:bg-glass-hover active:bg-glass ${focus}`}
                 >
                   <Text class="text-xs font-medium text-muted-foreground">{row().text}</Text>
                   <Text class="text-xs text-aside">{row().count}</Text>
@@ -127,7 +127,7 @@ export function ThreadList() {
 }
 
 /** Whether a row is what the keys are at: something offered, a place in the open letter, or a letter that lies open. */
-const isLit = (row: Row) => {
+export const isLit = (row: Row) => {
   if (row.type === "offer") return isAt(row.offer);
   if (row.type === "match") return isAt(row.match);
   return (row.type === "thread" || row.type === "draft") && isUp(row);
@@ -147,7 +147,7 @@ const Elsewhere = () => {
         onPress={lookElsewhere}
         class={`mt-1 ml-2.5 min-h-9 flex-row items-center gap-1.5 self-start rounded-[12px] px-2.5 transition-colors duration-120 hover:bg-glass-hover active:bg-glass ${focus}`}
       >
-        <Text class="min-w-0 shrink text-[13px]/[18px] font-medium text-primary">{label()}</Text>
+        <Text class="min-w-0 shrink text-small font-medium text-primary">{label()}</Text>
       </View>
     </If>
   );
@@ -166,7 +166,7 @@ const Beyond = () => (
 const OLD = 10;
 
 /** What stands at the end of the list. */
-const Rest = () => (
+export const Rest = () => (
   <View class="pr-2">
     <If when={query() === "" && !filters().length}>
       <Operators />
@@ -187,11 +187,9 @@ const Rest = () => (
         onPress={() => sweep("old")}
         class={`mt-3 min-h-10 flex-row items-center gap-2 rounded-[12px] pr-3 pl-5 transition-colors duration-120 hover:bg-glass-hover active:bg-glass ${focus}`}
       >
-        <Text class="min-w-0 flex-1 text-[13px]/[18px] text-muted-foreground">
-          {t("desk.old", { count: counts().old })}
-        </Text>
+        <Text class="min-w-0 flex-1 text-small text-muted-foreground">{t("desk.old", { count: counts().old })}</Text>
         <Icon name="check" class="size-3 tint-done" />
-        <Text class="text-[13px]/[18px] text-muted-foreground">{t("desk.old.done")}</Text>
+        <Text class="text-small text-muted-foreground">{t("desk.old.done")}</Text>
       </View>
     </If>
   </View>
@@ -200,7 +198,7 @@ const Rest = () => (
 type Of<T extends Row["type"]> = Extract<Row, { type: T }>;
 
 /** Cells are used again for other rows, so what a cell shows follows the type of its row. */
-function Item(props: { row: Row }) {
+export function Item(props: { row: Row }) {
   const as = <T extends Row["type"]>(type: T) => (props.row.type === type ? (props.row as Of<T>) : null);
   return (
     <View class="pr-2 pb-px">

@@ -1,7 +1,7 @@
 import { createMotion, effect, type JSX, keymap, signal, Text, untracked, View } from "nsh";
 import { TextView } from "nsh/base";
 import { t } from "nsh/i18n";
-import { desk, TOP } from "../src/desk";
+import { desk, small } from "../src/desk";
 import { asides } from "../src/find";
 import {
   advised,
@@ -50,6 +50,7 @@ import type { IconName } from "../ui/icons";
 import { Lead } from "../ui/Lead";
 import { oneLine } from "../ui/line";
 import { Tip } from "../ui/Tip";
+import { touch } from "../ui/touch";
 import { BLANK, Composer, Crown, Kind, LAIN, Page, Reminder, Sender, SendRow, Signature } from "./Composer";
 import { ownSubject } from "./Head";
 import { DraftFiles } from "./LetterFiles";
@@ -78,7 +79,7 @@ export function Slip(props: { one: Lying }) {
       ref={sliding(() => [now().white, now().blue])}
       class={`absolute rounded-b-[8px] ${paper.blue}`}
       style={{
-        top: TOP + now().white,
+        top: desk().top + now().white,
         left: desk().letter.left,
         width: desk().letter.width,
         height: now().blue,
@@ -126,7 +127,7 @@ export function Slip(props: { one: Lying }) {
 }
 
 /** Where it can be torn off: the desk is seen through them. */
-const Holes = (props: { seen: boolean }) => (
+export const Holes = (props: { seen: boolean }) => (
   <View
     class={`pointer-events-none absolute inset-x-1.5 -top-0.5 border-t-4 border-dotted border-desk transition-opacity duration-180 ${props.seen ? "" : "opacity-0"}`}
   />
@@ -143,7 +144,7 @@ function Unfolded(props: { height: number; children: JSX.Element }) {
 }
 
 /** What one sees of it as long as the letter is only read. */
-function Folded(props: { open: Open }) {
+export function Folded(props: { open: Open }) {
   const thread = () => props.open.thread;
   const draft = () => foremost(thread().id);
   const is = (begun: boolean) => (draft() && (draft()!.state === "editing") === begun ? draft() : undefined);
@@ -178,8 +179,9 @@ function Folded(props: { open: Open }) {
                     icon="reply-all"
                     label={t("act.replyAll")}
                     shortcut={keyOf("replyAll")}
+                    folds
                     onPress={() => answer(true)}
-                    class="h-8 px-3"
+                    class="min-h-8 px-3"
                   />
                 </If>
                 <Button
@@ -187,15 +189,16 @@ function Folded(props: { open: Open }) {
                   icon="forward"
                   label={t("act.forward.word")}
                   shortcut={keyOf("forward")}
+                  folds
                   onPress={() => void forward()}
-                  class="h-8 px-3"
+                  class="min-h-8 px-3"
                 />
               </Line>
             }
           >
             {(draft) => (
               <Line icon="file-pen" label={t("draft")} says={begins(draft())} onPress={() => answer(false)}>
-                <Button kind="clear" label={t("draft.goOn")} onPress={() => answer(false)} class="h-8 px-3" />
+                <Button kind="clear" label={t("draft.goOn")} onPress={() => answer(false)} class="min-h-8 px-3" />
               </Line>
             )}
           </If>
@@ -209,14 +212,15 @@ function Folded(props: { open: Open }) {
             below={begins(draft())}
             onPress={takeOut}
           >
-            <If when={draft().state === "waiting"}>
-              <Button kind="clear" label={t("draft.own")} onPress={writeOwn} class="h-8 px-3" />
+            {/* Where there is less room that is only where the draft is looked at. */}
+            <If when={draft().state === "waiting" && desk().letter.width > 520}>
+              <Button kind="clear" label={t("draft.own")} onPress={writeOwn} class="min-h-8 px-3" />
             </If>
             <Button
               kind="primary"
               label={t(draft().state === "waiting" ? "draft.look" : "look")}
               onPress={takeOut}
-              class="h-8 px-4"
+              class="min-h-8 px-4"
             />
           </Line>
         )}
@@ -237,10 +241,13 @@ function Line(props: {
   onPress: () => void;
   children: JSX.Element;
 }) {
-  const margin = () => desk().letter.margin;
+  /** The icon hangs in the margin, for which that of a letter on a phone has no room. */
+  const margin = () => (small() ? 40 : desk().letter.margin);
+  /** There the strip may be as high as what it says. */
+  const whole = () => (small() ? "text-pretty" : oneLine);
   return (
     <View
-      class="absolute inset-0 flex-row items-center gap-1 transition-colors duration-120 hover:bg-blue-line/50"
+      class={`@container flex-1 flex-row items-center gap-1 transition-colors duration-120 hover:bg-blue-line/50 ${small() ? "py-1.5" : ""}`}
       style={{ paddingRight: Math.max(10, margin() - 14) }}
       // What it does has a name and a stop for the keys inside.
       focusable={false}
@@ -259,7 +266,7 @@ function Line(props: {
         <View class="flex-row items-baseline gap-2">
           <If when={props.label}>
             <Text
-              class={`text-sm font-medium ${props.says ? "shrink-0" : `min-w-0 shrink ${oneLine}`} ${props.bad ? "text-destructive" : "text-blue-ink"}`}
+              class={`text-sm font-medium ${props.says ? "shrink-0" : `min-w-0 shrink ${whole()}`} ${props.bad ? "text-destructive" : "text-blue-ink"}`}
             >
               {props.label}
             </Text>
@@ -277,10 +284,12 @@ function Line(props: {
   );
 }
 
-/** In the margin of the strip, before its words. */
+/** In the margin of the strip, before its words. On a phone these may take many lines. */
 const Before = (props: { icon: IconName; bad?: boolean }) => (
-  <View class="pointer-events-none absolute inset-y-0 -left-[27px] justify-center">
-    <Icon name={props.icon} class={`size-4 ${props.bad ? "tint-destructive" : "tint-blue-ink/80"}`} />
+  <View class={`pointer-events-none absolute -left-[27px] ${small() ? "top-0" : "inset-y-0 justify-center"}`}>
+    <Lead class={`${serif} text-base`}>
+      <Icon name={props.icon} class={`size-4 ${props.bad ? "tint-destructive" : "tint-blue-ink/80"}`} />
+    </Lead>
   </View>
 );
 
@@ -297,39 +306,55 @@ function Coming(props: { open: Open }) {
     return t(now() ? `meeting.${heard(props.open)}` : "meeting.question");
   };
   const begun = () => unsent(props.open.thread.id);
-  const over = () => overButtons(props.open);
+  const over = () => small() || overButtons(props.open);
+  const margin = () => desk().letter.margin;
   return (
     <View
-      class={`absolute inset-0 ${over() ? "justify-center gap-2" : "flex-row items-center gap-1"}`}
-      style={{ paddingLeft: desk().letter.margin, paddingRight: Math.max(10, desk().letter.margin - 14) }}
+      class={`flex-1 ${over() ? "justify-center" : "flex-row items-center gap-1"} ${small() ? "gap-3 px-3 py-3" : "gap-2"}`}
+      style={small() ? undefined : { paddingLeft: margin(), paddingRight: Math.max(10, margin() - 14) }}
     >
-      <View class={over() ? "" : "min-w-0 flex-1"}>
+      <View class={small() ? "ml-7" : over() ? "" : "min-w-0 flex-1"}>
         <Before icon={advice() ? "bot" : now() ? "check" : "calendar"} />
         <Text class={`${serif} text-base text-blue-ink ${oneLine}`}>{spaced(says())}</Text>
         <If when={advice()?.reason}>
-          {(reason) => <Text class={`mt-0.5 text-sm text-blue-ink/85 ${oneLine}`}>{reason()}</Text>}
+          {(reason) => (
+            <Text class={`mt-0.5 text-sm text-blue-ink/85 ${touch ? "text-pretty" : oneLine}`}>{reason()}</Text>
+          )}
         </If>
       </View>
       <View class="flex-row items-center gap-1">
-        <View role="group" accessibilityLabel={t("meeting.question")} class={`flex-row ${capsule}`}>
+        <View
+          role="group"
+          accessibilityLabel={t("meeting.question")}
+          class={`flex-row ${capsule} ${small() ? "flex-1" : ""}`}
+        >
           <Each of={["accepted", "tentative", "declined"] as const} key={(one) => one}>
             {(one) => <Box answer={one()} ticked={now() === one()} advised={advice()?.answer === one()} />}
           </Each>
         </View>
-        <View class="mx-1 h-4 w-px bg-blue-ink/20" />
-        <If
-          when={begun()}
-          else={
-            <IconButton
-              blue
-              icon="reply"
-              label={t("act.reply")}
-              shortcut={keyOf("reply")}
+        {/* On phones and tablets that is at the foot of the screen. */}
+        <If when={!touch}>
+          <View class="mx-1 h-4 w-px bg-blue-ink/20" />
+          <If
+            when={begun()}
+            else={
+              <IconButton
+                blue
+                icon="reply"
+                label={t("act.reply")}
+                shortcut={keyOf("reply")}
+                onPress={() => answer(false)}
+              />
+            }
+          >
+            <Button
+              kind="clear"
+              icon="file-pen"
+              label={t("draft")}
               onPress={() => answer(false)}
+              class="min-h-8 px-3"
             />
-          }
-        >
-          <Button kind="clear" icon="file-pen" label={t("draft")} onPress={() => answer(false)} class="h-8 px-3" />
+          </If>
         </If>
       </View>
     </View>
@@ -349,7 +374,7 @@ function Box(props: { answer: Answers; ticked: boolean; advised: boolean }) {
       accessibilityState={{ selected: props.ticked }}
       tooltip={key() && <Tip label={label()} shortcut={key()} />}
       onPress={() => respond(props.answer)}
-      class={part(props.ticked)}
+      class={`${part(props.ticked)} ${small() ? "flex-1 justify-center" : ""}`}
     >
       <If
         when={props.ticked}
@@ -361,9 +386,7 @@ function Box(props: { answer: Answers; ticked: boolean; advised: boolean }) {
       >
         <Comes answer={props.answer} />
       </If>
-      <Text class={`text-[13px]/[18px] font-medium ${props.ticked ? "text-blue-ink" : "text-blue-ink/85"}`}>
-        {label()}
-      </Text>
+      <Text class={`text-small font-medium ${props.ticked ? "text-blue-ink" : "text-blue-ink/85"}`}>{label()}</Text>
     </View>
   );
 }
@@ -372,7 +395,10 @@ function Box(props: { answer: Answers; ticked: boolean; advised: boolean }) {
 function Question(props: { thread: Thread }) {
   const name = () => face(props.thread);
   return (
-    <View class="absolute inset-0 justify-center gap-0.5" style={{ paddingHorizontal: desk().letter.margin }}>
+    <View
+      class={`flex-1 justify-center gap-0.5 ${small() ? "py-4" : ""}`}
+      style={{ paddingHorizontal: desk().letter.margin }}
+    >
       <Text role="header" class={`text-base font-semibold text-blue-ink ${oneLine}`}>
         {spaced(t("screener.ask", { name: name() }))}
       </Text>
@@ -394,10 +420,10 @@ function Question(props: { thread: Thread }) {
 /** Where one of several is picked on the blue sheet: what holds them, and each of them. */
 const capsule = "rounded-full bg-blue-ink/10 p-[3px]";
 const part = (on: boolean) =>
-  `h-7 flex-row items-center gap-1.5 rounded-full px-3 transition-colors duration-120 ${focus} ${on ? "bg-glass-press shadow-xs" : "hover:bg-blue-line"}`;
+  `${touch ? "min-h-9" : "min-h-7"} flex-row items-center gap-1.5 rounded-full px-3 transition-colors duration-120 ${focus} ${on ? "bg-glass-press shadow-xs" : "hover:bg-blue-line active:bg-blue-line"}`;
 
 /** What an assistant wrote lies there beside a sheet of the user's own, and neither gets in the way of the other. */
-const Choice = (props: { own?: boolean }) => (
+export const Choice = (props: { own?: boolean }) => (
   <View role="tablist" class={`flex-row ${capsule}`}>
     <Pick icon="bot" label={t("draft.theirs")} on={!props.own} onPress={takeOut} />
     <Pick icon="square-pen" label={t("draft.own")} on={props.own ?? false} onPress={() => answer(false)} />
@@ -413,9 +439,7 @@ const Pick = (props: { icon: IconName; label: string; on: boolean; onPress: () =
     class={part(props.on)}
   >
     <Icon name={props.icon} class={`size-3.5 ${props.on ? "tint-blue-ink" : "tint-blue-ink/75"}`} />
-    <Text class={`text-[13px]/[18px] font-medium ${props.on ? "text-blue-ink" : "text-blue-ink/85"}`}>
-      {props.label}
-    </Text>
+    <Text class={`text-small font-medium ${props.on ? "text-blue-ink" : "text-blue-ink/85"}`}>{props.label}</Text>
   </View>
 );
 
@@ -438,7 +462,7 @@ export function Fresh(props: { letter: Letter }) {
       sharedResize="clip"
       class={`absolute rounded-[8px] ${paper.blue}`}
       style={{
-        top: TOP,
+        top: desk().top,
         left: desk().room.left + (desk().room.width - width()) / 2,
         width: width(),
         height: desk().room.height,
@@ -466,7 +490,7 @@ export function Lone(props: { draft: Draft; leaves?: Leaving }) {
       sharedResize="clip"
       class={`absolute rounded-[8px] ${paper.blue}`}
       style={{
-        top: TOP,
+        top: desk().top,
         left: desk().letter.left,
         width: desk().letter.width,
         height: alone(id),
@@ -491,7 +515,7 @@ type Reads = {
  * A letter that is written: an agent's that waits for the user's word, or the user's own that is not there yet. With
  * whatever is changed in it, it lies there anew, so that nobody says yes to what they have not seen.
  */
-const Written = (props: Reads) => (
+export const Written = (props: Reads) => (
   <Each of={[props.draft]} key={(draft) => draft.version}>
     {(draft) => (
       <Version
@@ -606,10 +630,10 @@ function Version(props: Reads) {
 /** What an assistant and the user say to each other about a letter. It lies apart, for nobody to take it for the letter's. */
 const Remark = (props: { children: JSX.Element }) => (
   <View class="mt-2 max-w-full flex-row gap-2 self-start rounded-[6px] bg-blue-ink/[0.08] px-2.5 py-1.5">
-    <Lead class="text-[13px]/[18px]">
+    <Lead class="text-small">
       <Icon name="bot" class="size-3.5 tint-blue-ink" />
     </Lead>
-    <Text class="min-w-0 shrink text-pretty text-[13px]/[18px] text-blue-ink select-text">{props.children}</Text>
+    <Text class="min-w-0 shrink text-pretty text-small text-blue-ink select-text">{props.children}</Text>
   </View>
 );
 

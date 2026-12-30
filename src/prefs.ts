@@ -4,6 +4,7 @@ import { batch, setColorScheme, setFontScale, signal, Storage } from "nsh";
 import { Application } from "nsh/desktop";
 import { setLocale } from "nsh/i18n";
 import { complain } from "../ui/Toast";
+import { touch } from "../ui/touch";
 import { paint, type Tint } from "./colors";
 
 const chosen = new Map<string, (value: string) => void>();
@@ -42,10 +43,12 @@ export const [language, setLanguage] = choice<Language>("language", "system", (t
   setLocale(to === "system" ? null : to),
 );
 
-/** How large all text is, against how it is drawn. */
+/** How large all text is, against how it is drawn. Phones have a size for all apps, which is the usual one there. */
 export const textSizes = { small: 0.9, usual: 1, large: 1.15, larger: 1.3 };
 export type TextSize = keyof typeof textSizes;
-export const [textSize, setTextSize] = choice<TextSize>("textSize", "usual", (to) => setFontScale(textSizes[to]));
+export const [textSize, setTextSize] = choice<TextSize>("textSize", "usual", (to) =>
+  setFontScale(touch && to === "usual" ? "system" : textSizes[to]),
+);
 /** One step larger, or smaller. */
 export function resizeText(by: 1 | -1) {
   const all = Object.keys(textSizes) as TextSize[];
@@ -96,10 +99,13 @@ export const [inTray, setInTray] = option("inTray", true);
 export const [heardOfTray, setHeardOfTray] = option("heardOfTray", false);
 
 /** Puts back what the user chose, before anything shows. */
-export const loadPrefs = () =>
-  Promise.all(
+export const loadPrefs = () => {
+  // The sizes there are others than in theme.json, whether a colour was chosen or not.
+  if (touch) paint(tint());
+  return Promise.all(
     [...chosen].map(async ([name, take]) => {
       const value = await Storage.getItem(name);
       if (value) take(value);
     }),
   );
+};

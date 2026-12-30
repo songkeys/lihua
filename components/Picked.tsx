@@ -1,6 +1,6 @@
 import { computed, createAnimatedValue, effect, reduceMotion, signal, Text, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
-import { desk, TOP } from "../src/desk";
+import { desk } from "../src/desk";
 import { OWN } from "../src/faces";
 import { caught, conversation, leaving, outgoing, select, spread } from "../src/mail";
 import type { Thread } from "../src/native";
@@ -33,8 +33,9 @@ export function Picked() {
   /** The letter that was open until then folds up into one of them. */
   let open: { id: string; place: Place } | undefined;
   effect(() => {
-    const { left, width } = desk().letter;
-    if (conversation()) open = { id: conversation()!.thread.id, place: { left, top: TOP, width, height: tall() } };
+    const { letter, top } = desk();
+    const { left, width } = letter;
+    if (conversation()) open = { id: conversation()!.thread.id, place: { left, top, width, height: tall() } };
   });
   const from = (id: string) => {
     if (open?.id !== id) return undefined;
@@ -61,11 +62,11 @@ function Small(props: { thread: Thread; at: number; many: number; from?: Place }
   const { id } = untracked(thread);
   const from = untracked(() => props.from);
   const place = (): Place => {
-    const { room, middle } = desk();
+    const { room, middle, top: from } = desk();
     const width = Math.min(0.72 * room.width, 440);
     const gap = Math.min(SEEN, (room.height - TALL - 24) / Math.max(1, props.many - 1));
     const all = TALL + (props.many - 1) * gap;
-    const top = TOP + Math.max(12, 0.42 * (room.height - all));
+    const top = from + Math.max(12, 0.42 * (room.height - all));
     return { left: middle + laid[props.at].x * width - width / 2, top: top + props.at * gap, width, height: TALL };
   };
   const { flying, style } = flight(
@@ -105,7 +106,7 @@ function Small(props: { thread: Thread; at: number; many: number; from?: Place }
             <Text class={`min-w-0 shrink text-sm font-semibold text-foreground ${oneLine}`}>
               {outgoing() ? to(others(thread())) : face(thread())}
             </Text>
-            <Text class="shrink-0 text-[13px]/[18px] text-muted-foreground">{moment(thread().date)}</Text>
+            <Text class="shrink-0 text-small text-muted-foreground">{moment(thread().date)}</Text>
           </View>
           <View class="mt-1 pr-16">
             <Text

@@ -164,6 +164,8 @@ act.remind: { en: Remind Me If No One Answers, zh: 没人回就提醒我 }
 act.remind…: { en: Remind Me If No One Answers…, zh: 没人回就提醒我… }
 act.inbox: { en: Move to Inbox, zh: 放回收件箱 }
 act.more: { en: More actions, zh: 更多操作 }
+act.pick: { en: Select, zh: 选择 }
+act.pick.all: { en: Select All, zh: 全选 }
 act.pin: { en: Pin, zh: 置顶 }
 act.unpin: { en: Unpin, zh: 取消置顶 }
 act.folder: { en: Move to Folder, zh: 放进文件夹 }
@@ -268,7 +270,7 @@ later.take: { en: "Bring it back %{time}", zh: "%{time} 提醒" }
 later.ok: { en: OK, zh: 确定 }
 later.send: { en: When should it be sent?, zh: 什么时候发送？ }
 later.send.note: { en: "Keep Lihua open until then. Otherwise it is sent the next time you open it", zh: 到时李华要开着；没开的话，下次打开时发送 }
-later.send.note.server: { en: "It is sent on time, even while this computer is off", zh: 这台电脑关着也会按时发送 }
+later.send.note.server: { en: "It is sent on time, even while this device is off", zh: 这台设备关着也会按时发送 }
 later.send.take: { en: "Send %{time}", zh: "%{time} 发送" }
 later.back: { en: "back %{time}", zh: "%{time} 回来" }
 later.answer: { en: When they answer, zh: 等对方回信 }
@@ -325,6 +327,7 @@ rest.again: { en: Try Again, zh: 重试 }
 picture: { en: Picture, zh: 图片 }
 picture.view: { en: View Picture, zh: 查看图片 }
 picture.copy: { en: Copy Picture, zh: 复制图片 }
+picture.share: { en: Share Picture…, zh: 分享图片… }
 picture.save: { en: Save Picture…, zh: 存储图片… }
 picture.open: { en: Open in Default App, zh: 用默认应用打开 }
 picture.back: { en: Put Back, zh: 放回去 }
@@ -338,6 +341,9 @@ link.gone: { en: The email that this link leads to is not here, zh: 这个链接
 file.fetching: { en: "Fetching %{name}…", zh: "正在下载 %{name}…" }
 file.coming: { en: Adding…, zh: 正在添加… }
 file.open: { en: Open, zh: 打开 }
+file.share: { en: Share…, zh: 分享… }
+file.photos: { en: Photos, zh: 照片 }
+file.files: { en: Files, zh: 文件 }
 file.save: { en: Save As…, zh: 存储为… }
 file.reveal: { en: Show in Finder, zh: 在访达中显示 }
 file.reveal.elsewhere: { en: Show in Folder, zh: 在文件夹中显示 }
@@ -373,6 +379,7 @@ compose.lacks.file: { en: "It speaks of an attachment, but has none. Send it any
 compose.settle: { en: Mark as Done after sending, zh: 发出后，把来信收进“已处理” }
 more.below: { en: More below, zh: 下面还有 }
 compose.sendLater: { en: Send Later, zh: 定时发送 }
+compose.sendLater…: { en: Send Later…, zh: 定时发送… }
 compose.attach: { en: Attach Files…, zh: 添加附件… }
 compose.formats: { en: Text Style, zh: 文字样式 }
 compose.window: { en: Open in a Window, zh: 在新窗口中写 }
@@ -523,6 +530,7 @@ did.unmute: { en: "%{count} unmuted", zh: "%{count} 个对话恢复提醒" }
 did.welcome: { en: "%{count} accepted", zh: "收下 %{count} 个人的信" }
 did.block: { en: "%{count} blocked", zh: "不再收 %{count} 个人的信" }
 
+search.clear: { en: Clear, zh: 清空 }
 search.placeholder: { en: Name or a few words, zh: 人名、主题或内容 }
 search.people: { en: People you write with, zh: 常写信的人 }
 search.recent: { en: Recent, zh: 最近搜过 }
@@ -556,6 +564,10 @@ empty.search: { en: Nothing found, zh: 没有找到 }
 find: { en: Find in this email, zh: 只在这封信里找 }
 find.menu: { en: Find in This Email, zh: 在这封信里找 }
 find.count: { en: "%{count} found", zh: "%{count} 处" }
+find.at: { en: "%{at}/%{count}", zh: "%{at}/%{count}" }
+find.none: { en: None, zh: 没有 }
+find.before: { en: Previous Place, zh: 上一处 }
+find.after: { en: Next Place, zh: 下一处 }
 search.unclear: { en: "Lihua cannot search for “%{text}”", zh: "李华不会按“%{text}”搜索" }
 search.again: { en: "Try fewer words, or just a name", zh: 少写几个字，或只写对方的名字试试 }
 search.wider: { en: Take away what narrows it down above, zh: 去掉上面的条件再试试 }
@@ -589,19 +601,19 @@ problem.expired: { en: Microsoft wants you to sign in there again., zh: 微软�
 problem.noMailbox: { en: "%{host} is a Microsoft account, but has no mailbox there. Sign in with the one that has your mail.", zh: "%{host} 是微软账号，但在微软那边没有邮箱。换成有邮箱的那个账号登录。" }
 problem.somebodyElse: { en: "You signed in as %{host}, which is another account. Sign in with the one that is here.", zh: "你刚才登录的是 %{host}，不是这个邮箱。请用这个邮箱的账号登录。" }
 problem.noPassword: { en: The password for this account is gone. Enter it again., zh: 这个邮箱的密码不在了，重新填一次。 }
-problem.keychain: { en: "Lihua was not allowed to use the saved password. Try again, and choose Allow if this computer asks. It said: %{said}", zh: "李华没能用上这台电脑保存的密码。再试一次，弹出询问时选“允许”。系统的原话：%{said}" }
+problem.keychain: { en: "Lihua was not allowed to use the saved password. Try again, and choose Allow if this device asks. It said: %{said}", zh: "李华没能用上这台设备保存的密码。再试一次，弹出询问时选“允许”。系统的原话：%{said}" }
 problem.keychain.linux: { en: "Lihua keeps your password in this computer’s keyring, and could not use it. Unlock it when this computer asks. If there is none, install GNOME Keyring or KWallet. It said: %{said}", zh: "李华把密码存在这台电脑的钥匙串里，但没能用上。弹出询问时解锁它；还没有的话，先装 GNOME Keyring 或 KWallet。系统的原话：%{said}" }
 problem.refused: { en: "%{host} said no: %{said}", zh: "%{host} 没有同意：%{said}" }
 problem.hidden: { en: "%{host} hides your own folders from apps, so mail you are done with has no place to go. With QQ Mail, tick 我的文件夹 in its settings on the web.", zh: "%{host} 没有让李华看到你的文件夹，处理完的信没处放。如果是 QQ 邮箱，到网页版的设置里勾上“我的文件夹”。" }
 problem.hidesOld: { en: "%{host} shows apps only the last 30 days of mail, so what is older in this folder would be lost. Delete it on its website, or let apps see all mail in its settings there.", zh: "%{host} 只让客户端看到最近 30 天的信，在这里删掉文件夹会丢掉里面更早的信。到网页版删除，或者先在网页版的设置里改成收取全部邮件。" }
 problem.hasOthers: { en: "There are other folders in this one, and %{host} would delete them too. Delete or move those first.", zh: "这个文件夹里还有别的文件夹，删掉它，%{host} 会把那些也一起删掉。先处理好里面的。" }
 problem.notLihua: { en: "There is no Lihua server at %{host}. Check the address.", zh: "%{host} 上没有李华服务器，看看地址有没有写错。" }
-problem.signedOut: { en: "%{host} does not let this computer in any more. Your mail is still here, as it was.", zh: "%{host} 不再认得这台电脑了。邮件还在这里，停在当时的样子。" }
+problem.signedOut: { en: "%{host} does not let this device in any more. Your mail is still here, as it was.", zh: "%{host} 不再认得这台设备了。邮件还在这里，停在当时的样子。" }
 problem.uninvited: { en: "%{host} takes new people by invitation only, so ask whoever runs it for one. If you are there already, sign in with a mailbox that you allowed to sign you in, or use a code.", zh: "%{host} 只接受受邀的新用户，找管理它的人要一个邀请码。已经在用的话，换一个允许登录的邮箱，或者用配对码。" }
 problem.wrongCode: { en: This code is wrong or no longer works. Try a new one., zh: 这个码不对，或者已经失效了，换一个新的再试。 }
 problem.tooOften: { en: "That was tried too often. Wait a minute, then try again.", zh: 试得太频繁了，过一分钟再试。 }
 problem.livesThere: { en: "%{host} has the mail of this mailbox already.", zh: "%{host} 上已经有这个邮箱的邮件了。" }
 problem.shut: { en: "%{host} has this mailbox, but it is not allowed to sign you in. Use one that is, or a code from a device that is linked already.", zh: "这个邮箱在 %{host} 上，但没有打开“允许用它登录”。换一个打开了的邮箱，或者用配对码。" }
 problem.stranger: { en: "%{host} has no mail for this mailbox yet. If yours is only on another device, move it there first: press “Move to a Server…” under Settings › Devices.", zh: "%{host} 上还没有这个邮箱的邮件。如果你的邮件只放在另一台设备上，先在那台的“设置 › 设备”里点“搬到服务器…”。" }
-problem.otherVersion: { en: "%{host} runs another version of Lihua than this computer. Update both, then try again.", zh: "%{host} 上的李华和这台电脑上的版本不一样，都更新以后再试。" }
+problem.otherVersion: { en: "%{host} runs another version of Lihua than this device. Update both, then try again.", zh: "%{host} 上的李华和这台设备上的版本不一样，都更新以后再试。" }
 problem.interrupted: { en: Lihua was closed while this was on its way., zh: 发送途中李华被关掉了。 }

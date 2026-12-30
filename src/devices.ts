@@ -8,7 +8,7 @@ import { forget, tidy } from "./letters";
 import { closed, cutOff, following } from "./mail";
 import { type Code, engine, type Following, type Mailbox, type Token } from "./native";
 import { hostOf } from "./text";
-import { section } from "./windows";
+import { section, showMain } from "./windows";
 
 /** Those the server lets in, as long as it can be asked. */
 export function letIn() {
@@ -68,12 +68,13 @@ function copyQuietly(secret: string) {
   toast(t("said.copied.quietly"), undefined, 2500);
 }
 
-/** Waits until this computer has nothing of the server's any more. */
+/** Waits until this computer has nothing of the server's any more, and shows the letter that greets. */
 async function left(saying: string, work: () => Promise<Mailbox>) {
   tidy();
   await meanwhile(saying, closed(work()));
   forget();
   section.set("general");
+  showMain();
 }
 
 /** Lets go of the server. If it cannot be told, what it has not heard of would be lost, and the user decides. */

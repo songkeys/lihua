@@ -1,4 +1,4 @@
-import { announce, batch, cleanup, computed, effect, type InputRef, keymap, signal, Text, View } from "nsh";
+import { announce, batch, cleanup, computed, effect, fontScale, type InputRef, keymap, signal, Text, View } from "nsh";
 import { Input, Popover } from "nsh/base";
 import { t } from "nsh/i18n";
 import { enter, type Field, type Letter, person } from "../src/letters";
@@ -120,7 +120,7 @@ export function Recipients(props: {
             <Each of={people()} key={(p) => p.address}>
               {(who) => (
                 <View
-                  class={`h-7 max-w-full flex-row items-center gap-1.5 rounded-[7px] bg-blue-line pr-2.5 pl-1.5 active:opacity-70 ${focus}`}
+                  class={`min-h-7 max-w-full flex-row items-center gap-1.5 rounded-[7px] bg-blue-line pr-2.5 pl-1.5 active:opacity-70 ${focus}`}
                   accessibilityLabel={full(who())}
                   accessibilityHint={t("recipient.remove")}
                   tooltip={who().name ? <Tip label={who().address} /> : undefined}
@@ -139,9 +139,11 @@ export function Recipients(props: {
               value={text()}
               onChange={(e) => type(e.value)}
               accessibilityLabel={props.label}
-              placeholder={field === "to" && !people().length ? t("recipient.hint") : undefined}
+              placeholder={field === "to" && !people().length && fontScale() < 1.4 ? t("recipient.hint") : undefined}
               autoCorrect={false}
-              class={`h-7 flex-1 text-base placeholder:text-blue-ink/75 ${people().length && !text() ? "min-w-6" : "min-w-32"} ${focused() || !text() ? "text-blue-ink" : "text-destructive"}`}
+              autoCapitalize="none"
+              keyboardType="email-address"
+              class={`min-h-7 flex-1 text-base placeholder:text-blue-ink/75 ${people().length && !text() ? "min-w-6" : "min-w-32"} ${focused() || !text() ? "text-blue-ink" : "text-destructive"}`}
             />
           </View>
         }
@@ -153,7 +155,7 @@ export function Recipients(props: {
                 role="option"
                 focusable={false}
                 accessibilityState={{ selected: index() === at() }}
-                class={`h-10 flex-row items-center gap-2.5 rounded-[7px] pr-3 pl-2 ${index() === at() ? "bg-selected" : "hover:bg-hover"}`}
+                class={`min-h-10 flex-row items-center gap-2.5 rounded-[7px] pr-3 pl-2 ${index() === at() ? "bg-selected" : "hover:bg-hover"}`}
                 onPress={() => {
                   add(who());
                   input.focus();

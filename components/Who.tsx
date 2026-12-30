@@ -1,19 +1,22 @@
 // People, wherever a letter names them: pressing on one shows who that is and what can be done about them.
-import { Clipboard, computed, type JSX, signal, Text, View, type ViewRef } from "nsh";
-import { Popover } from "nsh/base";
+import { Clipboard, computed, type JSX, signal, Text, untracked, View, type ViewRef } from "nsh";
+import { Popover, Sheet } from "nsh/base";
 import { t } from "nsh/i18n";
+import { small } from "../src/desk";
 import { choosePicture, OWN, onStamp, removePicture } from "../src/faces";
 import { writeTo } from "../src/letters";
 import { attempt, block, caught, conversation, isUser, take, welcome } from "../src/mail";
 import { engine, type Message, type Person } from "../src/native";
 import { lettersOf } from "../src/search";
 import { aloud, human, nameOf, people, spaced } from "../src/text";
+import { card } from "../ui/below";
 import { Button, IconButton } from "../ui/Button";
 import { focus } from "../ui/focus";
 import { Icon } from "../ui/Icon";
 import type { IconName } from "../ui/icons";
 import { popup } from "../ui/Select";
 import { Tip } from "../ui/Tip";
+import { rowText, touch } from "../ui/touch";
 import { Face, Stamp } from "./Stamp";
 
 export const named = (person: Person) => (isUser(person.address) ? t("you") : nameOf(person));
@@ -27,27 +30,41 @@ export function Who(props: {
   children: JSX.Element;
 }) {
   const open = signal(false);
+  const around = "-mx-1.5 -my-0.5 max-w-full shrink";
+  const turn = (e: { open: boolean }) => open.set(e.open);
+  const Name = (it: { onPress?: () => void }) => (
+    <View
+      ref={props.ref}
+      role="button"
+      accessibilityLabel={props.label ?? aloud(...new Set([named(props.is), props.is.address]))}
+      onPress={it.onPress}
+      hitSlop={touch ? 10 : 0}
+      class={`max-w-full flex-row items-center rounded-[7px] px-1.5 py-0.5 transition-colors duration-120 hover:bg-hover active:bg-press ${focus} ${props.class ?? ""}`}
+    >
+      {props.children}
+    </View>
+  );
+  if (untracked(small))
+    return (
+      <View class={around}>
+        <Name onPress={() => open.set(true)} />
+        <Sheet open={open()} onOpenChange={turn} closeOnSwipe {...card()}>
+          <Card of={props.is} onDone={() => open.set(false)} />
+        </Sheet>
+      </View>
+    );
   return (
     <Popover
-      class="-mx-1.5 -my-0.5 max-w-full shrink"
+      class={around}
       open={open()}
-      onOpenChange={(e) => open.set(e.open)}
+      onOpenChange={turn}
       align="start"
       offset={6}
       popupClass={`${popup} w-80`}
       popupStartingClass="opacity-0 scale-[0.98]"
       popupEndingClass="opacity-0"
       popupMacos={{ backdrop: { material: "menu", blending: "behindWindow" } }}
-      trigger={
-        <View
-          ref={props.ref}
-          role="button"
-          accessibilityLabel={props.label ?? aloud(...new Set([named(props.is), props.is.address]))}
-          class={`max-w-full flex-row items-center rounded-[7px] px-1.5 py-0.5 transition-colors duration-120 hover:bg-hover active:bg-press ${focus} ${props.class ?? ""}`}
-        >
-          {props.children}
-        </View>
-      }
+      trigger={<Name />}
     >
       <Card of={props.is} onDone={() => open.set(false)} />
     </Popover>
@@ -108,8 +125,8 @@ function Card(props: { of: Person; onDone: () => void }) {
     setTimeout(() => copied.set(false), 1600);
   };
   return (
-    <View accessibilityLabel={nameOf(props.of)}>
-      <View class="flex-row gap-3.5 px-2.5 pt-2.5 pb-3">
+    <View accessibilityLabel={nameOf(props.of)} class={small() ? "p-2.5" : ""}>
+      <View class={`flex-row gap-3.5 ${touch ? "px-3.5 pt-3.5 pb-4" : "px-2.5 pt-2.5 pb-3"}`}>
         <If
           when={own || person}
           else={<Face machine of={address} name={nameOf(props.of)} doubtful={doubtful} size={48} />}
@@ -135,10 +152,10 @@ function Card(props: { of: Person; onDone: () => void }) {
               class="-my-1"
             />
           </View>
-          <Text class="mt-0.5 text-[13px]/[18px] text-muted-foreground">{said()}</Text>
+          <Text class="mt-0.5 text-small text-muted-foreground">{said()}</Text>
         </View>
       </View>
-      <View class="border-t border-border pt-1">
+      <View class={`border-t border-border ${touch ? "pt-1.5" : "pt-1"}`}>
         <Each of={own ? picture() : deeds()} key={({ icon }) => icon}>
           {(deed) => (
             <View
@@ -148,10 +165,10 @@ function Card(props: { of: Person; onDone: () => void }) {
                 props.onDone();
                 deed().run();
               }}
-              class={`h-8 flex-row items-center gap-2.5 rounded-[7px] px-2.5 hover:bg-selected active:bg-press ${focus}`}
+              class={`flex-row items-center hover:bg-selected active:bg-press ${focus} ${touch ? "min-h-[46px] gap-3.5 rounded-[18px] px-3.5" : "h-8 gap-2.5 rounded-[7px] px-2.5"}`}
             >
-              <Icon name={deed().icon} class="size-4 tint-popover-foreground" />
-              <Text class="text-sm text-popover-foreground">{deed().label}</Text>
+              <Icon name={deed().icon} class={`tint-popover-foreground ${touch ? "size-5" : "size-4"}`} />
+              <Text class={`${rowText} text-popover-foreground`}>{deed().label}</Text>
             </View>
           )}
         </Each>

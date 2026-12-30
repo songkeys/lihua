@@ -2,6 +2,7 @@
 // whatever can be read in one of them can be read in all.
 import { setTheme, type Theme } from "nsh";
 import theme from "../theme.json";
+import { touch } from "../ui/touch";
 
 /** What each is next to the blue: how far it is turned from that, in degrees, and how strong it is. */
 const tints = {
@@ -28,8 +29,22 @@ export const palette = (tint: Tint) => ({
   dark: inTint(theme.cssVars.dark, tint),
 });
 
+/** Phones and tablets set all that is no letter a little larger than computers do, and so does this there. */
+const onTouch = {
+  "text-xs": "13px",
+  "text-xs--line-height": "18px",
+  "text-small": "14px",
+  "text-small--line-height": "19px",
+  "text-sm": "15px",
+  "text-sm--line-height": "20px",
+  "text-base": "17px",
+  "text-base--line-height": "22px",
+};
+
 export const paint = (tint: Tint) =>
-  setTheme(tint === "sky" ? null : ({ cssVars: { ...theme.cssVars, ...palette(tint) } } satisfies Theme));
+  setTheme({
+    cssVars: { theme: { ...theme.cssVars.theme, ...(touch && onTouch) }, ...palette(tint) },
+  } satisfies Theme);
 
 /** A colour in another tint, if it is a blue one, by way of OKLCH, where what is turned stays as light as it is. */
 export function tinted(color: string, tint: Tint) {

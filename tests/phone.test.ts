@@ -1,0 +1,44 @@
+// The app on phones and tablets: one thing at a time, or both side by side with a dock under each.
+import { expect, test } from "nsh/test";
+import { isOpen, placeOf, row, start } from "./start";
+
+const LETTER = "Table manners (urgent)";
+
+test("on a phone a letter lies over the list, and what was picked there is dealt with together", async () => {
+  const app = await start(undefined, "iphone");
+  await app.press(row(LETTER));
+  expect(app.shows("role:toolbar >> label:Back")).toBe(true);
+  await app.press("label:Back");
+  await app.waitFor("label:Select");
+  await app.press("label:Select");
+  await app.press(row(LETTER));
+  await app.press(row("Come to Beijing"));
+  await app.press("role:toolbar >> label:Done");
+  expect([LETTER, "Come to Beijing"].map(placeOf)).toEqual(["done", "done"]);
+});
+
+test("on a tablet the list stays beside the letter and goes on with it", async () => {
+  const app = await start(undefined, "ipad");
+  await app.press(row(LETTER));
+  expect(isOpen(app, LETTER)).toBe(true);
+  await app.press("role:toolbar >> label:Done");
+  expect(placeOf(LETTER)).toBe("done");
+  expect(isOpen(app, "Invoice 118")).toBe(true);
+});
+
+test("what is written on a phone that folds goes on when that is opened, and nothing lies over its fold", async () => {
+  const app = await start(undefined, "duo");
+  await app.press(row(LETTER));
+  await app.press("role:button[Reply]");
+  await app.type("label:Write…", "Sit where they tell you to.");
+  await app.setViewport(951, 669);
+  expect(isOpen(app, LETTER)).toBe(true);
+  expect(app.value("label:Write…")).toBe("Sit where they tell you to.");
+
+  const fold = { x: 455, width: 40 };
+  const bounds = { origin: { x: fold.x, y: 0 }, size: { width: fold.width, height: 669 } };
+  await app.setReservedRegions([{ kind: "division", bounds }]);
+  const [listed, open] = [row(LETTER), `label:${LETTER}`].map((it) => app.layout(it)!);
+  expect(listed.x + listed.width).toBeLessThanOrEqual(fold.x);
+  expect(open.x).toBeGreaterThanOrEqual(fold.x + fold.width);
+});

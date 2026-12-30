@@ -128,7 +128,7 @@ function Note(props: { entry: ToastEntry }) {
               hide(id);
             })
           }
-          class={`h-8 justify-center rounded-full px-3 transition-colors duration-120 hover:bg-note-foreground/12 active:bg-note-foreground/20 ${focus}`}
+          class={`min-h-8 justify-center rounded-full px-3 transition-colors duration-120 hover:bg-note-foreground/12 active:bg-note-foreground/20 ${focus}`}
         >
           <Text class="text-sm font-semibold text-note-action">{action!.label}</Text>
         </View>

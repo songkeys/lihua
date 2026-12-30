@@ -7,16 +7,23 @@ import {
   linkedSignal,
   type Signal,
   Text,
+  untracked,
   View,
   type ViewRef,
   windowSize,
 } from "nsh";
-import { Popover } from "nsh/base";
+import { Popover, Sheet } from "nsh/base";
 import { t } from "nsh/i18n";
+import { small } from "../src/desk";
+import { card } from "./below";
 import { IconButton } from "./Button";
+import { touch } from "./touch";
+
+/** Round as the menus are, where what is in it is round and large, for fingers. */
+const round = touch ? "rounded-[24px]" : "rounded-[18px]";
 
 /** What a question hangs from, or stands beside. Without that it is in the middle of the window. */
-export type Asked = { by?: ViewRef; side: "top" | "right" | "bottom" };
+export type Asked = { by?: ViewRef; side: "top" | "right" | "bottom" | "left" };
 
 /** Asks something next to what it is about. */
 export function Panel<T extends Asked>(props: {
@@ -29,7 +36,7 @@ export function Panel<T extends Asked>(props: {
   // What was asked stays the same while the panel closes.
   const ask = computed((before?: T | null): T | null => props.asked() ?? before ?? null);
   /** Whether it hangs over or under what it is for, and not beside that. */
-  const hangs = () => ask()?.side !== "right";
+  const hangs = () => ask()?.side === "top" || ask()?.side === "bottom";
 
   const by = computed(() => ask()?.by);
   /** How it lines up with that, also once something else is asked there. */
@@ -44,6 +51,19 @@ export function Panel<T extends Asked>(props: {
   };
   /** As wide as its words need, however large they are. */
   const width = () => props.width * Math.max(1, fontScale());
+  const Asks = () => <Each of={ask() ? [ask()!] : []}>{(ask) => props.children(ask(), close)}</Each>;
+  if (untracked(small))
+    return (
+      <Sheet
+        open={props.asked() !== null}
+        onOpenChange={(e) => !e.open && close()}
+        onClose={() => props.onClose?.()}
+        closeOnSwipe
+        {...card()}
+      >
+        <Asks />
+      </Sheet>
+    );
   return (
     <Popover
       class="absolute top-[24%] left-1/2"
@@ -57,7 +77,7 @@ export function Panel<T extends Asked>(props: {
       align={align()}
       offset={10}
       margin={14}
-      popupClass="rounded-[18px] bg-popover-solid shadow-2xl ring-1 ring-input transition-[opacity,transform] duration-180 ease-out"
+      popupClass={`${round} bg-popover-solid shadow-2xl ring-1 ring-input transition-[opacity,transform] duration-180 ease-out`}
       popupStyle={{ width: width() }}
       popupStartingClass="opacity-0 scale-[0.98]"
       popupEndingClass="opacity-0 duration-120"
@@ -65,8 +85,8 @@ export function Panel<T extends Asked>(props: {
     >
       {/* Room to grow: while its size changes, the panel is cut off where what is in it ended before. */}
       <View class="pointer-events-none absolute inset-x-0 -inset-y-80" />
-      <View class="overflow-hidden rounded-[18px]">
-        <Each of={ask() ? [ask()!] : []}>{(ask) => props.children(ask(), close)}</Each>
+      <View class={`overflow-hidden ${round}`}>
+        <Asks />
       </View>
     </Popover>
   );
@@ -96,8 +116,12 @@ export const Title = (props: { children: string; note?: string; onClose: () => v
   </View>
 );
 
+/** The rows of a panel to choose from, and the one of them that Return takes. Fingers press on theirs. */
+export const panelRow = `active:bg-press ${touch ? "rounded-[18px] px-3.5" : "rounded-[10px] px-3"}`;
+export const lit = touch ? "" : "focus:bg-selected";
+
 /** The field of a panel where something is typed or looked for among its rows. */
 export const panelField = (margins: string) => ({
-  searchBarClass: `${margins} flex-row items-center rounded-[12px] border border-input pr-1 pl-2`,
-  searchClass: "h-9 flex-1 text-sm text-foreground placeholder:text-muted-foreground",
+  searchBarClass: `${margins} flex-row items-center border border-input ${touch ? "rounded-[18px] pr-1.5 pl-3" : "rounded-[12px] pr-1 pl-2"}`,
+  searchClass: `flex-1 text-foreground placeholder:text-muted-foreground ${touch ? "min-h-11 text-base" : "min-h-9 text-sm"}`,
 });

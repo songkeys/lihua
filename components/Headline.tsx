@@ -56,22 +56,33 @@ function Said() {
     <View
       class="pointer-events-box-none absolute items-center gap-2"
       style={{
-        left: desk().room.left,
-        width: desk().room.width,
+        left: desk().said.left,
+        width: desk().said.width,
         bottom: desk().height - desk().rest + desk().fold / 2 + desk().above,
         opacity,
       }}
     >
-      <Text role="header" class="text-center text-3xl font-semibold tracking-[-0.02em] text-foreground">
+      <Text
+        role="header"
+        maxFontSizeMultiplier={1.25}
+        class="text-center text-3xl font-semibold tracking-[-0.02em] text-foreground"
+      >
         {title()}
       </Text>
-      <If when={lead()} else={<Text class="text-center text-base text-pretty text-muted-foreground">{note()}</Text>}>
+      <If
+        when={lead()}
+        else={
+          <Text maxFontSizeMultiplier={1.5} class="text-center text-base text-pretty text-muted-foreground">
+            {note()}
+          </Text>
+        }
+      >
         {(lead) => (
           <View
             role="button"
             accessibilityLabel={lead().text}
             onPress={() => lead().run()}
-            class={`h-8 flex-row items-center gap-1 rounded-full pr-2 pl-3 transition-colors duration-120 hover:bg-hover active:bg-press ${focus}`}
+            class={`min-h-8 flex-row items-center gap-1 rounded-full pr-2 pl-3 transition-colors duration-120 hover:bg-hover active:bg-press ${focus}`}
           >
             <Text class="text-base font-medium text-primary">{lead().text}</Text>
             <Icon name="chevron-right" class="size-4 tint-primary" />

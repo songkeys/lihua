@@ -10,7 +10,7 @@ import type { Answer } from "./native";
 import { laidOut, turn, unsubscribe } from "./reader";
 import { keyOf, type Shortcut } from "./shortcuts";
 import { signIn } from "./signin";
-import { offer, version } from "./updates";
+import { offer, renews } from "./updates";
 import { openSettings } from "./windows";
 
 type Command = {
@@ -186,7 +186,7 @@ export function commands(them = mail.inHand()): Command[] {
     rarely("go activity", t("command.activity"), "bot", () => mail.go("activity"), keyOf("activity"));
   if (mail.counts().old) rarely("sweep", t("command.old"), "check-check", () => mail.sweep("old"));
   rarely("addAccount", t("account.add…"), "plus", () => signIn());
-  if (version) rarely("update", offer().label, "download", offer().run);
+  if (renews) rarely("update", offer().label, "download", offer().run);
   often("settings", t("settings…"), "settings", () => openSettings(), keyOf("settings"));
   return out;
 }

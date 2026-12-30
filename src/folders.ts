@@ -2,12 +2,12 @@
 import { signal, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { confirm } from "../ui/confirm";
-import { buttonFor, placeAt } from "./later";
+import { buttonFor, placeAt, sideOf } from "./later";
 import { attempt, folder, go, inHand, inView, strange } from "./mail";
 import { engine, type Thread } from "./native";
 
 /** What is asked about folders, and what the question hangs from or stands beside. */
-export type Question = { by?: ViewRef; side: "right" | "bottom" } & (
+export type Question = { by?: ViewRef; side: "right" | "bottom" | "left" } & (
   | { what: "file"; them: Thread[] }
   /** The letters go right into the new one, if there are any. */
   | { what: "make"; them?: Thread[] }
@@ -25,7 +25,7 @@ const held = (them: Thread[]) => buttonFor(them) === buttonFor(inHand());
 /** Asks into which folder letters go. */
 export function askFolder(them = inHand(), at = held(them) ? MORE : them[0].id) {
   if (!them.length || them.some(strange)) return;
-  question.set({ what: "file", them, by: placeAt(at), side: at === MORE ? "bottom" : "right" });
+  question.set({ what: "file", them, by: placeAt(at), side: at === MORE ? sideOf() : "right" });
 }
 
 /** Asks what a new folder is called. */

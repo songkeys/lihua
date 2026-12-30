@@ -1,9 +1,10 @@
-import { Text, View, type ViewRef } from "nsh";
+import { Image, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
+import { pathToFileURL } from "url";
 import { openFile } from "../src/files";
 import type { Letter } from "../src/letters";
 import { glide } from "../src/mail";
-import type { DraftFile } from "../src/native";
+import { type DraftFile, engine } from "../src/native";
 import { isPicture, look, placeOf } from "../src/pictures";
 import { fileLabel, size } from "../src/text";
 import { IconButton } from "../ui/Button";
@@ -14,11 +15,27 @@ import { Icon } from "../ui/Icon";
 const MOST = 25_000_000;
 
 const scraps = "flex-row flex-wrap items-center gap-2 pb-3";
-const scrap = "h-8 flex-row items-center gap-2 rounded-[8px] bg-blue-line pl-2.5";
+const scrap = "min-h-8 flex-row items-center gap-2 rounded-[8px] bg-blue-line pl-2.5";
+
+/** A picture is shown by itself: the name that a camera gave it says nothing. */
+function Sign(props: { of: DraftFile }) {
+  const file = untracked(() => props.of);
+  const picture = signal<string | null>(null);
+  if (isPicture(file))
+    void engine.file(file.id).then(
+      (path) => picture.set(pathToFileURL(path).href),
+      () => {},
+    );
+  return (
+    <If when={picture()} else={<Icon name="paperclip" class="size-3.5 tint-blue-ink" />}>
+      {(from) => <Image src={from()} class="-ml-1.5 size-6 rounded-[5px] object-cover" />}
+    </If>
+  );
+}
 
 const Name = (props: { of: DraftFile }) => (
   <>
-    <Icon name="paperclip" class="size-3.5 tint-blue-ink" />
+    <Sign of={props.of} />
     <Text class="max-w-52 truncate text-sm text-blue-ink">{props.of.name}</Text>
     <If when={props.of.size}>{(bytes) => <Text class="text-xs text-blue-ink/85">{size(bytes())}</Text>}</If>
   </>
