@@ -382,14 +382,12 @@ struct Line {
     unread: bool,
     pinned: bool,
     outgoing: bool,
+    is_answer: bool,
 }
 
-impl Line {
-    /// Whether it only tells somebody if the user comes to a meeting.
-    fn is_answer(&self) -> bool {
-        self.outgoing && self.meeting.as_ref().is_some_and(|it| it.method == Method::Reply)
-    }
-}
+/// Whether a message only tells somebody if the user comes to a meeting. That
+/// shows where they were asked, and it does not count as a letter.
+const IS_ANSWER: &str = "(outgoing AND ifnull(meeting ->> 'method' = 'reply', FALSE))";
 
 /// Works out what the user has said to the meetings in a conversation: by the
 /// answer that is on its way, the last one they sent, or else the list that the
@@ -436,9 +434,11 @@ fn note_answers(db: &Connection, id: &str, lines: &mut [Line]) -> Result<()> {
 pub(super) fn refresh(db: &Connection, id: &str) -> Result<()> {
     let mut lines = all(
         db,
-        "SELECT m.*, CASE m.kind WHEN 'invitation' THEN m.kind ELSE coalesce(p.kind, m.kind) END AS sorted,
-           coalesce(nullif(m.from_name, ''), p.name, '') AS called
-         FROM messages m LEFT JOIN people p ON p.address = m.from_address WHERE thread_id = ? ORDER BY date",
+        &format!(
+            "SELECT m.*, CASE m.kind WHEN 'invitation' THEN m.kind ELSE coalesce(p.kind, m.kind) END AS sorted,
+               coalesce(nullif(m.from_name, ''), p.name, '') AS called, {IS_ANSWER} AS is_answer
+             FROM messages m LEFT JOIN people p ON p.address = m.from_address WHERE thread_id = ? ORDER BY date"
+        ),
         [id],
         |r| {
             Ok(Line {
@@ -454,15 +454,15 @@ pub(super) fn refresh(db: &Connection, id: &str) -> Result<()> {
                 unread: r.get("unread")?,
                 pinned: r.get("pinned")?,
                 outgoing: r.get("outgoing")?,
+                is_answer: r.get("is_answer")?,
             })
         },
     )?;
     note_answers(db, id, &mut lines)?;
     let sent_at = lines.iter().rfind(|l| l.outgoing).map(|l| l.date);
-    // What the user says to a meeting shows where they were asked. It is no
-    // letter more, and leaves the conversation where it was.
-    if !lines.iter().all(Line::is_answer) {
-        lines.retain(|l| !l.is_answer());
+    // What the user says to a meeting leaves the conversation where it was.
+    if !lines.iter().all(|l| l.is_answer) {
+        lines.retain(|l| !l.is_answer);
     }
     let Some(last) = lines.last() else {
         db.execute("DELETE FROM threads WHERE id = ?", [id])?;
@@ -901,7 +901,7 @@ fn apply(change: &Change, state: &mut State, by: &By) {
 fn mark_read(db: &Connection, batch: &Batch, wanted: &ThreadRef) -> Result<()> {
     let seen: Vec<String> = all(
         db,
-        "SELECT id FROM messages WHERE thread_id = ? ORDER BY row LIMIT ?",
+        &format!("SELECT id FROM messages WHERE thread_id = ? AND NOT {IS_ANSWER} ORDER BY row LIMIT ?"),
         params![wanted.id, wanted.seen.map_or(-1, i64::from)],
         |r| r.get(0),
     )?;

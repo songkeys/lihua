@@ -5,7 +5,7 @@ use lihua_core::{
     Answer, Draft, DraftState, Every, Held, Kind, Level, Method, Person, Place, Problem, ProblemKind, Repeats, Role,
     Store, Thread,
     mime::{self, Incoming},
-    store::{Actor, Command, Filter, Letter, ListEntry, Outcome, Part, Sending, View, Write},
+    store::{Actor, Change, Command, Filter, Letter, ListEntry, Outcome, Part, Sending, ThreadRef, View, Write},
 };
 
 const ME: &str = "hua@lihua.example";
@@ -240,6 +240,15 @@ fn an_answer_goes_to_the_organizers_calendar() {
         let moved = letter(id, "mei@pens.example", ME, at, &event("REQUEST", "DTSTART:20270302T150000Z"));
         assert_eq!(mail.arrive(Role::Inbox, &moved).meeting.unwrap().answer, None);
     }
+
+    // What they said is none of the letters that they have seen, which are read then.
+    let mut read = |seen| {
+        let threads = vec![ThreadRef { id: thread.id.clone(), seen: Some(seen) }];
+        let read = Command::Act { change: Change::Read, threads, reason: None };
+        mail.store.order::<Outcome>(&Actor::User, read).unwrap();
+        mail.store.thread(&thread.id).unwrap().unread
+    };
+    assert_eq!((read(2), read(3)), (true, false));
 }
 
 #[test]
