@@ -1,19 +1,18 @@
 //! A file, shown the way a phone does it: an iPhone reads PDFs, office files, pictures and films by itself and hands them
 //! on from there, and Android leaves them to the app that the user has for them. A computer opens a file by its path.
 
-pub use system::{keep, show};
+#[cfg(target_os = "android")]
+pub use system::keep;
+pub use system::show;
 
-/// Lets the user hand a file on, or keep it, as the phone does it everywhere.
-#[cfg(any(target_os = "ios", target_os = "android"))]
-pub async fn share(path: String) -> Result<(), String> {
-    use nsh_extra::share::{ShareRequest, show};
-    show(ShareRequest::new().file(path)).await.map(drop).map_err(|error| error.message)
+/// An iPhone asks for the place in the same sheet that hands a file on, and a computer in its window for saving.
+#[cfg(not(target_os = "android"))]
+pub async fn keep(_: String) -> Result<(), String> {
+    Err("Only Android has a window for this alone.".into())
 }
 
 #[cfg(target_os = "ios")]
 mod system {
-    pub use super::share as keep;
-
     use std::cell::RefCell;
 
     use nsh_core::element::run_on_main_thread;
@@ -176,9 +175,4 @@ mod system {
     pub async fn show(_: String) -> Result<(), String> {
         Err("A computer opens a file by its path.".into())
     }
-
-    pub use show as keep;
 }
-
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
-pub use system::show as share;

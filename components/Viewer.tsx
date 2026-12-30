@@ -17,6 +17,7 @@ import {
   Text,
   untracked,
   View,
+  type ViewRef,
   windowSize,
 } from "nsh";
 import { Dialog } from "nsh/base";
@@ -105,6 +106,8 @@ function Row(props: { look: Look }) {
   /** One that is seen closer is moved about itself. The next one is seen whole again. */
   const closer = linkedSignal(() => (at(), false));
 
+  let share: ViewRef | undefined;
+  const send = () => void sharePicture(picture(), share);
   const copied = signal(false);
   const copy = async () => {
     if (!(await copyPicture(picture()))) return;
@@ -116,7 +119,7 @@ function Row(props: { look: Look }) {
     right: () => go(1),
     space: putBack,
     "mod+c": () => void copy(),
-    "mod+s": () => void savePicture(picture()),
+    "mod+s": () => (saves ? void savePicture(picture()) : send()),
   };
   keymap.bind(keys, { when: "always", overFocused: true });
 
@@ -203,7 +206,7 @@ function Row(props: { look: Look }) {
             when={touch}
             else={<Tool icon="external-link" does="picture.open" onPress={() => void openPicture(picture())} />}
           >
-            <Tool icon="share" does="picture.share" onPress={() => void sharePicture(picture())} />
+            <Tool ref={(view) => (share = view)} icon="share" does="picture.share" onPress={send} />
           </If>
           <Rule />
           <Tool icon="x" does="picture.back" shortcut="escape" onPress={putBack} />
@@ -223,6 +226,7 @@ const pulled = (far: number, least: number) => ({ inputRange: [-far, 0, far], ou
 const Rule = () => <View class="mx-1.5 h-4 w-px bg-night-ink/20" />;
 
 const Tool = (props: {
+  ref?: (view: ViewRef) => void;
   icon: IconName;
   does: Parameters<typeof t>[0];
   shortcut?: string;
@@ -230,6 +234,7 @@ const Tool = (props: {
   onPress: () => void;
 }) => (
   <IconButton
+    ref={props.ref}
     icon={props.icon}
     label={t(props.does)}
     shortcut={props.shortcut}

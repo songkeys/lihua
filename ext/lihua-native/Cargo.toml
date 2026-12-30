@@ -22,9 +22,6 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["NSBitm
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSBundle", "NSData", "NSDictionary", "NSGeometry", "NSString", "NSURL", "NSValue", "std"] }
 objc2-user-notifications = { version = "0.3", default-features = false, features = ["UNNotificationContent", "UNNotificationRequest", "UNNotificationSound", "UNNotificationTrigger", "UNUserNotificationCenter", "block2", "std"] }
 
-[target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]
-nsh-extra = { version = "0.12.0", features = ["share"] }
-
 [target.'cfg(target_os = "ios")'.dependencies]
 block2 = "0.6"
 dispatch2 = "0.3"

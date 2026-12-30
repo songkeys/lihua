@@ -6,7 +6,7 @@ import { t } from "nsh/i18n";
 import { exists, mkdir, stat, writeFile } from "fs/promises";
 import { basename } from "path";
 import { fileURLToPath } from "url";
-import type { Item, Items } from "../ui/Menu";
+import { type Item, type Items, spot } from "../ui/Menu";
 import { meanwhile, toast, trying } from "../ui/Toast";
 import { touch } from "../ui/touch";
 import { fill, type Letter } from "./letters";
@@ -43,7 +43,13 @@ export const saveFile = (file: File) =>
     if (to) await fetching(file, engine.saveFile(file.id, to));
   });
 
-export const shareFile = (file: File) => trying(async () => engine.share(await copyOf(file)));
+/** Lets the user of a phone hand a file on. On a tablet that comes up at `from`, or where the last menu was asked for. */
+export const shareFile = (file: File, from = spot) =>
+  trying(async () => {
+    const copy = await copyOf(file);
+    const { Share } = await import("nsh-extra");
+    await Share.show({ files: [copy], anchor: from });
+  });
 
 /** An iPhone asks where a file is to be kept in the same sheet that also sends it on. */
 export const saves = platform.os !== "ios";
