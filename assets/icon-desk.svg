@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-256 -256 1536 1536">
+<defs>
+<linearGradient gradientUnits="userSpaceOnUse" id="desk" x1="0" y1="0" x2="0" y2="1024"><stop offset="0" stop-color="#c3ddf6"/><stop offset="1" stop-color="#7fb0e6"/></linearGradient>
+<filter id="light" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="6"/></filter>
+</defs>
+<rect x="-256" y="-256" width="1536" height="1536" fill="url(#desk)"/>
+<path d="M352 -524h236l-72 430h-236ZM618 -524h236l-72 430h-236ZM884 -524h236l-72 430h-236ZM1150 -524h236l-72 430h-236ZM352 -64h236l-72 430h-236ZM618 -64h236l-72 430h-236ZM884 -64h236l-72 430h-236ZM1150 -64h236l-72 430h-236ZM352 396h236l-72 430h-236ZM618 396h236l-72 430h-236ZM884 396h236l-72 430h-236ZM1150 396h236l-72 430h-236Z" fill="#fff" opacity=".58" filter="url(#light)"/>
+</svg>

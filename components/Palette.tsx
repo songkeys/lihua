@@ -108,7 +108,7 @@ function Commands(props: { onClose: () => void }) {
       }}
       searchPrefix={<Sketch icon="search" class="size-[18px]" />}
       searchBarClass="flex-row items-center gap-3 border-b border-border px-5"
-      searchClass="h-14 flex-1 text-lg text-foreground placeholder:text-muted-foreground"
+      searchClass="h-14 flex-1 text-lg text-foreground caret-primary placeholder:text-muted-foreground"
       listClass="p-2"
       // What the window leaves under the field.
       listStyle={{ maxHeight: Math.min(460, windowSize().height - 92 - 57 - 32) }}

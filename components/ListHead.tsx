@@ -151,7 +151,7 @@ function Field(props: { on: boolean }) {
           onBlur={() => typing.set(false)}
           accessibilityLabel={t(inside() ? "find" : "search")}
           placeholder={t(inside() ? "find" : "search.placeholder")}
-          class="h-full min-w-0 flex-1 text-sm text-foreground placeholder:text-muted-foreground"
+          class="h-full min-w-0 flex-1 text-sm text-foreground caret-primary placeholder:text-muted-foreground"
         />
         <IconButton small icon="x" label={t("close")} shortcut="escape" onPress={() => search(null)} />
       </If>

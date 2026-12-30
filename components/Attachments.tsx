@@ -57,9 +57,11 @@ export function Attachments(props: { files: Attachment[] }) {
               class={`group overflow-hidden rounded-[10px] ring-1 ring-border active:opacity-85 ${focus}`}
             >
               <Image src={pathToFileURL(file().path!).href} class="h-44 w-64 object-cover" />
-              <View class="absolute top-2 right-2 rounded-full bg-popover-solid opacity-0 shadow-md ring-1 ring-border transition-opacity duration-120 group-hover:opacity-100 focus-within:opacity-100">
-                <Save file={file()} />
-              </View>
+              <If when={!touch}>
+                <View class="absolute top-2 right-2 rounded-full bg-popover-solid opacity-0 shadow-md ring-1 ring-border transition-opacity duration-120 group-hover:opacity-100 focus-within:opacity-100">
+                  <Save file={file()} />
+                </View>
+              </If>
             </View>
           )}
         </Each>

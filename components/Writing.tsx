@@ -16,6 +16,7 @@ export function Writing(props: { letter: Letter; autoFocus?: boolean; class?: st
       editor={editor}
       autoFocus={props.autoFocus}
       autoCorrect
+      autoCapitalize="sentences"
       accessibilityLabel={t("compose.body")}
       placeholder={t("compose.body")}
       onChange={() => body.set(editor.getMarkdown().trimEnd())}
@@ -128,7 +129,7 @@ function LinkField(props: { editor: RichEditorSession; onClose: () => void }) {
       accessibilityLabel={t("format.link")}
       placeholder="https://"
       onSubmit={(e) => link(e.text.trim())}
-      class="h-7 w-64 px-2 text-sm text-foreground placeholder:text-muted-foreground"
+      class="h-7 w-64 px-2 text-sm text-foreground caret-primary placeholder:text-muted-foreground"
     />
   );
 }

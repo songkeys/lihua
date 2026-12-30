@@ -29,7 +29,7 @@ import { Settings } from "./phone/Settings";
 import { alerts } from "./src/alerts";
 import { followAssistants } from "./src/assistants";
 import { desk, small, TOP } from "./src/desk";
-import { bindKeys } from "./src/keys";
+import { bindBack, bindKeys } from "./src/keys";
 import { asking } from "./src/later";
 import { alone, followDrafts, onDesk } from "./src/letters";
 import { followLinks } from "./src/links";
@@ -125,8 +125,10 @@ const middle = () => ({ x: desk().middle, y: desk().top + desk().room.height / 2
 
 function Main() {
   bindKeys();
+  if (platform.os === "android") bindBack();
   return (
-    <>
+    // What the user picks out of a text has the color of the desk. On computers the system says how that looks.
+    <View class={`flex-1 ${touch ? "selection:bg-primary" : ""}`}>
       <If when={small()} else={<Wide />}>
         <If when={mailbox()}>
           <Phone />
@@ -141,7 +143,7 @@ function Main() {
       <If when={touch && mailbox()}>
         <Awake />
       </If>
-    </>
+    </View>
   );
 }
 

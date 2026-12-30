@@ -18,6 +18,7 @@ const devices = {
   macos: { platform: "macos", width: 1240, height: 800 },
   linux: { platform: "linux", width: 1240, height: 800 },
   iphone: { platform: "ios", width: 402, height: 874, safeArea: { top: 62, right: 0, bottom: 34, left: 0 } },
+  pixel: { platform: "android", width: 411, height: 923, safeArea: { top: 52, right: 0, bottom: 24, left: 0 } },
   ipad: { platform: "ios", width: 820, height: 1180, safeArea: { top: 32, right: 0, bottom: 20, left: 0 } },
   /** One that folds, shut. It keeps a column free at the right, also once it is open. */
   duo: { platform: "ios", width: 466, height: 678, safeArea: { top: 0, right: 84, bottom: 34, left: 0 } },

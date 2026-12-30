@@ -297,7 +297,7 @@ function Line(props: {
             autoCapitalize="none"
             returnKeyType="go"
             {...(props.takes && keys[props.takes])}
-            class={`h-11 min-w-0 flex-1 text-blue-ink placeholder:text-blue-ink/85 ${props.code ? "font-mono text-lg" : "font-letter text-xl"}`}
+            class={`h-11 min-w-0 flex-1 text-blue-ink caret-primary placeholder:text-blue-ink/85 ${props.code ? "font-mono text-lg" : "font-letter text-xl"}`}
           />
           {props.children}
         </View>
@@ -637,7 +637,7 @@ function Signed(props: { form: SignInForm }) {
             autoCorrect={false}
             returnKeyType="go"
             {...keys.name}
-            class="h-11 min-w-0 shrink border-b border-blue-ink/65 text-right font-letter text-xl text-primary placeholder:text-blue-ink/85 focus:border-primary"
+            class="h-11 min-w-0 shrink border-b border-blue-ink/65 text-right font-letter text-xl text-primary caret-primary placeholder:text-blue-ink/85 focus:border-primary"
           />
         </View>
         <Text class="pt-2 text-right text-sm text-blue-ink/85">{t("signin.signed.note")}</Text>

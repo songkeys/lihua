@@ -73,9 +73,25 @@ pub fn data_dir() -> Result<PathBuf> {
     if let Some(dir) = std::env::var_os("LIHUA_DATA_DIR").filter(|dir| !dir.is_empty()) {
         return Ok(dir.into());
     }
-    directories::BaseDirs::new()
-        .map(|dirs| dirs.data_dir().join("Lihua"))
+    platform_dir()
+        .map(|dir| dir.join("Lihua"))
         .ok_or_else(|| Error::Refused("this user has no home folder; set LIHUA_DATA_DIR".into()))
+}
+
+#[cfg(not(target_os = "android"))]
+fn platform_dir() -> Option<PathBuf> {
+    Some(directories::BaseDirs::new()?.data_dir().into())
+}
+
+/// Nobody has a home folder there. Each app has one, which no other may look into.
+#[cfg(target_os = "android")]
+fn platform_dir() -> Option<PathBuf> {
+    let dir: Option<String> = crate::android::ask(|env, app| {
+        let dir = env.call_method(app, "getFilesDir", "()Ljava/io/File;", &[])?.l()?;
+        let path = env.call_method(&dir, "getPath", "()Ljava/lang/String;", &[])?.l()?;
+        Ok(env.get_string(&path.into())?.into())
+    });
+    dir.map(PathBuf::from)
 }
 
 /// Where the user's own mail is on this machine, or the sample they are
@@ -113,6 +129,9 @@ impl Store {
         // Once a letter is marked as leaving it stays marked, even when the
         // power goes: otherwise it might leave twice.
         db.pragma_update(None, "synchronous", "full")?;
+        // An older Android has no folder for what SQLite puts aside while it sorts.
+        #[cfg(target_os = "android")]
+        db.pragma_update(None, "temp_store", "memory")?;
         db.set_prepared_statement_cache_capacity(128);
 
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;

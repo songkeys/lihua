@@ -572,6 +572,8 @@ export const engine = {
   show: (path: string) => Apps.show(path),
   /** Lets the user of a phone say where a file goes: to somebody, to another app, or among their own. */
   share: (path: string) => Apps.share(path),
+  /** Lets the user of a phone say where a copy of a file is to lie. */
+  keep: (path: string) => Apps.keep(path),
 
   /** What the user of this computer is called. */
   user: () => call<string>("user"),

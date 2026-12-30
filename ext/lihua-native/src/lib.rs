@@ -2,7 +2,7 @@
 //! JSON; `src/native.ts` has their types.
 
 mod apps;
-#[cfg(target_os = "ios")]
+#[cfg(any(target_os = "ios", target_os = "android"))]
 mod away;
 mod calls;
 mod command;
@@ -105,6 +105,11 @@ impl Apps {
     pub async fn share(path: String) -> Result<(), String> {
         viewer::share(path).await
     }
+
+    /// Puts a copy of a file where the user says.
+    pub async fn keep(path: String) -> Result<(), String> {
+        viewer::keep(path).await
+    }
 }
 
 /// Opens the mailbox in `dir` and starts keeping it in step with its servers.
@@ -140,7 +145,7 @@ fn finish() {
 }
 
 /// Keeps it in step again after that.
-#[cfg(target_os = "ios")]
+#[cfg(any(target_os = "ios", target_os = "android"))]
 fn go_on() {
     if let Some(open) = &mut *OPEN.lock().unwrap()
         && open.engine.is_stopped()
@@ -153,7 +158,7 @@ fn go_on() {
 /// What the module gives TypeScript.
 #[native_module("lihua-native")]
 fn native(registry: &mut Registry) {
-    #[cfg(target_os = "ios")]
+    #[cfg(any(target_os = "ios", target_os = "android"))]
     away::watch();
     registry.module::<Mail>();
     registry.module::<Apps>();

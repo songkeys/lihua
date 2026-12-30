@@ -21,17 +21,20 @@ fn entry(account_id: &str) -> Result<Entry> {
     entry.map_err(|e| Error::Keychain(e.to_string()))
 }
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 fn set_up() -> Result<()> {
     #[cfg(target_os = "linux")]
     first_keyring().map_err(|e| Error::Keychain(e.to_string()))?;
     keyring::Entry::store_status().as_ref().map_err(|e| Error::Keychain(e.to_string())).copied()
 }
 
-#[cfg(target_os = "ios")]
+#[cfg(any(target_os = "ios", target_os = "android"))]
 fn set_up() -> Result<()> {
-    let store = apple_native_keyring_store::protected::Store::new().map_err(|e| Error::Keychain(e.to_string()))?;
-    keyring_core::set_default_store(store);
+    #[cfg(target_os = "android")]
+    use android_native_keyring_store::Store;
+    #[cfg(target_os = "ios")]
+    use apple_native_keyring_store::protected::Store;
+    keyring_core::set_default_store(Store::new().map_err(|e| Error::Keychain(e.to_string()))?);
     Ok(())
 }
 

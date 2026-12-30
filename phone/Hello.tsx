@@ -72,6 +72,9 @@ export function SignInSheet() {
       open={sheet() !== null}
       onOpenChange={(e) => void (!e.open && end())}
       closeOnSwipe
+      // Android's button goes back one step.
+      closeOnEscape={false}
+      onCancel={() => signingIn()?.back()}
       detents={["large"]}
       backdropClass="bg-scrim"
       accessibilityLabel={t("signin.title")}

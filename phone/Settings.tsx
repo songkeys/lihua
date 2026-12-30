@@ -24,6 +24,9 @@ export function Settings() {
       onOpenChange={(e) => !e.open && closeSettings()}
       onClose={() => section.set("general")}
       closeOnSwipe
+      // Android's button goes back to the list of pages first.
+      closeOnEscape={nav.routes().length === 1}
+      onCancel={() => nav.pop()}
       detents={["large"]}
       backdropClass="bg-scrim"
       accessibilityLabel={t("settings")}

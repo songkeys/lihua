@@ -115,6 +115,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "android-native-keyring-store"
+version = "2.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8e7549eeb03c580838eb31a569a6784b55e81411c04e33de4e2756369c04f8f9"
+dependencies = [
+ "base64 0.22.1",
+ "jni 0.21.1",
+ "keyring-core",
+ "log",
+ "ndk-context",
+ "regex",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.24",
+ "tracing",
+]
+
+[[package]]
 name = "android_system_properties"
 version = "0.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2845,10 +2863,12 @@ dependencies = [
  "html5ever 0.40.1",
  "ipnet",
  "jiff",
+ "jni 0.21.1",
  "linkify",
  "mail-builder 2.0.2",
  "mail-parser 1.0.6",
  "miniz_oxide 0.9.1",
+ "ndk-context",
  "psl",
  "rusqlite",
  "sanitize-filename",
@@ -2874,6 +2894,7 @@ dependencies = [
  "lihua-sync",
  "nsh-core",
  "nsh-extra",
+ "nsh-platform-android",
  "nsh-platform-ios",
  "objc2",
  "objc2-app-kit",
@@ -2890,6 +2911,7 @@ dependencies = [
 name = "lihua-sync"
 version = "0.1.0"
 dependencies = [
+ "android-native-keyring-store",
  "apple-native-keyring-store",
  "async-imap",
  "backon",
@@ -3495,6 +3517,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "de6a606f961bc06f9a8843468a9698bb6fb9c5236557f7ce41c70f6231060a0c"
 dependencies = [
  "jni 0.21.1",
+ "jni 0.22.5",
  "libc",
  "log",
  "ndk-context",
@@ -3502,6 +3525,7 @@ dependencies = [
  "nsh-core",
  "nsh-engine",
  "rustc-hash 2.1.5",
+ "rustls-platform-verifier",
  "serde_json",
  "skrifa",
  "tokio",

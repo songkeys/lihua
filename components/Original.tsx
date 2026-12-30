@@ -4,6 +4,7 @@ import {
   fontScale,
   linkedSignal,
   type Point,
+  platform,
   signal,
   Text,
   untracked,
@@ -189,7 +190,8 @@ const measure = (of: string, size: number, margin: number, bare: boolean) => `((
     all.forEach((it, i) => breaks[i] && change(it, { "white-space": breaks[i] }));
   };
   const fit = () => {
-    width = innerWidth;
+    // Not innerWidth, which on Android grows with what is too wide.
+    width = page.clientWidth;
     asDrawn();
     enlarge(${size});
     // With this the body also holds what its sender put somewhere on the page, over nothing.
@@ -251,7 +253,7 @@ const measure = (of: string, size: number, margin: number, bare: boolean) => `((
   fit();
   for (const it of pictures) if (${bare} ? !it.naturalWidth : !it.complete) wait(it);
   say();
-  addEventListener("resize", () => width !== innerWidth && refit());
+  addEventListener("resize", () => width !== page.clientWidth && refit());
   if (${!bare}) for (const on of ["load", "error"]) document.addEventListener(on, came, true);
   document.addEventListener("toggle", refit, true);
   document.fonts.addEventListener("loadingdone", refit);
@@ -469,7 +471,8 @@ export function Original(props: { message: Message; inset?: boolean }) {
             ref={(it) => (view = it)}
             class="flex-1"
             html={html()}
-            javaScriptEnabled={false}
+            // Android runs no script then, not ours either. The page has none left in it, and its policy forbids any.
+            javaScriptEnabled={platform.os === "android"}
             injectedJavaScript={measure(id(), size(), props.inset ? 0 : untracked(() => desk().letter.margin), bare())}
             onMessage={({ data }) => {
               const what = JSON.parse(data) as Told;

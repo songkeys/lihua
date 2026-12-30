@@ -84,6 +84,7 @@ export function SettingsCard() {
       animation="fade"
       onOpenChange={(e) => !e.open && closeSettings()}
       accessibilityLabel={t("settings")}
+      android={{ statusBarTranslucent: true }}
       backdropClass="bg-scrim"
       class="mx-auto overflow-hidden rounded-[26px] shadow-2xl ring-1 ring-border"
       style={place()}
