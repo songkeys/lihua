@@ -108,7 +108,7 @@ Sizes: 12 for what stands in the margin, 13 for small buttons and how a letter b
 
 What people write is set anew, in the same type and at the same width, whoever sent it. What the sender printed small and grey stays small and quiet, and so is a signature. A table of figures stays a table, and one that only held a layout together turns into paragraphs. The letters under an answer are folded away.
 
-Mail that was designed, such as a newsletter, a ticket or a receipt, is shown as its sender drew it. It goes from edge to edge of the paper, and one that is too wide is made smaller. It stays light on a dark desk, unless it was made for the dark as well: to turn round the colours that somebody chose does more harm than a bright sheet. The menu of a letter changes between this and its words alone.
+Mail that was designed, such as a newsletter, a ticket or a receipt, is shown as its sender drew it. It goes from edge to edge of the paper, and one that is too wide is made smaller. On a phone it is made narrower instead, for the words to keep their size: what took half of it still takes half, and lines break sooner. [Gmail did that first](https://android.googlesource.com/platform/packages/apps/UnifiedEmail/+/refs/heads/main/assets/script.js). A picture that comes late is uncovered from its top, and what is below it glides down. It stays light on a dark desk, unless it was made for the dark as well: to turn round the colours that somebody chose does more harm than a bright sheet. The menu of a letter changes between this and its words alone.
 
 ## Stamps, postmarks and the cat
 
