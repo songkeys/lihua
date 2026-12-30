@@ -1373,7 +1373,7 @@ fn a_draft_comes_back_from_another_program_as_it_was() {
         let write = Write { bcc: vec![Person::new("", "ann@pens.example")], body: body.into(), ..write };
         let was = mail.write(&Actor::User, None, write);
         let (copy, raw) = elsewhere.put(&mut mail, &was);
-        assert!(raw.contains("ann@pens.example"), "its author sees all whom it goes to");
+        assert!(raw.contains("Bcc: <ann@pens.example>"), "its author sees all whom it goes to: {raw}");
         elsewhere.write(&mut mail, &copy, &raw);
         let is = mail.store.draft(&was.id).unwrap();
         let about = |draft: &Draft| (draft.kind, draft.message_id.clone(), draft.thread_id.clone(), draft.from.clone());
