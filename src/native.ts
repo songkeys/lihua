@@ -558,6 +558,10 @@ export const engine = {
 
   /** Who opens links with these schemes, for those that anybody does. */
   openers: async (schemes: string[]) => JSON.parse(await Apps.openers(schemes)) as Opener[],
+  /** Shows a file over the app, on a phone. */
+  show: (path: string) => Apps.show(path),
+  /** Lets the user of a phone say where a file goes: to somebody, to another app, or among their own. */
+  share: (path: string) => Apps.share(path),
 
   /** What the user of this computer is called. */
   user: () => call<string>("user"),

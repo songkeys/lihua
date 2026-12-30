@@ -2,10 +2,13 @@
 //! JSON; `src/native.ts` has their types.
 
 mod apps;
+#[cfg(target_os = "ios")]
+mod away;
 mod calls;
 mod command;
 #[cfg(target_os = "macos")]
 mod live_text;
+mod viewer;
 mod watch;
 
 use std::{
@@ -92,6 +95,16 @@ impl Apps {
     pub async fn openers(schemes: Vec<String>) -> Result<String, String> {
         blocking(move || json!(apps::openers(schemes)).to_string()).await.map_err(|e| e.to_string())
     }
+
+    /// Shows a file on a phone, over the app.
+    pub async fn show(path: String) -> Result<(), String> {
+        viewer::show(path).await
+    }
+
+    /// Hands a file on from there, to wherever the user says.
+    pub async fn share(path: String) -> Result<(), String> {
+        viewer::share(path).await
+    }
 }
 
 /// Opens the mailbox in `dir` and starts keeping it in step with its servers.
@@ -103,20 +116,45 @@ fn open(dir: &Path) -> lihua_core::Result<()> {
     *open = None;
     let store = Store::open(dir)?;
     let searched = Arc::new(Mutex::new(Some(Store::open(dir)?)));
-    let engine = Engine::start(dir, Machine::Own, |event| {
-        // The watch sees every change to the store, whoever made it.
-        if event != Event::Changed {
-            tell(&event);
-        }
-    })?;
+    let engine = keep(dir)?;
     let watch = watch::Watch::start(dir, || tell(&Event::Changed))?;
     *open = Some(Open { store, searched, engine, _watch: watch });
     Ok(())
 }
 
+fn keep(dir: &Path) -> lihua_core::Result<Engine> {
+    Engine::start(dir, Machine::Own, |event| {
+        // The watch sees every change to the store, whoever made it.
+        if event != Event::Changed {
+            tell(&event);
+        }
+    })
+}
+
+/// Stops keeping the mailbox in step, once what the user did last has left. The app may still ask for things meanwhile.
+fn finish() {
+    let engine = OPEN.lock().unwrap().as_mut().and_then(|open| open.engine.stop());
+    if let Some(engine) = engine {
+        let _ = engine.join();
+    }
+}
+
+/// Keeps it in step again after that.
+#[cfg(target_os = "ios")]
+fn go_on() {
+    if let Some(open) = &mut *OPEN.lock().unwrap()
+        && open.engine.is_stopped()
+        && let Ok(engine) = keep(open.store.dir())
+    {
+        open.engine = engine;
+    }
+}
+
 /// What the module gives TypeScript.
 #[native_module("lihua-native")]
 fn native(registry: &mut Registry) {
+    #[cfg(target_os = "ios")]
+    away::watch();
     registry.module::<Mail>();
     registry.module::<Apps>();
 }

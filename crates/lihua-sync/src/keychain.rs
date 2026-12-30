@@ -11,13 +11,28 @@ const SERVICE: &str = "Lihua";
 fn entry(account_id: &str) -> Result<Entry> {
     // The first use sets up the system's keychain, unless passwords have another place already.
     if get_default_store().is_none() {
-        #[cfg(target_os = "linux")]
-        first_keyring().map_err(|e| Error::Keychain(e.to_string()))?;
-        if let Err(e) = keyring::Entry::store_status() {
-            return Err(Error::Keychain(e.to_string()));
-        }
+        set_up()?;
     }
-    Entry::new(SERVICE, account_id).map_err(|e| Error::Keychain(e.to_string()))
+    // An iPhone would hand it out only while it is unlocked, but mail comes in while it lies on the table as well.
+    #[cfg(target_os = "ios")]
+    let entry = Entry::new_with_modifiers(SERVICE, account_id, &[("access-policy", "after-first-unlock")].into());
+    #[cfg(not(target_os = "ios"))]
+    let entry = Entry::new(SERVICE, account_id);
+    entry.map_err(|e| Error::Keychain(e.to_string()))
+}
+
+#[cfg(not(target_os = "ios"))]
+fn set_up() -> Result<()> {
+    #[cfg(target_os = "linux")]
+    first_keyring().map_err(|e| Error::Keychain(e.to_string()))?;
+    keyring::Entry::store_status().as_ref().map_err(|e| Error::Keychain(e.to_string())).copied()
+}
+
+#[cfg(target_os = "ios")]
+fn set_up() -> Result<()> {
+    let store = apple_native_keyring_store::protected::Store::new().map_err(|e| Error::Keychain(e.to_string()))?;
+    keyring_core::set_default_store(store);
+    Ok(())
 }
 
 /// Makes the user's keyring if there is none. Most have one since they first

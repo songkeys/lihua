@@ -19,6 +19,7 @@ mod keychain;
 mod machine;
 mod mailboxes;
 mod microsoft;
+mod names;
 mod net;
 mod outbox;
 mod pictures;
@@ -60,9 +61,10 @@ use tracing::{Span, error};
 use accounts::Accounts;
 pub use faces::{Face, choose_face, face, find_face};
 use follow::{Follower, Following, PATIENCE, WAIT};
-pub use join::{about, device, enter, join, leave, let_agent_in, move_in, move_out, new_code, revoke, tokens, user};
+pub use join::{about, enter, join, leave, let_agent_in, move_in, move_out, new_code, revoke, tokens};
 pub use machine::{Key, Machine};
 pub use microsoft::MicrosoftPage;
+pub use names::{device, user};
 pub use net::{Error, Result};
 pub use pictures::fetch_picture;
 pub use search::Asked;
@@ -118,6 +120,10 @@ impl Engine {
     pub fn stop(&mut self) -> Option<thread::JoinHandle<()>> {
         let _ = self.calls.send(Call::Stop);
         self.thread.take()
+    }
+
+    pub fn is_stopped(&self) -> bool {
+        self.thread.is_none()
     }
 }
 

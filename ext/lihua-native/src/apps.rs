@@ -63,6 +63,14 @@ mod system {
     }
 }
 
+/// An iPhone says it only of links that were named when the app was made.
+#[cfg(target_os = "ios")]
+mod system {
+    pub fn opener(_: &str) -> Option<Option<String>> {
+        None
+    }
+}
+
 /// A desktop knows what opens what from lists: one of what the user has chosen, and one in every folder of apps.
 #[cfg(target_os = "linux")]
 mod system {
