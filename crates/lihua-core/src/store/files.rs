@@ -169,7 +169,8 @@ impl Store {
     pub fn erase(self) -> Result<()> {
         let dir = self.dir.clone();
         drop(self);
-        for name in ["lihua.db", "lihua.db-wal", "lihua.db-shm", "drafts", "faces", "files", "outbox", "pictures"] {
+        let folders = ["drafts", "faces", "files", "outbox", "pictures"];
+        for name in ["lihua.db", "lihua.db-wal", "lihua.db-shm", "reminders.json"].into_iter().chain(folders) {
             let path = dir.join(name);
             let gone = if path.is_dir() { fs::remove_dir_all(path) } else { fs::remove_file(path) };
             gone.or_else(|error| if error.kind() == ErrorKind::NotFound { Ok(()) } else { Err(error) })?;

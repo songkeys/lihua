@@ -5,16 +5,41 @@
 #[cfg(any(target_os = "ios", target_os = "android"))]
 use lihua_core::{Event, Result, Store};
 
-/// Tells of what has happened while Lihua is not open, and takes away what is no news any more.
+/// Tells of what has happened and has come due while Lihua is not open, and takes away what is no news any more.
 #[cfg(any(target_os = "ios", target_os = "android"))]
 pub fn tell(store: &Store, events: &[Event]) -> Result<()> {
     tidy(|id| store.still_waits(id));
     if let Some(phrases) = store.phrases() {
-        let notices = store.notices(events, &phrases, |span| system::time(&phrases.locale, span))?;
+        let mut notices = store.due_reminders()?;
+        if cfg!(target_os = "ios") {
+            // It has said these itself.
+            notices.clear();
+        }
+        notices.extend(store.notices(events, &phrases, |span| system::time(&phrases.locale, span))?);
         system::tell(&phrases, &notices);
     }
     system::count(store.unread()?);
     Ok(())
+}
+
+/// Has the phone say at its time that something is back which the user had put off. To be called whenever that may have
+/// changed while Lihua is not open.
+#[cfg(any(target_os = "ios", target_os = "android"))]
+pub fn plan(store: &Store) -> Result<()> {
+    if let Some(phrases) = store.phrases() {
+        system::plan(&store.plan_reminders(&phrases)?);
+    }
+    Ok(())
+}
+
+/// Takes that back, now that Lihua is open and says it itself.
+#[cfg(any(target_os = "ios", target_os = "android"))]
+pub fn stop(store: &Store) {
+    if cfg!(target_os = "ios") {
+        // What has come due until now was said.
+        let _ = store.due_reminders();
+    }
+    system::plan(&[]);
 }
 
 /// Takes away what a phone has told of something that does not wait for the user any more: they have dealt with it, here
@@ -31,14 +56,14 @@ pub fn tidy(waits: impl Fn(&str) -> Result<bool>) {
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub fn tidy(_: impl Fn(&str) -> lihua_core::Result<bool>) {}
 
-/// Shows one with a line that stands out under the first.
+/// Shows one with a line that stands out under the first, now or `at` some time.
 #[cfg(target_vendor = "apple")]
-pub fn show(id: &str, title: &str, subtitle: &str, body: &str, loud: bool) {
+pub fn show(id: &str, title: &str, subtitle: &str, body: &str, loud: bool, at: Option<i64>) {
     use objc2::rc::autoreleasepool;
     use objc2_foundation::{NSBundle, NSDictionary, NSNumber, NSString, ns_string};
     use objc2_user_notifications::{
         UNMutableNotificationContent, UNNotificationInterruptionLevel, UNNotificationRequest, UNNotificationSound,
-        UNUserNotificationCenter,
+        UNTimeIntervalNotificationTrigger, UNUserNotificationCenter,
     };
 
     // The system ends a program that asks for them and is no app, as Lihua is while somebody works on it.
@@ -59,15 +84,23 @@ pub fn show(id: &str, title: &str, subtitle: &str, body: &str, loud: bool) {
         let own = NSDictionary::from_slices(&[ns_string!("nsh")], &[&*NSNumber::new_bool(true)]);
         // SAFETY: a string and a number are what such a dictionary may hold.
         unsafe { content.setUserInfo(own.cast_unchecked()) };
-        let request =
-            UNNotificationRequest::requestWithIdentifier_content_trigger(&NSString::from_str(id), &content, None);
+        let then = at.map(|at| {
+            // It takes no time that is over.
+            let seconds = ((at - lihua_core::now()) as f64 / 1000.0).max(1.0);
+            UNTimeIntervalNotificationTrigger::triggerWithTimeInterval_repeats(seconds, false)
+        });
+        let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
+            &NSString::from_str(id),
+            &content,
+            then.as_deref().map(AsRef::as_ref),
+        );
         UNUserNotificationCenter::currentNotificationCenter()
             .addNotificationRequest_withCompletionHandler(&request, None);
     });
 }
 
 #[cfg(not(target_vendor = "apple"))]
-pub fn show(_: &str, _: &str, _: &str, _: &str, _: bool) {}
+pub fn show(_: &str, _: &str, _: &str, _: &str, _: bool, _: Option<i64>) {}
 
 #[cfg(target_os = "ios")]
 mod system {
@@ -84,7 +117,15 @@ mod system {
     pub fn tell(_: &Phrases, notices: &[Notice]) {
         // What matters most comes last, so that it lies on top. Only that lights the screen and is heard.
         for (place, Notice { id, title, subject, text, .. }) in notices.iter().enumerate().rev() {
-            super::show(id, title, subject, text, place == 0);
+            super::show(id, title, subject, text, place == 0, None);
+        }
+    }
+
+    /// Has iOS say each at its time, and nothing else.
+    pub fn plan(reminders: &[Notice]) {
+        UNUserNotificationCenter::currentNotificationCenter().removeAllPendingNotificationRequests();
+        for Notice { id, title, subject, text, at, .. } in reminders {
+            super::show(id, title, subject, text, true, Some(*at));
         }
     }
 
@@ -150,6 +191,14 @@ mod system {
             let takes = "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)V";
             let given = [JValue::Object(app), JValue::Object(&channel), JValue::Object(&notices)];
             env.call_static_method(class, "show", takes, &given)?.v()
+        });
+    }
+
+    /// Has Android wake Lihua when the first is due, and not at another time.
+    pub fn plan(reminders: &[Notice]) {
+        java::ask("Reminders", |env, class, app| {
+            let given = [JValue::Object(app), JValue::Long(reminders.first().map_or(0, |first| first.at))];
+            env.call_static_method(class, "plan", "(Landroid/content/Context;J)V", &given)?.v()
         });
     }
 

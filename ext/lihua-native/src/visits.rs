@@ -1,11 +1,11 @@
 //! Has a phone look for new mail while Lihua is not open. The phone says when: an iPhone goes by when and how often one
 //! uses an app, and Android does it once in a quarter of an hour at most. So it may be a while before one hears of a
-//! letter.
+//! letter. What the user has put off until some time does not wait for that.
 
 use std::{sync::mpsc, time::Duration};
 
 use lihua_core::{
-    Store,
+    Event, Store,
     store::{self, Whose},
 };
 use lihua_sync::Machine;
@@ -20,7 +20,11 @@ const LIMIT: Duration = Duration::from_secs(25);
 /// Has the phone do it from now on, or no more if the user has no mail of their own here. To be called whenever they leave
 /// Lihua.
 pub fn plan() {
-    system::plan(own().is_some());
+    let own = own();
+    system::plan(own.is_some());
+    if let Some(store) = own {
+        let _ = notices::plan(&store);
+    }
 }
 
 /// The user's own mail, if they have it here.
@@ -37,8 +41,13 @@ fn visit() {
     // As long as Lihua is open it says everything itself.
     if !matches!(visited, Ok(false)) {
         // The next visit goes on where this one had to stop. If something is wrong, Lihua says so once it is open.
-        let _ = notices::tell(&store, &told.try_iter().collect::<Vec<_>>());
+        say(&store, &told.try_iter().collect::<Vec<_>>());
     }
+}
+
+/// Says what has happened and what has come due, and plans the rest.
+fn say(store: &Store, events: &[Event]) {
+    let _ = notices::tell(store, events).and_then(|()| notices::plan(store));
 }
 
 #[cfg(target_os = "ios")]
@@ -88,7 +97,7 @@ mod system {
     }
 }
 
-/// `android/Visits.java` is what Android calls.
+/// `android/Visits.java` and `android/Reminders.java` are what Android calls.
 #[cfg(target_os = "android")]
 mod system {
     use std::{mem, sync::Once};
@@ -110,13 +119,25 @@ mod system {
 
     #[unsafe(no_mangle)]
     extern "system" fn Java_io_github_songkeys_lihua_Visits_visit(mut env: JNIEnv, _: JClass, app: JObject) {
-        static READY: Once = Once::new();
-        READY.call_once(|| get_ready(&mut env, &app).expect("Java has room for two references"));
+        get_ready(&mut env, &app);
         super::visit();
     }
 
-    /// Does for what the engine asks of Android what NSH does where it shows an app.
-    fn get_ready(env: &mut JNIEnv, app: &JObject) -> Result<()> {
+    #[unsafe(no_mangle)]
+    extern "system" fn Java_io_github_songkeys_lihua_Reminders_remind(mut env: JNIEnv, _: JClass, app: JObject) {
+        get_ready(&mut env, &app);
+        if let Some(store) = super::own() {
+            super::say(&store, &[]);
+        }
+    }
+
+    /// Does once in this process, for what the engine asks of Android, what NSH does where it shows an app.
+    fn get_ready(env: &mut JNIEnv, app: &JObject) {
+        static READY: Once = Once::new();
+        READY.call_once(|| set_up(env, app).expect("Java has room for two references"));
+    }
+
+    fn set_up(env: &mut JNIEnv, app: &JObject) -> Result<()> {
         let java = env.get_java_vm()?;
         let kept = env.new_global_ref(app)?;
         // SAFETY: both are what they are said to be, and nothing lets go of them while this process runs.

@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Answer, Draft, DraftState, Error, Event, Kind, Meeting, Message, Method, Notify, Place, Result, Store, Thread, now,
+    store::{Filter, View},
 };
 
 /// How the app says things, in the language the user has chosen for it.
@@ -40,7 +41,7 @@ pub struct Phrases {
 }
 
 /// One thing to tell.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Notice {
     /// The conversation it is about, or the letter that did not leave.
     pub id: String,
@@ -53,6 +54,18 @@ pub struct Notice {
     pub back: bool,
     pub at: i64,
 }
+
+/// What the system is to say at its time, since nothing of Lihua may run then: a
+/// conversation is back that the user had put off.
+#[derive(Serialize, Deserialize)]
+struct Reminder {
+    notice: Notice,
+    /// Whether it has said so. This store may hear of it only later.
+    said: bool,
+}
+
+/// How many the system has at a time. An iPhone takes no more than 64.
+const REMINDERS: u32 = 50;
 
 /// When a meeting takes place, for the system to write it as the user is used to.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -91,6 +104,7 @@ impl Store {
         for event in events {
             match event {
                 Event::Arrived { thread_id, .. } => _ = told.insert(thread_id, false),
+                Event::Due { thread_id } if self.was_reminded(thread_id)? => {}
                 Event::Due { thread_id } => _ = told.entry(thread_id).or_insert(true),
                 Event::NotSent { draft_id, .. } => _ = told.insert(draft_id, false),
                 _ => {}
@@ -121,12 +135,63 @@ impl Store {
             self.draft(id).map(|draft| matches!(draft.state, DraftState::Failed | DraftState::Unsure))
         } else {
             let open = |thread: &Thread| matches!(thread.place, Place::Inbox | Place::Screener);
-            self.thread(id).map(|thread| open(&thread) && (thread.unread || thread.woken))
+            let is_due = |thread: &Thread| thread.later_until.is_some_and(|at| at <= now());
+            self.thread(id).map(|thread| open(&thread) && (thread.unread || thread.woken) || is_due(&thread))
         };
         match waits {
             Err(Error::NotFound(_)) => Ok(false),
             waits => waits,
         }
+    }
+
+    /// What the system is to say from now on, the soonest first, in place of what
+    /// it was to say before.
+    pub fn plan_reminders(&self, phrases: &Phrases) -> Result<Vec<Notice>> {
+        let known = self.reminders();
+        let mut reminders = vec![];
+        for thread in self.threads(&Filter { view: View::Later, limit: REMINDERS, ..Filter::default() })? {
+            let Some(at) = thread.later_until else { continue };
+            // Somebody may have answered by then, and nobody here would know.
+            let text = phrases.due.clone();
+            let notice = phrases.news(&thread, &self.messages(&thread.id)?, true, &|_| String::new());
+            let said = known.iter().any(|it| it.said && it.notice.id == thread.id && it.notice.at == at);
+            reminders.push(Reminder { notice: Notice { at, text, ..notice }, said });
+        }
+        self.keep_reminders(&reminders)?;
+        Ok(reminders.into_iter().filter(|it| !it.said).map(|it| it.notice).collect())
+    }
+
+    /// What of that has come due since this was asked last, and still waits for
+    /// the user: this store may have heard meanwhile that it is dealt with.
+    pub fn due_reminders(&self) -> Result<Vec<Notice>> {
+        let mut reminders = self.reminders();
+        let mut due = vec![];
+        for reminder in reminders.iter_mut().filter(|it| !it.said && it.notice.at <= now()) {
+            reminder.said = true;
+            if self.still_waits(&reminder.notice.id)? {
+                due.push(reminder.notice.clone());
+            }
+        }
+        self.keep_reminders(&reminders)?;
+        Ok(due)
+    }
+
+    /// Whether the system has said already that a conversation is back, now that
+    /// this store hears of it. That counts once.
+    pub fn was_reminded(&self, thread_id: &str) -> Result<bool> {
+        let (said, others): (Vec<_>, _) =
+            self.reminders().into_iter().partition(|it| it.said && it.notice.id == thread_id);
+        self.keep_reminders(&others)?;
+        Ok(!said.is_empty())
+    }
+
+    fn reminders(&self) -> Vec<Reminder> {
+        let kept = std::fs::read(self.dir().join("reminders.json")).ok();
+        kept.and_then(|kept| serde_json::from_slice(&kept).ok()).unwrap_or_default()
+    }
+
+    fn keep_reminders(&self, reminders: &[Reminder]) -> Result<()> {
+        Ok(std::fs::write(self.dir().join("reminders.json"), serde_json::to_vec(reminders)?)?)
     }
 
     /// The number for the icon of the app: how much is not read yet in the
@@ -224,7 +289,7 @@ mod tests {
     use super::*;
     use crate::{
         Held, Problem, ProblemKind, Role, mime, sample,
-        store::{Actor, Change, Command, Filter, Letter, Outcome, View},
+        store::{Actor, Change, Command, Letter, Outcome},
     };
 
     /// The sample mailbox in Chinese, with what the app leaves there.
@@ -309,6 +374,46 @@ mod tests {
         assert_eq!(said, ["到时间了", "还没人回"]);
         act(&mut store, Change::Done);
         assert!(tell(&store, &due).is_empty() && !store.still_waits(&ids[0]).unwrap());
+    }
+
+    #[test]
+    fn the_system_says_at_its_time_what_nobody_says_again() {
+        let (_dir, mut store) = sample();
+        let phrases = store.phrases().unwrap();
+        let [tea, answer]: [Thread; 2] =
+            threads(&store, View::Inbox).drain(..2).collect::<Vec<_>>().try_into().unwrap();
+        let act = |store: &mut Store, id: &str, change| {
+            let command = Command::Act { change, threads: vec![id.into()], reason: None };
+            store.order::<Outcome>(&Actor::User, command).unwrap();
+        };
+        let come_due = |store: &Store, id: &str| {
+            let sql = "UPDATE threads SET later_until = ?2 WHERE id = ?1";
+            store.db.execute(sql, (id, now() - 1000)).unwrap();
+        };
+        let ids = |notices: Vec<Notice>| notices.into_iter().map(|it| it.id).collect::<Vec<_>>();
+        let sample = store.plan_reminders(&phrases).unwrap();
+        act(&mut store, &tea.id, Change::Later { until: Some(now() + 60_000) });
+        act(&mut store, &answer.id, Change::Later { until: None });
+        let planned = store.plan_reminders(&phrases).unwrap();
+        assert_eq!((&*planned[0].id, &*planned[0].text, planned.len()), (&*tea.id, "到时间了", sample.len() + 1));
+        assert!(store.due_reminders().unwrap().is_empty() && !store.still_waits(&tea.id).unwrap());
+
+        come_due(&store, &tea.id);
+        assert_eq!(ids(store.plan_reminders(&phrases).unwrap())[0], tea.id);
+        assert_eq!(ids(store.due_reminders().unwrap()), [&*tea.id]);
+        // From here on it was said, whether this store has heard that it is so or not.
+        assert!(store.due_reminders().unwrap().is_empty() && store.still_waits(&tea.id).unwrap());
+        assert_eq!(store.plan_reminders(&phrases).unwrap().len(), sample.len());
+        let due = store.wake(now()).unwrap().into_iter().map(|thread_id| Event::Due { thread_id }).collect::<Vec<_>>();
+        assert_eq!((due.len(), tell(&store, &due).len()), (1, 0));
+        assert_eq!(ids(tell(&store, &due)), [&*tea.id], "and the next time it is news again");
+
+        // What another device has dealt with meanwhile is not said, though it was to be.
+        act(&mut store, &answer.id, Change::Later { until: Some(now() + 60_000) });
+        come_due(&store, &answer.id);
+        assert_eq!(ids(store.plan_reminders(&phrases).unwrap())[0], answer.id);
+        act(&mut store, &answer.id, Change::Done);
+        assert!(store.due_reminders().unwrap().is_empty());
     }
 
     #[test]

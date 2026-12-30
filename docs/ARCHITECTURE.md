@@ -102,6 +102,8 @@ This is the model [Replicache describes](https://doc.replicache.dev/concepts/how
 
 **Nothing of the interface runs then,** so the engine tells of the mail itself (`notice.rs`). For that the app leaves it its phrases, in the language it has just now, and the system writes the times. However much has come, a visit makes one sound at most, and it takes away what was read on another device meanwhile.
 
+**What was put off is left with the phone,** since its time is known beforehand: whenever Lihua is left, and again after each visit. An iPhone then tells of it to the second without starting anything. Android starts Lihua for it, up to ten minutes late, or an hour while the phone sleeps, because [exact alarms are meant for clocks and calendars](https://developer.android.com/develop/background-work/services/alarms). What the phone has told of is written down, so no visit and no card in the app says it again.
+
 To hear of a letter at once, the server would have to push it by way of Apple and Google. They take that only from whoever publishes the app, so it is still to be built.
 
 ## A server for many people
