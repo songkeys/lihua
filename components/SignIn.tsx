@@ -43,7 +43,7 @@ import type { IconName } from "../ui/icons";
 import { Lead } from "../ui/Lead";
 import { Select } from "../ui/Select";
 import { toast } from "../ui/Toast";
-import { DEVICE, keys } from "../ui/touch";
+import { DEVICE, keys, touch } from "../ui/touch";
 import { Said, untilElse } from "./Answer";
 import { CORNER, Crown, Kind } from "./Composer";
 import { bring, slide } from "./motion";
@@ -814,12 +814,17 @@ function Code(props: { form: SignInForm }) {
   const { form } = props;
   let field!: OtpInputRef;
   // Its native field is there with the first frame; before that it takes no focus.
-  effect(() => void requestAnimationFrame(() => field.focus()));
+  effect(() => void (form.given() || requestAnimationFrame(() => field.focus())));
+  const typed = touch ? "signin.code.note.touch" : "signin.code.note";
+  const note = () => (form.given() ? "signin.given.note" : typed);
   return (
-    <Asks form={form} title={t("signin.code")} ready={form.code().length === 10} onGo={form.link}>
-      <Text class="mt-3 text-sm text-blue-ink/85">
-        {t("signin.code.note", { host: hostOf(form.keeper()!.server) })}
-      </Text>
+    <Asks
+      form={form}
+      title={t(form.given() ? "signin.given" : "signin.code")}
+      ready={form.code().length === 10}
+      onGo={form.link}
+    >
+      <Text class="mt-3 text-sm text-blue-ink/85">{t(note(), { host: hostOf(form.keeper()!.server) })}</Text>
       <OtpInput
         ref={field}
         length={10}

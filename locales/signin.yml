@@ -95,6 +95,12 @@ signin.useCode…: { en: Use a Code…, zh: 用配对码… }
 signin.code: { en: Enter the code, zh: 输入配对码 }
 signin.code.label: { en: "Code, 10 letters and digits", zh: 配对码，10 位字母和数字 }
 signin.code.note: { en: "On a device that is linked to %{host} already, open Settings › Devices and choose Link Another Device.", zh: "在已经连到 %{host} 的设备上，打开“设置 › 设备”，选“连接另一台设备”。" }
+signin.code.note.touch: { en: "On a device that is linked to %{host} already, open Settings › Devices and choose Link Another Device. Then point the camera of this one at it, or enter the code here.", zh: "在已经连到 %{host} 的设备上，打开“设置 › 设备”，选“连接另一台设备”。然后用这台设备的相机扫一扫，或者在这里输入配对码。" }
+
+signin.given: { en: Link this device, zh: 连接这台设备 }
+signin.given.note: { en: "If your other device shows this same code, press Link. Your mail on %{host} is then here too.", zh: "如果另一台设备上显示的也是这个码，点“连接”。之后在这里也能看到你在 %{host} 上的邮件。" }
+signin.given.linked: { en: "This device is linked to %{host} already", zh: "这台设备已经连到 %{host}" }
+signin.given.own: { en: This device has accounts of its own. It can be linked once they are removed, zh: 这台设备上有自己添加的邮箱，移除以后才能连接 }
 
 signin.title.move: { en: Move to a server, zh: 搬到服务器 }
 signin.move: { en: Move My Mail, zh: 开始搬 }

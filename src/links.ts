@@ -6,6 +6,7 @@ import { t } from "nsh/i18n";
 import { complain } from "../ui/Toast";
 import { openDraft } from "./letters";
 import { drafts, reveal } from "./mail";
+import { linkThis } from "./signin";
 import { showMain } from "./windows";
 
 export const linkTo = (thread: string) => `https://lihua.app/open#${thread}`;
@@ -14,8 +15,10 @@ export const linkTo = (thread: string) => `https://lihua.app/open#${thread}`;
 export const followLinks = () =>
   UrlScheme.on("open", ({ url }) => {
     showMain();
+    const { host, search } = new URL(url);
+    if (host === "link") return linkThis(decodeURIComponent(search.slice(1)));
     // Assistants see an id with how many letters there are, as in `thr_x.4`.
-    const [id] = new URL(url).host.split(".");
+    const [id] = host.split(".");
     if (!id) return;
     const draft = drafts().find((one) => one.id === id);
     if (draft) return openDraft(draft);

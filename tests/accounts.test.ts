@@ -246,10 +246,25 @@ test("a link from another device is all it takes", async () => {
   await app.press("Add Email Account…");
   await app.press("label:Keep It on a Server…");
   await app.press("text:Your own server");
-  await app.type("label:Address of the server", `${paperboat}#ABCDE-FGHJK`);
+  await app.type("label:Address of the server", `${paperboat}link#ABCDE-FGHJK`);
   await app.press("label:Continue");
   await app.waitFor(row("Come to Beijing"));
-  expect(asked).toEqual([{ do: "join", server: paperboat, code: "ABCDE-FGHJK" }]);
+  expect(asked).toEqual([{ do: "join", server: "https://mail.paperboat.example", code: "ABCDE-FGHJK" }]);
+});
+
+test("a phone that has read the code of another device asks before it is linked", async () => {
+  const asked: Request[] = [];
+  const answer = (request: Request) => {
+    asked.push(request);
+    return { answer: engine.openSample(false, "Hello", "Hello") };
+  };
+  const app = await greet(answer, undefined, "iphone");
+  await app.openWithUrl(`lihua://link?${encodeURIComponent(`${paperboat}link#ABCDE-FGHJK`)}`);
+  await app.waitFor("text:/^If your other device shows this same code/");
+  expect(asked).toEqual([]);
+  await app.press("label:Link");
+  await app.waitFor(row("Come to Beijing"));
+  expect(asked).toEqual([{ do: "join", server: "https://mail.paperboat.example", code: "ABCDEFGHJK" }]);
 });
 
 test("whoever was here before is not somebody new without a word when their mailbox lets nobody in", async () => {

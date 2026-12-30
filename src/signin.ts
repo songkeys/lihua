@@ -2,6 +2,7 @@
 import { batch, computed, type InputRef, linkedSignal, openUrl, reduceMotion, signal, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { complain, toast } from "../ui/Toast";
+import { touch } from "../ui/touch";
 import { small } from "./desk";
 import { close, forget, onDesk, tidy } from "./letters";
 import {
@@ -110,6 +111,8 @@ function signInForm(account: Account | null, moves: boolean) {
   const returning = signal(!account && again);
   const invitation = signal("");
   const code = signal("");
+  /** Whether that came with a link, so that the user only has to say that it is from a device of theirs. */
+  const given = signal(false);
 
   const email = signal(account?.email ?? "");
   const name = signal(account?.name ?? ((!first() && accounts()[0]?.name) || called()));
@@ -240,6 +243,7 @@ function signInForm(account: Account | null, moves: boolean) {
     anew,
     invitation,
     code,
+    given,
     email,
     domain,
     sure,
@@ -277,6 +281,7 @@ function signInForm(account: Account | null, moves: boolean) {
     show,
     back,
     comeBack,
+    receive,
     begin,
     keep,
     link,
@@ -289,6 +294,8 @@ function signInForm(account: Account | null, moves: boolean) {
     requestAnimationFrame(() => {
       // The other pages have a field that takes it.
       if (page() === "place" && place() !== "own") return at.place?.focus();
+      // A phone has no keys that could press it, and would only draw a ring around it.
+      if (page() === "code" && given()) return void (touch || at.go?.focus());
       if (page() !== "account") return;
       if (!known()) at.address?.focus();
       else if (atMicrosoft()) at.go?.focus();
@@ -301,13 +308,14 @@ function signInForm(account: Account | null, moves: boolean) {
 
   function show(next: Page) {
     error.set(null);
+    given.set(false);
     page.set(next);
     focus();
   }
 
   /** Whether there is nothing to go back to on the sheet. */
   function atStart() {
-    return page() === start && (again || !returning());
+    return given() || (page() === start && (again || !returning()));
   }
 
   /** Goes back one step: to where the sheet began, from there to where the user was. What is under way goes on. */
@@ -327,6 +335,20 @@ function signInForm(account: Account | null, moves: boolean) {
       place.set("official");
       keeper.set({ server: official, open: true });
       show("account");
+    });
+  }
+
+  /** Takes the code that came with a link, and asks before it is used. */
+  function receive(server: string, its: string) {
+    if (working()) return;
+    batch(() => {
+      returning.set(true);
+      place.set(isOfficial(server) ? "official" : "own");
+      typed.set(server);
+      keeper.set({ server, open: true });
+      code.set(its.replace("-", ""));
+      show("code");
+      given.set(true);
     });
   }
 
@@ -432,7 +454,7 @@ function signInForm(account: Account | null, moves: boolean) {
         stay();
         return show("account");
       }
-      const [server, code] = (place() === "official" ? official : typed().trim()).split("#");
+      const [server, code] = (place() === "official" ? official : typed().trim()).split("/link#");
       if (!server) return;
       doing.set(code && !moves ? "linking" : "asking");
       if (code && !moves) return done(await engine.join(server, code));
@@ -545,14 +567,32 @@ let unfinished: SignInForm | null = null;
 
 /** Asks for a new account, or again for one whose password was refused. */
 export const signIn = (account: Account | null = null) => ask(account, false);
+/** Asks whether to link this device, for which another one has given it a link. */
+export function linkThis(link: string) {
+  const [server, code] = URL.parse(link)?.href.split("/link#") ?? [];
+  if (!server || !code) return;
+  const to = following();
+  if (to && !forgotten()) {
+    const devices = { label: t("settings.devices"), run: () => openSettings("devices") };
+    return complain(t("signin.given.linked", { host: hostOf(to.server) }), devices);
+  }
+  if (!to && mailbox() === "own") {
+    const accounts = { label: t("settings.accounts"), run: () => openSettings("accounts") };
+    return complain(t("signin.given.own"), accounts);
+  }
+  signIn();
+  signingIn()!.receive(server, code);
+}
+
 /** Asks which server the mail of this computer is to move to. */
 export const moveMail = () => ask(null, true);
 
 function ask(account: Account | null, moves: boolean) {
   const now = signingIn();
   if (now?.account === account && now.moves === moves) return showMain();
-  // A server that has forgotten this computer comes first, and its sheet is for nothing else.
-  if (unfinished?.again !== forgotten() || unfinished.moves !== moves) unfinished = null;
+  // A server that has forgotten this computer comes first, and its sheet is for nothing else. A code that somebody did
+  // not want is not brought up again.
+  if (unfinished?.again !== forgotten() || unfinished.moves !== moves || unfinished.given()) unfinished = null;
   lay(account ? signInForm(account, false) : (unfinished ??= signInForm(null, moves)));
 }
 

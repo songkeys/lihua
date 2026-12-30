@@ -17,6 +17,7 @@ use lihua_sync::{
     protocol::{Enter, Who},
     providers,
 };
+use qrcode::{QrCode, render::svg};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -136,6 +137,10 @@ enum Call {
     },
     /// What the user of this machine is called.
     User,
+    /// Draws a code that a phone reads with its camera.
+    Qr {
+        text: String,
+    },
     /// Whether a shell finds the `lihua` command that comes with the app.
     Command,
     InstallCommand,
@@ -304,6 +309,7 @@ pub fn call(request: &str) -> Result<String, String> {
         Call::CloseSample => close_sample(),
         Call::Provider { email } => Ok(json!(providers::for_email(&email))),
         Call::User => Ok(json!(lihua_sync::user())),
+        Call::Qr { text } => qr(&text),
         Call::Command => Ok(json!(command::place())),
         Call::InstallCommand => command::install().map(Value::from).map_err(text),
         Call::Search(search) => search.find(),
@@ -503,6 +509,7 @@ fn answer(store: &mut Store, call: Call) -> Answer {
         | Call::CloseSample
         | Call::Provider { .. }
         | Call::User
+        | Call::Qr { .. }
         | Call::Command
         | Call::InstallCommand
         | Call::Search(_) => unreachable!("answered before"),
@@ -633,6 +640,14 @@ fn original(store: &Store, id: &str, images: bool) -> Answer {
 
 fn json<T: Serialize>(result: lihua_core::Result<T>) -> Answer {
     serde_json::to_value(result.map_err(text)?).map_err(text)
+}
+
+/// A drawing that a camera reads as `says`, with the light edge around it that
+/// it takes to find one. It is in ink on white, also in the dark: few cameras
+/// know it the other way round. Each of its squares is five points wide.
+fn qr(says: &str) -> Answer {
+    let code = QrCode::new(says).map_err(text)?;
+    Ok(json!(code.render().dark_color(svg::Color("#152439")).module_dimensions(5, 5).build()))
 }
 
 fn text(error: impl std::fmt::Display) -> String {

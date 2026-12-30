@@ -59,11 +59,11 @@ export function pairing({ devices, refetch }: LetIn) {
   return { shown, show };
 }
 
-/** What the other device can be given instead of an address and a code. */
-export const copyLink = (server: string, code: string) => copyQuietly(`${server}#${code}`);
+/** Leads the other device here with a code. The page there hands it on to the app, and `linkThis` takes it. */
+export const linkWith = (server: string, code: string) => `${server}link#${code}`;
 
 /** Copies what is not to be seen again in the words about it. */
-function copyQuietly(secret: string) {
+export function copyQuietly(secret: string) {
   void Clipboard.writeText(secret);
   toast(t("said.copied.quietly"), undefined, 2500);
 }
