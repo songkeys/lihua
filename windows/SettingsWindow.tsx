@@ -3,6 +3,7 @@ import { Dialog, Tab, Tabs } from "nsh/base";
 import { Window } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { Hold } from "../components/Hold";
+import { Notices } from "../components/Notices";
 import { Sheet } from "../components/Paper";
 import { clear, column, under } from "../src/desk";
 import { mailbox } from "../src/mail";
@@ -61,6 +62,7 @@ export function SettingsWindow() {
       minSize={{ width: 680, height: 500 }}
     >
       <Sections class={mac ? "pt-5" : "pt-11"} over={mac ? <View class="h-11" /> : undefined} />
+      <Notices />
     </Window>
   );
 }

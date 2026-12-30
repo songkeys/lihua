@@ -8,6 +8,7 @@ mod calls;
 mod command;
 #[cfg(target_os = "macos")]
 mod live_text;
+mod notices;
 mod viewer;
 mod watch;
 
@@ -94,6 +95,11 @@ impl Apps {
     /// Who opens links with these schemes, as JSON.
     pub async fn openers(schemes: Vec<String>) -> Result<String, String> {
         blocking(move || json!(apps::openers(schemes)).to_string()).await.map_err(|e| e.to_string())
+    }
+
+    /// Tells of something in a notification, with a line that stands out. Only on a Mac.
+    pub async fn notify(id: String, title: String, subtitle: String, body: String) {
+        notices::show(&id, &title, &subtitle, &body);
     }
 
     /// Shows a file on a phone, over the app.

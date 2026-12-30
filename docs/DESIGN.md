@@ -65,6 +65,10 @@ A letter from a person has three lines, and each says one thing: who wrote, in h
 
 What is new has a dot at the far left, before the face of whoever wrote, and nothing else about it is different. Dots, faces and words each stand in a column of their own, and the names of the parts begin where the faces do. The time is at the end of the first line. Where the pointer is, three buttons take its place and cover nothing else.
 
+## What comes meanwhile
+
+New mail is told of once, and where the user is. While they are in one of Lihua's windows, a card comes in at the top right of it, over the stamp and clear of every button. It says who wrote, what about, in heavy type, and how it begins, or has the code to copy. A press on it opens the letter. It goes by itself after eight seconds, though not from under the pointer, and at once when its letter is read somewhere else. If it answers the letter that lies open, a line over the end of that says so instead. While they are in another app, the system tells of it with the same words.
+
 ## On phones and tablets
 
 The same letters on the same desk, laid for fingers. The size of the window decides how, so an iPad in a narrow window is a phone, and a phone that unfolds is a tablet. [`phone/`](../phone) has the pages of a small screen and the docks. All else is what a computer has.
@@ -161,6 +165,7 @@ Two rules hold for all of it. Paper is opaque: it is covered, pulled out or thro
 | A page is empty | 1.4 s | the light comes in slowly, as when a cloud has passed | it is there |
 | The cat | 3.9 s a breath | in faster than out, and a rest after it. Its tail twitches every 6 to 19 s | it lies still |
 | Messages | 240 ms | they come from the lower edge of the window and go in 160 ms | they are there |
+| New mail | 240 ms | its card comes in from the right, on a phone from above, and goes in 160 ms | it is there |
 | Menus, tooltips and panels | 120 to 180 ms | they fade and grow a little from where they were asked for. A panel that goes on to another question, as Later does from the times to the calendar, takes its new size in 220 ms | they are there, and a panel has its new size at once |
 | The palette | 200 ms | it fades | it is there |
 

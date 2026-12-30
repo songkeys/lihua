@@ -10,38 +10,51 @@ type Said = {
   bad?: boolean;
 };
 
-const manager = new ToastManager();
-/** What each toast says and does; the manager only keeps the time. */
-const said = new Map<string, Said>();
-const shown = signal<ToastEntry[]>([]);
-const expanded = signal(false);
-/** Whether something is said now, for what lies under it to give way. */
-export const saying = () => shown().some(({ status }) => status !== "ending");
-/** One at a time: what was said last is what counts. */
-const sync = () => shown.set(manager.visible(1));
-let timer: ReturnType<typeof setInterval> | undefined;
-
-function show(what: Said, timeout: number) {
-  const id = crypto.randomUUID();
-  manager.dismissAll();
-  said.set(id, what);
-  manager.push(id, null, { timeout });
-  sync();
-  // The clock runs only while there is something to take away.
-  timer ??= setInterval(() => {
-    if (manager.advance(expanded()).changed) sync();
-    if (!shown().length) {
-      said.clear();
-      clearInterval(timer);
-      timer = undefined;
-    }
-  }, 50);
-  return () => hide(id);
+/** What is shown for some seconds and goes by itself, at most so many at once. The manager only keeps the time. */
+export function passing<T>(most: number) {
+  const manager = new ToastManager();
+  const all = new Map<string, T>();
+  const shown = signal<ToastEntry[]>([]);
+  /** Whether the pointer or a finger is on them. Nothing goes meanwhile. */
+  const held = signal(false);
+  const sync = () => shown.set(manager.visible(most));
+  let timer: ReturnType<typeof setInterval> | undefined;
+  return {
+    shown,
+    held,
+    of: (id: string) => all.get(id)!,
+    show(what: T, timeout: number) {
+      const id = crypto.randomUUID();
+      all.set(id, what);
+      manager.push(id, null, { timeout });
+      sync();
+      // The clock runs only while there is something to take away.
+      timer ??= setInterval(() => {
+        if (manager.advance(held()).changed) sync();
+        if (!shown().length) {
+          all.clear();
+          clearInterval(timer);
+          timer = undefined;
+        }
+      }, 50);
+      return id;
+    },
+    hide(id: string) {
+      manager.dismiss(id);
+      sync();
+    },
+  };
 }
 
-function hide(id: string) {
-  manager.dismiss(id);
-  sync();
+/** One at a time: what was said last is what counts. */
+const said = passing<Said>(1);
+/** Whether something is said now, for what lies under it to give way. */
+export const saying = () => said.shown().some(({ status }) => status !== "ending");
+
+function show(what: Said, timeout: number) {
+  for (const { id } of said.shown()) said.hide(id);
+  const id = said.show(what, timeout);
+  return () => said.hide(id);
 }
 
 /** Says what was done, with a way back. Returns a function that takes it away. */
@@ -73,14 +86,14 @@ export const complain = (text: string, action?: Said["action"]) => show({ text, 
 
 /** Where toasts show; the window of a letter only shows what went wrong. */
 export function Toaster(props: { class?: string; style?: ViewStyle; onlyBad?: boolean }) {
-  const entries = () => shown().filter((entry) => !props.onlyBad || said.get(entry.id)?.bad);
+  const entries = () => said.shown().filter((entry) => !props.onlyBad || said.of(entry.id).bad);
   return (
     // Only the toasts themselves are in the way of what is under them.
     <Overlay class={`pointer-events-box-none items-center ${props.class ?? ""}`} style={props.style}>
       <ToastStack
         placement="bottomCenter"
         class="pointer-events-box-none w-full"
-        onExpandedChange={(e) => expanded.set(e.expanded)}
+        onExpandedChange={(e) => said.held.set(e.expanded)}
         closeOnEscape={false}
       >
         <Each of={entries()} key={(entry: ToastEntry) => entry.id}>
@@ -94,7 +107,7 @@ export function Toaster(props: { class?: string; style?: ViewStyle; onlyBad?: bo
 /** Ink with paper-coloured words, so that it is told from the paper it may hang over. */
 function Note(props: { entry: ToastEntry }) {
   const { id } = props.entry;
-  const { text, action, bad } = said.get(id)!;
+  const { text, action, bad } = said.of(id);
   const words = signal(typeof text === "string" ? text : text());
   effect(() => {
     if (typeof text === "string") return;
@@ -106,7 +119,7 @@ function Note(props: { entry: ToastEntry }) {
       transitionStatus={props.entry.status}
       accessibilityLabel={words()}
       role="status"
-      onDismissRequest={() => hide(id)}
+      onDismissRequest={() => said.hide(id)}
       class="min-h-10 max-w-full flex-row items-center gap-1.5 self-center rounded-[20px] bg-note py-1 pr-1 pl-[18px] shadow-lg transition-all duration-240 ease-out"
       startingClass="translate-y-3 opacity-0"
       endingClass="opacity-0 scale-[0.97] duration-160"
@@ -125,7 +138,7 @@ function Note(props: { entry: ToastEntry }) {
           onPress={() =>
             batch(() => {
               action!.run();
-              hide(id);
+              said.hide(id);
             })
           }
           class={`min-h-8 justify-center rounded-full px-3 transition-colors duration-120 hover:bg-note-foreground/12 active:bg-note-foreground/20 ${focus}`}

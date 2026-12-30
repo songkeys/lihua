@@ -1,11 +1,11 @@
 // What the system tells the user for Lihua, and when that goes away again.
 import { expect, open, test } from "nsh/test";
 import { engine, type Thread } from "../src/native";
-import { patience, row } from "./start";
+import { patience } from "./start";
 
-/** The app as it opens again, with the notifications that lay there when it was quit. */
+/** The app as it opens again, with the notifications that lay there when it was quit: what stands out in each. */
 async function again(told: Thread[]) {
-  const lying = new Map(told.map(({ id }) => [id, ""]));
+  const lying = new Map(told.map(({ id, subject }) => [id, subject]));
   let badge = 0;
   const app = await open("../App.tsx", {
     platform: "macos",
@@ -15,9 +15,11 @@ async function again(told: Thread[]) {
     storage: { told: JSON.stringify(told.map(({ id }) => ({ id, back: false }))) },
     modules: {
       nsh: {
-        "Notifications.show": ({ id, body }: { id: string; body: string }) => Boolean(lying.set(id, body)),
         "Notifications.close": (id: string) => void lying.delete(id),
         "Notifications.setBadge": (count: number) => void (badge = count),
+      },
+      "lihua-native": {
+        "Apps.notify": (id: string, _title: string, subtitle: string) => void lying.set(id, subtitle),
       },
     },
   });
@@ -42,20 +44,27 @@ test("a notification goes once its letter was read or dealt with, and leaves the
   // What is back was read before.
   engine.act({ to: "later", until: Date.now() + 500 }, [read]);
   await app.waitUntil(() => lying.size === 2, patience);
-  expect(lying.get(read.id)).toBe(`Back as you asked: ${read.subject}`);
+  expect(lying.get(read.id)).toBe(read.subject);
   engine.act({ to: "done" }, [machine, read]);
   await app.waitUntil(() => !lying.size, patience);
 });
 
-test("who has Lihua in front of them is told as well, until they turn to what came", async () => {
+test("who is in Lihua is told there and not by the system, and gets to the letter from there", async () => {
   engine.openSample(false, "Hello", "Hello");
-  const [back] = inbox().filter((thread) => !thread.unread && !thread.pinned);
+  const [first, second] = inbox().filter((thread) => !thread.unread && !thread.pinned);
   const { app, lying } = await again([]);
-  engine.act({ to: "later", until: Date.now() + 500 }, [back]);
-  await app.waitUntil(() => lying.size === 1, patience);
-  await app.waitFor(row(back.subject), patience);
-  await app.press(row(back.subject));
-  await app.waitUntil(() => !lying.size, patience);
+  const notice = ({ subject }: Thread) => `role:button[/${subject}, Back as you asked$/]`;
+  engine.act({ to: "later", until: Date.now() + 500 }, [first]);
+  await app.waitFor(notice(first), patience);
+  await app.press(notice(first));
+  await app.waitFor(`role:header[${first.subject}]`, patience);
+  await app.waitUntil(() => !app.shows(notice(first)), patience);
+
+  // Whoever is in the settings is told there, and only there.
+  await app.keyboard.press("mod+,");
+  engine.act({ to: "later", until: Date.now() + 500 }, [second]);
+  await app.waitFor(notice(second), patience);
+  expect([app.count(notice(second)), lying.size]).toEqual([1, 0]);
 });
 
 test("a mailbox that shall be quiet is not counted on the Dock either", async () => {
