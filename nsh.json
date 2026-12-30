@@ -62,7 +62,8 @@
     "clipboard": true,
     "fs": {
       "read": [
-        "/"
+        "/",
+        "${cacheDir}"
       ],
       "write": [
         "${cacheDir}"
