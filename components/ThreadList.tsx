@@ -10,6 +10,7 @@ import {
   home,
   inside,
   isAt,
+  isTopmost,
   known,
   lookElsewhere,
   matches,
@@ -47,11 +48,7 @@ export function ThreadList() {
     untracked(() => {
       const index = rows().findIndex((row) => row.id === id);
       if (index < 0) return;
-      // The first one, over which there are only headings.
-      const topmost = rows()
-        .slice(0, index)
-        .every(({ type }) => type === "label");
-      if (topmost) list?.scrollToOffset({ offset: 0, animated: true });
+      if (isTopmost(index)) list?.scrollToOffset({ offset: 0, animated: true });
       else if (index < first) list?.scrollToIndex({ index, viewOffset: FADE.start, animated: true });
       else if (index > last()) list?.scrollToIndex({ index, viewPosition: 1, viewOffset: -FADE.end, animated: true });
     });

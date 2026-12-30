@@ -16,6 +16,7 @@ import {
   accountOf,
   choosing,
   fetchMail,
+  isTopmost,
   known,
   mailbox,
   more,
@@ -120,6 +121,7 @@ function Letters(props: { sides: ReturnType<typeof sides> }) {
     const first = at?.pagePosition.y ?? NaN;
     const last = first + (at?.bounds.size.height ?? 0);
     if (first >= top && last <= height - foot) return;
+    if (isTopmost(index)) return list.scrollToOffset({ offset: 0, animated: true });
     const goal = first < top ? { viewOffset: top } : { viewPosition: 1, viewOffset: -foot };
     list.scrollToIndex({ index, animated: true, ...(at ? goal : { viewPosition: 0.5 }) });
   };

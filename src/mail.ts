@@ -453,6 +453,12 @@ const stops = () =>
     row.type === "more" ? row.first : row.type === "thread" || row.type === "draft" ? [row] : [],
   );
 
+/** Whether a row is the first one, over which there are only headings. */
+export const isTopmost = (index: number) =>
+  rows()
+    .slice(0, index)
+    .every(({ type }) => type === "label");
+
 /** What is open when a row is: an answer lies with the letter it is for. */
 const opens = (row: Stop) => (row.type === "draft" && row.draft.kind === "reply" ? row.draft.threadId : null) ?? row.id;
 
