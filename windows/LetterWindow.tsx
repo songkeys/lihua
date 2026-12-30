@@ -3,6 +3,7 @@ import { Window } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { Composer } from "../components/Composer";
 import { LaterPanel } from "../components/LaterPanel";
+import { Notices } from "../components/Notices";
 import { paper } from "../components/Paper";
 import type { Asking } from "../src/later";
 import { close, inWindows, type Letter } from "../src/letters";
@@ -40,6 +41,7 @@ function Sheet(props: { letter: Letter }) {
       <Composer letter={letter} margin={40} asking={asking} />
       <LaterPanel asking={asking} />
       <Toaster onlyBad class="inset-x-0 bottom-20 px-6" />
+      <Notices />
     </View>
   );
 }

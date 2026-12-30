@@ -69,9 +69,9 @@ who.picture.none: { en: Remove Picture, zh: 去掉头像 }
 who.blocked: { en: You blocked them, zh: 你不收 TA 的信 }
 who.own: { en: That is you, zh: 这是你自己 }
 
-alert.code: { en: "Your code is %{code}. Press to copy it", zh: "验证码 %{code}，点按复制" }
-alert.due: { en: "Back as you asked: %{subject}", zh: "到时间了：%{subject}" }
-alert.unanswered: { en: "No answer yet: %{subject}", zh: "还没人回：%{subject}" }
+alert.code: { en: "Your code is %{code}", zh: "验证码 %{code}" }
+alert.code.copy: { en: Press to copy it, zh: 点按复制 }
+alert.due: { en: Back as you asked, zh: 到时间了 }
 alert.stranger: { en: "%{name}, writing for the first time", zh: "%{name}，第一次来信" }
 
 waiting.title: { en: "AI drafts waiting for you: %{count}", zh: "AI 拟了 %{count} 封信，等你过目" }

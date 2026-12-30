@@ -11,6 +11,7 @@ import { LaterPanel } from "./components/LaterPanel";
 import { ListHead } from "./components/ListHead";
 import { Log } from "./components/Log";
 import { laid } from "./components/motion";
+import { Notices } from "./components/Notices";
 import { Awake } from "./components/Original";
 import { Palette } from "./components/Palette";
 import { Picked } from "./components/Picked";
@@ -173,6 +174,7 @@ function Wide() {
           }
         />
       </If>
+      <Notices />
       <If when={touch}>
         <SettingsCard />
       </If>

@@ -1,27 +1,36 @@
-// How Lihua gets the user's attention outside its windows: a notification for
-// mail they want to hear about, and the number on the Dock.
-import { effect, Notifications, Storage } from "nsh";
-import { Window } from "nsh/desktop";
+// How Lihua tells the user of mail they want to hear about: in its window while they are in one, or else by a
+// notification of the system. And the number on the Dock.
+import { effect, lifecycle, Notifications, platform, Storage } from "nsh";
+import { focusedWindow } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { copyCode } from "./files";
 import { failure, openDraft } from "./letters";
 import { awaits, conversation, drafts, loads, mailbox, onHappened, reveal, strange, stuck, unread } from "./mail";
 import { deed, time } from "./meetings";
-import { engine, type Draft } from "./native";
+import { engine, type Draft, type Message, type Thread } from "./native";
 import { face, spaced } from "./text";
-import { toast } from "../ui/Toast";
+import { passing } from "../ui/Toast";
 import { touch } from "../ui/touch";
-import { mainOpen, showMain } from "./windows";
+import { showMain } from "./windows";
 
-/** Whether the user has the mail before them, and sees what happens to it. A phone lets Lihua run only while they do. */
-const watched = () => touch || (mainOpen() && Boolean(Window.get("main")?.state()?.focused));
+/** The window of Lihua that the user is in, if any. A phone has only one, and lets Lihua run only while they see it. */
+const front = () => (touch ? "main" : focusedWindow()?.id);
+/** Whether they have the mail before them, and see what happens to it. */
+const watched = () => front() === "main";
 
 /**
- * A notification. It goes by the id of its conversation, or by that of a letter that did not leave. What is `back` was
+ * Something told. It goes by the id of its conversation, or by that of a letter that did not leave. What is `back` was
  * read before.
  */
 type Told = { id: string; back: boolean };
-/** Those that the system still has. It keeps them when Lihua quits, so Lihua has to know them when it is opened again. */
+/** What is said of it: who it is from, what it is called, and how it begins. */
+type News = { title: string; subject: string; text: string };
+
+type Notice = Told & News & { thread: Thread; window: string };
+/** What is told in Lihua's own windows, each in the one that the user was in when it came. */
+export const notices = passing<Notice>(3);
+
+/** The notifications that the system still has. It keeps them when Lihua quits, so Lihua has to know them later. */
 let lying: Told[] = [];
 function keep(all: Told[]) {
   lying = all;
@@ -45,24 +54,47 @@ function holds({ id, back }: Told) {
   }
 }
 
-function tell(id: string, title: string, body: string, back = false) {
-  const told = { id, back };
-  // It may lie open here already, or have been read on another device.
-  if (!holds(told)) return;
-  keep([...lying.filter((one) => one.id !== id), told]);
-  void Notifications.show({ id, title, body });
+/** Tells of it in the window that the user is in, for some seconds, in place of what was told of the same letters. */
+function show(notice: Notice) {
+  for (const { id } of notices.shown()) if (notices.of(id).id === notice.id) notices.hide(id);
+  notices.show(notice, 8000);
+}
+
+/** Has the system tell of it. On a Mac what a letter is called stands out there. */
+function notify({ id, back }: Told, { title, subject, text }: News) {
+  keep([...lying.filter((one) => one.id !== id), { id, back }]);
+  if (platform.os === "macos") void engine.notify(id, title, subject, text);
+  else void Notifications.show({ id, title, body: [subject, text].filter(Boolean).join("\n") });
 }
 
 /** Takes away what is no news any more, since it was read or dealt with here or on another device. */
 function sweep() {
+  for (const { id } of notices.shown()) if (!holds(notices.of(id))) notices.hide(id);
   const still = lying.filter(holds).slice(-MOST);
   if (still.length === lying.length) return;
   for (const one of lying) if (!still.includes(one)) void Notifications.close(one.id);
   keep(still);
 }
 
+/** What there is to say of the newest letter in a conversation, or of one that is `back`. */
+function newsOf(thread: Thread, messages: Message[], back: boolean): News {
+  const name = face(thread);
+  const last = messages.at(-1)!;
+  const meeting = last.outgoing ? null : last.meeting;
+  const said = meeting ? spaced(`${name} ${deed(last, messages)}`) : name;
+  const text = meeting ? time(meeting) : thread.snippet;
+  return {
+    title: strange(thread) ? t("alert.stranger", { name }) : said,
+    subject: thread.subject || t("draft.untitled"),
+    text: back ? t(awaits(thread) ? "unanswered" : "alert.due") : text,
+  };
+}
+
 export function alerts() {
-  if (!touch) {
+  /** When the user turned to Lihua on a phone, or 0 while they are away. */
+  let since = 0;
+  if (touch) effect(() => void (since = lifecycle() === "active" ? Date.now() : 0));
+  else {
     effect(() => {
       if (mailbox() === "own") void Notifications.requestPermission();
     });
@@ -72,36 +104,35 @@ export function alerts() {
     lying = [...(JSON.parse(told ?? "[]") as Told[]), ...lying];
     sweep();
   });
-  effect(() => (mailbox(), loads(), conversation(), watched(), sweep()));
+  effect(() => {
+    mailbox();
+    loads();
+    conversation();
+    watched();
+    queueMicrotask(sweep);
+  });
   onHappened((event) => {
-    if (event.type === "notSent" && !watched()) {
+    if (event.type === "notSent") {
       const draft = drafts().find(({ id }) => id === event.draftId);
-      if (draft) tell(about(draft), failure(draft), draft.subject || t("draft.untitled"));
+      const subject = draft?.subject || t("draft.untitled");
+      // Each of Lihua's windows says so itself.
+      if (draft && !front()) notify({ id: about(draft), back: false }, { title: failure(draft), subject, text: "" });
       return;
     }
     if (event.type !== "arrived" && event.type !== "due") return;
     const { thread, messages } = engine.thread(event.threadId);
-    const subject = thread.subject || t("draft.untitled");
-    const due = event.type === "due" && t(awaits(thread) ? "alert.unanswered" : "alert.due", { subject });
-    if (touch) {
-      // Phones get no notifications yet. New mail is seen in the list there, but what is back is no news in it.
-      if (due) toast(due, { label: t("open"), run: () => reveal(thread.id) });
-      return;
-    }
-    const name = face(thread);
-    const last = messages.at(-1)!;
-    const meeting = last.outgoing ? null : last.meeting;
-    const title = strange(thread)
-      ? t("alert.stranger", { name })
-      : meeting
-        ? spaced(`${name} ${deed(last, messages)}`)
-        : name;
-    const what = thread.code
-      ? t("alert.code", { code: thread.code })
-      : `${subject}\n${meeting ? time(meeting) : thread.snippet}`;
-    // Also while Lihua is in front. Who reads or writes a letter does not look at the list, and one that comes to the
-    // conversation that lies open waits below it until they turn to it.
-    tell(thread.id, title, due || what, Boolean(due));
+    const told = { id: thread.id, back: event.type === "due" };
+    // It may have been read on another device already.
+    if (!holds(told)) return;
+    // What came to a phone long before is in the list that they see now. What just came may be why they are here.
+    if (touch && !told.back && thread.date < (since || Date.now()) - 120_000) return;
+    // Over the letter that lies open a line says that there is an answer.
+    if (watched() && conversation()?.thread.id === thread.id) return;
+    const news = newsOf(thread, messages, told.back);
+    const window = front();
+    if (window) return show({ ...told, ...news, thread, window });
+    const { code } = thread;
+    notify(told, code ? { ...news, subject: t("alert.code", { code }), text: t("alert.code.copy") } : news);
   });
 
   Notifications.on("press", ({ id }) => {

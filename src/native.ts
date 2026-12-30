@@ -568,6 +568,8 @@ export const engine = {
 
   /** Who opens links with these schemes, for those that anybody does. */
   openers: async (schemes: string[]) => JSON.parse(await Apps.openers(schemes)) as Opener[],
+  /** Has a Mac tell of something, with a line that stands out under the first. */
+  notify: (id: string, title: string, subtitle: string, body: string) => Apps.notify(id, title, subtitle, body),
   /** Shows a file over the app, on a phone. */
   show: (path: string) => Apps.show(path),
   /** Lets the user of a phone say where a file goes: to somebody, to another app, or among their own. */

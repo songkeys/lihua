@@ -3,6 +3,7 @@ import { NavStack } from "nsh/base";
 import { FolderPanel } from "../components/FolderPanel";
 import { Hold } from "../components/Hold";
 import { LaterPanel } from "../components/LaterPanel";
+import { Notices } from "../components/Notices";
 import { Viewer } from "../components/Viewer";
 import { desk } from "../src/desk";
 import { asking } from "../src/later";
@@ -30,6 +31,7 @@ export function Phone() {
       <PointerMenu />
       <Viewer />
       <Hold />
+      <Notices />
       {/* What goes wrong with a picture is said over it. */}
       <If when={!looking()}>
         <Toaster style={{ left: desk().room.left, width: desk().room.width, bottom: desk().foot }} />
