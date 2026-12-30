@@ -1,25 +1,23 @@
-import { cleanup, effect, type InputRef, keymap, Text, untracked, View, type ViewRef } from "nsh";
+import { effect, type InputRef, Text, untracked, View, type ViewRef } from "nsh";
 import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
 import { desk, TOP } from "../src/desk";
 import { NAME } from "../src/folders";
+import { bindSearch } from "../src/keys";
 import { stand } from "../src/later";
 import { compose, onDesk } from "../src/letters";
 import {
   account,
   accountOf,
   enter,
-  filters,
   find,
   inside,
   leaving,
-  narrow,
   page,
   pageName,
   query,
   recalled,
   search,
-  step,
   typing,
 } from "../src/mail";
 import { folderItems } from "../src/menus";
@@ -111,15 +109,7 @@ function Field(props: { on: boolean }) {
     input?.focus();
     if (over) input?.setSelection(0, untracked(query)?.length ?? 0);
   });
-  // The arrows go through what there is while the user types, and with nothing typed Backspace takes back a filter.
-  effect(() => {
-    if (!typing()) return;
-    cleanup(
-      keymap.bind({ down: () => step(1), up: () => step(-1) }, { when: "always", repeat: true, passThrough: true }),
-    );
-    if (!query() && filters().length)
-      cleanup(keymap.bind("backspace", () => narrow(filters().slice(0, -1)), { when: "always", forFocus: true }));
-  });
+  bindSearch();
   return (
     <View
       ref={field}

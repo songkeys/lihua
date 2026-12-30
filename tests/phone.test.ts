@@ -47,6 +47,31 @@ test("the way back from a letter that was found leads to what was found, where i
   await app.waitFor(row("Come to Beijing"));
 });
 
+test("a tablet with a keyboard goes by its keys as a computer does", async () => {
+  const app = await start(undefined, "pixel");
+  await app.setViewport(1280, 800);
+  await app.keyboard.press("mod+3");
+  expect(app.accessibility("role:tab[Done]")?.selected).toBe(true);
+  await app.keyboard.press("mod+1");
+  await app.press(row(LETTER));
+  // They are for what lies on top.
+  await app.keyboard.press("mod+,");
+  await app.keyboard.press("backspace");
+  expect(placeOf(LETTER)).toBe("inbox");
+  await app.keyboard.press("escape");
+  expect(app.shows("role:dialog[Settings]")).toBe(false);
+  // Those that lead elsewhere work while something is being written too.
+  await app.keyboard.press("mod+r");
+  await app.keyboard.press("mod+n");
+  expect(app.shows("text:New email")).toBe(true);
+  await app.keyboard.press("escape");
+  await app.keyboard.press("mod+f");
+  await app.type("label:Search", "lisbon");
+  await app.waitFor("text:/Lisbon/");
+  await app.keyboard.press("down");
+  expect(isOpen(app, "Would you speak in Lisbon?")).toBe(true);
+});
+
 test("a phone that lies on its side leaves room to write", async () => {
   const app = await start(undefined, "pixel");
   await app.setViewport(923, 411);

@@ -25,6 +25,7 @@ import { places, pulse } from "../components/Rail";
 import { askItems, readable } from "../src/assistants";
 import { column, desk, DOCK, small, under } from "../src/desk";
 import { MORE } from "../src/folders";
+import { bindSearch } from "../src/keys";
 import { askLater, buttonFor, laterName, stand } from "../src/later";
 import { answer, compose, foremost, onDesk, takeOut, throwOut } from "../src/letters";
 import {
@@ -32,6 +33,7 @@ import {
   accounts,
   agents,
   asking,
+  atOffer,
   choosing,
   conversation,
   defers,
@@ -577,6 +579,7 @@ function Field(props: { seen: boolean }) {
     // Whoever was led here looks at what was found. The keys are for what is still to be written.
     if (untracked(() => props.seen && (typing() || !wanted()))) input.focus();
   });
+  bindSearch();
   return (
     <View class="flex-1 flex-row items-center pr-1">
       <View onPress={() => input.focus()} accessible={false} class="h-full justify-center pr-2.5 pl-3.5">
@@ -588,8 +591,9 @@ function Field(props: { seen: boolean }) {
         onChange={(e) => search(e.value)}
         {...keys.search}
         submitBehavior="submit"
-        // In the open letter it goes on to the next place. Elsewhere what was found is there already.
-        onSubmit={() => (inside() ? void enter() : Keyboard.dismiss())}
+        // It goes on to the next place in the open letter, or takes what the arrow keys are at. Any letters that were
+        // found are there already.
+        onSubmit={() => (inside() || atOffer() ? void enter() : Keyboard.dismiss())}
         onFocus={() => typing.set(true)}
         onBlur={() => typing.set(false)}
         accessibilityLabel={t(inside() ? "find" : "search")}

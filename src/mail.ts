@@ -348,6 +348,8 @@ const offered = computed(() => {
  */
 const reached = signal(-1);
 export const isAt = (one: Offer | Match) => (inside() ? matches() : offered())[reached()] === one;
+/** Whether they are at something that may be meant. */
+export const atOffer = () => !inside() && offered().some(isAt);
 /** The place in the open letter that one went to, and how often one went to any. */
 const there = () => matches()[reached()];
 export const went = signal(0);

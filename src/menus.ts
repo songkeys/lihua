@@ -1,5 +1,5 @@
 // What can be done with letters and what is in them, for every menu there is, and the menu bar.
-import { Clipboard, effect, openUrl } from "nsh";
+import { cleanup, Clipboard, effect, keymap, openUrl, platform } from "nsh";
 import { Menu, type MenuItem } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { type Item, type Items, menuOpen } from "../ui/Menu";
@@ -277,9 +277,18 @@ const windowMenu = (): MenuItem => ({
   ],
 });
 
+/** The keys of a menu bar that nobody sees. */
+const listen = (items: readonly (MenuItem | null | undefined | false)[]): void =>
+  items.forEach((item) => {
+    if (!item || "type" in item) return;
+    if (item.submenu) listen(item.submenu);
+    else if (item.shortcut && item.onSelect && !item.disabled)
+      cleanup(keymap.bind(item.shortcut, item.onSelect, { when: "always" }));
+  });
+
 /**
  * The menu bar follows the language and what is open. An iPad has one too, where the system puts in itself what can be
- * done with a window.
+ * done with a window. Android has none, but on a tablet with a keyboard its keys work all the same.
  */
 export const menuBar = () =>
   effect(() => {
@@ -290,7 +299,7 @@ export const menuBar = () =>
     const nobody = none || them.every(strange);
     /** An answer that is being written can still be made one to all. */
     const answering = !inSettings() && writing()?.kind() === "reply" && writing()!.place() === "beside";
-    Menu.setApplicationMenu([
+    const bar: MenuItem[] = [
       {
         label: "Lihua",
         submenu: [
@@ -365,7 +374,7 @@ export const menuBar = () =>
             label: t("palette"),
             shortcut: key("palette", true),
             disabled: away,
-            onSelect: inMain(() => paletteOpen.set(true)),
+            onSelect: inMain(() => paletteOpen.update((open) => !open)),
           },
           ...(mail.agents().length
             ? [
@@ -408,6 +417,8 @@ export const menuBar = () =>
           { label: t("menu.report"), onSelect: () => openUrl(`${SOURCE}/issues`) },
         ],
       },
-    ]);
+    ];
+    if (platform.os === "android") return listen(bar);
+    Menu.setApplicationMenu(bar);
     Menu.setDockMenu([{ label: t("menu.compose"), disabled: away, onSelect: () => compose() }]);
   });

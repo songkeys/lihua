@@ -5,7 +5,7 @@ import { t } from "nsh/i18n";
 import { Hold } from "../components/Hold";
 import { Notices } from "../components/Notices";
 import { Sheet } from "../components/Paper";
-import { clear, column, under } from "../src/desk";
+import { clear, column, small, under } from "../src/desk";
 import { mailbox } from "../src/mail";
 import { version } from "../src/updates";
 import { closeSettings, inSettings, type Section, section, settingsOpen } from "../src/windows";
@@ -40,7 +40,7 @@ export const listed = () =>
   (Object.keys(sections) as Section[]).filter((id) => {
     if (id === "agents") return mailbox();
     if (id === "devices") return mailbox() === "own";
-    return id !== "shortcuts" || !touch;
+    return id !== "shortcuts" || !small();
   });
 
 /** The same desk, with a sheet on it that says how things are to be. */
