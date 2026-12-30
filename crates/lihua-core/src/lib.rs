@@ -16,7 +16,7 @@ pub mod outside;
 pub mod page;
 pub mod sample;
 pub mod store;
-mod subject;
+pub mod subject;
 pub mod when;
 
 pub use model::*;

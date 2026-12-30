@@ -12,7 +12,7 @@ One SQLite database on the user's machine holds the mail. The app, the `lihua` c
 
 ## The store
 
-**Conversations.** Messages are tied together by the ids in `Message-ID`, `In-Reply-To` and `References`, never by subject. A letter's id is derived from the letter itself, so rebuilding the database gives the same one. A conversation goes by whichever letter of it came here first, so its id may change then.
+**Conversations.** Messages are tied together by the ids in `Message-ID`, `In-Reply-To` and `References`, never by subject. A letter's id is derived from the letter itself, so rebuilding the database gives the same one. A conversation goes by whichever letter of it came here first, so its id may change then. What it is called goes by its newest letter, as its time and its words in the list do: people turn to something else on the way, and a shop ties all about one order together. A letter without a subject changes nothing about that, and neither does returned mail, which is about the letter that did not get through.
 
 **Three places.** A conversation is in Inbox, Later or Done. Done archives it on the mail server, Later is Lihua's own and leaves that alone, and a new message brings either back to Inbox unless the conversation is muted. So waiting for an answer is Later too: a draft can carry the time to be reminded at, and once it has left, its conversation lies in Later until then. Mail from someone new waits in the screener, except codes and notices, which follow something the user just did. It waits no longer once the user, or somebody they know, writes in the same conversation, or once the user writes to its sender.
 

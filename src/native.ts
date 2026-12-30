@@ -267,6 +267,8 @@ export type Message = {
   bcc: Person[];
   replyTo: Person[];
   subject: string;
+  /** Its conversation is called something else, and not only for want of a "Re:". */
+  ownSubject: boolean;
   date: number;
   kind: Kind;
   code: string | null;
