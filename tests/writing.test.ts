@@ -1,18 +1,19 @@
 // Answering, and writing to somebody.
 import { expect, test } from "nsh/test";
 import { engine } from "../src/native";
-import { draftTo, isOpen, patience, placeOf, row, start } from "./start";
+import { draftTo, isOpen, patience, placeOf, row, start, statement, unfold } from "./start";
 
 test("a letter has a strip to write back on where somebody reads what is written", async () => {
   const app = await start();
   const answers = {
     "Your mother’s birthday": true,
     "Your receipt: ¥64.00": true,
-    "Your November statement is ready": false,
+    [statement()]: false,
     // From an address that takes answers, which it wants at one that does not.
     "Booked: Beijing South to Hangzhou East": false,
     "Nobody writes letters any more (they do)": false,
   };
+  await unfold(app);
   for (const [subject, answered] of Object.entries(answers)) {
     await app.press(row(subject));
     expect(app.shows("label:/^Write back to /")).toBe(answered);
@@ -48,6 +49,36 @@ test("a reply is put away under its letter, and goes on from there", async () =>
   await app.press("label:Close");
   expect(app.shows("label:Continue")).toBe(false);
   expect(draftTo("Table manners (urgent)")).toBe(undefined);
+});
+
+test("a conversation is opened at its newest letter, also where the user wrote that", async () => {
+  const app = await start();
+  engine.setSettings({ undoSendSeconds: 0 });
+  const [letter, words] = ["Table manners (urgent)", "Sit where they tell you to."];
+  await app.press(row(letter));
+  await app.keyboard.press("r");
+  await app.type("label:Write…", words);
+  // The other way than usual: the letter is not done with that.
+  await app.keyboard.press("mod+shift+enter");
+  await app.waitUntil(() => draftTo(letter) === undefined, patience);
+  await app.press(row("Come to Beijing"));
+  await app.press(row(letter));
+  const [list, page] = app.texts().join("\n").split("To Leslie Grant");
+  expect(list).toContain(`${letter}\nMe: ${words}`);
+  expect(page).toMatch(new RegExp(`^\\n${letter.replace(/[()]/g, "\\$&")}[^]*${words}[^]*Leslie Grant\\nLi Hua, help`));
+  expect(app.shows("label:/^Write back to Leslie Grant/")).toBe(true);
+});
+
+test("a letter with a subject of its own has that over it, and not the one of its conversation", async () => {
+  const app = await start();
+  engine.setSettings({ undoSendSeconds: 0 });
+  const [letter, own] = ["Table manners (urgent)", "Where to sit"];
+  const { id } = engine.threads({ view: "inbox", account: null, limit: 100 }).find((one) => one.subject === letter)!;
+  const answer = engine.reply(engine.thread(id).messages[0].id, false);
+  engine.send(engine.write(null, { ...answer, subject: own, body: "Where they tell you to." }), Date.now());
+  await app.waitUntil(() => engine.thread(id).messages.length === 2, patience);
+  await app.press(row(letter));
+  expect(app.shows(`role:header[${own}]`)).toBe(true);
 });
 
 test("an answer that was begun goes to everybody once that is asked for", async () => {

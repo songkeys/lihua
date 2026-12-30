@@ -36,6 +36,7 @@ import {
   accountOf,
   accounts,
   amongDrafts,
+  asks,
   attempt,
   attend,
   catchUp,
@@ -75,7 +76,6 @@ import {
   thrown,
   waiting,
 } from "./mail";
-import { asks } from "./meetings";
 import { assistant, coming, explain, human, moment, nameOf, offline, people, spaced } from "./text";
 import { showMain } from "./windows";
 
@@ -907,13 +907,19 @@ export function respond(answer: Answer) {
   if (goingThrough()) goThrough();
 }
 
+/** What an answer goes to: the open letter, or if the user wrote that, the newest that came. */
+export const toAnswer = ({ messages, main }: Open) =>
+  main.outgoing ? messages.findLast(({ outgoing }) => !outgoing) : main;
+
 /**
  * Whether somebody is there to read what is written back to a letter. Nobody is at most machines: what goes to everyone or
  * brings a code asks for no answer, and other senders often say by their address that they take none.
  */
-export const answerable = ({ thread, main }: Open) => {
-  if (main.outgoing || thread.place === "spam") return false;
-  const { address } = main.replyTo[0] ?? main.from;
+export const answerable = (open: Open) => {
+  const { thread } = open;
+  const letter = toAnswer(open);
+  if (!letter || thread.place === "spam") return false;
+  const { address } = letter.replyTo[0] ?? letter.from;
   return human(thread.kind) || (thread.kind === "notice" && !/not?[-_.]?reply/i.test(address));
 };
 
@@ -935,15 +941,14 @@ export function answer(all: boolean, message?: Message) {
   const open = conversation();
   if (!open) return goOn();
   if (strange(open.thread)) return;
-  const { thread, messages, main } = open;
+  const { thread } = open;
   const its = ({ kind, messageId }: Pick<Write, "kind" | "messageId">) =>
     kind === "reply" && (!message || messageId === message.id);
   const there = begun().find((letter) => letter.threadId === thread.id && its(words(letter)));
   const kept = drafts().find((draft) => draft.threadId === thread.id && draft.state === "editing" && its(draft));
   if (!there && !kept && !all && !message && !pulled() && written(thread.id)[0]?.state === "waiting") return takeOut();
   if (there && !makeRoom()) return;
-  const newest = main.outgoing ? messages.findLast((one) => !one.outgoing) : undefined;
-  const to = message ?? newest ?? main;
+  const to = message ?? toAnswer(open) ?? open.main;
   const letter = there ?? (kept ? add(again(kept, thread.id)) : begin(thread.id, engine.reply(to.id, all)));
   attend();
   if (all) toAll(letter, to);

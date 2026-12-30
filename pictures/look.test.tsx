@@ -68,6 +68,8 @@ const english: Record<string, string> = {
   "放进哪个文件夹？": "Which folder?",
   信纸: "Letterhead",
   设为重要发件人: "Prioritize Sender",
+  "那就读短的，周四我带两本来。": "A short one, then. I can bring two copies on Thursday.",
+  已处理: "Done",
   海港银行: "Harbour Bank",
 };
 let zh = true;
@@ -144,6 +146,27 @@ const scenes: Record<string, Scene> = {
     await take("reply-kept");
     await press(app, "f");
     await take("forward");
+  },
+  /** A conversation in which the user wrote last: once that has left, when one comes back to it, and among what is done. */
+  async answered(app, take) {
+    const group = "label:/Peter(, |、)Leslie/ >> nth=0";
+    await app.press(group);
+    await app.wait(500);
+    await press(app, "r");
+    await app.type(BODY(), say("那就读短的，周四我带两本来。"));
+    await press(app, "mod+shift+enter");
+    await take("answered", 12_000);
+    await press(app, "j");
+    await app.wait(900);
+    await app.press(group);
+    await take("answered-back");
+    await app.press("label:/^Peter Novak(，|, )/");
+    await take("answered-older");
+    await press(app, "e");
+    await app.press(`role:tab[${say("已处理")}]`);
+    await app.wait(700);
+    await app.press(group);
+    await take("answered-done");
   },
   async stranger(app, take) {
     await app.press(from("Yuki Tanaka"));

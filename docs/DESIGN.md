@@ -47,7 +47,9 @@ An invitation has the card there that comes with one, with three boxes to tick: 
 
 The top of a letter has three lines: who it is from, and to whom if that is not only the user; what it is about; and in small when it came and where it lies. That is the mailbox if there are several, the folders it is in, and when it comes back, but not what the user looks at already.
 
-The other letters of a conversation lie under it as one line each, and open there. Each has its own buttons, to write back to it or pass it on: under its words, or at the end of its line, in the place of the date, while the pointer is there.
+A conversation is opened at its newest letter, whoever wrote it, so one the user wrote lies there on blue paper under their own stamp, and in the list its words begin with “Me:”. Only an invitation stays on top as long as it can be answered, since its card is there, and Sent shows what the user wrote. What comes or leaves while a conversation is open does not take the place of what is being read.
+
+The other letters lie under it as one line each, from the newest on, and open there. Each has its own buttons, to write back to it or pass it on: under its words, or at the end of its line, in the place of the date, while the pointer is there.
 
 Whoever a letter names can be pressed. Their card has the address, says how much mail came from them and went to them, and has what can be done about them: write to them, find their mail, let them in or block them, choose the picture on their stamp. The arrow beside the sender unfolds everybody the letter went to.
 

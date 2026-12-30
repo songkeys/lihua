@@ -10,7 +10,6 @@ import {
   type ScrollRef,
   setAccessibilityFocus,
   signal,
-  Text,
   untracked,
   View,
   type ViewRef,
@@ -27,23 +26,23 @@ import {
   type Open,
   others,
   outgoing,
+  ownOnTop,
   page,
   query,
   type Row,
   select,
 } from "../src/mail";
 import { deed } from "../src/meetings";
-import type { Message, Thread } from "../src/native";
+import type { Message } from "../src/native";
 import { laidOut } from "../src/reader";
 import { sheet, signingIn } from "../src/signin";
-import { face, human, nameOf, people, senderOf, spaced, to } from "../src/text";
+import { face, human, nameOf, people, senderOf, spaced } from "../src/text";
 import { Button } from "../ui/Button";
 import { Tip } from "../ui/Tip";
 import { touch } from "../ui/touch";
 import { Lone, Slip } from "./Answer";
-import { Kind } from "./Composer";
 import { flight } from "./flight";
-import { Head, Note, ownSubject, Place, STAMP } from "./Head";
+import { Head, Note, STAMP } from "./Head";
 import { Invitation } from "./Invitation";
 import { MessageBody, MessageRow } from "./MessageView";
 import { bring, coming, settle, slide } from "./motion";
@@ -53,7 +52,6 @@ import { centre, foresee, lean, lies, type Lying, lying, share, sliding, tall, w
 import { Code } from "./rows";
 import { Paid, Stamp } from "./Stamp";
 import { Trace } from "./Trace";
-import { People, Toward } from "./Who";
 
 /** Where the light falls: on what the user has before them. */
 export function lit() {
@@ -163,8 +161,8 @@ function Behind(props: { seen: boolean }) {
   );
 }
 
-/** Whether the user wrote what a row stands for. */
-const mine = (row?: Row) => row?.type === "draft" || outgoing();
+/** Whether the user wrote what a row stands for, or what lies on top of it. */
+const mine = (row?: Row) => (row?.type === "thread" ? ownOnTop(row.thread) : row?.type === "draft");
 const nameIn = (row?: Row) => {
   if (row?.type === "thread") return face(row.thread);
   return row?.type === "draft" ? people(row.draft.to.map(nameOf)) || t("draft.nobody") : "";
@@ -172,7 +170,7 @@ const nameIn = (row?: Row) => {
 
 /** What a letter is stamped with. */
 function Seal(props: { of: Row }) {
-  const thread = () => (props.of.type === "thread" && !outgoing() ? props.of.thread : undefined);
+  const thread = () => (props.of.type === "thread" && !mine(props.of) ? props.of.thread : undefined);
   return (
     <If when={thread()} else={<Stamp of={OWN} class={`${STAMP} rotate-3`} />}>
       {(thread) => (
@@ -334,9 +332,7 @@ export function Contents(props: { open: Open; head?: (view: ViewRef) => void }) 
       <Each of={[props.open]} key={({ thread }) => thread.id}>
         {(open) => (
           <View ref={props.head}>
-            <If when={!open().main.outgoing} else={<Own thread={open().thread} message={open().main} />}>
-              <Top open={open()} />
-            </If>
+            <Top open={open()} />
           </View>
         )}
       </Each>
@@ -384,11 +380,9 @@ function Top(props: { open: Open }) {
       <Head
         thread={thread()}
         message={message()}
-        name={senderOf(message())}
-        at={message().date}
         does={message().meeting ? deed(message(), props.open.messages) : undefined}
       />
-      <If when={thread().code}>
+      <If when={!message().outgoing && thread().code}>
         <View class="mt-4">
           <Code main thread={thread()} />
         </View>
@@ -397,29 +391,7 @@ function Top(props: { open: Open }) {
       <If when={!message().meeting?.form}>
         <Ways of={message()} />
       </If>
-      <If when={thread().note}>{(note) => <Note note={note()} class="select-text" />}</If>
+      <If when={outgoing() ? undefined : thread().note}>{(note) => <Note note={note()} class="select-text" />}</If>
     </>
-  );
-}
-
-/** The top of a letter the user wrote: whom it went to, what about, and when, under their own stamp. */
-function Own(props: { thread: Thread; message: Message }) {
-  const message = () => props.message;
-  const all = signal(false);
-  return (
-    <View class="min-h-[76px]">
-      <View class="flex-row flex-wrap items-center gap-x-1 pr-20">
-        <Kind icon="send">{to(people([...message().to, ...message().cc].map(nameOf)))}</Kind>
-        <Toward bare of={message()} open={all()} onPress={() => all.update((on) => !on)} />
-      </View>
-      <If when={all()}>
-        <People of={message()} class="mt-1.5 mb-2 pr-20" />
-      </If>
-      <Text role="header" class={`select-text ${ownSubject}`}>
-        {message().subject || t("draft.untitled")}
-      </Text>
-      <Place blue of={props.thread} at={message().date} />
-      <Stamp of={OWN} class={`absolute top-0 -right-2 rotate-3 ${STAMP}`} />
-    </View>
   );
 }
