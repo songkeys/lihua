@@ -238,7 +238,7 @@ fn file(
     changed.insert(thread_id.clone());
     let mut arrived = Arrived { message_id: id, thread_id, fresh: true, notify: false };
     let waits = matches!(place, Place::Inbox | Place::Screener) && sender.standing != Standing::Blocked;
-    if waits && !old && !flags.seen && !outgoing && !own && is_told(db, account_id, mail, &sender, place, &arrived)? {
+    if waits && !old && !flags.seen && !outgoing && is_told(db, account_id, mail, &sender, place, &arrived)? {
         db.execute("UPDATE messages SET news = 2 WHERE id = ?", [&arrived.message_id])?;
         arrived.notify = true;
     }
@@ -260,6 +260,8 @@ fn is_told(
     let theirs = matches!(sender.kind, Kind::Person | Kind::Invitation);
     Ok(match db.prepare_cached(level)?.query_row([account_id], |r| r.get(0))? {
         Notify::Everything => true,
+        // The user knows what they wrote at another address of theirs.
+        _ if sender.own => false,
         // Somebody new knocks once, and then waits.
         Notify::People if place == Place::Screener => theirs && !wrote_before(db, &mail.from.address, message_id)?,
         Notify::People => awaited || theirs,
