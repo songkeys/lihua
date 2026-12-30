@@ -3,6 +3,7 @@ import { Clipboard, effect, openUrl } from "nsh";
 import { Menu, type MenuItem } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { type Item, type Items, menuOpen } from "../ui/Menu";
+import { touch } from "../ui/touch";
 import { askItems, readable } from "./assistants";
 import { pages } from "./commands";
 import { askFolder, askName, askNew, drop } from "./folders";
@@ -17,7 +18,7 @@ import { resizeText } from "./prefs";
 import { laidOut, openLink, turn, unsubscribe } from "./reader";
 import { choosing, keyOf, keysOf, type Shortcut } from "./shortcuts";
 import { many } from "./text";
-import { offer, SOURCE, version } from "./updates";
+import { offer, renews, SOURCE } from "./updates";
 import { inSettings, openSettings, paletteOpen, showMain } from "./windows";
 
 /** Names the key of a command: in the menu bar, where it also works from, only the one that always does. */
@@ -266,7 +267,20 @@ const inWords = (items: Items, disabled = false): MenuItem[] =>
       })),
     ]);
 
-/** The menu bar follows the language and what is open. */
+const windowMenu = (): MenuItem => ({
+  label: t("menu.window"),
+  submenu: [
+    { role: "minimize" },
+    { role: "zoom" },
+    line,
+    { label: t("menu.main"), shortcut: usual("mod+0"), onSelect: showMain },
+  ],
+});
+
+/**
+ * The menu bar follows the language and what is open. An iPad has one too, where the system puts in itself what can be
+ * done with a window.
+ */
 export const menuBar = () =>
   effect(() => {
     const them = mail.inHand();
@@ -281,7 +295,7 @@ export const menuBar = () =>
         label: "Lihua",
         submenu: [
           { role: "about" },
-          ...(version ? [{ label: offer().label, disabled: mail.closing(), onSelect: offer().run }] : []),
+          ...(renews ? [{ label: offer().label, disabled: mail.closing(), onSelect: offer().run }] : []),
           line,
           {
             label: t("settings…"),
@@ -307,9 +321,10 @@ export const menuBar = () =>
             disabled: away || mail.mailbox() !== "own",
             onSelect: mail.fetchMail,
           },
-          line,
           // Not by its role: the menu with that is where the system lists the windows.
-          { label: t("menu.close"), shortcut: usual("mod+w"), onSelect: () => Menu.perform("close") },
+          ...(touch
+            ? []
+            : [line, { label: t("menu.close"), shortcut: usual("mod+w"), onSelect: () => Menu.perform("close") }]),
         ],
       },
       {
@@ -385,15 +400,7 @@ export const menuBar = () =>
           ...(readable(them) ? [line, { label: t("ask"), disabled: none, submenu: inWords(askItems(them)) }] : []),
         ],
       },
-      {
-        label: t("menu.window"),
-        submenu: [
-          { role: "minimize" },
-          { role: "zoom" },
-          line,
-          { label: t("menu.main"), shortcut: usual("mod+0"), onSelect: showMain },
-        ],
-      },
+      ...(touch ? [] : [windowMenu()]),
       {
         label: t("menu.help"),
         submenu: [
