@@ -8,7 +8,7 @@ import { askItems, readable } from "./assistants";
 import { pages } from "./commands";
 import { askFolder, askName, askNew, drop } from "./folders";
 import { askLater, laterName } from "./later";
-import { answer, compose, forward, toAnswer, writing } from "./letters";
+import { answer, compose, forward, inWindows, toAnswer, writing } from "./letters";
 import { linkTo } from "./links";
 import * as mail from "./mail";
 import { defers, filed, fromOthers, strange } from "./mail";
@@ -277,7 +277,7 @@ const windowMenu = (): MenuItem => ({
   ],
 });
 
-/** The keys of a menu bar that nobody sees. */
+/** The keys of a menu bar that does not hear them itself. */
 const listen = (items: readonly (MenuItem | null | undefined | false)[]): void =>
   items.forEach((item) => {
     if (!item || "type" in item) return;
@@ -418,7 +418,9 @@ export const menuBar = () =>
         ],
       },
     ];
-    if (platform.os === "android") return listen(bar);
+    // The editor of a letter leaves the keys that it has no use for to these, but not to the menu bar.
+    if (platform.os === "android" || writing() || inWindows().length) listen(bar);
+    if (platform.os === "android") return;
     Menu.setApplicationMenu(bar);
     Menu.setDockMenu([{ label: t("menu.compose"), disabled: away, onSelect: () => compose() }]);
   });

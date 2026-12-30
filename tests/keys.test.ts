@@ -94,6 +94,15 @@ test("the list's keys rest while a reply is written", async () => {
   expect(placeOf("Table manners (urgent)")).toBe("inbox");
 });
 
+test("the menu bar's keys work while a reply is written", async () => {
+  const app = await start();
+  await app.press(row("Table manners (urgent)"));
+  await app.keyboard.press("r");
+  await app.type("label:Write…", "Sit where they tell you to.");
+  await app.keyboard.press("mod+n");
+  expect(app.shows("label:Subject")).toBe(true);
+});
+
 test("the palette goes to Done and leaves the open letter where it is", async () => {
   const app = await start();
   await app.press(row("Table manners (urgent)"));
