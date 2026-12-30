@@ -94,7 +94,8 @@ export const copyPicture = (picture: Picture) =>
     return true;
   });
 export const savePicture = (picture: Picture) => trying(async () => saveFile(await fileOf(picture)));
-export const sharePicture = (picture: Picture) => trying(async () => shareFile(await fileOf(picture)));
+export const sharePicture = (picture: Picture, from?: ViewRef) =>
+  trying(async () => shareFile(await fileOf(picture), from));
 export const openPicture = (picture: Picture) => trying(async () => openFile(await fileOf(picture)));
 
 export function pictureItems(picture: Picture, view?: () => void): Items {

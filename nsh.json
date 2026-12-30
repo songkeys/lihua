@@ -53,6 +53,16 @@
   "dependencies": {
     "lihua-native": {
       "path": "ext/lihua-native"
+    },
+    "nsh-extra": {
+      "version": "^0.12.0",
+      "features": [
+        "share"
+      ],
+      "targets": [
+        "ios",
+        "android"
+      ]
     }
   },
   "assets": [

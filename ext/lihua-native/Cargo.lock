@@ -2460,21 +2460,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "image"
-version = "0.25.10"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "85ab80394333c02fe689eaf900ab500fbd0c2213da414687ebf995a65d5a6104"
-dependencies = [
- "bytemuck",
- "byteorder-lite",
- "color_quant",
- "gif",
- "moxcms",
- "num-traits",
- "png",
-]
-
-[[package]]
 name = "image-webp"
 version = "0.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2895,7 +2880,6 @@ dependencies = [
  "lihua-core",
  "lihua-sync",
  "nsh-core",
- "nsh-extra",
  "nsh-platform-android",
  "nsh-platform-ios",
  "objc2",
@@ -3179,16 +3163,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "moxcms"
-version = "0.8.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c43bc72de2af4ccf9054523f29f90a5d5358c7fa55b10cbed92de2208ba71191"
-dependencies = [
- "num-traits",
- "pxfm",
-]
-
-[[package]]
 name = "multiversion_no_op"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3346,7 +3320,6 @@ dependencies = [
  "futures-util",
  "gif",
  "httpdate",
- "image",
  "imagesize",
  "libc",
  "log",
@@ -3405,35 +3378,6 @@ dependencies = [
  "wgpu",
  "windows",
  "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "nsh-extra"
-version = "0.12.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4e96809ccd87954e4ae4e071bc26e2eec8e05dc5d9e48c7de852c5fe05e53903"
-dependencies = [
- "block2",
- "dispatch2",
- "js-sys",
- "libc",
- "log",
- "ndk-context",
- "nsh-core",
- "nsh-platform-android",
- "nsh-platform-apple",
- "nsh-platform-ios",
- "nsh-platform-macos",
- "nsh-platform-windows",
- "objc2",
- "objc2-core-foundation",
- "objc2-foundation",
- "objc2-ui-kit",
- "tokio",
- "url",
- "wasm-bindgen",
- "windows",
- "windows-collections",
 ]
 
 [[package]]
@@ -3589,60 +3533,6 @@ dependencies = [
  "rustc-hash 2.1.5",
  "serde_json",
  "tokio",
-]
-
-[[package]]
-name = "nsh-platform-macos"
-version = "0.12.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "67dfc24b591cf9f1dd1f1cf3e2163d8600b4bdcdac1e885a100ee53ceff385d0"
-dependencies = [
- "block2",
- "crossbeam-channel",
- "dispatch2",
- "libc",
- "log",
- "nsh-base",
- "nsh-core",
- "nsh-engine",
- "nsh-platform-apple",
- "objc2",
- "objc2-app-kit",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-core-text",
- "objc2-foundation",
- "objc2-image-io",
- "objc2-io-kit",
- "objc2-io-surface",
- "objc2-quartz-core",
- "rustc-hash 2.1.5",
- "serde_json",
- "unicode-bidi",
-]
-
-[[package]]
-name = "nsh-platform-windows"
-version = "0.12.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1ba6316a03aa265f45ab4ef35658fe46be754edc5aa74b6f119153bfd07584ce"
-dependencies = [
- "cc",
- "crossbeam-channel",
- "image",
- "log",
- "nsh-base",
- "nsh-core",
- "nsh-engine",
- "rustc-hash 2.1.5",
- "serde_json",
- "skrifa",
- "unicode-bidi",
- "unicode-properties",
- "url",
- "windows",
- "windows-core",
- "windows-numerics",
 ]
 
 [[package]]
@@ -3836,16 +3726,6 @@ checksum = "32b0446e98cf4a784cc7a0177715ff317eeaa8463841c616cfc78aa4f953c4ea"
 dependencies = [
  "objc2-core-foundation",
  "objc2-core-graphics",
-]
-
-[[package]]
-name = "objc2-io-kit"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "33fafba39597d6dc1fb709123dfa8289d39406734be322956a69f0931c73bb15"
-dependencies = [
- "libc",
- "objc2-core-foundation",
 ]
 
 [[package]]
@@ -4504,12 +4384,6 @@ name = "psl-types"
 version = "2.0.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "33cb294fe86a74cbcf50d4445b37da762029549ebeea341421c7c70370f86cac"
-
-[[package]]
-name = "pxfm"
-version = "0.2.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "740e594f0899d249fa3a476bb2bdb6e1854ab64aa7729113a19b16db138a0a1c"
 
 [[package]]
 name = "qrcode"

@@ -107,12 +107,7 @@ impl Apps {
         viewer::show(path).await
     }
 
-    /// Hands a file on from there, to wherever the user says.
-    pub async fn share(path: String) -> Result<(), String> {
-        viewer::share(path).await
-    }
-
-    /// Puts a copy of a file where the user says.
+    /// Puts a copy of a file where the user says, on Android.
     pub async fn keep(path: String) -> Result<(), String> {
         viewer::keep(path).await
     }

@@ -13,6 +13,7 @@ import {
   Text,
   untracked,
   View,
+  type ViewRef,
 } from "nsh";
 import { Menu, MenuItem, MenuSeparator, Submenu } from "nsh/base";
 import { Haptics } from "nsh/mobile";
@@ -119,13 +120,18 @@ export function asking(items: () => Items, over?: Layer) {
   return { onContextMenu: ask, onLongPress: touch ? rest : undefined };
 }
 
+/** Where a menu was asked for last, for what is to come up there next. */
+export let spot: ViewRef | undefined;
+
 /** Where the menus under the pointer open. */
 export function PointerMenu(props: { over?: Layer }) {
+  let here: ViewRef | undefined;
   const asked = () => {
     const menu = current() as Partial<Asked> | null;
     return menu?.over === (props.over ?? "window") ? (menu as Asked) : null;
   };
   const open = following(() => asked() !== null);
+  effect(() => void (open() && (spot = here)));
   // It stays what it was and where it was while it closes.
   const last = computed<Asked | null>((before) => asked() ?? before ?? null);
   return (
@@ -141,7 +147,11 @@ export function PointerMenu(props: { over?: Layer }) {
         offset={2}
         {...look()}
         trigger={
-          <View class="pointer-events-none absolute" style={{ left: last()?.at.x ?? 0, top: last()?.at.y ?? 0 }} />
+          <View
+            ref={(view) => (here = view)}
+            class="pointer-events-none absolute"
+            style={{ left: last()?.at.x ?? 0, top: last()?.at.y ?? 0 }}
+          />
         }
       >
         <Each of={last() ? [last()!] : []}>{(asked) => <Lines of={asked().items} />}</Each>
