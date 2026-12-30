@@ -156,9 +156,8 @@ impl Session {
     /// The same, for something to be done about them: refused if more came
     /// since they were seen.
     pub fn seen(&self, id: &str) -> Result<Vec<Message>> {
-        let messages = self.messages(id)?;
-        ThreadRef::from(id).check(messages.len() as u32)?;
-        Ok(messages)
+        ThreadRef::from(id).check(self.thread(id)?.count)?;
+        self.messages(id)
     }
 
     /// Drafts this command may see: an agent only knows its own, in accounts
