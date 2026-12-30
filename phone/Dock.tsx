@@ -1,5 +1,6 @@
 import {
   colorScheme,
+  computed,
   createMotion,
   effect,
   Image,
@@ -418,11 +419,15 @@ const Layer = (props: { seen: boolean; upright?: boolean; role?: "tablist" | "to
   </View>
 );
 
-const Row = (props: { seen: boolean; upright?: boolean; of: () => Act[]; homes?: boolean }) => (
-  <Layer seen={props.seen} upright={props.upright} role={props.homes ? "tablist" : "toolbar"}>
-    <Each of={homes}>{(there, index) => <Slot act={props.of()[index()]} place={there()} home={props.homes} />}</Each>
-  </Layer>
-);
+function Row(props: { seen: boolean; upright?: boolean; of: () => Act[]; homes?: boolean }) {
+  /** What fades away stays what it was. */
+  const acts = computed<Act[]>((last) => (props.seen || !last ? props.of() : last));
+  return (
+    <Layer seen={props.seen} upright={props.upright} role={props.homes ? "tablist" : "toolbar"}>
+      <Each of={homes}>{(there, index) => <Slot act={acts()[index()]} place={there()} home={props.homes} />}</Each>
+    </Layer>
+  );
+}
 
 function Slot(props: { act: Act; place: Where[]; home?: boolean }) {
   const act = () => props.act;
