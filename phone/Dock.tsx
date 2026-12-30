@@ -594,7 +594,7 @@ function Field(props: { seen: boolean }) {
         onBlur={() => typing.set(false)}
         accessibilityLabel={t(inside() ? "find" : "search")}
         placeholder={t(inside() ? "find" : "search.placeholder")}
-        class="h-full min-w-0 flex-1 text-[17px] text-foreground placeholder:text-muted-foreground"
+        class="h-full min-w-0 flex-1 text-[17px] text-foreground caret-primary placeholder:text-muted-foreground"
       />
       <If when={query()}>
         <If when={inside() && small()} else={<Clear onPress={() => input.focus()} />}>

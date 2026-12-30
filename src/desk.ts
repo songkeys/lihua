@@ -25,9 +25,15 @@ export const small = computed(() => {
   return touch && (width < 700 || height < 480);
 });
 
-/** How high the dock is, and what stays free under it: it stands beside the line that phones have there, not over it. */
+/**
+ * How high the dock is, and what stays free under it: the line that phones have there, or Android's three buttons. An
+ * iPhone keeps more free for its line than it takes.
+ */
 export const DOCK = 54;
-export const under = () => Math.max(safeArea().bottom - 10, 12);
+export const under = () => {
+  const { bottom } = safeArea();
+  return platform.os === "android" ? Math.max(bottom + 4, 16) : Math.max(bottom - 10, 12);
+};
 
 /** A sheet of paper there, which goes nearly from edge to edge. */
 export const EDGE = 8;

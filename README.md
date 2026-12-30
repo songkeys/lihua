@@ -38,7 +38,7 @@ What is missing:
 
 - mailboxes that several people share at Microsoft 365, and the Microsoft 365 that 21Vianet runs in China
 - a download; for now you build it yourself
-- a phone app to install. Lihua runs on iPhone and iPad already, but so far only in the simulator, and it gets new mail only while it is open
+- a phone app to install. Lihua runs on iPhone, iPad and Android already, but so far only in simulators, and it gets new mail only while it is open
 - older spam and deleted mail. The newest 500 of each come along, and whatever is caught or deleted from then on. For those before, go to your mail service's website
 - colours, fonts and pictures from the web in what you write. A draft from another mail app that has any loses them once you change it here
 - the way back from a server. To keep your mail on one computer only again, you unlink that and add your accounts anew

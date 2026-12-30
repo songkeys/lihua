@@ -36,19 +36,17 @@ export const openFile = (file: File) =>
     await (touch ? engine.show(copy) : openPath(copy));
   });
 
-/** On a phone the user says where to in the same sheet that also sends it on. */
 export const saveFile = (file: File) =>
   trying(async () => {
-    if (touch) return engine.share(await copyOf(file));
+    if (touch) return engine.keep(await copyOf(file));
     const to = await FileDialog.saveFile({ fileName: file.name });
     if (to) await fetching(file, engine.saveFile(file.id, to));
   });
 
-export const saveItem = (file: File): Item => ({
-  label: t(touch ? "file.share" : "file.save"),
-  icon: touch ? "share" : "download",
-  onSelect: () => void saveFile(file),
-});
+export const shareFile = (file: File) => trying(async () => engine.share(await copyOf(file)));
+
+/** An iPhone asks where a file is to be kept in the same sheet that also sends it on. */
+export const saves = platform.os !== "ios";
 
 /** Shows a file where this computer has it. */
 export const revealItem = (file: File): Item => ({
@@ -142,7 +140,9 @@ export function attachItems(letter: Letter): Items {
 export const attachmentItems = (file: Attachment): Items => [
   [
     { label: t("file.open"), icon: touch ? "file" : "external-link", onSelect: () => void openFile(file) },
-    saveItem(file),
-    ...(touch ? [] : [revealItem(file)]),
+    ...(saves ? [{ label: t("file.save"), icon: "download", onSelect: () => void saveFile(file) } as const] : []),
+    ...(touch
+      ? [{ label: t("file.share"), icon: "share", onSelect: () => void shareFile(file) } as const]
+      : [revealItem(file)]),
   ],
 ];

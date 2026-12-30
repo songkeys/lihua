@@ -22,6 +22,7 @@ import {
 import { Dialog } from "nsh/base";
 import { t } from "nsh/i18n";
 import { desk, small, under } from "../src/desk";
+import { saves } from "../src/files";
 import {
   copyPicture,
   type Look,
@@ -32,6 +33,7 @@ import {
   type Place,
   putBack,
   savePicture,
+  sharePicture,
   shownFrom,
   taken,
 } from "../src/pictures";
@@ -60,6 +62,7 @@ export function Viewer() {
       autoFocus={false}
       accessibilityLabel={t("picture")}
       statusBar={{ foreground: "light" }}
+      android={{ statusBarTranslucent: true }}
       class="absolute inset-0"
     >
       <Each of={looking() ? [looking()!] : []}>{(look) => <Row look={look()} />}</Each>
@@ -193,21 +196,14 @@ function Row(props: { look: Look }) {
             shortcut="mod+c"
             onPress={() => void copy()}
           />
+          <If when={saves}>
+            <Tool icon="download" does="picture.save" shortcut="mod+s" onPress={() => void savePicture(picture())} />
+          </If>
           <If
             when={touch}
-            else={
-              <>
-                <Tool
-                  icon="download"
-                  does="picture.save"
-                  shortcut="mod+s"
-                  onPress={() => void savePicture(picture())}
-                />
-                <Tool icon="external-link" does="picture.open" onPress={() => void openPicture(picture())} />
-              </>
-            }
+            else={<Tool icon="external-link" does="picture.open" onPress={() => void openPicture(picture())} />}
           >
-            <Tool icon="share" does="picture.share" onPress={() => void savePicture(picture())} />
+            <Tool icon="share" does="picture.share" onPress={() => void sharePicture(picture())} />
           </If>
           <Rule />
           <Tool icon="x" does="picture.back" shortcut="escape" onPress={putBack} />

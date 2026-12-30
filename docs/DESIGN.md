@@ -77,6 +77,8 @@ The same letters on the same desk, laid for fingers. The size of the window deci
 
 **A phone that folds** keeps a column free at its side, for the clock and for what is pressed. A dock stands on end in it, and the letters have all of the height. Open, it is a tablet. Half open and held like a book, the list ends where the fold is and the letter begins after it. What somebody is writing goes on, whichever way it is folded.
 
+**Android** has a way back of its own, a button or a push from the edge. It takes one step at a time: out of what is open, from another page to the inbox, and only from there out of the app. The dock is solid, since Android could only show a letter through glass by drawing all of it at once, and a long one is too long for that. And a file can be put in a place one chooses as well as handed to another app, which on an iPhone is one and the same sheet.
+
 A press that is held opens the menu of a row, a file, a picture or an older letter. In that of a row one also begins to pick several. Pushing a row aside does what it does on a touchpad. What stands in the rows is one to three points larger than on a computer and follows the size that is set for the whole phone, and whatever is pressed has 44 points or more.
 
 ## Light and colour

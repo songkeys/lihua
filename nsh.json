@@ -16,12 +16,31 @@
   "icon": {
     "macos": "assets/icon.svg",
     "ios": "assets/icon-square.svg",
-    "android": "assets/icon-square.svg",
+    "android": {
+      "foreground": "assets/icon-cat.svg",
+      "background": "assets/icon-desk.svg",
+      "monochrome": "assets/icon-outline.svg"
+    },
     "windows": "assets/icon.svg",
     "linux": "assets/icon.svg",
     "web": "assets/icon.svg"
   },
+  "android": {
+    "allowBackup": false,
+    "launchScreen": {
+      "background": {
+        "light": "#e2ebf3",
+        "dark": "#1a2532"
+      }
+    }
+  },
   "ios": {
+    "launchScreen": {
+      "background": {
+        "light": "#e2ebf3",
+        "dark": "#1a2532"
+      }
+    },
     "infoPlist": {
       "NSPhotoLibraryAddUsageDescription": "Lihua puts the pictures there that you choose to save."
     },

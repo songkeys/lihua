@@ -63,8 +63,8 @@ mod system {
     }
 }
 
-/// An iPhone says it only of links that were named when the app was made.
-#[cfg(target_os = "ios")]
+/// A phone says it only of links that were named when the app was made.
+#[cfg(any(target_os = "ios", target_os = "android"))]
 mod system {
     pub fn opener(_: &str) -> Option<Option<String>> {
         None

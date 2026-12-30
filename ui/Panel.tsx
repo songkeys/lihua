@@ -123,5 +123,5 @@ export const lit = touch ? "" : "focus:bg-selected";
 /** The field of a panel where something is typed or looked for among its rows. */
 export const panelField = (margins: string) => ({
   searchBarClass: `${margins} flex-row items-center border border-input ${touch ? "rounded-[18px] pr-1.5 pl-3" : "rounded-[12px] pr-1 pl-2"}`,
-  searchClass: `flex-1 text-foreground placeholder:text-muted-foreground ${touch ? "min-h-11 text-base" : "min-h-9 text-sm"}`,
+  searchClass: `flex-1 text-foreground caret-primary placeholder:text-muted-foreground ${touch ? "min-h-11 text-base" : "min-h-9 text-sm"}`,
 });

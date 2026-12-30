@@ -3,6 +3,8 @@
 //! through [`Store`], which writes the activity log, holds agents to what they
 //! may do and queues the work for the mail server.
 
+#[cfg(target_os = "android")]
+pub mod android;
 pub mod body;
 pub mod classify;
 pub mod compose;

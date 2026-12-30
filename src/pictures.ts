@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from "url";
 import type { Item, Items } from "../ui/Menu";
 import { toast, trying } from "../ui/Toast";
 import { touch } from "../ui/touch";
-import { type File, openFile, revealItem, saveFile } from "./files";
+import { type File, openFile, revealItem, saveFile, saves, shareFile } from "./files";
 import { onDesk } from "./letters";
 import { conversation, page, query } from "./mail";
 import { engine, type Message } from "./native";
@@ -94,6 +94,7 @@ export const copyPicture = (picture: Picture) =>
     return true;
   });
 export const savePicture = (picture: Picture) => trying(async () => saveFile(await fileOf(picture)));
+export const sharePicture = (picture: Picture) => trying(async () => shareFile(await fileOf(picture)));
 export const openPicture = (picture: Picture) => trying(async () => openFile(await fileOf(picture)));
 
 export function pictureItems(picture: Picture, view?: () => void): Items {
@@ -101,10 +102,12 @@ export function pictureItems(picture: Picture, view?: () => void): Items {
   const copy = async () => (await copyPicture(picture)) && toast(t("said.copied.quietly"), undefined, 2500);
   const items: Item[] = [
     { label: t("picture.copy"), icon: "copy", onSelect: () => void copy() },
+    ...(saves
+      ? [{ label: t("picture.save"), icon: "download", onSelect: () => void savePicture(picture) } as const]
+      : []),
     ...(touch
-      ? [{ label: t("picture.share"), icon: "share", onSelect: () => void savePicture(picture) } as const]
+      ? [{ label: t("picture.share"), icon: "share", onSelect: () => void sharePicture(picture) } as const]
       : [
-          { label: t("picture.save"), icon: "download", onSelect: () => void savePicture(picture) } as const,
           ...(typeof from === "string" ? [] : [revealItem(from)]),
           { label: t("picture.open"), icon: "external-link", onSelect: () => void openPicture(picture) } as const,
         ]),

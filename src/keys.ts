@@ -2,8 +2,11 @@
 // types, and the few that never rest.
 import { effect, keymap } from "nsh";
 import { t } from "nsh/i18n";
+import { BackHandler } from "nsh/mobile";
+import { covered } from "../phone/nav";
 import { closeMenu, menuOpen } from "../ui/Menu";
 import { toast } from "../ui/Toast";
+import { small } from "./desk";
 import { askFolder, question } from "./folders";
 import { askLater, asking } from "./later";
 import { answer, close, compose, foldUp, forward, onDesk, respond, throwLit, writing } from "./letters";
@@ -47,19 +50,32 @@ const runs: Record<Shortcut, () => unknown> = {
 /** Those that the menu bar has no key for: the system does what it says, or it is not always there. */
 const unlisted: Shortcut[] = ["undo", "trash", "welcome", "block", "activity"];
 
-/** Leaves the innermost thing that is open. */
-function back() {
-  if (mail.closing()) return;
-  if (menuOpen()) closeMenu();
-  else if (paletteOpen()) paletteOpen.set(false);
-  else if (taken()) putBack();
-  else if (asking()) asking.set(null);
-  else if (question()) question.set(null);
-  else if (signingIn()) signingIn()!.back();
-  else if (onDesk()) close(onDesk()!);
-  else if (writing() || mail.pulled()) foldUp();
-  else if (mail.picks().length) mail.letGo();
-  else if (mail.query() !== null) mail.search(null);
+/** The way out of the innermost thing that is open. */
+function wayOut(): (() => unknown) | null {
+  if (mail.closing()) return null;
+  if (menuOpen()) return closeMenu;
+  if (paletteOpen()) return () => paletteOpen.set(false);
+  if (taken()) return putBack;
+  if (asking()) return () => asking.set(null);
+  if (question()) return () => question.set(null);
+  if (signingIn()) return signingIn()!.back;
+  if (onDesk()) return () => close(onDesk()!);
+  if (writing() || mail.pulled()) return foldUp;
+  if (mail.picks().length || mail.choosing()) return mail.letGo;
+  if (mail.query() !== null) return () => mail.search(null);
+  return null;
+}
+
+/**
+ * Android's button for going back: out of what is open, from any other page to the inbox, and from there out of the app,
+ * which the system does by itself. From a letter that covers the list its page goes back.
+ */
+export function bindBack() {
+  effect(() => {
+    const letter = small() && covered() && !mail.inside();
+    const out = letter ? null : (wayOut() ?? (mail.page() === "inbox" ? null : () => mail.go("inbox")));
+    return out ? BackHandler.on("press", () => (out(), true)) : undefined;
+  });
 }
 
 /** Whether somebody who pressed such a letter was told already that they can be switched on. */
@@ -68,7 +84,7 @@ let told = false;
 export function bindKeys() {
   // These work while writing too, before the editor's own.
   const always = { when: "always", overFocused: true } as const;
-  keymap.bind("escape", back, always);
+  keymap.bind("escape", () => wayOut()?.(), always);
   // The list's keys rest while something is open over it, or something is being
   // written: letters are for that then, wherever the focus is.
   const free = (run: () => unknown) => () => {

@@ -17,6 +17,36 @@ test("on a phone a letter lies over the list, and what was picked there is dealt
   expect([LETTER, "Come to Beijing"].map(placeOf)).toEqual(["done", "done"]);
 });
 
+test("Android's button for going back leaves what is open, then the page, and only then the app", async () => {
+  const app = await start(undefined, "pixel");
+  await app.press("role:tab[Done]");
+  await app.press("label:Select");
+  await app.back();
+  expect(app.shows("label:Select")).toBe(true);
+  expect(app.shows(row(LETTER))).toBe(false);
+  await app.back();
+  await app.press(row(LETTER));
+  await app.back();
+  await app.waitFor("label:Select");
+  await expect(app.back()).rejects.toMatchObject({ code: "ERR_NSH_TEST_NO_BACK" });
+});
+
+test("the way back from a letter that was found leads to what was found, where it can be opened again", async () => {
+  const app = await start(undefined, "pixel");
+  await app.press("role:tab[Search]");
+  await app.type("label:Search", "manners");
+  await app.waitFor("text:/manners/");
+  for (const back of [() => app.press("label:Back"), () => app.back()]) {
+    await app.press(row(LETTER));
+    await app.waitFor("role:button[Reply]");
+    await back();
+    expect(app.shows("role:button[Reply]")).toBe(false);
+    expect(app.shows("text:Search")).toBe(true);
+  }
+  await app.back();
+  await app.waitFor(row("Come to Beijing"));
+});
+
 test("on a tablet the list stays beside the letter and goes on with it", async () => {
   const app = await start(undefined, "ipad");
   await app.press(row(LETTER));

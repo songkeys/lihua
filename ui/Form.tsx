@@ -96,7 +96,7 @@ export function Field(props: {
       selectTextOnFocus={props.selected}
       autoCorrect={false}
       {...(props.takes && keys[props.takes])}
-      class={`${touch ? "rounded-[10px] px-3" : "rounded-[8px] px-2.5"} border border-input bg-paper text-foreground placeholder:text-faint focus:ring-2 focus:ring-ring ${size()} ${props.class ?? ""}`}
+      class={`${touch ? "rounded-[10px] px-3" : "rounded-[8px] px-2.5"} border border-input bg-paper text-foreground caret-primary placeholder:text-faint focus:ring-2 focus:ring-ring ${size()} ${props.class ?? ""}`}
     />
   );
 }

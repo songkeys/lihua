@@ -420,7 +420,7 @@ function Subject(props: { ref: (input: InputRef) => void; letter: Letter }) {
       accessibilityLabel={t("compose.subject")}
       placeholder={t("compose.subject.hint")}
       style={{ height: tall() }}
-      class={`my-[9px] min-w-0 flex-1 ${serif} text-xl font-semibold text-blue-ink placeholder:text-blue-ink/75`}
+      class={`my-[9px] min-w-0 flex-1 ${serif} text-xl font-semibold text-blue-ink caret-primary placeholder:text-blue-ink/75`}
     />
   );
 }
