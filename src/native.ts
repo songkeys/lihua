@@ -451,6 +451,29 @@ export type Happened =
   | { type: "folderRefused"; folder: string; error: Problem }
   | ({ type: "moving" } & Moving);
 
+/**
+ * What a phone says of mail by itself, with `%{name}` and `%{code}` where these go. `locale` also has the hours of the
+ * user's clock, as in `en-US-u-hc-h23`, and `mail` is what they find it under in the system's settings.
+ */
+export type Phrases = Record<
+  | "locale"
+  | "mail"
+  | "stranger"
+  | "code"
+  | "due"
+  | "unanswered"
+  | "untitled"
+  | "asks"
+  | "moves"
+  | "cancels"
+  | "accepted"
+  | "tentative"
+  | "declined"
+  | "notSent"
+  | "unsure",
+  string
+>;
+
 /** How far the mail of this computer is on its way to a server: it signs in to `account`, or has so much of it, up to 1. */
 export type Moving = { account: string | null; share: number };
 
@@ -572,6 +595,10 @@ export const engine = {
   openers: async (schemes: string[]) => JSON.parse(await Apps.openers(schemes)) as Opener[],
   /** Has a Mac tell of something, with a line that stands out under the first. */
   notify: (id: string, title: string, subtitle: string, body: string) => Apps.notify(id, title, subtitle, body),
+  /** Has a phone tell of mail by itself while Lihua is not open, in these words. */
+  leavePhrases: (phrases: Phrases) => call<null>("leavePhrases", { phrases }),
+  /** Takes away what it told of by then and does not wait for the user any more, or that they have open. */
+  tidy: (open: string | undefined) => Apps.tidy(open),
   /** Whether links to mail addresses lead here. */
   isMailApp: () => Apps.isMailApp(),
   /** Sees to that. A Mac may ask the user first, and Windows shows them where to choose. */

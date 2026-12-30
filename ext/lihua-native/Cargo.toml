@@ -6,6 +6,17 @@ edition = "2024"
 license = "Apache-2.0"
 publish = false
 
+[package.metadata.nsh.ios.infoPlist]
+BGTaskSchedulerPermittedIdentifiers = ["io.github.songkeys.lihua.mail"]
+UIBackgroundModes = ["fetch"]
+
+[package.metadata.nsh.android]
+# `build.rs` compiles what is in `android/`.
+libraries = ["target/lihua.jar"]
+# To look for mail also after the phone was started anew.
+permissions = ["RECEIVE_BOOT_COMPLETED"]
+application = ['<service android:name="io.github.songkeys.lihua.Visits" android:process=":mail" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false"/>']
+
 [dependencies]
 base64 = "0.22"
 lihua-core = { path = "../../crates/lihua-core" }
@@ -28,13 +39,19 @@ block2 = "0.6"
 dispatch2 = "0.3"
 nsh-platform-ios = "0.12.0"
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["NSNotification", "NSObject", "NSOperation", "NSString", "NSURL", "block2", "std"] }
+objc2-background-tasks = { version = "0.3", default-features = false, features = ["BGTask", "BGTaskRequest", "BGTaskScheduler", "block2", "dispatch2", "std"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSArray", "NSBundle", "NSDate", "NSDateFormatter", "NSDateIntervalFormatter", "NSDictionary", "NSError", "NSLocale", "NSNotification", "NSObject", "NSOperation", "NSString", "NSTimeZone", "NSURL", "NSValue", "block2", "std"] }
 objc2-ui-kit = { version = "0.3", default-features = false, features = ["UIApplication", "UIResponder", "UIViewController", "block2", "std"] }
+objc2-user-notifications = { version = "0.3", default-features = false, features = ["UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationSound", "UNNotificationTrigger", "UNUserNotificationCenter", "block2", "std"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 # `websocket` is not for web sockets: with it, NSH gives the check of certificates what it needs of Java. A packaged app
 # has it only if somebody asks.
 nsh-platform-android = { version = "0.12.0", default-features = false, features = ["websocket"] }
+# These are for the process that only looks for mail. The last two are to be those that the engine checks certificates by.
+ndk-context = "0.1"
+jni-of-tls = { package = "jni", version = "0.22" }
+rustls-platform-verifier = "0.7"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gio = "0.22"

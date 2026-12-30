@@ -8,7 +8,7 @@ import { aloud, clock, hostOf, lastUsed, offline, trouble } from "../../src/text
 import { Button } from "../../ui/Button";
 import { Group, Setting } from "../../ui/Form";
 import { Icon } from "../../ui/Icon";
-import { DEVICE } from "../../ui/touch";
+import { DEVICE, touch } from "../../ui/touch";
 
 /** Where the mail is kept: on this computer alone, or on a server that other devices can be linked to. */
 export function Devices() {
@@ -23,7 +23,11 @@ export function Devices() {
 const Alone = () => (
   <>
     <Group>
-      <Setting label={t("devices.alone")} note={t("devices.alone.note")} lead={<Icon name={DEVICE} class="size-5" />} />
+      <Setting
+        label={t("devices.alone")}
+        note={t(touch ? "devices.alone.note.touch" : "devices.alone.note")}
+        lead={<Icon name={DEVICE} class="size-5" />}
+      />
     </Group>
     <Group title={t("devices.several")}>
       <View class="gap-4">

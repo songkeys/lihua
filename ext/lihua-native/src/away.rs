@@ -2,7 +2,15 @@
 //! here. So for a moment Lihua goes on as before, since many who leave are back at once. Then it finishes, as when it is
 //! closed on a computer. Whoever comes back later finds it beginning anew: no connection would have lasted.
 
-use std::{sync::mpsc, thread};
+use std::{
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    thread,
+};
+
+use crate::visits;
 
 pub enum Went {
     /// With the time that the phone has given, if it does that.
@@ -10,17 +18,29 @@ pub enum Went {
     Here,
 }
 
+/// iOS may start Lihua where nobody sees it, and tells once somebody does. Android starts it only to show it.
+static AWAY: AtomicBool = AtomicBool::new(cfg!(target_os = "ios"));
+
+/// Whether nobody sees what the app shows.
+pub fn is_away() -> bool {
+    AWAY.load(Ordering::Relaxed)
+}
+
 /// To be called once, before the app runs.
 pub fn watch() {
     let (tell, told) = mpsc::channel();
     system::watch(tell);
     thread::spawn(move || {
-        while let Ok(went) = told.recv() {
+        let mut soon = None;
+        while let Some(went) = soon.take().or_else(|| told.recv().ok()) {
+            AWAY.store(matches!(went, Went::Away(_)), Ordering::Relaxed);
             let Went::Away(time) = went else {
                 crate::go_on();
                 continue;
             };
-            if told.recv_timeout(system::MOMENT).is_err() {
+            visits::plan();
+            soon = told.recv_timeout(system::MOMENT).ok();
+            if soon.is_none() {
                 crate::finish();
             }
             system::give_back(time);

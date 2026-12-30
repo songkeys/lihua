@@ -6,10 +6,14 @@ mod apps;
 mod away;
 mod calls;
 mod command;
+#[cfg(target_os = "android")]
+mod java;
 #[cfg(target_os = "macos")]
 mod live_text;
 mod notices;
 mod viewer;
+#[cfg(any(target_os = "ios", target_os = "android"))]
+mod visits;
 mod watch;
 
 use std::{
@@ -32,8 +36,24 @@ struct Open {
     store: Store,
     /// The same once more, for the app to go on while something is looked for.
     searched: Arc<Mutex<Option<Store>>>,
-    engine: Engine,
+    /// What keeps it in step with its servers.
+    engine: Option<Engine>,
     _watch: watch::Watch,
+}
+
+impl Open {
+    /// Has it kept in step from now on. On a phone that is for as long as somebody looks: iOS may start all of the app
+    /// where nobody sees it, only for `visits` to do its work.
+    fn go_on(&mut self) -> lihua_core::Result<()> {
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        if away::is_away() {
+            return Ok(());
+        }
+        if self.engine.is_none() {
+            self.engine = Some(keep(self.store.dir())?);
+        }
+        Ok(())
+    }
 }
 
 impl Drop for Open {
@@ -99,7 +119,18 @@ impl Apps {
 
     /// Tells of something in a notification, with a line that stands out. Only on a Mac.
     pub async fn notify(id: String, title: String, subtitle: String, body: String) {
-        notices::show(&id, &title, &subtitle, &body);
+        notices::show(&id, &title, &subtitle, &body, true);
+    }
+
+    /// Takes away what a phone told of while Lihua was not open, as far as it does not wait for the user any more or they
+    /// have it `open`.
+    pub async fn tidy(open: Option<String>) -> Result<(), String> {
+        let waits = move |id: &str| {
+            let mailbox = OPEN.lock().unwrap();
+            let Some(mailbox) = mailbox.as_ref().filter(|_| open.as_deref() != Some(id)) else { return Ok(false) };
+            mailbox.store.still_waits(id)
+        };
+        blocking(|| notices::tidy(waits)).await.map_err(|e| e.to_string())
     }
 
     /// Whether links to mail addresses lead here.
@@ -132,14 +163,23 @@ fn open(dir: &Path) -> lihua_core::Result<()> {
     *open = None;
     let store = Store::open(dir)?;
     let searched = Arc::new(Mutex::new(Some(Store::open(dir)?)));
-    let engine = keep(dir)?;
     let watch = watch::Watch::start(dir, || tell(&Event::Changed))?;
-    *open = Some(Open { store, searched, engine, _watch: watch });
+    let mut opened = Open { store, searched, engine: None, _watch: watch };
+    opened.go_on()?;
+    *open = Some(opened);
     Ok(())
 }
 
 fn keep(dir: &Path) -> lihua_core::Result<Engine> {
-    Engine::start(dir, Machine::Own, |event| {
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    let mail = dir.to_owned();
+    Engine::start(dir, Machine::Own, move |event| {
+        // Nobody sees what the app would say.
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        if matches!(event, Event::Arrived { .. } | Event::Due { .. } | Event::NotSent { .. }) && away::is_away() {
+            let _ = Store::open(&mail).and_then(|store| notices::tell(&store, &[event]));
+            return;
+        }
         // The watch sees every change to the store, whoever made it.
         if event != Event::Changed {
             tell(&event);
@@ -149,20 +189,15 @@ fn keep(dir: &Path) -> lihua_core::Result<Engine> {
 
 /// Stops keeping the mailbox in step, once what the user did last has left. The app may still ask for things meanwhile.
 fn finish() {
-    let engine = OPEN.lock().unwrap().as_mut().and_then(|open| open.engine.stop());
-    if let Some(engine) = engine {
-        let _ = engine.join();
-    }
+    let engine = OPEN.lock().unwrap().as_mut().and_then(|open| open.engine.take());
+    drop(engine);
 }
 
 /// Keeps it in step again after that.
 #[cfg(any(target_os = "ios", target_os = "android"))]
 fn go_on() {
-    if let Some(open) = &mut *OPEN.lock().unwrap()
-        && open.engine.is_stopped()
-        && let Ok(engine) = keep(open.store.dir())
-    {
-        open.engine = engine;
+    if let Some(open) = &mut *OPEN.lock().unwrap() {
+        let _ = open.go_on();
     }
 }
 
@@ -171,6 +206,8 @@ fn go_on() {
 fn native(registry: &mut Registry) {
     #[cfg(any(target_os = "ios", target_os = "android"))]
     away::watch();
+    #[cfg(target_os = "ios")]
+    visits::expect();
     registry.module::<Mail>();
     registry.module::<Apps>();
 }

@@ -94,6 +94,16 @@ A store can be a server's, and other stores can follow it. Then only the server 
 
 This is the model [Replicache describes](https://doc.replicache.dev/concepts/how-it-works), and the taking back is what SQLite's documentation [proposes for undo](https://www.sqlite.org/undoredo.html). The engines there are to do it for us did not fit in December 2026: PowerSync, Electric and Zero need a database server behind them, Turso Sync is in beta and lets the last push win, and Syncular's server is written in TypeScript. Lihua's has to be a file and a program that anyone can run at home, and the same engine has to work on a computer without any server.
 
+## On a phone that is put away
+
+**A phone stops an app soon after one has left it.** For a moment Lihua goes on as before, since many who leave are back at once (`away.rs`). Then it finishes as when it is closed on a computer, so a letter that was just sent leaves first.
+
+**From then on the phone says when Lihua may look for mail.** An iPhone goes by [when and how often one uses it, and gives half a minute](https://developer.apple.com/documentation/backgroundtasks/choosing-background-strategies-for-your-app). Android does it [every quarter of an hour](https://developer.android.com/reference/android/app/job/JobInfo#getMinPeriodMillis()), and [less often for an app that is hardly used](https://developer.android.com/topic/performance/power/power-details). Such a visit (`visits.rs`) is one round with each account, or with the Lihua server: what is due leaves, what is new comes, and what it has no time for waits for the next one. It does not say that there was no connection, for that is most likely over once somebody opens the app. On Android it has a process of its own, because NSH sets up what the engine asks of Android only where it shows an app.
+
+**Nothing of the interface runs then,** so the engine tells of the mail itself (`notice.rs`). For that the app leaves it its phrases, in the language it has just now, and the system writes the times. However much has come, a visit makes one sound at most, and it takes away what was read on another device meanwhile.
+
+To hear of a letter at once, the server would have to push it by way of Apple and Google. They take that only from whoever publishes the app, so it is still to be built.
+
 ## A server for many people
 
 `lihua server run` looks after people's mail while their devices are off. It is one program and one folder.

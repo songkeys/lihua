@@ -752,6 +752,8 @@ function Where(props: { form: SignInForm }) {
 /** One place for the mail, and what comes with it. */
 function Choice(props: { form: SignInForm; place: Place; icon: IconName }) {
   const { place, working } = props.form;
+  const note = () =>
+    touch && props.place === "here" ? "place.here.note.touch" : (`place.${props.place}.note` as const);
   return (
     <Radio
       ref={(view) => place() === props.place && (props.form.at.place = view)}
@@ -765,7 +767,7 @@ function Choice(props: { form: SignInForm; place: Place; icon: IconName }) {
       </Lead>
       <View class="min-w-0 flex-1 gap-1">
         <Text class="text-sm font-medium text-blue-ink">{t(`place.${props.place}`)}</Text>
-        <Text class="text-sm text-blue-ink/85">{t(`place.${props.place}.note`)}</Text>
+        <Text class="text-sm text-blue-ink/85">{t(note())}</Text>
       </View>
     </Radio>
   );
