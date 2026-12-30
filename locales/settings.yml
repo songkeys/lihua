@@ -24,6 +24,10 @@ settings.text.small: { en: Small, zh: 小 }
 settings.text.usual: { en: Standard, zh: 标准 }
 settings.text.large: { en: Large, zh: 大 }
 settings.text.larger: { en: Largest, zh: 特大 }
+settings.mailApp: { en: Default mail app, zh: 默认邮件应用 }
+settings.mailApp.note: { en: Opens when you click an email address on a web page or in another app, zh: 在网页或别的应用里点邮箱地址，就用它写信 }
+settings.mailApp.become: { en: Use Lihua, zh: 设为李华 }
+settings.mailApp.is: { en: Lihua, zh: 李华 }
 settings.login: { en: Open at login, zh: 开机时自动打开 }
 settings.login.note: { en: Scheduled emails and reminders only work while Lihua is open, zh: 李华开着，才能按时发信、按时提醒 }
 settings.login.note.server: { en: Lihua only tells you about new mail while it is open, zh: 李华开着，才能收到新邮件通知 }

@@ -1,21 +1,23 @@
 // Every conversation has a link, which the user can keep with their notes, and which assistants give along with what
 // they say. Many of those only open pages, so it is one: that of the server, which hands it on to the app and hears
 // nothing of what is behind the #.
-import { UrlScheme } from "nsh";
+import { signal, UrlScheme } from "nsh";
 import { t } from "nsh/i18n";
-import { complain } from "../ui/Toast";
-import { openDraft } from "./letters";
+import { complain, trying } from "../ui/Toast";
+import { composeTo, openDraft } from "./letters";
 import { drafts, reveal } from "./mail";
+import { engine } from "./native";
 import { linkThis } from "./signin";
 import { showMain } from "./windows";
 
 export const linkTo = (thread: string) => `https://lihua.app/open#${thread}`;
 
-/** Shows what a link leads to, and does nothing else. */
+/** Shows what a link leads to, or the letter it asks for, and does nothing else. */
 export const followLinks = () =>
   UrlScheme.on("open", ({ url }) => {
     showMain();
-    const { host, search } = new URL(url);
+    const { protocol, host, search } = new URL(url);
+    if (protocol === "mailto:") return composeTo(url);
     if (host === "link") return linkThis(decodeURIComponent(search.slice(1)));
     // Assistants see an id with how many letters there are, as in `thr_x.4`.
     const [id] = host.split(".");
@@ -28,3 +30,8 @@ export const followLinks = () =>
       complain(t("link.gone"));
     }
   });
+
+/** Whether links to mail addresses, on web pages and in other apps, lead here. The system keeps this. */
+export const mailApp = signal(false);
+export const readMailApp = async () => mailApp.set(await engine.isMailApp());
+export const becomeMailApp = () => trying(() => engine.becomeMailApp().then(readMailApp));

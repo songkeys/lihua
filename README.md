@@ -42,7 +42,6 @@ What is missing:
 - older spam and deleted mail. The newest 500 of each come along, and whatever is caught or deleted from then on. For those before, go to your mail service's website
 - colours, fonts and pictures from the web in what you write. A draft from another mail app that has any loses them once you change it here
 - the way back from a server. To keep your mail on one computer only again, you unlink that and add your accounts anew
-- opening `mailto:` links from other apps, which [Native Shell](https://nsh.dev), the framework it is built with, does not offer yet
 
 ## Try it
 

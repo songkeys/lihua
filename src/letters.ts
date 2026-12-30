@@ -1041,14 +1041,17 @@ export function compose(start: Partial<Write> = {}, threadId: string | null = nu
   else lay(letter(from));
 }
 
-/** A new letter to somebody, from the address they know the user by. */
-export function writeTo(who: Person) {
-  const [accountId, from] = engine.knownTo(who.address) ?? [];
-  compose({ to: [who], ...(accountId && from ? { accountId, from } : {}) });
+/** The address that somebody knows the user by. */
+function knownBy(who?: Person) {
+  const [accountId, from] = (who && engine.knownTo(who.address)) ?? [];
+  return accountId && from ? { accountId, from } : {};
 }
 
-/** Starts the letter a `mailto:` link asks for. */
-export function composeTo(link: string, start: Partial<Write> = {}) {
+/** A new letter to somebody, from the address they know the user by. */
+export const writeTo = (who: Person) => compose({ to: [who], ...knownBy(who) });
+
+/** Starts the letter a `mailto:` link asks for: beside the letter it stands `within`, or by itself if in none. */
+export function composeTo(link: string, within?: Partial<Write>) {
   // A plus is a plus there, not a space as on the web.
   const fields = new URLSearchParams(link.replace(/^mailto:([^?]*)\??/i, "to=$1&").replaceAll("+", "%2B"));
   const asked = (field: string) =>
@@ -1064,14 +1067,15 @@ export function composeTo(link: string, start: Partial<Write> = {}) {
   const body = asked("body")
     .replace(/[\\`*_~[<]/g, "\\$&")
     .replace(/\r?\n/g, "  \n");
+  const to = people("to");
   const asks = {
-    ...start,
-    to: people("to"),
+    ...(within ?? knownBy(to[0])),
+    to,
     cc: people("cc"),
-    subject: asked("subject") || start.subject || "",
-    body: body || start.body || "",
+    subject: asked("subject") || within?.subject || "",
+    body: body || within?.body || "",
   };
-  compose(asks, conversation()?.thread.id);
+  compose(asks, within && conversation()?.thread.id);
 }
 
 /** Shows a letter where the user finds it from now on. */

@@ -102,6 +102,16 @@ impl Apps {
         notices::show(&id, &title, &subtitle, &body);
     }
 
+    /// Whether links to mail addresses lead here.
+    pub async fn is_mail_app() -> Result<bool, String> {
+        blocking(apps::is_mail_app).await.map_err(|e| e.to_string())
+    }
+
+    /// Asks for that, whoever has the say in it.
+    pub async fn become_mail_app() -> Result<(), String> {
+        apps::become_mail_app().await
+    }
+
     /// Shows a file on a phone, over the app.
     pub async fn show(path: String) -> Result<(), String> {
         viewer::show(path).await

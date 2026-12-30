@@ -210,6 +210,17 @@ test("who a letter goes to is typed, and nothing typed is passed over", async ()
   expect(letter()?.to.map(({ name }) => name)).toEqual(["Tom Whitfield", "Jonas Weber", ""]);
 });
 
+test("a mail address that is pressed in another app begins a letter of its own", async () => {
+  const app = await start();
+  await app.press(row("Come to Beijing"));
+  await app.openWithUrl("mailto:mei@paperboat.example?subject=Paper%20%26%20ink&body=Two+one%0AThanks!");
+  await app.wait(1000);
+  await app.keyboard.press("mod+enter");
+  const letter = engine.drafts().find((draft) => draft.subject === "Paper & ink");
+  expect([letter?.state, letter?.threadId, letter?.to[0].address]).toEqual(["queued", null, "mei@paperboat.example"]);
+  expect(letter?.body).toBe("Two+one  \nThanks!");
+});
+
 test("a letter goes out from another address of its account", async () => {
   const app = await start();
   await app.keyboard.press("mod+,");

@@ -6,7 +6,8 @@
   "nsh": ">=0.12",
   "singleInstance": true,
   "schemes": [
-    "lihua"
+    "lihua",
+    "mailto"
   ],
   "updater": {
     "github": "songkeys/lihua",
