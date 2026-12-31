@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use jiff::tz::TimeZone;
 use lihua_core::{
     Problem, ProblemKind, Server,
-    store::{Answer, Order, Words},
+    store::{Answer, Changed, Order, Words},
 };
 use serde::{Deserialize, Serialize};
 
@@ -126,6 +126,10 @@ pub struct Wanted {
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Letters {
     pub letters: BTreeMap<String, Words>,
+    /// What [`Page`]s tell of their files. The server may have read the letters
+    /// only now, and learnt of these with the words.
+    #[serde(default)]
+    pub files: Vec<Changed>,
     /// Those that did not fit into one answer.
     pub later: Vec<String>,
     /// Those that the server has yet to fetch from the mail server.

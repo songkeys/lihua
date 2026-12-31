@@ -159,12 +159,12 @@ impl Follower {
         if wanted.ids.is_empty() {
             return Ok(false);
         }
-        let Letters { mut letters, later, coming } = self.remote.errand("v1/letters", &wanted).await?;
+        let Letters { mut letters, files, later, coming } = self.remote.errand("v1/letters", &wanted).await?;
         for id in wanted.ids.into_iter().filter(|id| !later.contains(id) && !coming.contains(id)) {
             // There are none to be had if they were not told.
             letters.entry(id).or_default();
         }
-        self.shared.store().keep_words(&letters)?;
+        self.shared.store().keep_words(&letters, &files)?;
         self.coming.borrow_mut().extend(coming.into_iter().map(|id| (id, Instant::now())));
         Ok(!letters.is_empty())
     }
@@ -173,8 +173,8 @@ impl Follower {
     pub async fn fetch_letters(&self, ids: &[String]) -> Result<()> {
         let mut wanted = Wanted { ids: ids.to_vec(), whole: true, wait: 0 };
         while !wanted.ids.is_empty() {
-            let Letters { letters, later, .. } = self.remote.errand("v1/letters", &wanted).await?;
-            self.shared.store().keep_words(&letters)?;
+            let Letters { letters, files, later, .. } = self.remote.errand("v1/letters", &wanted).await?;
+            self.shared.store().keep_words(&letters, &files)?;
             wanted.ids = later;
         }
         Ok(())

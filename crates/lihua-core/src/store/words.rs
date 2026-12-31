@@ -7,7 +7,7 @@ use miniz_oxide::{deflate::compress_to_vec_zlib, inflate::decompress_to_vec_zlib
 use rusqlite::{Connection, Row, params, types::Type};
 use serde::{Deserialize, Serialize};
 
-use super::{Store, all, index, one};
+use super::{Changed, Store, all, files::stays_inside, index, mirror, one};
 use crate::{Held, Result};
 
 /// The words of one message. The default are none.
@@ -93,14 +93,21 @@ impl Store {
     }
 
     /// Keeps the words that a server had of these messages, for them to be read
-    /// and found here.
-    pub fn keep_words(&mut self, words: &BTreeMap<String, Words>) -> Result<()> {
+    /// and found here, and what it tells of their `files`.
+    pub fn keep_words(&mut self, words: &BTreeMap<String, Words>, files: &[Changed]) -> Result<()> {
+        let attachment = mirror::kind("attachment").expect("a mirrored kind");
         self.write(|tx| {
             for (id, words) in words {
                 let sql = "SELECT m.row, b.held FROM messages m LEFT JOIN bodies b ON b.row = m.row WHERE m.id = ?";
                 let known = one(tx, sql, [id], |r| Ok((r.get(0)?, r.get::<_, Option<Held>>(1)?)))?;
                 // It may be gone meanwhile, or somebody has fetched more of it.
                 let Some((row, held)) = known else { continue };
+                for Changed { id: file, now, .. } in files {
+                    let field = |name: &str| now.as_ref()?.get(name)?.as_str();
+                    if field("message_id") == Some(id) && stays_inside(field) {
+                        mirror::put(tx, attachment, file, now.as_ref())?;
+                    }
+                }
                 if held.unwrap_or_default() < words.held {
                     keep(tx, row, words)?;
                     index::index(tx, row)?;
