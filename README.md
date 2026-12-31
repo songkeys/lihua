@@ -109,6 +109,8 @@ Whoever is new on your server needs an invitation, which `lihua server invite` m
 
 The server keeps what letters say, and their files, for 30 days; `--keep` changes that. Of older ones it knows who wrote, when, about what and how they begin. Your devices have all the words, and get the files when you open them. When an agent searches at the server, your mail service looks through the older ones. Gmail and Outlook.com do that well. QQ Mail, Exmail and NetEase cannot, by what others report, and the agent is told so.
 
+To back your server up, stop it and copy what it keeps: the volume of the container, or the folder that `lihua server run --help` names. The key to everyone's passwords is in there too, so keep the copy safe, or have the key elsewhere with `--key-file`. When you put a copy back, your devices notice and go on from there, and mail that came since is fetched again. Only a letter that was to leave later, and has left since, leaves a second time.
+
 This part is new. Its tests pass on Linux too, and lihua.app has looked after three mailboxes in daily use since the end of December 2026, all of one person.
 
 ## Your mail stays yours

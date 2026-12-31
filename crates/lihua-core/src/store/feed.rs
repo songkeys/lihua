@@ -15,9 +15,15 @@ use super::{
 };
 use crate::{Error, Result, ids, now};
 
+/// What this feed was called each time the server ran before, and the last
+/// number it gave then. Once the store was put back to an earlier day, that is
+/// less than devices were told under this name.
+const EPOCHS: &str = "
+CREATE TABLE IF NOT EXISTS epochs (epoch TEXT PRIMARY KEY, last INTEGER NOT NULL) STRICT, WITHOUT ROWID;
+";
+
 const TABLES: &str = "
--- What this feed is called. After the store was put back to an earlier day it
--- is another one, whose numbers mean something else. And where the user is, as
+-- What this feed is called while the server runs. And where the user is, as
 -- their devices say.
 CREATE TABLE feed (epoch TEXT NOT NULL, zone TEXT) STRICT;
 
@@ -51,6 +57,9 @@ pub struct Page {
     pub more: bool,
     /// The number of the last change there was.
     pub at: i64,
+    /// If the server has started anew since it said what it was asked with, the
+    /// last number from before that it still knows.
+    pub kept: Option<i64>,
 }
 
 /// A row as it is now, or none when it is gone.
@@ -84,11 +93,13 @@ pub enum Answer {
     Needs(Vec<String>),
 }
 
-/// How far a device is: it knows every change up to `seq`, and until its first
-/// look is over, `first` is where that goes on.
+/// How far a device is: it knows every change up to `seq`, and some of those up
+/// to `at`, because its first look tells each row as it is by then. Until that is
+/// over, `first` is where it goes on.
 struct Cursor {
     epoch: String,
     seq: i64,
+    at: i64,
     first: Option<(Part, String)>,
 }
 
@@ -110,32 +121,39 @@ const PARTS: [Part; 6] = [Part::Setup, Part::Open, Part::Others, Part::Moved, Pa
 
 impl std::fmt::Display for Cursor {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        write!(f, "{}.{}", self.epoch, self.seq)?;
+        write!(f, "{}.{}.{}", self.epoch, self.seq, self.at)?;
         self.first.as_ref().map_or(Ok(()), |(part, after)| write!(f, ".{}.{after}", *part as usize))
     }
 }
 
 impl Cursor {
     fn read(text: &str) -> Option<Cursor> {
-        let mut parts = text.splitn(4, '.');
-        let (epoch, seq) = (parts.next()?.to_owned(), parts.next()?.parse().ok()?);
+        let mut parts = text.splitn(5, '.');
+        let epoch = parts.next()?.to_owned();
+        let (seq, at) = (parts.next()?.parse().ok()?, parts.next()?.parse().ok()?);
         let first = match parts.next() {
             Some(part) => Some((*PARTS.get(part.parse::<usize>().ok()?)?, parts.next()?.to_owned())),
             None => None,
         };
-        Some(Cursor { epoch, seq, first })
+        Some(Cursor { epoch, seq, at, first })
     }
 }
 
 impl Store {
     /// Has the store number its changes from now on, for devices to follow.
+    /// Whenever the server starts, the feed gets a new name.
     pub fn keep_feed(&mut self) -> Result<()> {
         self.write(|tx| {
+            let epoch = ids::fresh("feed");
+            tx.execute_batch(EPOCHS)?;
             if tx.table_exists(None, "changes")? {
+                let last = last_change(tx)?;
+                tx.execute("INSERT INTO epochs (epoch, last) SELECT epoch, ? FROM feed", [last])?;
+                tx.execute("UPDATE feed SET epoch = ?", [epoch])?;
                 return Ok(());
             }
             tx.execute_batch(TABLES)?;
-            tx.execute("INSERT INTO feed (epoch) VALUES (?)", [ids::fresh("feed")])?;
+            tx.execute("INSERT INTO feed (epoch) VALUES (?)", [epoch])?;
             KINDS.iter().try_for_each(|kind| tx.execute_batch(&triggers(kind)))?;
             // What a mail server refuses shows on the account.
             let its = |row: &str| {
@@ -174,17 +192,25 @@ impl Store {
     }
 
     /// What there is to tell a device that knows everything up to `after`,
-    /// about `size` rows of it. `None` when this feed has never said `after`:
-    /// then the device starts over.
+    /// about `size` rows of it. `None` when this store does not know that it has
+    /// ever said `after`: then the device starts over.
     pub fn page(&self, after: Option<&str>, size: usize) -> Result<Option<Page>> {
         // So that it all is from one moment.
         let db = self.db.unchecked_transaction()?;
         let at = last_change(&db)?;
         let epoch: String = db.query_row("SELECT epoch FROM feed", [], |r| r.get(0))?;
+        let mut kept = None;
         let mut cursor = match after.map(Cursor::read) {
-            None => Cursor { epoch, seq: at, first: Some((Part::Setup, String::new())) },
-            Some(Some(cursor)) if cursor.epoch == epoch && cursor.seq <= at => cursor,
-            Some(_) => return Ok(None),
+            None => Cursor { epoch, seq: at, at, first: Some((Part::Setup, String::new())) },
+            Some(Some(cursor)) if cursor.epoch == epoch => Cursor { at, ..cursor },
+            Some(Some(cursor)) => {
+                kept = last_under(&db, &cursor.epoch)?.filter(|last| *last >= cursor.at);
+                if kept.is_none() {
+                    return Ok(None);
+                }
+                Cursor { epoch, at, ..cursor }
+            }
+            Some(None) => return Ok(None),
         };
         let mut changes = vec![];
         let first = cursor.first.is_some();
@@ -207,7 +233,7 @@ impl Store {
                 cursor.seq = seq;
             }
         }
-        Ok(Some(Page { changes, first, next: cursor.to_string(), more: first || cursor.seq < at, at }))
+        Ok(Some(Page { changes, first, next: cursor.to_string(), more: first || cursor.seq < at, at, kept }))
     }
 
     /// What there is to tell of the files of these messages, for a device that
@@ -252,6 +278,11 @@ impl Store {
         // Those of a letter that was sent are gone again.
         Ok(if lacking.is_empty() || answer_to(&self.db, &order.id)?.is_some() { vec![] } else { lacking })
     }
+}
+
+/// The last number that the store knows to have given under an earlier name.
+fn last_under(db: &Connection, epoch: &str) -> Result<Option<i64>> {
+    one(db, "SELECT last FROM epochs WHERE epoch = ?", [epoch], |r| r.get(0))
 }
 
 fn last_change(db: &Connection) -> Result<i64> {

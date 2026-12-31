@@ -82,11 +82,14 @@ impl Server {
 
     /// Has it put back to how it was when `then` was made.
     fn restore(&mut self, then: &TempDir) {
-        let dir = tempfile::tempdir().unwrap();
-        fs::copy(then.path().join("lihua.db"), dir.path().join("lihua.db")).unwrap();
-        self.store = Store::open(dir.path()).unwrap();
-        self.store.db.execute("UPDATE feed SET epoch = ?", [crate::ids::fresh("feed")]).unwrap();
-        self.dir = dir;
+        self.dir = tempfile::tempdir().unwrap();
+        fs::copy(then.path().join("lihua.db"), self.dir.path().join("lihua.db")).unwrap();
+        self.start_again();
+    }
+
+    fn start_again(&mut self) {
+        self.store = Store::open(self.dir.path()).unwrap();
+        self.store.keep_feed().unwrap();
     }
 
     fn back_up(&self) -> TempDir {
@@ -491,6 +494,21 @@ fn what_an_agent_reads_on_a_device_the_server_hears_later() {
 }
 
 #[test]
+fn what_a_server_has_done_it_is_not_asked_for_again_because_it_started_anew() {
+    let mut server = server();
+    let mut device = device_of(&server);
+    let _: [Draft; 2] = ["Tea?", "The menu"].map(|body| device.order(write(&server.account, body)));
+    device.hand_over(&mut server);
+    server.start_again();
+    // Not all of what that changed is here yet. The server does not remember
+    // for ever what it answered, and would do some things a second time.
+    assert!(device.listen(&server, 1).0);
+    assert_eq!(device.store.queued().unwrap(), []);
+    device.listen_to_all(&server);
+    device.same_as(&server);
+}
+
+#[test]
 fn a_server_that_was_put_back_to_an_earlier_day_is_followed_from_there() {
     let mut server = server();
     server.receive("mei@pens.example", None, Role::Inbox);
@@ -802,7 +820,7 @@ fn happen(dice: &mut Dice, server: &mut Server) {
 /// Each of these once found something that was wrong.
 #[test]
 fn whatever_happens_everyone_ends_up_with_the_same_mail() {
-    live_through([1, 26, 74, 1001, 1042, 2004, 3013]);
+    live_through([1, 7, 26, 74, 398, 1001, 1042, 2004, 3013]);
 }
 
 #[test]
@@ -845,7 +863,8 @@ fn live_through(seeds: impl IntoIterator<Item = u64>) {
                 _ => match dice.roll(9) {
                     0 => backup = server.back_up(),
                     1 => server.restore(&backup),
-                    2 | 3 => device.store = Store::open(device.dir.path().join("used")).unwrap(),
+                    2 => server.start_again(),
+                    3 => device.store = Store::open(device.dir.path().join("used")).unwrap(),
                     _ => _ = device.listen_to_all(&server),
                 },
             }
