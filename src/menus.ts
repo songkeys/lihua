@@ -8,10 +8,10 @@ import { askItems, readable } from "./assistants";
 import { pages } from "./commands";
 import { askFolder, askName, askNew, drop } from "./folders";
 import { askLater, laterName } from "./later";
-import { answer, compose, forward, inWindows, popOut, toAnswer, writing } from "./letters";
+import { answer, compose, forward, intoWindow, inWindows, toAnswer, writing } from "./letters";
 import { linkTo } from "./links";
 import * as mail from "./mail";
-import { defers, filed, fromOthers, MAIN, type Spot, strange } from "./mail";
+import { defers, filed, fromOthers, MAIN, openApart, type Spot, strange } from "./mail";
 import type { Message, Thread } from "./native";
 import { type Picture, pictureItems, taken } from "./pictures";
 import { resizeText } from "./prefs";
@@ -129,6 +129,17 @@ export function threadItems(
         shortcut: key("read", bar),
         onSelect: () => mail.toggleRead(them),
       },
+      // The menu bar has that for whatever lies open.
+      ...(touch || bar || them.length !== 1 || (reading && reading !== MAIN)
+        ? []
+        : [
+            {
+              label: t("act.window"),
+              icon: "external-link",
+              shortcut: keyOf("window"),
+              onSelect: () => (reading ? intoWindow(reading)?.() : openApart(one.id)),
+            } as const,
+          ]),
     ],
     ...(reading ? readingItems(reading, bar, rest) : []),
     [
@@ -287,12 +298,16 @@ const listen = (items: readonly (MenuItem | null | undefined | false)[]): void =
  */
 export const menuBar = () =>
   effect(() => {
-    const them = mail.inHand();
-    const letter = writing(MAIN);
+    /** What the user has before them. In a window with nothing but what they write, or the settings, that is no letter. */
+    const at = mail.facing();
+    const reading = at ?? MAIN;
+    const them = at ? mail.inHand(at) : [];
+    const letter = at ? writing(at) : null;
     const away = !mail.mailbox() || mail.closing();
     /** Keys such as ⌘E are for the letter in hand: not while one is written, or something else lies over it. */
-    const none = away || !them.length || letter !== null || inSettings() || taken();
+    const none = away || !them.length || letter !== null || inSettings() || taken(reading.window);
     const nobody = none || them.every(strange);
+    const apart = at && !mail.closing() ? intoWindow(at) : null;
     /** An answer that is being written can still be made one to all. */
     const answering = !inSettings() && letter?.kind() === "reply" && letter.place() === "beside";
     const bar: MenuItem[] = [
@@ -331,10 +346,10 @@ export const menuBar = () =>
             : [
                 line,
                 {
-                  label: t("compose.window"),
+                  label: t("act.window"),
                   shortcut: key("window", true),
-                  disabled: mail.closing() || inSettings() || !letter,
-                  onSelect: () => popOut(letter!),
+                  disabled: !apart,
+                  onSelect: () => apart!(),
                 },
                 // Not by its role: the menu with that is where the system lists the windows. On Linux that closes none.
                 {
@@ -409,17 +424,17 @@ export const menuBar = () =>
             label: t("act.reply"),
             shortcut: key("reply", true),
             disabled: nobody,
-            onSelect: () => answer(MAIN, false),
+            onSelect: () => answer(reading, false),
           },
           {
             label: t("act.replyAll"),
             shortcut: key("replyAll", true),
             disabled: nobody && !answering,
-            onSelect: () => answer(MAIN, true),
+            onSelect: () => answer(reading, true),
           },
-          { label: t("act.forward"), shortcut: key("forward", true), disabled: none, onSelect: () => forward(MAIN) },
+          { label: t("act.forward"), shortcut: key("forward", true), disabled: none, onSelect: () => forward(reading) },
           line,
-          ...inWords(threadItems(them, { reading: MAIN, bar: true }), none),
+          ...inWords(threadItems(them, { reading, bar: true }), none),
           ...(readable(them) ? [line, { label: t("ask"), disabled: none, submenu: inWords(askItems(them)) }] : []),
         ],
       },

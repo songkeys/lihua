@@ -1,5 +1,5 @@
-// The keys of the main window. Most of those with ⌘ work from the menu bar; here are the others, which rest while the user
-// types, and the few that never rest.
+// The keys of the windows with letters in them. Most of those with ⌘ work from the menu bar; here are the others, which
+// rest while the user types, and the few that never rest.
 import { cleanup, effect, keymap } from "nsh";
 import { t } from "nsh/i18n";
 import { BackHandler } from "nsh/mobile";
@@ -10,32 +10,50 @@ import { touch } from "../ui/touch";
 import { small } from "./desk";
 import { askFolder, question } from "./folders";
 import { askLater, asking } from "./later";
-import { answer, close, compose, foldUp, forward, onDesk, popOut, respond, throwLit, writing } from "./letters";
+import {
+  answer,
+  close,
+  closeApart,
+  compose,
+  foldUp,
+  forward,
+  intoWindow,
+  onDesk,
+  respond,
+  throwLit,
+  writing,
+} from "./letters";
 import * as mail from "./mail";
-import { MAIN } from "./mail";
+import { MAIN, type Spot } from "./mail";
 import { putBack, taken } from "./pictures";
 import { letterKeys, setLetterKeys } from "./prefs";
 import { keysOf, type Shortcut } from "./shortcuts";
 import { signingIn } from "./signin";
 import { closeSettings, inSettings, openSettings, paletteOpen, showMain } from "./windows";
 
-/** What the keys do that the user can change. */
-const runs: Record<Shortcut, () => unknown> = {
-  done: () => mail.inHand().every(mail.filed) || mail.finish(),
-  later: () => mail.defers(mail.inHand()) && askLater(),
-  trash: () => throwLit() || mail.trash(),
-  undo: () => mail.undo(),
-  pin: () => mail.togglePin(),
-  folder: () => askFolder(),
-  read: () => mail.toggleRead(),
-  reply: () => answer(MAIN, false),
-  replyAll: () => answer(MAIN, true),
-  forward: () => forward(MAIN),
-  compose: () => compose(),
-  window: () => writing(MAIN) && popOut(writing(MAIN)!),
-  // Yes and no, to whatever is asked under the letter.
-  welcome: () => (mail.inHand().every(mail.strange) ? mail.welcome() : respond(MAIN, "accepted")),
-  block: () => (mail.inHand().every(mail.strange) ? mail.block() : respond(MAIN, "declined")),
+/** What the keys do that the user can change: these with the letter that is open there. */
+const deeds = (at: Spot) => {
+  const them = () => mail.inHand(at);
+  return {
+    done: () => them().every(mail.filed) || mail.finish(them()),
+    later: () => mail.defers(them()) && askLater(them(), undefined, at.window),
+    trash: () => (at === MAIN && throwLit()) || mail.trash(them()),
+    undo: () => mail.undo(),
+    pin: () => mail.togglePin(them()),
+    folder: () => askFolder(them(), undefined, at.window),
+    read: () => mail.toggleRead(them()),
+    reply: () => answer(at, false),
+    replyAll: () => answer(at, true),
+    forward: () => forward(at),
+    compose: () => compose(),
+    window: () => intoWindow(at)?.(),
+    // Yes and no, to whatever is asked under the letter.
+    welcome: () => (them().every(mail.strange) ? mail.welcome(them()) : respond(at, "accepted")),
+    block: () => (them().every(mail.strange) ? mail.block(them()) : respond(at, "declined")),
+  } satisfies Partial<Record<Shortcut, () => unknown>>;
+};
+/** And these in the main window alone. */
+const turns = {
   fetch: () => mail.mailbox() === "own" && mail.fetchMail(),
   search: () => mail.find(),
   palette: () => mail.mailbox() && paletteOpen.set(true),
@@ -49,22 +67,24 @@ const runs: Record<Shortcut, () => unknown> = {
   spamPage: () => mail.go("spam"),
   activity: () => mail.agents().length && mail.go("activity"),
   settings: () => openSettings(),
-};
+} satisfies Partial<Record<Shortcut, () => unknown>>;
 /** Those that the menu bar has no key for: the system does what it says, or it is not always there. */
 const unlisted: Shortcut[] = ["undo", "trash", "welcome", "block", "activity"];
 
-/** The way out of the innermost thing that is open. */
-function wayOut(): (() => unknown) | null {
+/** The way out of the innermost thing that is open there. In the end the window of a letter is closed. */
+function wayOut(at: Spot): (() => unknown) | null {
+  const main = at === MAIN;
   if (mail.closing()) return null;
   if (menuOpen()) return closeMenu;
-  if (paletteOpen()) return () => paletteOpen.set(false);
-  if (taken()) return putBack;
-  if (asking()?.window === "main") return () => asking.set(null);
-  if (question()) return () => question.set(null);
-  if (signingIn()) return signingIn()!.back;
+  if (main && paletteOpen()) return () => paletteOpen.set(false);
+  if (taken(at.window)) return putBack;
+  if (asking()?.window === at.window) return () => asking.set(null);
+  if (question()?.window === at.window) return () => question.set(null);
+  if (main && signingIn()) return signingIn()!.back;
   if (touch && !small() && inSettings()) return closeSettings;
-  if (onDesk()) return () => close(onDesk()!);
-  if (writing(MAIN) || mail.pulled()) return () => foldUp(MAIN);
+  if (main && onDesk()) return () => close(onDesk()!);
+  if (writing(at) || at.pulled()) return () => foldUp(at);
+  if (!main) return () => closeApart(at);
   if (mail.picks().length || mail.choosing()) return mail.letGo;
   if (mail.query() !== null) return () => mail.search(null);
   return null;
@@ -77,7 +97,7 @@ function wayOut(): (() => unknown) | null {
 export function bindBack() {
   effect(() => {
     const letter = small() && covered() && !mail.inside();
-    const out = letter ? null : (wayOut() ?? (mail.page() === "inbox" ? null : () => mail.go("inbox")));
+    const out = letter ? null : (wayOut(MAIN) ?? (mail.page() === "inbox" ? null : () => mail.go("inbox")));
     return out ? BackHandler.on("press", () => (out(), true)) : undefined;
   });
 }
@@ -99,15 +119,17 @@ export const bindSearch = () =>
 /** Whether somebody who pressed such a letter was told already that they can be switched on. */
 let told = false;
 
-export function bindKeys() {
+export function bindKeys(at = MAIN) {
+  const main = at === MAIN;
+  const does = deeds(at);
   // These work while writing too, before the editor's own.
   const always = { when: "always", overFocused: true } as const;
-  keymap.bind("escape", () => wayOut()?.(), always);
-  // The list's keys rest while something is open over it, or something is being
+  keymap.bind("escape", () => wayOut(at)?.(), always);
+  // All others rest while something is open over the letters, or something is being
   // written: letters are for that then, wherever the focus is.
   const free = (run: () => unknown) => () => {
-    const asks = asking()?.window === "main" || question() || signingIn();
-    if (mail.closing() || paletteOpen() || taken() || asks || writing(MAIN) || inSettings()) return;
+    const asks = [asking(), question()].some((one) => one?.window === at.window) || (main && signingIn());
+    if (mail.closing() || taken(at.window) || asks || writing(at) || (main && (paletteOpen() || inSettings()))) return;
     run();
   };
   const tell = () => {
@@ -119,20 +141,20 @@ export function bindKeys() {
     // A menu has them all to itself, and finds what is in it by its letters.
     if (menuOpen()) return;
     const bound: (() => void)[] = [];
-    for (const [key, by] of Object.entries({ j: 1, down: 1, k: -1, up: -1 })) {
+    for (const [key, by] of Object.entries(main ? { j: 1, down: 1, k: -1, up: -1 } : {})) {
       const walk = (run: (by: number) => void) => free(() => (key.length > 1 || letterKeys()) && run(by));
       bound.push(keymap.bind({ [key]: walk(mail.move), [`shift+${key}`]: walk(mail.stretch) }, { repeat: true }));
     }
+    if (main) bound.push(keymap.bind("mod+a", free(mail.pickAll)));
     bound.push(
       keymap.bind({
-        "mod+a": free(mail.pickAll),
-        "mod+z": free(runs.undo),
-        backspace: free(runs.trash),
+        "mod+z": free(does.undo),
+        backspace: free(does.trash),
         // Writes back to the letter that is open.
-        enter: free(runs.reply),
+        enter: free(does.reply),
       }),
     );
-    for (const [what, run] of Object.entries(runs)) {
+    for (const [what, run] of Object.entries(main ? { ...does, ...turns } : does)) {
       const [held, alone] = keysOf(what as Shortcut);
       const type = free(() => (letterKeys() ? run() : tell()));
       if (alone) bound.push(keymap.bind(alone, type));
@@ -144,7 +166,7 @@ export function bindKeys() {
       paletteOpen.update((open) => !open);
       showMain();
     };
-    if (held) bound.push(keymap.bind(held, find, always));
+    if (held && main) bound.push(keymap.bind(held, find, always));
     return () => bound.forEach((remove) => remove());
   });
 }

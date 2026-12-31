@@ -119,9 +119,9 @@ export function foresee() {
 }
 
 /** A letter by itself, which has the room there beside the sheet it is answered on. */
-function letterOf(at: Spot, open: Open): Lying {
+export function letterOf(at: Spot, open: Open): Lying {
   const { id } = open.thread;
-  const writes = beside(id) !== null;
+  const writes = beside(id, at) !== null;
   const out = writes || reads(at, open.thread);
   return { key: id, id, open, sheet: answers(open, out) ? sheetOf(id) : undefined, out, writes };
 }
@@ -209,14 +209,16 @@ export const lying = computed<Lying[]>((before = []) => {
 /** The letter that is open now, or the one that goes out and is read by itself. */
 const front = () => lying().findLast((one) => !one.leaves && !one.blue && !one.ahead);
 
+/** Of how many that is remembered: whoever goes back to one sees it as high as it was at once. */
+const KNOWN = 20;
 /** Tells how high something there would be with all it says in view. */
 export function want({ wants }: Spot, key: string, height: number) {
   if (Math.abs((wants()[key] ?? 0) - height) < 1) return;
-  const there = Object.entries(wants()).filter(([one]) => lying().some(({ key }) => key === one));
-  wants.set({ ...Object.fromEntries(there), [key]: height });
+  const others = Object.entries(wants()).filter(([one]) => one !== key);
+  wants.set({ ...Object.fromEntries(others.slice(-KNOWN)), [key]: height });
 }
 
-/** Before it is known, a letter is as high as the one that lay there last. */
+/** Before it is known, a letter on the desk is as high as the one that lay there last. */
 let latest = Infinity;
 
 /** The least height of the blue sheet once it is unfolded, and how much is always seen of the letter over it. */
@@ -268,16 +270,17 @@ export function edge(at: Spot, open: Open) {
 
 /**
  * How a letter and the blue sheet under it share the room. A sheet that is written on takes all that the letter leaves,
- * so that nothing moves as the words on it grow more.
+ * so that nothing moves as the words on it grow more. In a window of their own the two always fill it.
  */
 export function share(at: Spot, { open, sheet, out, writes }: Lying) {
   const room = at.desk().room.height;
-  const words = Math.min(at.wants()[open!.thread.id] ?? latest, room);
-  if (!sheet) return { white: words, blue: 0 };
+  const main = at === MAIN;
+  const words = Math.min(at.wants()[open!.thread.id] ?? (main ? latest : room), room);
+  if (!sheet) return { white: main ? words : room, blue: 0 };
   const most = room - Math.min(words, keeps() * room);
   const needs = writes ? most : Math.min(at.wants()[sheet] ?? most, most);
   const blue = Math.round(out ? Math.max(LEAST, needs) : edge(at, open!));
-  return { white: Math.round(Math.min(words, room - blue)), blue };
+  return { white: Math.round(main ? Math.min(words, room - blue) : room - blue), blue };
 }
 
 /** The same for a blue sheet that lies there by itself. */

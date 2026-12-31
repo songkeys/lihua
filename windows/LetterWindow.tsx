@@ -5,8 +5,8 @@ import { Composer } from "../components/Composer";
 import { LaterPanel } from "../components/LaterPanel";
 import { Notices } from "../components/Notices";
 import { paper } from "../components/Paper";
-import { desk } from "../src/desk";
 import { close, inWindows, type Letter } from "../src/letters";
+import { spotOf } from "../src/mail";
 import { Toaster } from "../ui/Toast";
 
 const SIZE = { width: 660, height: 640 };
@@ -15,14 +15,15 @@ const GAP = 12;
 const STEP = 26;
 
 /**
- * Where one opens until the user moves it: at the right of the main window, or else over the list there, wherever it
- * leaves more of the open letter in sight.
+ * Where one opens until the user moves it: at the right of the window it comes from, or else at the left of the letter
+ * there, wherever it leaves more of that in sight.
  */
 function beside(letter: Letter) {
-  const main = Window.get("main")?.state();
-  if (!main?.display) return;
-  const [{ origin, size }, area] = [main.bounds, main.display.visibleBounds];
-  const { room, top } = desk();
+  const at = spotOf(letter.threadId);
+  const from = Window.get(at.window)?.state();
+  if (!from?.display) return;
+  const [{ origin, size }, area] = [from.bounds, from.display.visibleBounds];
+  const { room, top } = at.desk();
   const start = origin.x + room.left;
   const right = Math.min(origin.x + size.width + GAP, area.origin.x + area.size.width - SIZE.width);
   const left = Math.max(area.origin.x, start - GAP - SIZE.width);

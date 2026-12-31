@@ -16,10 +16,11 @@ import {
   Strike,
   TableKit,
 } from "nsh/base";
-import { Window } from "nsh/desktop";
+import { Window, windows } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { complain, meanwhile, toast } from "../ui/Toast";
 import type { IconName } from "../ui/icons";
+import { touch } from "../ui/touch";
 import {
   type Answer,
   type Conversation,
@@ -64,6 +65,7 @@ import {
   onceThere,
   onHappened,
   type Open,
+  openApart,
   page,
   pulled,
   put,
@@ -72,7 +74,10 @@ import {
   select,
   selected,
   settings,
+  shut,
   type Spot,
+  showing,
+  spotOf,
   type Stop,
   strange,
   stuck,
@@ -81,7 +86,7 @@ import {
   waiting,
 } from "./mail";
 import { assistant, coming, explain, human, moment, nameOf, offline, people, spaced } from "./text";
-import { showMain } from "./windows";
+import { nameFor, showMain } from "./windows";
 
 const fields = ["to", "cc", "bcc"] as const;
 export type Field = (typeof fields)[number];
@@ -138,8 +143,10 @@ type Lack = "people" | "address" | "words" | "coming" | "subject" | "file";
 
 /** Every letter that is being written. */
 const begun = signal<Letter[]>([]);
-export const beside = (threadId: string) =>
-  begun().find((letter) => letter.place() === "beside" && letter.threadId === threadId) ?? null;
+/** The one beside a conversation there: in the window that has it to itself, or else in the main one. */
+export const beside = (threadId: string, at = spotOf(threadId)) =>
+  (at === spotOf(threadId) && begun().find((letter) => letter.place() === "beside" && letter.threadId === threadId)) ||
+  null;
 export const onDesk = () => begun().find((letter) => letter.place() === "desk") ?? null;
 coverWith(onDesk);
 export const inWindows = () => begun().filter((letter) => letter.place() === "window");
@@ -157,7 +164,7 @@ export function isUp(row: Stop) {
 }
 /** The one there that the keys are for. */
 export const writing = (at: Spot) =>
-  (at === MAIN ? onDesk() : null) ?? (at.open() ? beside(at.open()!.thread.id) : null);
+  (at === MAIN ? onDesk() : null) ?? (at.open() ? beside(at.open()!.thread.id, at) : null);
 
 /** Leaves it to `markdown` to read what is typed: by the rules of the kit "10 * 20 * 30" has italics in it. */
 const unread = { addInputRules: () => [], addPasteRules: () => [] };
@@ -415,14 +422,17 @@ export function close(letter: Letter) {
   const kept = letter.kept()?.id;
   const draft = () => drafts().find(({ id }) => id === kept);
   // An answer is still seen under the letter it is for, and one from Drafts goes back there.
-  const away = kept && (letter.place() !== "beside" || letter.kind() !== "reply") && page() !== "drafts";
+  const under = isAnswer(letter) && letter.place() === "beside" && showing(letter.threadId).length > 0;
+  const away = kept && !under && page() !== "drafts";
   batch(() => {
     drop(letter);
     load();
     if (away && letter.place() === "desk" && draft()) fly({ id: kept, draft: draft(), letter, to: "drafts" });
   });
   const goOn = { label: t("draft.goOn"), run: () => draft() && edit(draft()!) };
-  if (away) onceThere(() => (leaves && draft() ? toast(scheduled(draft()!)) : toast(t("said.kept"), goOn)));
+  const say = () => (leaves && draft() ? toast(scheduled(draft()!)) : toast(t("said.kept"), goOn));
+  // It may have been taken up again meanwhile.
+  if (away) onceThere(() => draft() && !writtenOn(draft()!) && say());
   return true;
 }
 
@@ -437,8 +447,11 @@ function leaveUnsaid(letter: Letter) {
   return true;
 }
 
-/** Puts away what lies on the desk by itself, for something else to be written. Gives whether there is room now. */
-const makeRoom = () => !onDesk() || close(onDesk()!);
+/**
+ * Puts away what lies on the desk by itself, for something else to be written there. Gives whether there is room now. In a
+ * window that a conversation has to itself there always is.
+ */
+const makeRoom = (at = MAIN) => at !== MAIN || !onDesk() || close(onDesk()!);
 
 /** Lays a letter on the desk to write it, in the place of the one that may lie there. */
 function lay(letter: Letter) {
@@ -452,7 +465,7 @@ function lay(letter: Letter) {
 
 /**
  * Lets a letter go from where it lies: by itself on the desk, if it is what was `open`, or beside the one that is. Gives
- * its way back.
+ * its way back. From any other window it is just gone.
  */
 function off(what: Leaving, open = selected()) {
   const { id, to, letter, draft } = what;
@@ -460,7 +473,8 @@ function off(what: Leaving, open = selected()) {
   const { threadId } = (letter ?? draft)!;
   const seen = place === "desk" && (letter !== undefined || open === id);
   if (seen) fly(what);
-  else if (place === "beside" && conversation()?.thread.id === threadId) fly({ ...what, sheet: takeSheet(threadId!) });
+  else if (place === "beside" && spotOf(threadId) === MAIN && conversation()?.thread.id === threadId)
+    fly({ ...what, sheet: takeSheet(threadId!) });
   // Beside a letter it comes out from under that again.
   return () => seen && flyBack([id], to);
 }
@@ -512,10 +526,7 @@ export function discard(letter: Letter) {
     letter.gone = false;
     if (letter.place() === "desk") lay(letter);
     else if (letter.place() === "window") popOut(letter);
-    else if (makeRoom()) {
-      select(letter.threadId);
-      add(letter);
-    }
+    else if (turnTo(letter.threadId!)) add(letter);
     load();
   });
 }
@@ -587,12 +598,11 @@ export function send(letter: Letter, { at = Date.now(), done }: Sending = {}) {
 const going = new Map<string, string>();
 
 /**
- * The conversation that something is written to, as it is now. That is the open one, unless the letter lies in a window of
- * its own.
+ * The conversation that something is written to, as it is now. It lies open, unless the letter has a window of its own.
  */
 export function about(threadId: string | null): Conversation | null {
-  const open = conversation();
-  if (open?.thread.id === threadId) return open;
+  const [at] = showing(threadId);
+  if (at) return at.open();
   loads();
   try {
     return threadId ? engine.thread(threadId) : null;
@@ -670,9 +680,10 @@ export function post(draft: Draft, { at, was, done, letter }: Sending = {}) {
     return complain(same ? (error as Error).message : t("said.changed.unsent"));
   }
   const planned = !due(sent);
-  /** Whether it was written in a window of its own: what is open in the main one has nothing to do with it then. */
+  /** Whether it was written in a window of its own: what is open elsewhere has nothing to do with it then. */
   const apart = letter?.place() === "window";
-  const through = goingThrough() && !apart;
+  const spot = spotOf(draft.threadId);
+  const through = goingThrough() && !apart && spot === MAIN;
   const open = conversation()?.thread.id;
   const its = draft.kind === "reply" ? about(draft.threadId)?.thread : undefined;
   const to = planned ? "drafts" : "away";
@@ -684,11 +695,12 @@ export function post(draft: Draft, { at, was, done, letter }: Sending = {}) {
   const home = batch(() => {
     // It leaves as it lies there, and the letter it answers goes its own way, unless there is another one now.
     const home = off({ id: sent.id, to, draft, letter, paid: true });
-    if (goes && its && !(its.id === open ? catchUp(MAIN) : its.unread)) filed = put(goes, [its]);
+    const there = its ? showing(its.id) : [];
+    if (goes && its && !(there.length ? there.filter(catchUp).length : its.unread)) filed = put(goes, [its]);
     else glide(0);
     load();
     if (selected() === sent.id) select(null);
-    else if (!apart) pulled.set(false);
+    else if (!apart) for (const { pulled } of showing(draft.threadId)) pulled.set(false);
     if (through) goThrough();
     return home;
   });
@@ -705,7 +717,9 @@ export function post(draft: Draft, { at, was, done, letter }: Sending = {}) {
         leaving.set([]);
         if (was) engine.send(taken, was);
         load();
-        if (was) return show(draft);
+        // The window of the conversation went with that.
+        if (filed && spot !== MAIN) openApart(draft.threadId!, { at: spot.open()!.main.id });
+        if (was) return show(draft, spotOf(draft.threadId));
         if (!apart) return write(taken);
         if (reopens) select(open!);
         popOut(again(taken, draft.threadId));
@@ -723,16 +737,38 @@ export function post(draft: Draft, { at, was, done, letter }: Sending = {}) {
   offer(() => spaced(t("said.sending", { name, seconds: left() })), back, { lasts });
 }
 
-/** Gives a letter a window of its own: the first that no other has, which opens where the user had it last. */
+/** Gives a letter that is written a window of its own. */
 export function popOut(letter: Letter) {
-  const taken = inWindows().map(({ id }) => id);
-  let at = 1;
-  while (taken.includes(`letter ${at}`)) at++;
-  letter.id = `letter ${at}`;
+  letter.id = nameFor(
+    "letter",
+    inWindows().map(({ id }) => id),
+  );
   batch(() => {
     letter.place.set("window");
     if (!begun().includes(letter)) begun.set([...begun(), letter]);
   });
+}
+
+/**
+ * The way to a window of its own for what is written there, or else for what lies open beside the list. There is none for
+ * a letter that has one, or while nothing lies there.
+ */
+export function intoWindow(at: Spot): (() => void) | null {
+  const letter = writing(at);
+  if (letter) return () => popOut(letter);
+  if (at !== MAIN) return null;
+  const open = conversation();
+  if (open) return () => openApart(open.thread.id, { at: open.main.id, out: pulled() });
+  const draft = drafts().find(({ id }) => id === selected());
+  return draft && !takenOut(draft) ? () => popOut(again(draft)) : null;
+}
+
+/** Closes the window of a conversation. What is written there is kept, or goes on in the main window if it cannot be. */
+export function closeApart(at: Spot) {
+  const letter = writing(at);
+  const { id } = at.open()!.thread;
+  shut((one) => one === at);
+  if (letter && !close(letter)) select(id);
 }
 
 const due = (draft: Draft) => draft.state === "queued" && draft.sendAt! - Date.now() < 60_000;
@@ -767,7 +803,7 @@ export async function leave() {
   const word = following() ? "said.handing" : drafts().some(sending) ? "said.leaving" : null;
   if (word) return void (await meanwhile(t(word), engine.finish()));
   // What it still does then is nothing to wait for.
-  for (const id of ["main", "settings", ...inWindows().map(({ id }) => id)]) Window.get(id)?.hide();
+  for (const window of windows()) window.hide();
   await engine.finish();
 }
 
@@ -778,28 +814,88 @@ export const sendNow = (draft: Draft) => attempt(() => post(engine.unsend(draft)
 const writtenOn = (draft: Draft) => begun().find(({ kept }) => kept()?.id === draft.id);
 
 /** Goes back to a letter that is being written, wherever that is. */
-const goBack = (letter: Letter) =>
-  letter.place() === "window" ? Window.get(letter.id)?.focus() : letter.editor.focus();
+function goBack(letter: Letter) {
+  if (letter.place() === "window") return Window.get(letter.id)?.focus();
+  const { window } = spotOf(letter.threadId);
+  if (window !== "main") Window.get(window)?.focus();
+  letter.editor.focus();
+}
+
+/** Turns to a conversation for something to be written to it, where that has room. Gives whether it is there. */
+function turnTo(threadId: string) {
+  const at = spotOf(threadId);
+  if (!makeRoom(at)) return false;
+  if (at === MAIN) select(threadId);
+  else Window.get(at.window)?.focus();
+  return true;
+}
 
 /** Goes on with a draft where it lies already, and else beside its conversation or on the desk. */
 function write(draft: Draft, planned?: number | null) {
   const open = writtenOn(draft);
-  const at = open?.place() ?? lies(draft);
-  if (at === "window") return goBack(open!);
-  if (at === "beside") {
-    if (!makeRoom()) return;
-    select(open?.threadId ?? draft.threadId);
-    if (!open) add(again(draft, draft.threadId, planned));
+  const place = open?.place() ?? lies(draft);
+  if (place === "window") return goBack(open!);
+  if (place === "beside") {
+    const threadId = (open ?? draft).threadId!;
+    if (turnTo(threadId) && !open) add(again(draft, threadId, planned));
   } else if (!open) lay(again(draft, null, planned));
 }
 
 /** Opens a draft to be looked at, and one that the user writes on where they do. */
 export const openDraft = (draft: Draft) => (writtenOn(draft) ? write(draft) : show(draft));
 
-/** Lays a letter that is written there to be read: beside the one it answers, or by itself. */
-function show(draft: Draft) {
-  if (lies(draft) === "beside") select(draft.threadId, { out: takenOut(draft) });
-  else select(draft.id);
+/** Lays a letter that is written there to be read: by itself, or beside the one it answers, wherever that is to lie. */
+function show(draft: Draft, at = MAIN) {
+  const how = { out: takenOut(draft) };
+  if (lies(draft) === "desk") select(draft.id);
+  else if (at === MAIN) select(draft.threadId, how);
+  else openApart(draft.threadId!, how);
+}
+
+/** Remembers how things lie on the desk, for them to lie there again. */
+function asItLies() {
+  const [id, open, letter] = [selected(), conversation(), onDesk()];
+  // What was not read by then is left at that.
+  const seen = open?.thread.unread ? Infinity : undefined;
+  const how = { at: open?.main.id, out: pulled(), through: goingThrough(), seen, still: true };
+  return () =>
+    batch(() => {
+      select(id, how);
+      if (!letter || letter.gone) return;
+      leaving.set([]);
+      const draft = drafts().find((one) => one.id === letter.kept()?.id);
+      if (draft) edit(draft);
+      else lay(letter);
+    });
+}
+/** What was pressed last in the list, and how things lay before that. */
+let pressed = { id: "", before: () => {} };
+
+/**
+ * Opens what is pressed in the list beside that. The second press of two has it in a window of its own instead, and what
+ * was open is there again.
+ */
+export function openRow(row: Stop, twice = false) {
+  if (!twice || touch || pressed.id !== row.id) {
+    pressed = { id: row.id, before: asItLies() };
+    return row.type === "draft" ? openDraft(row.draft) : select(row.id, { still: true });
+  }
+  const { before } = pressed;
+  if (row.type === "thread") {
+    before();
+    return openApart(row.id);
+  }
+  const { draft } = row;
+  if (lies(draft) === "beside") {
+    before();
+    openApart(draft.threadId!, { out: takenOut(draft) });
+    if (!takenOut(draft)) edit(draft);
+  } else if (!takenOut(draft)) {
+    const letter = writtenOn(draft);
+    if (letter?.place() !== "desk") before();
+    if (letter?.place() === "window") goBack(letter);
+    else popOut(letter ?? again(draft));
+  }
 }
 
 /** Goes through the letters that wait for the user's word, as they lie in the list: an answer beside its letter. */
@@ -820,15 +916,15 @@ export function written(threadId: string) {
 
 /** Does without what an agent wrote. */
 export function decline(draft: Draft) {
-  const through = goingThrough();
   const open = selected();
+  const through = goingThrough() && open === under(draft);
+  const out = showing(draft.threadId).filter(({ pulled }) => pulled());
   const goOn = nextDraft();
   let was: Draft | undefined;
   const back = batch(() => {
     if (!attempt(() => (was = engine.decline(draft, "")))) return;
     const back = off({ id: draft.id, to: "gone", draft }, open);
-    // The sheet that is out may be for another letter.
-    if (open === draft.id || open === draft.threadId) pulled.set(false);
+    for (const { pulled } of out) pulled.set(false);
     if (open === draft.id) select(null);
     if (through) goThrough();
     else goOn(draft);
@@ -842,6 +938,7 @@ export function decline(draft: Draft) {
       if (!attempt(() => (was = engine.reconsider(was!)))) return;
       leaving.set([]);
       back();
+      for (const { pulled } of out) pulled.set(true);
       if (open === under(draft)) show(was!);
     }),
   );
@@ -865,10 +962,12 @@ export const edit = (draft: Draft) =>
 
 /** Lays a letter beside the one it goes with, in the place of another that may lie there. */
 function add(made: Letter) {
+  const at = spotOf(made.threadId);
   const there = beside(made.threadId!);
   batch(() => {
-    if (makeRoom() && (!there || close(there))) begun.set([...begun(), made]);
+    if (makeRoom(at) && (!there || close(there))) begun.set([...begun(), made]);
   });
+  if (at !== MAIN) Window.get(at.window)?.focus();
   return made;
 }
 
@@ -938,7 +1037,7 @@ export function respond(at: Spot, answer: Answer) {
   if (!attempt(() => tell(open, answer))) return;
   const lasts = settings().undoSendSeconds * 1000 - 300;
   if (lasts > 0) offer(t(`meeting.said.${answer}`), () => attempt(() => tell(open, before)), { lasts });
-  if (goingThrough()) goThrough();
+  if (goingThrough() && at === MAIN) goThrough();
 }
 
 /** What an answer goes to: the open letter, or if the user wrote that, the newest that came. */
@@ -982,7 +1081,7 @@ export function answer(at: Spot, all: boolean, message?: Message) {
   const kept = drafts().find((draft) => draft.threadId === thread.id && draft.state === "editing" && its(draft));
   if (!there && !kept && !all && !message && !at.pulled() && written(thread.id)[0]?.state === "waiting")
     return takeOut(at);
-  if (there?.place() === "beside" && !makeRoom()) return;
+  if (there?.place() === "beside" && !makeRoom(spotOf(thread.id))) return;
   const to = message ?? toAnswer(open) ?? open.main;
   const letter = there ?? (kept ? add(again(kept, thread.id)) : begin(thread.id, engine.reply(to.id, all)));
   attend(at);
@@ -992,7 +1091,7 @@ export function answer(at: Spot, all: boolean, message?: Message) {
 
 /** Puts the user's own answer to an open letter away; it stays with that. Gives whether there is room for something else. */
 const aside = (at: Spot) => {
-  const letter = at.open() && beside(at.open()!.thread.id);
+  const letter = at.open() && beside(at.open()!.thread.id, at);
   return !letter || close(letter);
 };
 
@@ -1042,7 +1141,7 @@ export async function forward(at: Spot, which?: Message) {
   const open = at.open();
   const message = which ?? open?.main;
   if (!message || !open) return;
-  const there = () => onDesk() ?? beside(open.thread.id);
+  const there = () => (spotOf(open.thread.id) === MAIN ? onDesk() : null) ?? beside(open.thread.id);
   const before = there();
   try {
     if (message.held !== "whole") await meanwhile(coming(message), engine.download([message.id]));

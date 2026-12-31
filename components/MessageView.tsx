@@ -17,7 +17,7 @@ import { OWN } from "../src/faces";
 import { missingPictures } from "../src/files";
 import { asides, type Match } from "../src/find";
 import { answer, forward } from "../src/letters";
-import { amongSent, came, caught, cutOff, Here, inside, isAt, MAIN, matches, strange } from "../src/mail";
+import { came, caught, cutOff, Here, inside, isAt, MAIN, matches, strange } from "../src/mail";
 import { inShort } from "../src/meetings";
 import { itemsAt, messageItems } from "../src/menus";
 import { engine, type Message, type Thread } from "../src/native";
@@ -205,7 +205,7 @@ export function MessageRow(props: { message: Message; among: Message[]; thread: 
   const doubtful = () => caught(props.thread);
   const about = () => message().ownSubject && message().subject;
   const says = () => (message().meeting && !message().outgoing ? inShort(message(), props.among) : message().snippet);
-  const news = untracked(() => !amongSent(at) && props.message.unread && !props.message.meeting);
+  const news = untracked(() => !at.sent() && props.message.unread && !props.message.meeting);
   // It unfolds too for whoever goes to what was found in it.
   const asked = came(at, ({ message }) => message === props.message.id);
   const open = linkedSignal(() => asked() > 0 || news);

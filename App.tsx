@@ -29,22 +29,23 @@ import { Phone } from "./phone/Phone";
 import { Settings } from "./phone/Settings";
 import { alerts } from "./src/alerts";
 import { followAssistants } from "./src/assistants";
-import { desk, small, TOP } from "./src/desk";
+import { desk, small } from "./src/desk";
 import { bindBack, bindKeys } from "./src/keys";
 import { alone, followDrafts, onDesk } from "./src/letters";
 import { followLinks } from "./src/links";
-import { greeting, mailbox, page, picks, query, start } from "./src/mail";
+import { facing, greeting, MAIN, mailbox, page, picks, query, start } from "./src/mail";
 import { menuBar } from "./src/menus";
 import { loadPrefs } from "./src/prefs";
 import { answer, SHEET, sheet, signingIn } from "./src/signin";
 import { quit, tray } from "./src/tray";
 import { keepUp } from "./src/updates";
-import { inSettings, mainOpen, showMain } from "./src/windows";
+import { inSettings, mainOpen, showMain, topBar } from "./src/windows";
 import { PointerMenu } from "./ui/Menu";
 import { Toaster } from "./ui/Toast";
 import { touch } from "./ui/touch";
 import { LetterWindows } from "./windows/LetterWindow";
 import { SettingsCard, SettingsWindow } from "./windows/SettingsWindow";
+import { ThreadWindows } from "./windows/ThreadWindow";
 
 /** Whether it is letters that lie on the desk, and not the list of what the assistants did. */
 const onStage = () => page() !== "activity" || query() !== null;
@@ -163,8 +164,8 @@ function Wide() {
       <Viewer />
       <Palette />
       <Hold />
-      {/* At the foot of the list, where the eye and the pointer are. */}
-      <If when={!inSettings()}>
+      {/* At the foot of the list, where the eye and the pointer are, unless those are in another window that has one. */}
+      <If when={!inSettings() && (facing() ?? MAIN) === MAIN}>
         <Toaster
           style={
             touch
@@ -199,20 +200,16 @@ mount(() => {
         title="Lihua"
         open={mainOpen()}
         onOpenChange={(e) => mainOpen.set(e.open)}
-        onFocusChange={(e) => e.focused && inSettings.set(false)}
         defaultSize={{ width: 1320, height: 840 }}
         minSize={{ width: 960, height: 600 }}
-        titleBar={{
-          style: "hidden",
-          // Windows makes its buttons as high as the bar, and has none that are higher than this.
-          ...(platform.os === "windows" ? { height: 48 } : { height: TOP, controlsOffset: { x: 6, y: 19 } }),
-        }}
+        titleBar={topBar(6)}
         restoreBounds
       >
         <Main />
       </Window>
       {/* Elsewhere there is one window, and what else is open lies in it. */}
       <If when={platform.desktop}>
+        <ThreadWindows />
         <LetterWindows />
         <SettingsWindow />
       </If>

@@ -6,7 +6,7 @@ import { t } from "nsh/i18n";
 import { copyCode } from "./files";
 import { failure } from "./letters";
 import { turnTo } from "./links";
-import { awaits, conversation, drafts, loads, mailbox, onHappened, strange, stuck, unread } from "./mail";
+import { awaits, drafts, loads, mailbox, onHappened, spots, strange, stuck, unread } from "./mail";
 import { deed, time } from "./meetings";
 import { engine, type Message, type Phrases, type Thread } from "./native";
 import { face, spaced } from "./text";
@@ -18,8 +18,13 @@ import { touch } from "../ui/touch";
  * told here but by the engine, which a phone lets run without the app now and then.
  */
 const front = () => (touch ? "main" : focusedWindow()?.id);
-/** Whether they have the mail before them, and see what happens to it. */
-const watched = () => front() === "main" && lifecycle() !== "background";
+/** The conversation that lies open in it. What happens to that they see. */
+const watched = () =>
+  lifecycle() === "background"
+    ? undefined
+    : spots()
+        .find(({ window }) => window === front())
+        ?.open()?.thread.id;
 
 /**
  * Something told. It goes by the id of its conversation, or by that of a letter that did not leave. What is `back` was
@@ -50,7 +55,7 @@ function holds({ id, back }: Told) {
   if (id.startsWith("drf_")) return drafts().some((draft) => draft.id === id && stuck(draft));
   try {
     const { place, unread } = engine.head(id);
-    const seen = back ? watched() && conversation()?.thread.id === id : !unread;
+    const seen = back ? watched() === id : !unread;
     return (place === "inbox" || place === "screener") && !seen;
   } catch {
     // It is gone, or the whole mailbox.
@@ -74,7 +79,7 @@ function notify({ id, back }: Told, { title, subject, text }: News) {
 /** Takes away what is no news any more, since it was read or dealt with here or on another device. */
 function sweep() {
   for (const { id } of notices.shown()) if (!holds(notices.of(id))) notices.hide(id);
-  if (touch) return void engine.tidy(watched() ? conversation()?.thread.id : undefined);
+  if (touch) return void engine.tidy(watched());
   const still = lying.filter(holds).slice(-MOST);
   if (still.length === lying.length) return;
   for (const one of lying) if (!still.includes(one)) void Notifications.close(one.id);
@@ -136,7 +141,6 @@ export function alerts() {
   effect(() => {
     mailbox();
     loads();
-    conversation();
     watched();
     queueMicrotask(sweep);
   });
@@ -156,7 +160,7 @@ export function alerts() {
     // What came to a phone long before is in the list that they see now. What just came may be why they are here.
     if (touch && !told.back && thread.date < (since || Date.now()) - 120_000) return;
     // Over the letter that lies open a line says that there is an answer.
-    if (watched() && conversation()?.thread.id === thread.id) return;
+    if (watched() === thread.id) return;
     const news = newsOf(thread, messages, told.back);
     const window = front();
     if (window) return show({ ...told, ...news, thread, window });

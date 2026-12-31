@@ -1,10 +1,11 @@
 // What the palette can do: what the menus do, and what is too rare for them.
+import { platform } from "nsh";
 import { t } from "nsh/i18n";
 import type { IconName } from "../ui/icons";
 import { assistants, readable } from "./assistants";
 import { askFolder, askName, askNew, drop } from "./folders";
 import { askLater, laterName } from "./later";
-import { answer, asked, compose, forward, respond, takeOut, written } from "./letters";
+import { answer, asked, compose, forward, intoWindow, respond, takeOut, written } from "./letters";
 import * as mail from "./mail";
 import type { Answer } from "./native";
 import { laidOut, turn, unsubscribe } from "./reader";
@@ -54,6 +55,7 @@ const also: Record<string, string> = {
   moveToFolder: "file label 归类 标签 移动",
   unread: "read 已读 未读",
   original: "html 网页",
+  window: "pop out detach 弹出 独立窗口",
   unsubscribe: "取消订阅",
   prioritize: "vip important favorite star 星标 特别关注 优先",
   deprioritize: "vip important favorite star 星标 特别关注 优先",
@@ -172,6 +174,8 @@ export function commands(them = mail.inHand()): Command[] {
   }
 
   const [often, rarely] = [add("app", false), add("app", true)];
+  const apart = platform.desktop && intoWindow(mail.MAIN);
+  if (apart) rarely("window", t("act.window"), "external-link", apart, keyOf("window"));
   often("compose", t("compose"), "square-pen", () => compose(), keyOf("compose"));
   if (mail.mailbox() === "own") often("fetch", t("fetch"), "refresh-cw", mail.fetchMail, keyOf("fetch"));
   rarely("search", t("search"), "search", mail.find, keyOf("search"));

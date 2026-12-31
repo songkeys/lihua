@@ -9,6 +9,7 @@ import { attempt, block, caught, Here, isUser, prioritize, take, welcome } from 
 import { engine, type Message, type Person } from "../src/native";
 import { lettersOf } from "../src/search";
 import { aloud, human, nameOf, people, spaced } from "../src/text";
+import { showMain } from "../src/windows";
 import { card } from "../ui/below";
 import { Button, IconButton } from "../ui/Button";
 import { focus } from "../ui/focus";
@@ -102,7 +103,10 @@ function Card(props: { of: Person; onDone: () => void }) {
           {
             label: t("who.mail"),
             icon: "search",
-            run: () => take({ words: "", filters: [lettersOf(props.of, received ? "from" : "to")] }),
+            run: () => {
+              take({ words: "", filters: [lettersOf(props.of, received ? "from" : "to")] });
+              showMain();
+            },
           } as const,
         ]
       : []),

@@ -2,7 +2,7 @@
 import { signal, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { confirm } from "../ui/confirm";
-import { buttonFor, placeAt, sideOf } from "./later";
+import { buttonFor, MORE, placeAt, sideOf } from "./later";
 import { attempt, folder, go, inHand, inView, strange } from "./mail";
 import { engine, type Thread } from "./native";
 
@@ -15,16 +15,16 @@ export type Question = { window: string; by?: ViewRef; side: "right" | "bottom" 
 );
 export const question = signal<Question | null>(null);
 
-/** What such questions hang from: the button with all that can be done with a letter, that with the folders, a folder's name. */
-export const MORE = "more";
+/** What such questions hang from besides letters: the button with the folders, and a folder's name. */
 export const FOLDERS = "folders";
 export const NAME = "name";
 
 const held = (them: Thread[]) => buttonFor(them) === buttonFor(inHand());
 
 /** Asks into which folder letters go. */
-export function askFolder(them = inHand(), at = held(them) ? MORE : them[0].id, window = "main") {
+export function askFolder(them = inHand(), at?: string, window = "main") {
   if (!them.length || them.some(strange)) return;
+  at ??= window !== "main" || held(them) ? MORE : them[0].id;
   question.set({ what: "file", them, window, by: placeAt(at, window), side: at === MORE ? sideOf() : "right" });
 }
 

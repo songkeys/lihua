@@ -67,6 +67,19 @@ test("who is in Lihua is told there and not by the system, and gets to the lette
   expect([app.count(notice(second)), lying.size]).toEqual([1, 0]);
 });
 
+test("a letter in the window in front needs no telling, and others are told of there", async () => {
+  engine.openSample(false, "Hello", "Hello");
+  const [first, second] = inbox().filter((thread) => !thread.unread && !thread.pinned);
+  const { app, lying } = await again([]);
+  await app.press(row(first.subject));
+  await app.keyboard.press("mod+o");
+  expect(app.windowIds()).toEqual(["main", "mail 1"]);
+  engine.act({ to: "later", until: Date.now() + 500 }, [first, second]);
+  const notice = ({ subject }: Thread) => `role:button[/${subject}, Back as you asked$/]`;
+  await app.waitFor(notice(second), patience);
+  expect([app.count(notice(second)), app.shows(notice(first)), lying.size]).toEqual([1, false, 0]);
+});
+
 test("a mailbox that shall be quiet is not counted on the Dock either", async () => {
   engine.openSample(false, "Hello", "Hello");
   const { app, badge } = await again([]);

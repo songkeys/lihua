@@ -217,7 +217,7 @@ export const Crown = (props: {
                   blue
                   small
                   icon="external-link"
-                  label={t("compose.window")}
+                  label={t("act.window")}
                   shortcut={keyOf("window")}
                   onPress={() => popOut()()}
                 />

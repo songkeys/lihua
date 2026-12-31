@@ -17,7 +17,7 @@ The name: for decades every Chinese student has written letters for a boy called
 ## What it does
 
 - **People first.** Letters from people are on top. Updates and newsletters stand below them, a few of each, and one press clears all of a kind. Sign-in codes are there to copy. Make somebody a priority sender, be it your boss or your child's school, and what they write comes before all other mail.
-- **One after the other.** One letter is always open, with the sheet for your answer right under it. When you are done with it, the next one lies there.
+- **One after the other.** One letter is always open, with the sheet for your answer right under it. When you are done with it, the next one lies there. Double-click a letter in the list to give it a window of its own.
 - **You see who it is from.** Companies come with their logo, and people with a stamp of their own. It shows their picture where there is one, or the one you give them, and so does your own. Press on anybody a letter names for their address, all mail with them, or to block them.
 - **New senders wait.** People and newsletters that write to you for the first time stand by themselves until you let them in, or don't. Receipts, tickets and codes come straight through.
 - **Invitations** say when, where and who else comes. Accept, Maybe or Decline is one press, and the organizer's calendar hears of it. All letters about one meeting are one conversation.
