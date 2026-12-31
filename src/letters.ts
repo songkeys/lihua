@@ -547,11 +547,17 @@ export const stray = (letter: Letter) =>
   fields.map((field) => letter.typed[field]().trim()).find((text) => text && !person(text));
 
 /** What it still takes before a letter goes, first things first. */
-function lacking(letter: Letter): Lack[] {
+export function lacking(letter: Letter): Lack[] {
   const all: Record<Lack, boolean> = {
     people: !fields.some((field) => letter[field]().length || letter.typed[field]().trim()),
     address: stray(letter) !== undefined,
-    words: letter.kind() !== "forward" && !letter.files().length && !letter.coming() && !letter.body().trim(),
+    words:
+      letter.kind() !== "forward" &&
+      !letter.files().length &&
+      !letter.coming() &&
+      !letter.body().trim() &&
+      // An input method puts its words there once it is done with them.
+      !letter.editor.composing,
     coming: letter.coming() > 0,
     subject: letter.kind() === "new" && !letter.subject().trim(),
     file: !letter.files().length && !letter.coming() && /附件|\battach(ed|ment)/i.test(letter.body()),

@@ -9,6 +9,7 @@ import { focus } from "../ui/focus";
 import { popup } from "../ui/Select";
 import { Tip } from "../ui/Tip";
 import { touch } from "../ui/touch";
+import { typing } from "../ui/typing";
 import { Face } from "./Stamp";
 
 const full = ({ name, address }: Person) => aloud(name, address);
@@ -149,6 +150,7 @@ export function Recipients(props: {
             </Each>
             <Input
               ref={(made: InputRef) => props.ref((input = made))}
+              {...typing}
               autoFocus={props.autoFocus}
               value={text()}
               onChange={(e) => type(e.value)}
