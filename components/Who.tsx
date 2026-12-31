@@ -2,7 +2,7 @@
 import { Clipboard, computed, type JSX, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { Popover, Sheet } from "nsh/base";
 import { t } from "nsh/i18n";
-import { small } from "../src/desk";
+import { EDGE, small } from "../src/desk";
 import { choosePicture, OWN, onStamp, removePicture } from "../src/faces";
 import { writeTo } from "../src/letters";
 import { attempt, block, caught, Here, isUser, prioritize, take, welcome } from "../src/mail";
@@ -61,6 +61,7 @@ export function Who(props: {
       onOpenChange={turn}
       align="start"
       offset={6}
+      margin={EDGE}
       popupClass={`${popup} w-80`}
       popupStartingClass="opacity-0 scale-[0.98]"
       popupEndingClass="opacity-0"
