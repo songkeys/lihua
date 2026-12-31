@@ -58,6 +58,10 @@ export function openLink(url: string, message: Message) {
   else void openUrl(url);
 }
 
+/** Whether it has a button to leave the list it came by. A person's letter or a code has that in its menu alone. */
+export const leavable = ({ kind, unsubscribe }: Message) =>
+  unsubscribe !== null && (kind === "newsletter" || kind === "notice");
+
 export const unsubscribe = (message: Message) =>
   trying(async () => {
     const { page } = await engine.unsubscribe(message.id);

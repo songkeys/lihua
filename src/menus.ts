@@ -15,7 +15,7 @@ import { defers, filed, fromOthers, MAIN, openApart, type Spot, strange } from "
 import type { Message, Thread } from "./native";
 import { type Picture, pictureItems, taken } from "./pictures";
 import { resizeText } from "./prefs";
-import { laidOut, openLink, turn, unsubscribe } from "./reader";
+import { laidOut, leavable, openLink, turn, unsubscribe } from "./reader";
 import { choosing, keyOf, keysOf, type Shortcut } from "./shortcuts";
 import { many } from "./text";
 import { offer, renews, SOURCE } from "./updates";
@@ -191,8 +191,7 @@ function readingItems(at: Spot, bar: boolean, rest: boolean): Items {
     bar || strange(open.thread) ? [] : writingItems(at, message, toAnswer(open)),
     [
       ...ownItems(message),
-      // That of a newsletter has a button too.
-      ...(message.unsubscribe && !(rest && message.kind === "newsletter")
+      ...(message.unsubscribe && !(rest && leavable(message))
         ? [{ label: t("act.unsubscribe"), icon: "mail-x", onSelect: () => unsubscribe(message) } as const]
         : []),
     ],

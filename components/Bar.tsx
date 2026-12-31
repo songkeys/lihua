@@ -30,7 +30,7 @@ import {
 } from "../src/mail";
 import { threadItems } from "../src/menus";
 import type { Thread } from "../src/native";
-import { unsubscribe } from "../src/reader";
+import { leavable, unsubscribe } from "../src/reader";
 import { keyOf, keysOf } from "../src/shortcuts";
 import { signingIn } from "../src/signin";
 import { Button, IconButton } from "../ui/Button";
@@ -195,7 +195,7 @@ function Later(props: { them: Thread[] }) {
 export function One() {
   const at = Here();
   const thread = () => at.open()?.thread;
-  const list = () => at.open()?.messages.findLast((one) => one.kind === "newsletter" && one.unsubscribe);
+  const list = () => at.open()?.messages.findLast(leavable);
   const left = () => at.open()?.activity.some(({ verb }) => verb === "unsubscribe");
   return (
     <>
