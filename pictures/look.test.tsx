@@ -400,7 +400,8 @@ const scenes: Record<string, Scene> = {
     await take("find");
     await press(app, "down");
     await take("find-folded");
-    await press(app, "escape");
+    // The first goes back to what was found in all mail, where the word was typed.
+    await press(app, "escape", "escape");
     await app.press(`label:/^${say("通知")} \\d/`);
     await app.press(from("周日边栏"));
     await app.wait(1500);
