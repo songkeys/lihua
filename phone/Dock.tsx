@@ -612,7 +612,7 @@ function Field(props: { seen: boolean }) {
     // Whoever was led here looks at what was found. The keys are for what is still to be written.
     if (untracked(() => props.seen && (typing() || !wanted()))) input.focus();
   });
-  bindSearch();
+  const onKeyPress = bindSearch();
   return (
     <View class="flex-1 flex-row items-center pr-1">
       <View onPress={() => input.focus()} accessible={false} class="h-full justify-center pr-2.5 pl-3.5">
@@ -622,6 +622,7 @@ function Field(props: { seen: boolean }) {
         ref={(it: InputRef) => (input = it)}
         value={query() ?? ""}
         onChange={(e) => search(e.value)}
+        onKeyPress={onKeyPress}
         {...keys.search}
         submitBehavior="submit"
         // It goes on to the next place in the open letter, or takes what the arrow keys are at. Any letters that were

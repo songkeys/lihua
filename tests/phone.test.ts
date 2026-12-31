@@ -79,6 +79,23 @@ test("a tablet with a keyboard goes by its keys as a computer does", async () =>
   expect(isOpen(app, "Would you speak in Lisbon?")).toBe(true);
 });
 
+test("on a phone Backspace takes back whoever was chosen last, but not while one deletes what was typed", async () => {
+  const app = await start(undefined, "iphone");
+  const there = () => ["Tom Whitfield", "Mei Lin"].filter((name) => app.shows(`label:/^${name}, /`));
+  await app.press("label:Write");
+  for (const name of ["tom", "mei l"]) {
+    await app.type("label:To", name);
+    await app.submit("label:To");
+  }
+  await app.type("label:To", "xy");
+  // As it comes from a key that is held: again and again.
+  for (let times = 0; times < 6; times++) await app.keyboard.press("backspace");
+  expect([app.value("label:To"), ...there()]).toEqual(["", "Tom Whitfield", "Mei Lin"]);
+  await app.wait(500);
+  await app.keyboard.press("backspace");
+  expect(there()).toEqual(["Tom Whitfield"]);
+});
+
 test("a phone that lies on its side leaves room to write", async () => {
   const app = await start(undefined, "pixel");
   await app.setViewport(923, 411);
