@@ -100,5 +100,5 @@ export function flight(id: () => string, middle: () => Point | Promise<Point>) {
       ],
     };
   };
-  return { flying, from, style };
+  return { flying, back: () => coming() !== undefined, from, style };
 }
