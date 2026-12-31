@@ -1,7 +1,7 @@
 // Looking for a letter, and what one that lies open shows.
 import { expect, test } from "nsh/test";
 import { engine } from "../src/native";
-import { isOpen, placeOf, row, start } from "./start";
+import { isOpen, placeOf, row, start, statement } from "./start";
 
 test("a link opens in the browser", async () => {
   const app = await start();
@@ -108,6 +108,18 @@ test("what was deleted is looked for where it lies", async () => {
   await finds(deleted, other);
   await app.type("label:Search", "g");
   await finds(other, deleted);
+});
+
+test("whatever a machine sends has a button to leave its list, if it names a way", async () => {
+  const app = await start();
+  await app.press(row("Out for delivery today"));
+  expect(app.shows("label:Unsubscribe")).toBe(true);
+  // The menu does not repeat what has a button.
+  await app.press("label:More actions");
+  expect(app.shows("role:menuitem[Unsubscribe]")).toBe(false);
+  await app.keyboard.press("escape");
+  await app.press(row(statement()));
+  expect(app.shows("label:Unsubscribe")).toBe(false);
 });
 
 test("nobody who sends spam learns from Lihua that it is read", async () => {
