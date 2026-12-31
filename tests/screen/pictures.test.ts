@@ -11,9 +11,11 @@ test("a picture is looked at without leaving the app, and the letter under it is
   await app.press(letter);
   const picture = "label:A tabby cat on a wall >> nth=0";
   await app.waitFor(picture);
+  // It is no more than a sign among the words until it is known how large it is.
+  await app.waitUntil(() => app.layout(picture)!.height > 48);
   const isOut = () => app.shows("role:dialog[Picture]");
   await app.press(picture);
-  expect(isOut()).toBe(true);
+  await app.waitUntil(isOut);
   for (const key of ["mod+e", "e", "backspace"]) await app.keyboard.press(key);
   await app.keyboard.press("escape");
   await app.waitUntil(() => !isOut());
@@ -21,7 +23,7 @@ test("a picture is looked at without leaving the app, and the letter under it is
   // It does not stay either when something else comes to lie under it.
   await app.wait(500);
   await app.press(picture);
-  expect(isOut()).toBe(true);
+  await app.waitUntil(isOut);
   await app.keyboard.press("mod+n");
   await app.waitUntil(() => !isOut());
 });
