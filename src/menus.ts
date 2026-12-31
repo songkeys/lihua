@@ -1,6 +1,6 @@
 // What can be done with letters and what is in them, for every menu there is, and the menu bar.
 import { cleanup, Clipboard, effect, keymap, openUrl, platform } from "nsh";
-import { Menu, type MenuItem } from "nsh/desktop";
+import { focusedWindow, Menu, type MenuItem } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { type Item, type Items, menuOpen } from "../ui/Menu";
 import { touch } from "../ui/touch";
@@ -336,8 +336,12 @@ export const menuBar = () =>
                   disabled: mail.closing() || inSettings() || !letter,
                   onSelect: () => popOut(letter!),
                 },
-                // Not by its role: the menu with that is where the system lists the windows.
-                { label: t("menu.close"), shortcut: usual("mod+w"), onSelect: () => Menu.perform("close") },
+                // Not by its role: the menu with that is where the system lists the windows. On Linux that closes none.
+                {
+                  label: t("menu.close"),
+                  shortcut: usual("mod+w"),
+                  onSelect: () => (platform.os === "linux" ? focusedWindow()?.close() : Menu.perform("close")),
+                },
               ]),
         ],
       },
