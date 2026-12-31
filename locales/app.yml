@@ -1,5 +1,8 @@
 _version: 2
 
+# Which language this is, for what is not in here, such as the names of months.
+tongue: { en: en, zh: zh }
+
 you: { en: you, zh: 我 }
 me: { en: Me, zh: 我 }
 mine: { en: "Me: %{words}", zh: "我：%{words}" }

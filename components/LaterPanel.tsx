@@ -1,9 +1,9 @@
-import { cleanup, computed, effect, linkedSignal, locale, localeSettings, signal, Text, View, type ViewRef } from "nsh";
+import { cleanup, computed, effect, linkedSignal, localeSettings, signal, Text, View, type ViewRef } from "nsh";
 import { Calendar, type CalendarEntry, Command, Radio, RadioGroup, TimeField } from "nsh/base";
 import { t } from "nsh/i18n";
 import { type Asking, asking, choices, type Time } from "../src/later";
 import { engine } from "../src/native";
-import { aloud, clock, daysAgo, moment, month, two } from "../src/text";
+import { aloud, clock, daysAgo, moment, month, two, write } from "../src/text";
 import { Button, IconButton } from "../ui/Button";
 import { focus } from "../ui/focus";
 import { Icon } from "../ui/Icon";
@@ -163,7 +163,7 @@ function alias(at: number) {
   const away = -daysAgo(at);
   const [name, date] = [{ weekday: "long" }, { month: "long", day: "numeric" }] as const;
   const other = away < 2 ? { ...name, ...date } : away < 7 ? date : name;
-  return new Intl.DateTimeFormat(locale(), other).format(at);
+  return write(at, other);
 }
 
 /** What was typed, the way it was understood. */
@@ -314,7 +314,7 @@ function Dates(props: { ask: Asking; onBack: () => void; onClose: () => void }) 
 // The first of 2023 was a Sunday.
 const Weekday = (props: { day: number }) => (
   <Text class="pt-1 pb-2 text-xs text-muted-foreground">
-    {new Intl.DateTimeFormat(locale(), { weekday: "narrow" }).format(new Date(2023, 0, 1 + props.day))}
+    {write(new Date(2023, 0, 1 + props.day).getTime(), { weekday: "narrow" })}
   </Text>
 );
 

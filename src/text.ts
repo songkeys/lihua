@@ -6,15 +6,21 @@ import type { Kind, Message, Person, Problem, Thread } from "./native";
 const DAY = 86_400_000;
 
 /** Whether the app speaks Chinese, which sets names and sentences side by side in its own way. */
-export const chinese = () => locale().startsWith("zh");
+export const chinese = () => t("tongue") === "zh";
+
+/**
+ * How the user's region writes dates and lists, if it speaks as the app does. The formats of a system can be in another
+ * language than its words, and "Yesterday" does not go with "12月29日".
+ */
+export const written = () => (locale().startsWith(t("tongue")) ? locale() : t("tongue"));
 
 const midnight = (at: number) => new Date(at).setHours(0, 0, 0, 0);
 
 /** Whole days from the day of `at` to today; negative for days to come. */
 export const daysAgo = (at: number) => Math.round((midnight(Date.now()) - midnight(at)) / DAY);
 
-const write = (at: number, options: Intl.DateTimeFormatOptions) =>
-  new Intl.DateTimeFormat(locale(), options).format(new Date(at));
+export const write = (at: number, options: Intl.DateTimeFormatOptions) =>
+  new Intl.DateTimeFormat(written(), options).format(new Date(at));
 
 /** The time, with 24 or 12 hours as the system has it. */
 export const clock = (at: number) =>
@@ -24,7 +30,7 @@ export const clock = (at: number) =>
 export function day(at: number, inside = false) {
   const ago = daysAgo(at);
   if (inside && Math.abs(ago) < 2)
-    return new Intl.RelativeTimeFormat(locale(), { numeric: "auto" }).format(-ago, "day");
+    return new Intl.RelativeTimeFormat(written(), { numeric: "auto" }).format(-ago, "day");
   if (ago === 0) return t("time.today");
   if (ago === 1) return t("time.yesterday");
   if (ago === -1) return t("time.tomorrow");
@@ -55,7 +61,7 @@ export const fullDate = (at: number) =>
 
 export function ago(at: number) {
   const minutes = Math.round((Date.now() - at) / 60_000);
-  const format = new Intl.RelativeTimeFormat(locale(), { numeric: "auto", style: "short" });
+  const format = new Intl.RelativeTimeFormat(written(), { numeric: "auto", style: "short" });
   if (minutes < 1) return t("time.now");
   if (minutes < 60) return format.format(-minutes, "minute");
   if (minutes < 60 * 24) return format.format(-Math.round(minutes / 60), "hour");
@@ -130,7 +136,7 @@ export const unbroken = (text: string) =>
 export const listed = (names: string[]) => names.join(chinese() ? "、" : ", ");
 
 /** Several names in a sentence, or things that were done: "one, two, and three". */
-export const and = (names: string[]) => new Intl.ListFormat(locale()).format(names);
+export const and = (names: string[]) => new Intl.ListFormat(written()).format(names);
 
 /** To whom something goes. */
 export const to = (names: string) => spaced(t("to", { names }));

@@ -1,6 +1,6 @@
 // How Lihua tells the user of mail they want to hear about: in its window while they are in one, or else by a
 // notification of the system. And the number on its icon.
-import { effect, lifecycle, locale, localeSettings, Notifications, platform, signal, Storage } from "nsh";
+import { effect, lifecycle, localeSettings, Notifications, platform, signal, Storage } from "nsh";
 import { focusedWindow } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { copyCode } from "./files";
@@ -9,7 +9,7 @@ import { turnTo } from "./links";
 import { awaits, drafts, loads, mailbox, onHappened, spots, strange, stuck, unread } from "./mail";
 import { deed, time } from "./meetings";
 import { engine, type Message, type Phrases, type Thread } from "./native";
-import { face, spaced } from "./text";
+import { face, spaced, written } from "./text";
 import { passing } from "../ui/Toast";
 import { touch } from "../ui/touch";
 
@@ -102,7 +102,7 @@ function newsOf(thread: Thread, messages: Message[], back: boolean): News {
 
 /** How Lihua says things now, for the engine to tell of mail while nothing of this runs. */
 const phrases = (): Phrases => ({
-  locale: `${locale()}-u-hc-${localeSettings().hourCycle}`,
+  locale: `${written()}-u-hc-${localeSettings().hourCycle}`,
   mail: t("alert.mail"),
   stranger: t("alert.stranger", { name: "%{name}" }),
   code: t("alert.code", { code: "%{code}" }),

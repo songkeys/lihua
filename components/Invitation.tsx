@@ -1,4 +1,4 @@
-import { computed, type JSX, locale, openUrl, signal, Text, View, type ViewRef } from "nsh";
+import { computed, type JSX, openUrl, signal, Text, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { OWN } from "../src/faces";
 import { openFile } from "../src/files";
@@ -6,7 +6,7 @@ import { isUser } from "../src/mail";
 import { before, isCalendar, next, often, time } from "../src/meetings";
 import type { Answer, Guest, Meeting, Message } from "../src/native";
 import { laidOut, turn } from "../src/reader";
-import { aloud, chinese, nameOf } from "../src/text";
+import { aloud, chinese, nameOf, write } from "../src/text";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import type { IconName } from "../ui/icons";
@@ -134,7 +134,7 @@ const Fact = (props: { icon: IconName; children: JSX.Element }) => (
 
 /** A leaf of a calendar that hangs on the wall, with those of the days to come under it if there are `more`. */
 function Leaf(props: { at: number; more: boolean }) {
-  const say = (how: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale(), how).format(props.at);
+  const say = (how: Intl.DateTimeFormatOptions) => write(props.at, how);
   const sheet = "absolute inset-0 rounded-[7px] bg-paper-low ring-1 ring-input";
   return (
     <View class="h-[84px] w-[76px]" accessibilityElementsHidden>
