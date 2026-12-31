@@ -18,6 +18,7 @@ import {
   keeps,
   letGo,
   MAIN,
+  type Open,
   page,
   picks,
   query,
@@ -191,12 +192,35 @@ function Later(props: { them: Thread[] }) {
   );
 }
 
+/** Leaves the list that a letter came by, if a machine sent it and names a way. The small one stands in a line of text. */
+export function Leave(props: { of: Open; small?: boolean }) {
+  const list = () => props.of.messages.findLast(leavable);
+  const left = () => props.of.activity.some(({ verb }) => verb === "unsubscribe");
+  return (
+    <If when={list()}>
+      {(message) => (
+        <If
+          when={!left()}
+          else={<Text class={`text-sm text-muted-foreground ${props.small ? "" : "px-2"}`}>{t("unsubscribed")}</Text>}
+        >
+          <Button
+            kind="quiet"
+            icon="mail-x"
+            label={t("act.unsubscribe")}
+            small={props.small}
+            onPress={() => void unsubscribe(message())}
+            class={props.small ? "-my-1 -mr-3 -ml-2.5" : "min-h-[34px] px-3"}
+          />
+        </If>
+      )}
+    </If>
+  );
+}
+
 /** What there is to do about the one letter that is open, and not about most others. */
 export function One() {
   const at = Here();
   const thread = () => at.open()?.thread;
-  const list = () => at.open()?.messages.findLast(leavable);
-  const left = () => at.open()?.activity.some(({ verb }) => verb === "unsubscribe");
   return (
     <>
       <If when={thread()?.muted}>
@@ -207,19 +231,7 @@ export function One() {
           onPress={() => toggleMute([thread()!])}
         />
       </If>
-      <If when={list()}>
-        {(message) => (
-          <If when={!left()} else={<Text class="px-2 text-sm text-muted-foreground">{t("unsubscribed")}</Text>}>
-            <Button
-              kind="quiet"
-              icon="mail-x"
-              label={t("act.unsubscribe")}
-              onPress={() => void unsubscribe(message())}
-              class="min-h-[34px] px-3"
-            />
-          </If>
-        )}
-      </If>
+      <If when={at.open()}>{(open) => <Leave of={open()} />}</If>
       {/* What the user looks for in all mail stands in this letter. */}
       <If when={at === MAIN ? ahead() : 0}>
         {(count) => (

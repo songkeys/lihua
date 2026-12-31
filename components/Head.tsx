@@ -1,4 +1,4 @@
-import { signal, Text, untracked, View } from "nsh";
+import { type JSX, signal, Text, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
 import { OWN } from "../src/faces";
 import { account, accountOf, accounts, awaits, caught, folder, glide, Here, leaving, MAIN, strange } from "../src/mail";
@@ -40,6 +40,8 @@ export function Head(props: {
   message: Message;
   /** What they do with it, if it is more than a letter: "invites you". */
   does?: string;
+  /** What stands at the end of the line under the subject. */
+  children?: JSX.Element;
 }) {
   const here = Here();
   const thread = () => props.thread;
@@ -118,7 +120,9 @@ export function Head(props: {
       >
         <Marked of={about()} />
       </Text>
-      <Place blue={own()} of={thread()} at={props.message.date} />
+      <Place blue={own()} of={thread()} at={props.message.date}>
+        {props.children}
+      </Place>
       {/* The mark lies on the stamp and on the paper beside it, in the ink that each needs. */}
       <View class="pointer-events-none absolute top-0 -right-2">
         <If when={marked()}>
@@ -148,13 +152,15 @@ export function Head(props: {
  * Under the subject, as small print: when a letter came, and where it lies, as far as that is not what the user looks at
  * already.
  */
-export function Place(props: { of: Thread; at: number; blue?: boolean }) {
+function Place(props: { of: Thread; at: number; blue?: boolean; children?: JSX.Element }) {
   /** Beside a list that has only one mailbox or folder, nobody needs to be told which. */
   const listed = Here() === MAIN;
   const ink = () => `min-w-0 shrink truncate text-sm ${props.blue ? "text-blue-ink/85" : "text-muted-foreground"}`;
   const mailbox = () => (accounts().length > 1 && !(listed && account()) ? accountOf(props.of.accountId) : undefined);
+  /** The stamp of a person comes down as far as this line, and the round one of a machine does not. */
+  const beside = () => props.blue || human(props.of.kind);
   return (
-    <View class="mt-1 flex-row flex-wrap items-center gap-x-3.5 pr-20">
+    <View class={`mt-1 flex-row flex-wrap items-center gap-x-3.5 gap-y-1.5 ${beside() ? "pr-20" : ""}`}>
       <Text class={ink()} tooltip={<Tip label={fullDate(props.at)} />}>
         {moment(props.at)}
       </Text>
@@ -184,6 +190,7 @@ export function Place(props: { of: Thread; at: number; blue?: boolean }) {
           </View>
         )}
       </If>
+      {props.children}
     </View>
   );
 }

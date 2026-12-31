@@ -17,6 +17,14 @@ test("on a phone a letter lies over the list, and what was picked there is dealt
   expect([LETTER, "Come to Beijing"].map(placeOf)).toEqual(["done", "done"]);
 });
 
+test("a phone has a button to leave a list as well, under the subject", async () => {
+  const app = await start(undefined, "iphone");
+  await app.press(row("Out for delivery today"));
+  // The next letter lies ready behind it.
+  await app.press("label:Out for delivery today >> label:Unsubscribe");
+  await app.waitFor("text:Unsubscribed");
+});
+
 test("Android's button for going back leaves what is open, then the page, and only then the app", async () => {
   const app = await start(undefined, "pixel");
   await app.press("role:tab[Done]");

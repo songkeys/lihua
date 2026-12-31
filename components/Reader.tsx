@@ -42,6 +42,7 @@ import { Button } from "../ui/Button";
 import { Tip } from "../ui/Tip";
 import { touch } from "../ui/touch";
 import { Lone, Slip } from "./Answer";
+import { Leave } from "./Bar";
 import { flight } from "./flight";
 import { Head, Note, STAMP } from "./Head";
 import { Invitation } from "./Invitation";
@@ -388,7 +389,12 @@ function Top(props: { open: Open }) {
         thread={thread()}
         message={message()}
         does={message().meeting ? deed(message(), props.open.messages) : undefined}
-      />
+      >
+        {/* Elsewhere it is over the letter, with what else there is to do. */}
+        <If when={touch}>
+          <Leave small of={props.open} />
+        </If>
+      </Head>
       <If when={!message().outgoing && thread().code}>
         <View class="mt-4">
           <Code main thread={thread()} />
