@@ -124,7 +124,7 @@ nsh run                                                  # the app, reloading as
 cargo fmt && npx prettier@3.10.3 --write "**/*.{ts,tsx}" # lays the code out the way CI wants it
 cargo test --workspace                                   # the store, mail formats, sync and the command
 scripts/test.sh                                          # the app together with its engine
-scripts/test.sh macos                                    # what only a Mac can try
+scripts/test.sh macos                                    # what only a real window shows (or linux, or windows)
 ```
 
 The tests against a real mail server do nothing until you name one; `crates/lihua-sync/tests/servers.rs` says how.

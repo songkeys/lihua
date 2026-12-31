@@ -115,3 +115,24 @@ jobs:
       - run: nsh check
       - run: scripts/test.sh
         shell: bash
+
+  # What only a real window shows, such as letters as their senders laid them out. It is built anew each time, for GitHub
+  # has no room for another cache.
+  screen:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, target: macos }
+          - { os: ubuntu-latest, target: linux }
+          - { os: windows-latest, target: windows }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: native-shell/setup-nsh@main
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev xvfb
+      - run: scripts/test.sh ${{ matrix.target }}
+        shell: bash

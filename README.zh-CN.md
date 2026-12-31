@@ -124,7 +124,7 @@ nsh run                                                  # 运行 App，改动�
 cargo fmt && npx prettier@3.10.3 --write "**/*.{ts,tsx}" # 统一代码排版，CI 会检查
 cargo test --workspace                                   # 存储、邮件格式、同步和命令行的测试
 scripts/test.sh                                          # App 和引擎一起测
-scripts/test.sh macos                                    # 只有 Mac 才测得了的
+scripts/test.sh macos                                    # 只有真窗口才看得到的（或 linux、windows）
 ```
 
 要连真实邮件服务器的测试，不指定服务器就什么也不做；怎么指定，写在 `crates/lihua-sync/tests/servers.rs` 开头。

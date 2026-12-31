@@ -1,5 +1,5 @@
 // A row by itself that two fingers push aside, for swipe.test.ts.
-import { mount, signal, Text, View } from "nsh";
+import { mount, platform, signal, Text, View } from "nsh";
 import { type Act, Swipe } from "../../ui/Swipe";
 
 const did = signal("nothing");
@@ -17,5 +17,6 @@ mount(() => (
       <View role="button" accessibilityLabel="Letter" onPress={() => did.set("opened")} class="h-14" />
     </Swipe>
     <Text testID="did">{did()}</Text>
+    <Text testID="os">{platform.os}</Text>
   </View>
 ));
