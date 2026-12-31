@@ -605,6 +605,19 @@ export const engine = {
   becomeMailApp: () => Apps.becomeMailApp(),
   /** Shows a file over the app, on a phone. */
   show: (path: string) => Apps.show(path),
+  /**
+   * Has a Mac show files over the app: the `first`, a copy of which is at `path`, and the others as the user goes on to
+   * them by the arrows. `place` is where it lies in the window. Says which one they have come to that is not here yet, or
+   * `null` once they are done. Where they are at that already, it only ends it.
+   */
+  look: (
+    names: string[],
+    first: number,
+    path: string,
+    place?: { x: number; y: number; width: number; height: number },
+  ) => Apps.look(names, first, path, place ? [place.x, place.y, place.width, place.height] : []),
+  /** Brings them that one, or `null` if it could not be had, and says the same. */
+  lookOn: (at: number, path: string | null) => Apps.lookOn(at, path),
   /** Lets the user of a phone say where a copy of a file is to lie. */
   keep: (path: string) => Apps.keep(path),
 

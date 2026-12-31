@@ -226,6 +226,7 @@ shortcuts.read: { en: Going through emails, zh: 看信 }
 shortcuts.next: { en: Next, zh: 下一封 }
 shortcuts.previous: { en: Previous, zh: 上一封 }
 shortcuts.on: { en: Scroll down, zh: 往下读 }
+shortcuts.look: { en: Preview an attachment, zh: 预览附件 }
 shortcuts.unread: { en: Mark as unread, zh: 标为未读 }
 shortcuts.several: { en: Select several, zh: 选多封 }
 shortcuts.all: { en: Select all, zh: 全选 }

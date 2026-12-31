@@ -5,6 +5,7 @@ import {
   effect,
   type JSX,
   keymap,
+  linkedSignal,
   reduceMotion,
   Scroll,
   type ScrollRef,
@@ -35,6 +36,7 @@ import {
 } from "../src/mail";
 import { deed } from "../src/meetings";
 import type { Message } from "../src/native";
+import { firstOf, peek, pointed } from "../src/peek";
 import { laidOut } from "../src/reader";
 import { sheet, signingIn } from "../src/signin";
 import { face, human, nameOf, people, senderOf, spaced } from "../src/text";
@@ -284,7 +286,11 @@ function Words(props: { open: Open; turned?: boolean; ahead?: boolean }) {
   let scroll!: ScrollRef;
   let top = 0;
   let height = 0;
+  let long = 0;
   const turn = (by: number) => () => !writing(at) && scroll?.scrollTo({ y: top + by * height, animated: true });
+  /** Whether it was read to its end. */
+  const ended = linkedSignal(() => (id(), false));
+  const look = () => ended.set(top + height > long - 8);
   /** Beside the list the arrows go through that. */
   const arrows: Record<string, () => void> = at === MAIN ? {} : { down: turn(0.12), up: turn(-0.12) };
   /** Whoever has the screen read to them starts at what the letter is about. */
@@ -294,13 +300,25 @@ function Words(props: { open: Open; turned?: boolean; ahead?: boolean }) {
     scroll.scrollTo({ y: 0, animated: false });
     if (!seen()) return;
     setTimeout(() => setAccessibilityFocus(head), 60);
-    return keymap.bind({ space: turn(0.85), "shift+space": turn(-0.85), ...arrows }, { repeat: true });
+    return keymap.bind({ "shift+space": turn(-0.85), ...arrows }, { repeat: true });
   });
+  // Space goes on down the letter and then to what came with it, but not as long as it is only held.
+  effect(() => {
+    if (!seen()) return;
+    const files = pointed(at.window) ?? (ended() ? firstOf(main(), at.window) : null);
+    const on = files ? () => !writing(at) && void peek(files) : turn(0.85);
+    return keymap.bind("space", on, { repeat: !files });
+  });
+  const tell = (high: number) => {
+    want(at, id(), high);
+    long = high;
+    look();
+  };
   /** One that is as high as the letter before is not laid out anew, so it is asked how high it is. */
   let words!: ViewRef;
   effect(() => {
     const one = id();
-    void words.measure().then((it) => it && one === id() && want(at, one, it.bounds.size.height));
+    void words.measure().then((it) => it && one === id() && tell(it.bounds.size.height));
   });
   return (
     <>
@@ -311,8 +329,14 @@ function Words(props: { open: Open; turned?: boolean; ahead?: boolean }) {
         scrollbarInset={{ top: 8 }}
         // Paper fades into paper. A page has colors of its own, and ends where the paper is cut.
         fadingEdgeLength={laidOut(main()) ? 0 : { start: 14, end: 20 }}
-        onScroll={(e) => (top = e.offset.y)}
-        onLayout={(e) => (height = e.bounds.size.height)}
+        onScroll={(e) => {
+          top = e.offset.y;
+          look();
+        }}
+        onLayout={(e) => {
+          height = e.bounds.size.height;
+          look();
+        }}
         maximumZoomScale={touch ? 4 : 1}
         keyboardShouldPersistTaps="handled"
       >
@@ -320,7 +344,7 @@ function Words(props: { open: Open; turned?: boolean; ahead?: boolean }) {
           ref={words}
           class="pt-7 pb-8 text-pretty"
           style={{ paddingHorizontal: at.desk().letter.margin }}
-          onLayout={(e) => want(at, id(), e.bounds.size.height)}
+          onLayout={(e) => tell(e.bounds.size.height)}
         >
           <Contents open={props.open} head={(view) => (head = view)} />
         </View>

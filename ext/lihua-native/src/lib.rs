@@ -151,6 +151,17 @@ impl Apps {
         viewer::show(path).await
     }
 
+    /// Has a Mac show the first of these files over the app, and go on to the others by the arrows. Says which of them it
+    /// goes to that is not here yet, or nothing once the user is done.
+    pub async fn look(names: Vec<String>, first: u32, path: String, place: Vec<f64>) -> Result<Option<u32>, String> {
+        viewer::look(names, first, path, place).await
+    }
+
+    /// Brings it that one, unless it could not be had, and says the same.
+    pub async fn look_on(at: u32, path: Option<String>) -> Result<Option<u32>, String> {
+        viewer::look_on(at, path).await
+    }
+
     /// Puts a copy of a file where the user says, on Android.
     pub async fn keep(path: String) -> Result<(), String> {
         viewer::keep(path).await

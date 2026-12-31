@@ -25,6 +25,7 @@ import cpu from "../assets/icons/cpu.svg";
 import download from "../assets/icons/download.svg";
 import ellipsis from "../assets/icons/ellipsis.svg";
 import externalLink from "../assets/icons/external-link.svg";
+import eye from "../assets/icons/eye.svg";
 import file from "../assets/icons/file.svg";
 import fileArchive from "../assets/icons/file-archive.svg";
 import filePen from "../assets/icons/file-pen.svg";
@@ -111,6 +112,7 @@ export const icons = {
   download,
   ellipsis,
   "external-link": externalLink,
+  eye,
   file,
   "file-archive": fileArchive,
   "file-pen": filePen,

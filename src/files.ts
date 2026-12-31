@@ -6,6 +6,7 @@ import { t } from "nsh/i18n";
 import { exists, mkdir, stat, writeFile } from "fs/promises";
 import { basename } from "path";
 import { fileURLToPath } from "url";
+import { keys } from "../ui/Key";
 import { type Item, type Items, spot } from "../ui/Menu";
 import { meanwhile, trying } from "../ui/Toast";
 import { touch } from "../ui/touch";
@@ -34,7 +35,7 @@ export type File = Pick<DraftFile, "id" | "name">;
 const fetching = <T>({ name }: File, work: Promise<T>) => meanwhile(t("file.fetching", { name }), work);
 
 /** A copy of it under its own name, so that nothing done to it changes the letter. */
-async function copyOf(file: File) {
+export async function copyOf(file: File) {
   const copy = `${process.cacheDir}/opened/${file.id}/${file.name}`;
   if (!(await exists(copy))) await fetching(file, engine.saveFile(file.id, copy));
   return copy;
@@ -153,8 +154,12 @@ export function attachItems(letter: Letter): Items {
   ];
 }
 
-export const attachmentItems = (file: Attachment): Items => [
+export const attachmentItems = (file: Attachment, peek: () => void): Items => [
   [
+    // A phone does that when it opens one.
+    ...(platform.os === "macos"
+      ? [{ label: t("file.look"), icon: "eye", aside: keys("space"), onSelect: peek } as const]
+      : []),
     { label: t("file.open"), icon: touch ? "file" : "external-link", onSelect: () => void openFile(file) },
     ...(saves ? [{ label: t("file.save"), icon: "download", onSelect: () => void saveFile(file) } as const] : []),
     ...(touch

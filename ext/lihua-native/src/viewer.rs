@@ -1,9 +1,28 @@
-//! A file, shown the way a phone does it: an iPhone reads PDFs, office files, pictures and films by itself and hands them
-//! on from there, and Android leaves them to the app that the user has for them. A computer opens a file by its path.
+//! A file, shown without an app for it. An iPhone reads PDFs, office files, pictures and films by itself and hands them on
+//! from there, and a Mac has a panel for them that goes from one to the next. Android leaves them to the app that the user
+//! has for them. Any computer opens a file by its path.
 
 #[cfg(target_os = "android")]
 pub use system::keep;
+#[cfg(any(target_os = "ios", target_os = "android"))]
 pub use system::show;
+#[cfg(target_os = "macos")]
+pub use system::{look, look_on};
+
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+pub async fn show(_: String) -> Result<(), String> {
+    Err("A computer opens a file by its path.".into())
+}
+
+#[cfg(not(target_os = "macos"))]
+pub async fn look(_: Vec<String>, _: u32, _: String, _: Vec<f64>) -> Result<Option<u32>, String> {
+    Err("Only a Mac has a panel for this.".into())
+}
+
+#[cfg(not(target_os = "macos"))]
+pub async fn look_on(_: u32, _: Option<String>) -> Result<Option<u32>, String> {
+    Ok(None)
+}
 
 /// An iPhone asks for the place in the same sheet that hands a file on, and a computer in its window for saving.
 #[cfg(not(target_os = "android"))]
@@ -169,9 +188,227 @@ mod system {
     }
 }
 
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
+#[cfg(target_os = "macos")]
 mod system {
-    pub async fn show(_: String) -> Result<(), String> {
-        Err("A computer opens a file by its path.".into())
+    use std::{
+        cell::RefCell,
+        ptr,
+        sync::{Mutex, OnceLock},
+    };
+
+    use nsh_core::element::run_on_main_thread;
+    use objc2::{
+        AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained,
+        runtime::AnyClass,
+    };
+    use objc2_app_kit::{NSApplication, NSPanel, NSResponder};
+    use objc2_foundation::{NSBundle, NSObject, NSPoint, NSRect, NSSize, NSString, NSURL, ns_string};
+    use tokio::sync::oneshot;
+
+    /// Whoever waits to hear which file the panel goes to that is not here yet, or that it was closed.
+    static WAITS: Mutex<Option<oneshot::Sender<Option<u32>>>> = Mutex::new(None);
+
+    fn want(next: Option<u32>) {
+        if let Some(waits) = WAITS.lock().unwrap().take() {
+            let _ = waits.send(next);
+        }
+    }
+
+    struct File {
+        at: u32,
+        name: String,
+        path: OnceLock<String>,
+    }
+
+    define_class!(
+        #[unsafe(super(NSObject))]
+        #[ivars = File]
+        struct Item;
+
+        impl Item {
+            /// Without one the panel says that it is still coming. It asks for those next to the one on show as well.
+            #[unsafe(method_id(previewItemURL))]
+            fn url(&self) -> Option<Retained<NSURL>> {
+                let File { at, path, .. } = self.ivars();
+                if path.get().is_none() && MainThreadMarker::new().and_then(shown) == Some(*at) {
+                    want(Some(*at));
+                }
+                path.get().map(|path| NSURL::fileURLWithPath(&NSString::from_str(path)))
+            }
+
+            #[unsafe(method_id(previewItemTitle))]
+            fn title(&self) -> Retained<NSString> {
+                NSString::from_str(&self.ivars().name)
+            }
+        }
+    );
+
+    #[derive(Default)]
+    struct Files {
+        items: Vec<Retained<Item>>,
+        /// Which of them it begins with, and where that lies on the screen.
+        first: usize,
+        place: NSRect,
+    }
+
+    define_class!(
+        /// Has the files for the panel, which looks behind the window that has the keys for somebody who does.
+        #[unsafe(super(NSResponder, NSObject))]
+        #[thread_kind = MainThreadOnly]
+        #[ivars = RefCell<Files>]
+        struct Shelf;
+
+        impl Shelf {
+            #[unsafe(method(acceptsPreviewPanelControl:))]
+            fn accepts(&self, _: &NSPanel) -> bool {
+                true
+            }
+
+            #[unsafe(method(beginPreviewPanelControl:))]
+            fn begin(&self, panel: &NSPanel) {
+                // SAFETY: the panel takes any object for these, and does not hold on to it.
+                unsafe {
+                    let _: () = msg_send![panel, setDataSource: self];
+                    let _: () = msg_send![panel, setDelegate: self];
+                }
+            }
+
+            #[unsafe(method(endPreviewPanelControl:))]
+            fn end(&self, panel: &NSPanel) {
+                // SAFETY: as above.
+                unsafe {
+                    let _: () = msg_send![panel, setDataSource: None::<&Shelf>];
+                    let _: () = msg_send![panel, setDelegate: None::<&Shelf>];
+                }
+                want(None);
+            }
+
+            #[unsafe(method(numberOfPreviewItemsInPreviewPanel:))]
+            fn count(&self, _: &NSPanel) -> isize {
+                self.ivars().borrow().items.len() as isize
+            }
+
+            #[unsafe(method_id(previewPanel:previewItemAtIndex:))]
+            fn item(&self, _: &NSPanel, at: isize) -> Option<Retained<Item>> {
+                self.ivars().borrow().items.get(at as usize).cloned()
+            }
+
+            /// It grows from there as it opens and goes back as it closes, and fades with any other.
+            #[unsafe(method(previewPanel:sourceFrameOnScreenForPreviewItem:))]
+            fn place(&self, _: &NSPanel, item: &Item) -> NSRect {
+                let Files { first, place, .. } = *self.ivars().borrow();
+                if item.ivars().at as usize == first { place } else { NSRect::ZERO }
+            }
+        }
+    );
+
+    thread_local! {
+        static SHELF: RefCell<Option<Retained<Shelf>>> = const { RefCell::new(None) };
+    }
+
+    /// The panel that all of the app shares. It is loaded once somebody wants it.
+    fn panel() -> Option<Retained<NSPanel>> {
+        let framework = NSBundle::bundleWithPath(ns_string!("/System/Library/Frameworks/QuickLookUI.framework"))?;
+        // SAFETY: it is the system's own, and what it is asked for is a panel.
+        unsafe {
+            framework.load();
+            msg_send![AnyClass::get(c"QLPreviewPanel")?, sharedPreviewPanel]
+        }
+    }
+
+    /// Which file the panel is at.
+    fn shown(_: MainThreadMarker) -> Option<u32> {
+        // SAFETY: it is a method of the panel, and takes nothing.
+        let at: isize = unsafe { msg_send![&panel()?, currentPreviewItemIndex] };
+        at.try_into().ok()
+    }
+
+    /// Has the panel show the first of these files, which is here already, and go on to the others. If it is open, this
+    /// closes it. The place is where that file lies in the window.
+    pub async fn look(names: Vec<String>, first: u32, path: String, place: Vec<f64>) -> Result<Option<u32>, String> {
+        waiting(move |main| {
+            let panel = panel()?;
+            if panel.isVisible() {
+                panel.orderOut(None);
+                return None;
+            }
+            let app = NSApplication::sharedApplication(main);
+            let window = app.keyWindow().or_else(|| app.mainWindow())?;
+            let item = |(at, name)| {
+                let file = File { at: at as u32, name, path: OnceLock::new() };
+                // SAFETY: it is only made as any object is.
+                unsafe { msg_send![super(Item::alloc().set_ivars(file)), init] }
+            };
+            let items: Vec<Retained<Item>> = names.into_iter().enumerate().map(item).collect();
+            let first = first as usize;
+            let _ = items.get(first)?.ivars().path.set(path);
+            let place = match place[..] {
+                [x, y, width, height] => {
+                    let there = NSRect::new(NSPoint::new(x, y), NSSize::new(width, height));
+                    window.contentView().map(|view| window.convertRectToScreen(view.convertRect_toView(there, None)))
+                }
+                _ => None,
+            };
+            let files = Files { items, first, place: place.unwrap_or(NSRect::ZERO) };
+            SHELF.with_borrow_mut(|shelf| {
+                let shelf = shelf.get_or_insert_with(|| {
+                    // SAFETY: as above.
+                    unsafe { msg_send![super(Shelf::alloc(main).set_ivars(RefCell::default())), init] }
+                });
+                shelf.ivars().replace(files);
+                // SAFETY: neither is held on to, and the shelf stays as long as the app.
+                unsafe {
+                    let behind = window.nextResponder();
+                    if behind.as_deref().is_none_or(|behind| !ptr::eq(behind, &***shelf)) {
+                        shelf.setNextResponder(behind.as_deref());
+                        window.setNextResponder(Some(shelf));
+                    }
+                }
+            });
+            panel.makeKeyAndOrderFront(None);
+            // SAFETY: both are methods of the panel, with what they take.
+            unsafe {
+                let _: () = msg_send![&panel, reloadData];
+                let _: () = msg_send![&panel, setCurrentPreviewItemIndex: first as isize];
+            }
+            Some(())
+        })
+        .await
+    }
+
+    /// Has it show the one that it waits for. If that could not be had, the panel closes: the window says why.
+    pub async fn look_on(at: u32, path: Option<String>) -> Result<Option<u32>, String> {
+        waiting(move |main| {
+            let (panel, now) = (panel()?, shown(main)?);
+            let items = SHELF.with_borrow(|shelf| Some(shelf.as_ref()?.ivars().borrow().items.clone()))?;
+            if let Some(path) = path {
+                let _ = items.get(at as usize)?.ivars().path.set(path);
+            }
+            let is_here = items.get(now as usize)?.ivars().path.get().is_some();
+            match (now == at, is_here) {
+                // SAFETY: as above.
+                (true, true) => unsafe { msg_send![&panel, refreshCurrentPreviewItem] },
+                (true, false) => panel.orderOut(None),
+                (false, true) => {}
+                (false, false) => want(Some(now)),
+            }
+            panel.isVisible().then_some(())
+        })
+        .await
+    }
+
+    /// Does something with the panel, and waits for what it wants after that. If there is nothing done, that is nothing.
+    async fn waiting(
+        work: impl FnOnce(MainThreadMarker) -> Option<()> + Send + 'static,
+    ) -> Result<Option<u32>, String> {
+        let done = run_on_main_thread(move || {
+            let (waits, next) = oneshot::channel();
+            *WAITS.lock().unwrap() = Some(waits);
+            work(MainThreadMarker::new()?).map(|()| next)
+        });
+        match done.await.map_err(|error| error.to_string())? {
+            Some(next) => Ok(next.await.ok().flatten()),
+            None => Ok(None),
+        }
     }
 }

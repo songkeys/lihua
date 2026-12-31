@@ -179,6 +179,8 @@ Two rules hold for all of it. Paper is opaque: it is covered, pulled out or thro
 
 Whatever is done often has a key, and one command is one function: the button, the menu, the key and the palette (⌘K) all call the same one in `src/`. Keys with ⌘, the arrows, Space, Return, Delete and Escape work from the start, though those that deal with the open letter rest while something is being written. Plain letters act on it too, or on all that were picked; they are off until the user turns them on, since a key pressed by mistake would put mail away. Settings › Shortcuts lists them, a tooltip names the key of its button, and no button has one printed on it.
 
+Space reads on. It goes down the open letter, and from its end to what came with it; with the pointer on an attachment it looks into that one at once. A Mac shows all of them in its own panel, where the arrows go from one to the next and Space closes it again. Elsewhere pictures open over the window, and anything else only opens in its own app, which takes a press.
+
 There they can also be changed: a press on a key waits for the new one. A command has one with ⌘ and one without, and the key itself says which of the two it takes the place of. Whatever had it goes without, with a way back in the toast. Those that stand for the same thing everywhere are fixed and cannot be given to anything else: the arrows with J and K, Space, Return, Delete, Escape, and what the system and the editor use.
 
 ## Components
