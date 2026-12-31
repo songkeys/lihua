@@ -93,7 +93,7 @@ export function Words(props: { of: Message; html: string; quoted?: boolean; as?:
       currentSearchMatch={now() < 0 ? null : now()}
       selectable
       onLinkPress={(e) => openLink(e.url, props.of)}
-      contextMenu={[
+      linkMenus={[
         { id: "openLink", label: t("link.open") },
         { id: "copyLink", label: t("link.copy") },
       ]}
