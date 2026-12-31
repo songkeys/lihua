@@ -116,7 +116,7 @@ Accounts have six colours of their own, shown only as a small dot. The colours o
 
 Paper lies on the desk with the shade that paper has: a dark line where it touches, wider and softer shade below, and light on its cut edge (`lying()` in [`components/Paper.tsx`](../components/Paper.tsx)). What floats, such as a menu, a panel or a message, has a plain shadow and no paper.
 
-The interface is set in the system font. The serif, `font-letter`, is for letters and for the lines of blue paper that one writes on: on a Mac New York for Latin, Songti for Chinese. What machines sent is set in the system font too, since nobody wrote it by hand.
+The interface is set in the system font. The serif, `font-letter`, is for letters and for the lines of blue paper that one writes on: on a Mac New York for Latin, Songti for Chinese, on Windows Sitka and Microsoft YaHei. What machines sent is set in the system font too, since nobody wrote it by hand.
 
 Sizes: 12 for what stands in the margin, 13 for small buttons and how a letter begins, 14 for notes, controls and what a letter is about, 15 for names, lines on the desk and what machines wrote, 17 for reading and writing letters, 20 for a subject that is being written or was picked, 25 for subjects and headings, 34 for what the desk says. The numbers on the rail are 11 and take part in larger text only a little, or there would be no room for them.
 

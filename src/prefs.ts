@@ -5,7 +5,7 @@ import { Application } from "nsh/desktop";
 import { setLocale } from "nsh/i18n";
 import { complain } from "../ui/Toast";
 import { touch } from "../ui/touch";
-import { paint, type Tint } from "./colors";
+import { onThis, paint, type Tint } from "./colors";
 
 const chosen = new Map<string, (value: string) => void>();
 
@@ -38,10 +38,10 @@ export const [appearance, setAppearance] = choice<Appearance>("appearance", "sys
 
 export const [tint, setTint] = choice<Tint>("tint", "sky", paint);
 
-export type Language = "system" | "en" | "zh";
-export const [language, setLanguage] = choice<Language>("language", "system", (to) =>
-  setLocale(to === "system" ? null : to),
-);
+/** How the system is told of each language. Of "zh" alone, Linux and Windows make Japanese characters. */
+const tags = { system: null, en: "en", zh: "zh-CN" };
+export type Language = keyof typeof tags;
+export const [language, setLanguage] = choice<Language>("language", "system", (to) => setLocale(tags[to]));
 
 /** How large all text is, against how it is drawn. Phones have a size for all apps, which is the usual one there. */
 export const textSizes = { small: 0.9, usual: 1, large: 1.15, larger: 1.3 };
@@ -103,8 +103,8 @@ export const [heardOfTray, setHeardOfTray] = option("heardOfTray", false);
 
 /** Puts back what the user chose, before anything shows. */
 export const loadPrefs = () => {
-  // The sizes there are others than in theme.json, whether a colour was chosen or not.
-  if (touch) paint(tint());
+  // The colour is only set by itself where one was chosen.
+  if (onThis) paint(tint());
   return Promise.all(
     [...chosen].map(async ([name, take]) => {
       const value = await Storage.getItem(name);

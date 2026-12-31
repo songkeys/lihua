@@ -1,6 +1,6 @@
 // The colours the app comes in. theme.json has it in blue. In every other one what is blue there is as light, so that
 // whatever can be read in one of them can be read in all.
-import { setTheme, type Theme } from "nsh";
+import { platform, setTheme, type Theme } from "nsh";
 import theme from "../theme.json";
 import { touch } from "../ui/touch";
 
@@ -41,10 +41,17 @@ const onTouch = {
   "text-base--line-height": "22px",
 };
 
+/**
+ * A Windows that is not in Chinese itself takes the Chinese characters of one line from two fonts, a Japanese one and
+ * what that lacks from another. Its own font still comes first: on a Japanese system that one has them all.
+ */
+const onWindows = { "font-sans": "system-ui, 'Microsoft YaHei UI', sans-serif" };
+
+/** What theme.json has otherwise than this system needs it. */
+export const onThis = touch ? onTouch : platform.os === "windows" ? onWindows : undefined;
+
 export const paint = (tint: Tint) =>
-  setTheme({
-    cssVars: { theme: { ...theme.cssVars.theme, ...(touch && onTouch) }, ...palette(tint) },
-  } satisfies Theme);
+  setTheme({ cssVars: { theme: { ...theme.cssVars.theme, ...onThis }, ...palette(tint) } } satisfies Theme);
 
 /** A colour in another tint, if it is a blue one, by way of OKLCH, where what is turned stays as light as it is. */
 export function tinted(color: string, tint: Tint) {

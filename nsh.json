@@ -139,7 +139,7 @@
   },
   "tailwind": {
     "fontFamily": {
-      "letter": "'Sitka Text', ui-serif, 'Songti SC', 'Noto Serif', 'Liberation Serif', 'Noto Serif CJK SC', 'Noto Serif SC', serif"
+      "letter": "'Sitka Text', ui-serif, 'Songti SC', 'Noto Serif', 'Liberation Serif', 'Noto Serif CJK SC', 'Noto Serif SC', serif, system-ui, 'Microsoft YaHei UI'"
     },
     "fontSize": { "small": 13 }
   }
