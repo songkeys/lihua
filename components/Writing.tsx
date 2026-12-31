@@ -5,6 +5,7 @@ import { attachPasted } from "../src/files";
 import type { Letter } from "../src/letters";
 import { IconButton } from "../ui/Button";
 import type { IconName } from "../ui/icons";
+import { typing } from "../ui/typing";
 import { serif } from "./Paper";
 
 /** What is being written, set the way it will arrive. */
@@ -19,6 +20,7 @@ export function Writing(props: { letter: Letter; autoFocus?: boolean; class?: st
       autoCapitalize="sentences"
       accessibilityLabel={t("compose.body")}
       placeholder={t("compose.body")}
+      {...typing}
       onChange={() => body.set(editor.getMarkdown().trimEnd())}
       onSelectionChange={({ selection }) => selected.set(!selection.empty)}
       onPasteFiles={({ paste }) => {

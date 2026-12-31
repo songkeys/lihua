@@ -29,6 +29,7 @@ import {
   discard,
   type Field,
   isAnswer,
+  lacking,
   type Letter,
   newcomers,
   optional,
@@ -54,6 +55,7 @@ import type { IconName } from "../ui/icons";
 import { Lead } from "../ui/Lead";
 import { Select } from "../ui/Select";
 import { touch } from "../ui/touch";
+import { onceTyped, typing } from "../ui/typing";
 import { LetterFiles } from "./LetterFiles";
 import { unfold } from "./motion";
 import { serif } from "./Paper";
@@ -468,6 +470,7 @@ function Subject(props: { ref: (input: InputRef) => void; letter: Letter }) {
   return (
     <Input
       ref={(made: InputRef) => props.ref((input = made))}
+      {...typing}
       multiline
       scrollbar={false}
       submitBehavior="submit"
@@ -688,14 +691,19 @@ function Actions(props: { letter: Letter; gone: boolean }) {
   const formats = signal(false);
   /** One that was only taken out again leaves when it was to, and says so. */
   const planned = () => (plan(letter) ? t("later.send.take", { time: moment(plan(letter)!, true) }) : undefined);
-  const askLater = (by: ViewRef) => complete(letter) && askSendTime((at) => send(letter, { at }), by, window);
+  /** Does something with it as soon as it is all there. A phone asks for what is missing before the keyboard goes. */
+  const whole = (run: () => void) => {
+    if (touch && lacking(letter).length) return void (complete(letter) && onceTyped(run));
+    onceTyped(() => void (complete(letter) && run()));
+  };
+  const askLater = (by: ViewRef) => whole(() => void askSendTime((at) => send(letter, { at }), by, window));
   const askWhen = (by: ViewRef) => askReminder((at) => remind(letter, at), by, window);
   /** Whether all of it has to be in one line: on a phone, and on a tablet under a letter that is hardly wider. */
   const brief = () => small() || (touch && isAnswer(letter) && at.desk().letter.width < 540 * fontScale());
   /** What there is no room for then beside the word that sends. It is said in words. */
   const rest = (): Items => [
     [
-      { icon: "calendar-clock", label: t("compose.sendLater…"), onSelect: () => void askLater(more) },
+      { icon: "calendar-clock", label: t("compose.sendLater…"), onSelect: () => askLater(more) },
       { icon: "alarm-clock", label: t("act.remind…"), onSelect: () => askWhen(more) },
     ],
     isAnswer(letter) && toSettle(letter.threadId) && !ahead(letter.remindAt())
@@ -727,7 +735,7 @@ function Actions(props: { letter: Letter; gone: boolean }) {
         icon={planned() ? "calendar-clock" : undefined}
         label={optional(letter.lacks()) ? t("compose.anyway") : planned()}
         pale={!ready(letter)}
-        onSend={(done) => complete(letter) && send(letter, { at: plan(letter), done })}
+        onSend={(done) => whole(() => send(letter, { at: plan(letter), done }))}
         remindAt={ahead(letter.remindAt())}
         onRemind={askWhen}
         onForget={() => letter.remindAt.set(null)}
