@@ -13,7 +13,7 @@ import {
 import { t } from "nsh/i18n";
 import { Haptics } from "nsh/mobile";
 import { desk } from "../src/desk";
-import { copyCode } from "../src/files";
+import { copying } from "../src/files";
 import { askLater, laterName, stand } from "../src/later";
 import { foremost, goesTo, isUp, openRow, sending, standing } from "../src/letters";
 import {
@@ -458,21 +458,36 @@ export function Marked(props: { of: string[] }): JSX.Element {
 /** A sign-in code, ready to copy: in the list, or as what a letter is there for. While one picks, a press is for its row. */
 export function Code(props: { thread: Thread; main?: boolean }) {
   const code = () => grouped(props.thread.code!);
+  const { copied, copy } = copying(() => props.thread.code!);
+  const Says = (it: { words: string; done?: boolean; class?: string }) => (
+    <View class={`flex-row items-center justify-center ${props.main ? "gap-2" : "gap-1.5"} ${it.class ?? ""}`}>
+      <Icon
+        name={it.done ? "check" : "copy"}
+        class={props.main ? "size-4 tint-primary-foreground" : `size-3 ${it.done ? "tint-done" : ""}`}
+      />
+      <Text
+        class={`font-semibold ${props.main ? "text-base text-primary-foreground" : `text-small ${it.done ? "text-done" : "text-foreground"}`}`}
+        style={{ fontVariant: ["tabular-nums"], letterSpacing: 0.6 }}
+      >
+        {it.words}
+      </Text>
+    </View>
+  );
   return (
     <View
       role="button"
       accessibilityLabel={t("code.copy", { code: code(), name: face(props.thread) })}
-      onPress={() => copyCode(props.thread.code!)}
+      onPress={copy}
       hitSlop={touch ? 8 : 0}
-      class={`shrink-0 flex-row items-center rounded-full transition-[background-color,transform] duration-120 active:scale-[0.97] ${focus} ${choosing() ? "pointer-events-none" : ""} ${props.main ? "min-h-10 gap-2 self-start bg-primary px-5 hover:bg-primary/90 active:bg-primary/80" : "min-h-6 gap-1.5 bg-glass px-2.5 ring-1 ring-border hover:bg-glass-press"}`}
+      class={`shrink-0 justify-center rounded-full transition-[background-color,transform] duration-120 active:scale-[0.97] ${focus} ${choosing() ? "pointer-events-none" : ""} ${props.main ? "min-h-10 self-start bg-primary px-5 hover:bg-primary/90 active:bg-primary/80" : `min-h-6 bg-glass px-2.5 ring-1 hover:bg-glass-press ${copied() ? "ring-done/50" : "ring-border"}`}`}
     >
-      <Icon name="copy" class={props.main ? "size-4 tint-primary-foreground" : "size-3"} />
-      <Text
-        class={`font-semibold ${props.main ? "text-base text-primary-foreground" : "text-small text-foreground"}`}
-        style={{ fontVariant: ["tabular-nums"], letterSpacing: 0.6 }}
-      >
-        {props.main ? t("code.take", { code: code() }) : code()}
-      </Text>
+      <If when={props.main} else={<Says words={code()} done={copied()} />}>
+        <Says words={t("code.take", { code: code() })} class={copied() ? "opacity-0" : ""} />
+        {/* In the place of the others, so that the button stays as wide as it was. */}
+        <If when={copied()}>
+          <Says words={t("said.copied.quietly")} done class="absolute inset-0" />
+        </If>
+      </If>
     </View>
   );
 }

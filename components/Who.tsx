@@ -1,9 +1,10 @@
 // People, wherever a letter names them: pressing on one shows who that is and what can be done about them.
-import { Clipboard, computed, type JSX, signal, Text, untracked, View, type ViewRef } from "nsh";
+import { computed, type JSX, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { Popover, Sheet } from "nsh/base";
 import { t } from "nsh/i18n";
 import { EDGE, small } from "../src/desk";
 import { choosePicture, OWN, onStamp, removePicture } from "../src/faces";
+import { copying } from "../src/files";
 import { writeTo } from "../src/letters";
 import { attempt, block, caught, Here, isUser, prioritize, take, welcome } from "../src/mail";
 import { engine, type Message, type Person } from "../src/native";
@@ -134,12 +135,7 @@ function Card(props: { of: Person; onDone: () => void }) {
     const [came, went] = [received && t("who.received", { count: received }), sent && t("who.sent", { count: sent })];
     return aloud(came, went) || t("who.nothing");
   };
-  const copied = signal(false);
-  const copy = () => {
-    void Clipboard.writeText(address);
-    copied.set(true);
-    setTimeout(() => copied.set(false), 1600);
-  };
+  const { copied, copy } = copying(() => address);
   return (
     <View accessibilityLabel={nameOf(props.of)} class={small() ? "p-2.5" : ""}>
       <View class={`flex-row gap-3.5 ${touch ? "px-3.5 pt-3.5 pb-4" : "px-2.5 pt-2.5 pb-3"}`}>
@@ -163,6 +159,7 @@ function Card(props: { of: Person; onDone: () => void }) {
             <IconButton
               small
               icon={copied() ? "check" : "copy"}
+              iconClass={copied() ? "tint-done" : undefined}
               label={t(copied() ? "said.copied.quietly" : "act.copyAddress")}
               onPress={copy}
               class="-my-1"

@@ -1,16 +1,15 @@
 // How Lihua tells the user of mail they want to hear about: in its window while they are in one, or else by a
 // notification of the system. And the number on its icon.
-import { effect, lifecycle, localeSettings, Notifications, platform, signal, Storage } from "nsh";
+import { Clipboard, effect, lifecycle, localeSettings, Notifications, platform, signal, Storage } from "nsh";
 import { focusedWindow } from "nsh/desktop";
 import { t } from "nsh/i18n";
-import { copyCode } from "./files";
 import { failure } from "./letters";
 import { turnTo } from "./links";
 import { awaits, drafts, loads, mailbox, onHappened, spots, strange, stuck, unread } from "./mail";
 import { deed, time } from "./meetings";
 import { engine, type Message, type Phrases, type Thread } from "./native";
 import { face, spaced, written } from "./text";
-import { passing } from "../ui/Toast";
+import { passing, toast } from "../ui/Toast";
 import { touch } from "../ui/touch";
 
 /**
@@ -176,7 +175,9 @@ export function alerts() {
   Notifications.on("press", ({ id }) => {
     // A phone turns to Lihua anyway, and there the letter has the code to copy.
     const code = !touch && id.startsWith("thr_") && engine.head(id).code;
-    if (code) copyCode(code);
-    else turnTo(id);
+    if (code) {
+      void Clipboard.writeText(code);
+      toast(t("said.copied", { code }), undefined, 2500);
+    } else turnTo(id);
   });
 }

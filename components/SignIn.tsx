@@ -19,6 +19,7 @@ import {
 import { Input, OtpInput, type OtpInputRef, Progress, Radio, RadioGroup } from "nsh/base";
 import { t } from "nsh/i18n";
 import { desk, low, small } from "../src/desk";
+import { copying } from "../src/files";
 import { onDesk } from "../src/letters";
 import { accounts, following } from "../src/mail";
 import type { Endpoint, Hosts, Provider } from "../src/native";
@@ -42,7 +43,6 @@ import { Icon } from "../ui/Icon";
 import type { IconName } from "../ui/icons";
 import { Lead } from "../ui/Lead";
 import { Select } from "../ui/Select";
-import { toast } from "../ui/Toast";
 import { DEVICE, keys, touch } from "../ui/touch";
 import { Said, untilElse } from "./Answer";
 import { CORNER, Crown, Kind } from "./Composer";
@@ -487,20 +487,19 @@ function Known(props: { form: SignInForm; invited: boolean }) {
 
 /** What there is to know before signing in on a page at Microsoft. */
 function AtMicrosoft(props: { form: SignInForm }) {
-  const copy = (link: string) => {
-    void Clipboard.writeText(link);
-    toast(t("said.copied.quietly"));
-  };
   return (
     <View class="mb-3 gap-3 rounded-[12px] bg-paper/50 px-4 pt-3.5 pb-4 ring-1 ring-blue-line">
       <Text class="text-sm text-blue-ink">{t(touch ? "how.microsoft.touch" : "how.microsoft")}</Text>
       <If when={props.form.provider()?.approval}>
-        {(link) => (
-          <View class="flex-row flex-wrap gap-x-2">
-            <Text class="min-w-0 shrink text-sm text-blue-ink">{t("how.microsoft.approval")}</Text>
-            <Link label={t("act.copyLink")} onPress={() => copy(link())} />
-          </View>
-        )}
+        {(link) => {
+          const { copied, copy } = copying(link);
+          return (
+            <View class="flex-row flex-wrap gap-x-2">
+              <Text class="min-w-0 shrink text-sm text-blue-ink">{t("how.microsoft.approval")}</Text>
+              <Link label={t(copied() ? "said.copied.quietly" : "act.copyLink")} onPress={copy} />
+            </View>
+          );
+        }}
       </If>
     </View>
   );
