@@ -71,7 +71,8 @@ pub struct Store {
 /// place for an app's data.
 pub fn data_dir() -> Result<PathBuf> {
     if let Some(dir) = std::env::var_os("LIHUA_DATA_DIR").filter(|dir| !dir.is_empty()) {
-        return Ok(dir.into());
+        // Assistants are told of files by their whole path, and letters find their pictures by it.
+        return Ok(std::path::absolute(dir)?);
     }
     platform_dir()
         .map(|dir| dir.join("Lihua"))
