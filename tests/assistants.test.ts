@@ -174,8 +174,11 @@ test("a link leads to its letter or draft", async () => {
   const { id, threadId } = draftTo("Invoice 118");
   await app.openWithUrl(`lihua://${threadId}.1`);
   expect([isOpen(app, "Invoice 118"), app.shows("label:Send")]).toEqual([true, false]);
-  await app.openWithUrl("lihua://");
-  expect([isOpen(app, "Invoice 118"), app.shows("text:That email is not here")]).toEqual([true, false]);
+  // Nor does the one lead anywhere that Microsoft sends a phone, unless somebody is signing in there.
+  for (const nowhere of ["lihua://", "lihua://approved?code=theirs"]) {
+    await app.openWithUrl(nowhere);
+    expect([isOpen(app, "Invoice 118"), app.shows("text:That email is not here")]).toEqual([true, false]);
+  }
   await app.openWithUrl("lihua://thr_nobody");
   expect(app.shows("text:That email is not here")).toBe(true);
   await app.openWithUrl(`lihua://${id}`);

@@ -92,11 +92,12 @@ async fn address(client: &Client<'_>, tenant: &str) -> Result<String> {
     }
 }
 
-/// The page on which somebody signs in there. It sends them back to this computer.
+/// The page on which somebody signs in there. It sends them back to Lihua.
 pub struct MicrosoftPage {
     pub address: String,
     /// Where they come back to.
     back: String,
+    /// What hears of it, if that is on this computer.
     listeners: Vec<TcpListener>,
     /// It comes back with them. Nobody else knows it, and could send them here.
     state: String,
@@ -106,13 +107,21 @@ pub struct MicrosoftPage {
 }
 
 impl MicrosoftPage {
-    /// The page for whoever has this address, as far as they say.
-    pub fn of(email: &str) -> lihua_core::Result<MicrosoftPage> {
-        let mut listeners = vec![TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?];
-        let port = listeners[0].local_addr()?.port();
-        // A browser may look for this computer at its other address first.
-        listeners.extend(TcpListener::bind((Ipv6Addr::LOCALHOST, port)));
-        let back = format!("http://localhost:{port}");
+    /// The page for whoever has this address, as far as they say. They come back to a port
+    /// of this computer, or by a link into the app: a phone hears nothing while they are in
+    /// their browser.
+    pub fn of(email: &str, link: Option<String>) -> lihua_core::Result<MicrosoftPage> {
+        let mut listeners = vec![];
+        let back = match link {
+            Some(link) => link,
+            None => {
+                listeners.push(TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?);
+                let port = listeners[0].local_addr()?.port();
+                // A browser may look for this computer at its other address first.
+                listeners.extend(TcpListener::bind((Ipv6Addr::LOCALHOST, port)));
+                format!("http://localhost:{port}")
+            }
+        };
         let [state, verifier] = [(); 2].map(|()| {
             let mut bytes = [0; 32];
             getrandom::fill(&mut bytes).expect("every system has random numbers");
@@ -139,10 +148,16 @@ impl MicrosoftPage {
         let signed_in = block_on(async {
             select! {
                 () = self.left.notified() => Ok(None),
-                back = self.come_back() => back,
+                signed_in = async { self.let_in(self.come_back().await?).await } => signed_in,
             }
         });
         signed_in.map_err(|error| Problem::from(&error))
+    }
+
+    /// The same for whoever is back by the link, which says how it went.
+    pub fn came(&self, link: &str) -> Result<Option<SignIn>, Problem> {
+        let said = Url::parse(link).ok().and_then(|link| said(&link, &self.state));
+        said.map_or(Ok(None), |said| block_on(self.let_in(said))).map_err(|error| Problem::from(&error))
     }
 
     /// Nobody waits for them any longer.
@@ -150,7 +165,7 @@ impl MicrosoftPage {
         self.left.notify_one();
     }
 
-    async fn come_back(&self) -> Result<Option<SignIn>> {
+    async fn come_back(&self) -> Result<HashMap<String, String>> {
         let (tell, mut told) = unbounded_channel();
         for listener in &self.listeners {
             let listener = listener.try_clone().and_then(|copy| {
@@ -172,7 +187,10 @@ impl MicrosoftPage {
                 }
             });
         }
-        let mut said = told.recv().await.unwrap_or_default();
+        Ok(told.recv().await.unwrap_or_default())
+    }
+
+    async fn let_in(&self, mut said: HashMap<String, String>) -> Result<Option<SignIn>> {
         let Some(code) = said.remove("code") else {
             let error = said.remove("error").unwrap_or_default();
             if error == "access_denied" {
@@ -191,6 +209,12 @@ impl MicrosoftPage {
     }
 }
 
+/// What Microsoft says to this address, if it is about whoever was sent there.
+fn said(address: &Url, state: &str) -> Option<HashMap<String, String>> {
+    let said: HashMap<String, String> = address.query_pairs().into_owned().collect();
+    said.get("state").is_some_and(|came| came == state).then_some(said)
+}
+
 /// Reads what the browser says that somebody comes back with, if it is about that,
 /// and shows them that they are done there.
 async fn receive(mut browser: TcpStream, state: &str) -> Option<HashMap<String, String>> {
@@ -201,15 +225,14 @@ async fn receive(mut browser: TcpStream, state: &str) -> Option<HashMap<String, 
         }
     }
     let path = str::from_utf8(&request).ok()?.split(' ').nth(1)?;
-    let said: HashMap<String, String> =
-        Url::parse("http://localhost").ok()?.join(path).ok()?.query_pairs().into_owned().collect();
-    let is_theirs = said.get("state").is_some_and(|came| came == state);
-    let (status, page) = if is_theirs { ("200 OK", [HEAD, DONE].concat()) } else { ("404 Not Found", String::new()) };
+    let said = said(&Url::parse("http://localhost").ok()?.join(path).ok()?, state);
+    let (status, page) =
+        if said.is_some() { ("200 OK", [HEAD, DONE].concat()) } else { ("404 Not Found", String::new()) };
     let answer = format!(
         "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}",
         page.len()
     );
     browser.write_all(answer.as_bytes()).await.ok()?;
     let _ = browser.shutdown().await;
-    is_theirs.then_some(said)
+    said
 }

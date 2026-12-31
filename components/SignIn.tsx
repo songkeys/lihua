@@ -493,7 +493,7 @@ function AtMicrosoft(props: { form: SignInForm }) {
   };
   return (
     <View class="mb-3 gap-3 rounded-[12px] bg-paper/50 px-4 pt-3.5 pb-4 ring-1 ring-blue-line">
-      <Text class="text-sm text-blue-ink">{t("how.microsoft")}</Text>
+      <Text class="text-sm text-blue-ink">{t(touch ? "how.microsoft.touch" : "how.microsoft")}</Text>
       <If when={props.form.provider()?.approval}>
         {(link) => (
           <View class="flex-row flex-wrap gap-x-2">

@@ -14,6 +14,14 @@
       "commit": "42feba19211ea1ba7bc20837e31f35b648a836fd",
       "dir": "github.com/longbridge/nsh/42feba19211ea1ba7bc20837e31f35b648a836fd/crates/nsh-extra",
       "module": "nsh-extra"
+    },
+    {
+      "name": "nsh-oauth2",
+      "version": "0.4.0",
+      "source": "crates.io",
+      "checksum": "sha256-f76fd5a287a6c14381b9ce41db06259e7b1ec2f8dd3d6f49bb43a88ad90e6f5e",
+      "dir": "nsh-oauth2/0.4.0",
+      "module": "nsh-oauth2"
     }
   ]
 }

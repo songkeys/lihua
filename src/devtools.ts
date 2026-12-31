@@ -98,7 +98,7 @@ if (developing) {
     signIn: pretending(engine.signIn, withMailbox),
     enter: pretending(engine.enter, (_, who) => withMailbox(who)),
     join: pretending(engine.join, (server) => letIn(hostOf(server), "wrongCode")),
-    fromMicrosoft: () => during(fromMicrosoft()),
+    fromMicrosoft: (link) => during(fromMicrosoft(link)),
   } satisfies Partial<typeof engine>);
 }
 

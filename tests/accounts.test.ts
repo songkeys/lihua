@@ -141,6 +141,8 @@ function outlook(other: (request: Request) => object) {
     answer(request: Request) {
       asked.push(request);
       if (request.do === "microsoftPage") return { answer: `https://microsoft.example/${String(request.email)}` };
+      // On a phone they are back before that is asked.
+      if (request.link && request.do === "fromMicrosoft") return { answer: them };
       if (request.do === "fromMicrosoft") return new Promise<object>((answer) => (back = answer));
       if (request.do === "leaveMicrosoft") back({ answer: null });
       return other(request);
@@ -168,6 +170,33 @@ test("whoever has their mail at Microsoft signs in there, and may think better o
   await app.waitFor("label:mei@outlook.com is here");
   await app.waitFor(row("Come to Beijing"));
   expect(asked.at(-1)).toEqual({ do: "signIn", account: { ...them, email: "mei@outlook.com" } });
+});
+
+test("on a phone the page at Microsoft lies over the app, which goes on once they are done with it", async () => {
+  const { asked, them, answer } = outlook(() => ({ answer: engine.openSample(false, "Hello", "Hello") }));
+  const pages: object[] = [];
+  let close!: (link: string | null) => void;
+  const openAuthSession = (page: object) => {
+    pages.push(page);
+    return new Promise((link) => (close = link));
+  };
+  const system = { "nsh-oauth2": { "OAuth2.openAuthSession": openAuthSession } };
+  const app = await greet(answer, undefined, "iphone", system);
+  await add(app);
+  await app.type("label:My email is", "hua@outlook.com");
+  await app.press("label:Sign In with Microsoft");
+  await app.waitUntil(() => pages.length === 1);
+  expect(pages).toEqual([{ url: "https://microsoft.example/hua@outlook.com", callbackScheme: "lihua" }]);
+  // They think better of it.
+  close(null);
+  await app.waitFor("label:Sign In with Microsoft");
+  await app.press("label:Sign In with Microsoft");
+  await app.waitUntil(() => pages.length === 2);
+  close("lihua://approved?code=theirs");
+  await app.waitFor(row("Come to Beijing"));
+  const page = { do: "microsoftPage", email: "hua@outlook.com", link: "lihua://approved" };
+  const back = { do: "fromMicrosoft", link: "lihua://approved?code=theirs" };
+  expect(asked).toEqual([page, page, back, { do: "signIn", account: them }]);
 });
 
 test("whoever has been at Microsoft does not go there again only because a server asks for something", async () => {

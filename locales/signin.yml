@@ -204,6 +204,7 @@ how.apple.steps:
     点“生成 App 专用密码”，名字写“李华”。
     复制显示出来的密码，粘贴到下面。
 how.microsoft: { en: "You sign in on Microsoft’s own page, which opens in your browser. Lihua never learns your password, and you can take its access back there at any time.", zh: 点下面的按钮，会在浏览器里打开微软自己的登录页。李华不会知道你的密码，给它的权限也随时能在那边收回。 }
+how.microsoft.touch: { en: "You sign in on Microsoft’s own page. Lihua never learns your password, and you can take its access back there at any time.", zh: 点下面的按钮，会打开微软自己的登录页。李华不会知道你的密码，给它的权限也随时能在那边收回。 }
 how.microsoft.approval: { en: "If Microsoft wants an administrator to approve Lihua first, send yours this link.", zh: 如果微软说需要管理员批准，就把这个链接发给你们的管理员。 }
 how.other: { en: "An app password is a code that %{service} makes for Lihua alone. You can take it back there at any time, and Lihua never learns your own password.", zh: "应用专用密码是 %{service} 专门发给李华的一把钥匙，随时能在那边收回。你平时的密码，李华不会知道。" }
 how.other.open: { en: "Open %{service}", zh: "打开 %{service}" }
