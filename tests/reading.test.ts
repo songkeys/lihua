@@ -1,5 +1,6 @@
 // Looking for a letter, and what one that lies open shows.
 import { expect, test } from "nsh/test";
+import { engine } from "../src/native";
 import { isOpen, placeOf, row, start } from "./start";
 
 test("a link opens in the browser", async () => {
@@ -53,6 +54,23 @@ test("what was looked for is walked through and opened without leaving the field
   await app.keyboard.press("e");
   expect(placeOf(ticket)).toBe("done");
   expect(app.value("label:Search")).toBe("beijing");
+});
+
+test("the list lies still under the pointer, and follows the keys", async () => {
+  const app = await start();
+  const at = (subject: string) => app.layout(row(subject));
+  // The first that is not in full view.
+  const [cut] = engine
+    .threads({ view: "inbox", account: null, limit: 100 })
+    .map(({ subject }) => subject)
+    .filter((subject) => at(subject)?.clipped)
+    .sort((a, b) => at(a)!.y - at(b)!.y);
+  const { y } = at(cut)!;
+  await app.press(row(cut));
+  expect([isOpen(app, cut), at(cut)!.y]).toEqual([true, y]);
+  await app.keyboard.press("up");
+  await app.keyboard.press("down");
+  expect([isOpen(app, cut), at(cut)!.clipped]).toEqual([true, false]);
 });
 
 test("what was deleted is looked for where it lies", async () => {

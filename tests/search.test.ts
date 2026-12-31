@@ -63,23 +63,21 @@ test("a search that led to a letter can be begun again", async () => {
   await finds(app, invoice);
 });
 
-test("the arrows go through what was found, whether or not the open letter has the words", async () => {
+test("what was found lies still as one letter after the other opens, and each says how often it has the words", async () => {
   const app = await start();
   const pier = "The pier, with the paper signs";
-  const offered = () => app.accessibility("label:/^Find in this email/")?.selected;
+  const here = "label:/ in This Email$/";
   await app.press(row(plan));
   await app.keyboard.press("mod+f");
   await app.type(field, "ferry");
   await finds(app, signs, boards, invoice);
-  expect(offered()).toBe(undefined);
+  const at = () => app.layout(row(invoice))!.y;
+  const before = at();
+  expect(app.shows(here)).toBe(false);
   await app.keyboard.press("down");
-  // This one has the word, and may be looked through by itself. The way goes on all the same.
-  expect([isOpen(app, pier), offered()]).toEqual([true, false]);
-  await app.keyboard.press("down");
-  expect(isOpen(app, signs)).toBe(true);
-  await app.keyboard.press("up");
-  await app.keyboard.press("up");
-  expect([isOpen(app, pier), offered()]).toEqual([true, true]);
+  expect([isOpen(app, pier), app.shows(here), at()]).toEqual([true, true, before]);
+  await app.press(row(signs));
+  expect([isOpen(app, signs), at()]).toEqual([true, before]);
 });
 
 test("the open letter is looked through by itself, with those of its conversation that are folded away", async () => {
@@ -90,7 +88,7 @@ test("the open letter is looked through by itself, with those of its conversatio
   await app.press(row(plan));
   await app.keyboard.press("mod+f");
   await app.type(field, "letter");
-  await app.waitFor("text:3 found");
+  await app.waitFor("label:3 in This Email");
   // The same keys again are for this letter alone, and it goes to the first place by itself.
   await app.keyboard.press("mod+f");
   expect(app.value(inside)).toBe("letter");
