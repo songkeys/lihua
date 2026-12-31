@@ -130,7 +130,7 @@ export const More = (props: { part: Part; count: number }) => (
 function press(id: string, { modifiers }: PressEvent) {
   if (modifiers.shift) pickTo(id);
   else if (modifiers.platform || modifiers.control || choosing()) pickAlso(id);
-  else select(id);
+  else select(id, { still: true });
 }
 
 /** The thread whose menu was asked for last. As long as that is open, its row shows what it is about. */

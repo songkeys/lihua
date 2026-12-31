@@ -574,6 +574,7 @@ empty.search: { en: Nothing found, zh: 没有找到 }
 find: { en: Find in this email, zh: 只在这封信里找 }
 find.menu: { en: Find in This Email, zh: 在这封信里找 }
 find.count: { en: "%{count} found", zh: "%{count} 处" }
+find.here: { en: "%{count} in This Email", zh: "这封信里有 %{count} 处" }
 find.at: { en: "%{at}/%{count}", zh: "%{at}/%{count}" }
 find.none: { en: None, zh: 没有 }
 find.before: { en: Previous Place, zh: 上一处 }

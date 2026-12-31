@@ -365,24 +365,25 @@ const places = computed(() => (query()?.trim() ? matchesIn(said(), query()!) : [
 /** These, as long as nothing else is looked through. */
 export const matches = () => (inside() ? places() : []);
 
-/** To look through the open letter alone: before anything is typed, and then as long as it has the words. */
+/** How many there are to go to once it is that letter alone. That is said over it: what was found in the list lies still. */
+export const ahead = () => (legible() && !inside() ? places().length : 0);
+
+/** To look through the open letter alone. */
 function closer(): Offer[] {
-  const words = query()!.trim();
-  if (!legible() || (words ? !places().length : filters().length)) return [];
-  const aside = words ? t("find.count", { count: places().length }) : undefined;
+  if (!legible()) return [];
   const shortcut = keysOf("search")[0] ?? undefined;
-  return [{ id: "here", label: t("find"), aside, icon: "text-search", shortcut, words: query()!, filters: [here()] }];
+  return [{ id: "here", label: t("find"), icon: "text-search", shortcut, words: "", filters: [here()] }];
 }
 
 /** What may be meant by what was typed, or what to begin with. */
 const offered = computed(() => {
   if (query() === null || inside()) return [];
   if (!query()!.trim() && !filters().length) return [...closer(), ...beginnings()];
-  return [...offers({ words: query()!, filters: filters() }, folders()), ...closer()];
+  return offers({ words: query()!, filters: filters() }, folders());
 });
 /**
- * Which of these the arrow keys are at: none of them to begin with, and beyond them all once it is what was found. (How
- * many there are changes with the letter that opens.) In the open letter it is one of its places.
+ * Which of these the arrow keys are at: none of them to begin with, and beyond them all once it is what was found. In the
+ * open letter it is one of its places.
  */
 const reached = signal(-1);
 export const isAt = (one: Offer | Match) => (inside() ? matches() : offered())[reached()] === one;
@@ -748,14 +749,20 @@ type How = {
   seen?: number;
   /** Whether the keys stay with the field the letter was found with. */
   typing?: boolean;
+  /** Whether the list stays where it is, for whoever pressed something in it. */
+  still?: boolean;
 };
+/** Whether it did when the user turned to a letter last. */
+export let still = false;
 
 /**
  * Opens a thread, or a draft by itself. A thread is marked read once it had a moment to be seen. It is opened `at` one of
  * its letters, if not at the newest. `out` takes out the answer that is written to it, as is done at once with one that
  * did not get through.
  */
-export function select(id: string | null, { at, out = false, through = false, seen = SEEN, typing = false }: How = {}) {
+export function select(id: string | null, how: How = {}) {
+  const { at, out = false, through = false, seen = SEEN, typing = false } = how;
+  still = how.still ?? false;
   // What is looked for in one letter is not looked for in the next.
   if (inside() && (!id || id !== selected())) search(null);
   // What the assistants did leaves no room for a letter, but what was found from there does.

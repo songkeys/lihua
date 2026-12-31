@@ -7,16 +7,19 @@ import { MORE } from "../src/folders";
 import { askLater, asking, buttonFor, laterName, stand } from "../src/later";
 import { forward, onDesk } from "../src/letters";
 import {
+  ahead,
   amongSent,
   awaits,
   block,
   defers,
   filed,
+  findHere,
   finish,
   Here,
   inHand,
   keeps,
   letGo,
+  MAIN,
   page,
   picks,
   query,
@@ -30,7 +33,7 @@ import {
 import { threadItems } from "../src/menus";
 import type { Thread } from "../src/native";
 import { unsubscribe } from "../src/reader";
-import { keyOf } from "../src/shortcuts";
+import { keyOf, keysOf } from "../src/shortcuts";
 import { signingIn } from "../src/signin";
 import { Button, IconButton } from "../ui/Button";
 import { focus } from "../ui/focus";
@@ -192,10 +195,10 @@ function Later(props: { them: Thread[] }) {
 
 /** What there is to do about the one letter that is open, and not about most others. */
 function One() {
-  const { open } = Here();
-  const thread = () => open()?.thread;
-  const list = () => open()?.messages.findLast((one) => one.kind === "newsletter" && one.unsubscribe);
-  const left = () => open()?.activity.some(({ verb }) => verb === "unsubscribe");
+  const at = Here();
+  const thread = () => at.open()?.thread;
+  const list = () => at.open()?.messages.findLast((one) => one.kind === "newsletter" && one.unsubscribe);
+  const left = () => at.open()?.activity.some(({ verb }) => verb === "unsubscribe");
   return (
     <>
       <If when={thread()?.muted}>
@@ -217,6 +220,19 @@ function One() {
               class="min-h-[34px] px-3"
             />
           </If>
+        )}
+      </If>
+      {/* What the user looks for in all mail stands in this letter. */}
+      <If when={at === MAIN ? ahead() : 0}>
+        {(count) => (
+          <Button
+            kind="quiet"
+            icon="text-search"
+            label={t("find.here", { count: count() })}
+            shortcut={keysOf("search")[0] ?? undefined}
+            onPress={findHere}
+            class="min-h-[34px] px-3"
+          />
         )}
       </If>
     </>
