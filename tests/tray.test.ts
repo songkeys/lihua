@@ -1,18 +1,18 @@
 // What becomes of Lihua once its window is closed, where there is no Dock.
 import { expect, test } from "nsh/test";
 import { engine } from "../src/native";
-import { greet, patience, row } from "./start";
+import { add, greet, patience, row } from "./start";
 
 test("without a window it goes on and says so once, unless the user wants it to end there", async () => {
   const told: string[] = [];
-  const add = () => {
+  const answer = () => {
     engine.openSample(false, "Hello", "Hello");
     return { answer: { mailbox: "own" } };
   };
-  const app = await greet(add, undefined, "linux", {
+  const app = await greet(answer, undefined, "linux", {
     nsh: { "Notifications.show": ({ title }: { title: string }) => Boolean(told.push(title)) },
   });
-  await app.press("Add Email Account…");
+  await add(app);
   await app.type("label:My email is", "hua@gmail.com");
   await app.type("label:app password", "abcdefghijklmnop");
   await app.press("label:Add Account");

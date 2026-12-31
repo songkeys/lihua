@@ -20,7 +20,7 @@ import { Input, OtpInput, type OtpInputRef, Progress, Radio, RadioGroup } from "
 import { t } from "nsh/i18n";
 import { desk, low, small } from "../src/desk";
 import { onDesk } from "../src/letters";
-import { accounts } from "../src/mail";
+import { accounts, following } from "../src/mail";
 import type { Endpoint, Hosts, Provider } from "../src/native";
 import {
   AWAY,
@@ -516,8 +516,8 @@ function Password(props: { form: SignInForm }) {
     const fixed = page() && form.provider()!.words;
     if (fixed && count === LENGTH) return { text: t("signin.whole", { all: LENGTH }), icon: "circle-check" };
     if (fixed && count) return { text: t(count < LENGTH ? "signin.count" : "signin.over", { count, all: LENGTH }) };
-    if (form.alone()) return { text: t("signin.keychain") };
-    return { text: fixed ? t("signin.length", { all: LENGTH }) : "" };
+    const keeper = form.keeper() ?? following();
+    return { text: keeper ? t("signin.keychain.server", { host: hostOf(keeper.server) }) : t("signin.keychain") };
   };
   // Whoever comes back from the page has the code to paste.
   let fetching = false;
@@ -669,17 +669,17 @@ function Signed(props: { form: SignInForm }) {
   );
 }
 
-/** Where the mail is going to be kept, and how else to get in there. Whoever does not mind is not asked. */
+/** How else to get in, and where the mail is going to be kept. */
 function Kept(props: { form: SignInForm }) {
   const { form } = props;
   const keeper = () => form.keeper();
   const show = (page: "code" | "place") => () => !form.working() && form.show(page);
   return (
     <View class="gap-4">
-      <If when={keeper() && !form.anew()}>
+      <If when={form.returning()}>
         <Aside
           icon="monitor-smartphone"
-          says={t(form.returning() ? "signin.returning" : "signin.before")}
+          says={t("signin.returning")}
           leads={t("signin.useCode…")}
           onPress={show("code")}
         />
@@ -688,17 +688,9 @@ function Kept(props: { form: SignInForm }) {
         <Aside
           icon={keeper() ? "server" : DEVICE}
           says={keeper() ? t("signin.kept.server", { host: hostOf(keeper()!.server) }) : t("signin.kept")}
-          leads={t(keeper() ? "signin.kept.change…" : "signin.kept.server…")}
+          leads={t("signin.kept.change…")}
           onPress={show("place")}
         />
-        <If when={!keeper()}>
-          <Aside
-            icon="monitor-smartphone"
-            says={t("signin.elsewhere")}
-            leads={t("signin.elsewhere…")}
-            onPress={() => !form.working() && form.comeBack()}
-          />
-        </If>
       </If>
     </View>
   );
@@ -722,29 +714,48 @@ function Where(props: { form: SignInForm }) {
   const { form } = props;
   const { place, typed } = form;
   return (
-    <Asks form={form} title={t("signin.place")} ready={place() !== "own" || typed().trim() !== ""} onGo={form.keep}>
-      <RadioGroup axis="vertical" accessibilityLabel={t("signin.place")} class="mt-2 gap-2.5">
-        <If when={!form.moves && !form.returning()}>
-          <Choice form={form} place="here" icon={DEVICE} />
+    <Asks
+      form={form}
+      title={t("signin.place")}
+      ready={place() !== "own" || typed().trim() !== ""}
+      onGo={form.keep}
+      end={
+        <If when={!form.moves}>
+          <Aside
+            icon="monitor-smartphone"
+            says={t("signin.elsewhere")}
+            leads={t("signin.elsewhere…")}
+            onPress={form.comeBack}
+          />
         </If>
-        <Choice form={form} place="official" icon="cloud" />
-        <Choice form={form} place="own" icon="server" />
-        <If when={place() === "own"}>
-          <View class="pt-1">
-            <Line
-              says={t("signin.address")}
-              takes="server"
-              autoFocus
-              readonly={form.working()}
-              placeholder="lihua.example.com"
-              value={typed()}
-              onChange={typed.set}
-              onSubmit={form.keep}
-              note={<Note>{t("signin.address.note")}</Note>}
-            />
-          </View>
-        </If>
-      </RadioGroup>
+      }
+    >
+      {/* Return goes on with the one that has the focus, as it does from a field. */}
+      <View class="mt-2" onKeyDown={(e) => e.key === "Enter" && !e.repeat && void form.keep()}>
+        <RadioGroup axis="vertical" accessibilityLabel={t("signin.place")} class="gap-2.5">
+          <Choice form={form} place="official" icon="cloud" />
+          <If when={!form.moves}>
+            <Choice form={form} place="here" icon={DEVICE} />
+          </If>
+          <Choice form={form} place="own" icon="server" />
+        </RadioGroup>
+      </View>
+      <If when={place() === "own"}>
+        <View class="pt-3.5">
+          <Line
+            ref={(field) => (form.at.server = field)}
+            says={t("signin.address")}
+            takes="server"
+            autoFocus
+            readonly={form.working()}
+            placeholder="lihua.example.com"
+            value={typed()}
+            onChange={typed.set}
+            onSubmit={form.keep}
+            note={<Note>{t("signin.address.note")}</Note>}
+          />
+        </View>
+      </If>
     </Asks>
   );
 }
@@ -766,7 +777,12 @@ function Choice(props: { form: SignInForm; place: Place; icon: IconName }) {
         <Icon name={props.icon} class="size-[18px] tint-blue-ink group-checked:tint-primary" />
       </Lead>
       <View class="min-w-0 flex-1 gap-1">
-        <Text class="text-sm font-medium text-blue-ink">{t(`place.${props.place}`)}</Text>
+        <View class="flex-row flex-wrap gap-x-2">
+          <Text class="text-sm font-medium text-blue-ink">{t(`place.${props.place}`)}</Text>
+          <If when={props.place === "official"}>
+            <Text class="text-sm text-blue-ink/85">{t("place.recommended")}</Text>
+          </If>
+        </View>
         <Text class="text-sm text-blue-ink/85">{t(note())}</Text>
       </View>
     </Radio>

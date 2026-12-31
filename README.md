@@ -89,7 +89,7 @@ These levels keep an honest agent within what you allowed. As long as it may not
 
 ## With a server
 
-On its own, Lihua gets mail and sends letters while it is open. You can close its window: it stays in the Dock on macOS, and in the tray on Windows and Linux. A server gets and sends it with your computer off, keeps all your devices the same, and lets agents work there directly. There is one at lihua.app for everybody. Or run your own, which comes with the `lihua` command:
+Before you add your first mailbox, Lihua asks where your mail is to be kept. It suggests our server, lihua.app: that gets and sends your mail with your computer off, keeps all your devices the same, and lets agents work there directly. On one device alone, Lihua does so only while it is open. You can close its window: it stays in the Dock on macOS, and in the tray on Windows and Linux. Or run a server of your own, which can do all that lihua.app does and comes with the `lihua` command:
 
 ```sh
 cargo install --path crates/lihua-cli
@@ -103,17 +103,17 @@ docker build -t lihua .
 docker run -d --name lihua --restart unless-stopped -p 127.0.0.1:8420:8420 -v lihua:/data lihua
 ```
 
-It speaks plain HTTP, so put something in front of it that speaks HTTPS, such as Caddy or `tailscale serve`. Then add your first mailbox in the app: "Keep It on a Server…" on the sheet for it leads to "Your own server", where you type its address. If your mail is in Lihua already, "Move to a Server…" under Settings › Devices takes all of it there. On your next device you sign in with the mailbox you added first or another that you have allowed to, or with a code from the same page, which a phone reads with its camera.
+It speaks plain HTTP, so put something in front of it that speaks HTTPS, such as Caddy or `tailscale serve`. Then add your first mailbox in the app, where you choose "Your own server" and type its address. If your mail is in Lihua already, "Move to a Server…" under Settings › Devices takes all of it there. On your next device you sign in with the mailbox you added first or another that you have allowed to, or with a code from the same page, which a phone reads with its camera.
 
 Whoever is new on your server needs an invitation, which `lihua server invite` makes. Start it with `--open`, and it takes in everybody who has a mailbox, as lihua.app does.
 
 The server keeps what letters say, and their files, for 30 days; `--keep` changes that. Of older ones it knows who wrote, when, about what and how they begin. Your devices have all the words, and get the files when you open them. When an agent searches at the server, your mail service looks through the older ones. Gmail and Outlook.com do that well. QQ Mail, Exmail and NetEase cannot, by what others report, and the agent is told so.
 
-This part is new. Its tests pass on Linux too, and it has been tried over the internet at lihua.app, but so far only with test mailboxes.
+This part is new. Its tests pass on Linux too, and lihua.app has looked after three mailboxes in daily use since the end of December 2026, all of one person.
 
 ## Your mail stays yours
 
-Mail is in a SQLite database on your computer and goes straight between it and your mail server. Your passwords, and what Microsoft hands out in place of one, are in the system keychain. If you choose a server, that has them too, with the letters of the last 30 days and the beginnings of older ones, and whoever runs it can read your mail. Nothing goes through a server of ours unless you choose lihua.app for that. There is no sign-up and no telemetry.
+Every device has your mail in a SQLite database of its own. If you keep it on that device alone, it goes straight between there and your mail server, and nothing goes through a server of ours. Your passwords, and what Microsoft hands out in place of one, are in the system keychain. If you choose a server, lihua.app or your own, that has them instead, encrypted, with the letters of the last 30 days and the beginnings of older ones, and whoever runs it can read your mail. Under Settings › Devices you can have it delete everything. There is no sign-up and no telemetry.
 
 Three things are asked for elsewhere. When somebody writes from a company, Lihua gets its logo from the company's own website. A person's picture comes from Gravatar, where many people keep one for all to see, or from QQ Mail if they write from a QQ number. Gravatar is asked with a hash of the address and can tell from that whom you write with, so it has a switch of its own. And a letter gets its pictures and web fonts from where the sender keeps them, so the sender can tell when you opened it. One switch in the settings turns off all three.
 

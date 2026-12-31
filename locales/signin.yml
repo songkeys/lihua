@@ -1,12 +1,13 @@
 _version: 2
 
+place.recommended: { en: Recommended, zh: 推荐 }
+place.official: { en: Lihua’s server, zh: 李华的服务器 }
+place.official.note: { en: "Works even when your devices are off, and they all show the same. It keeps your password, encrypted, and 30 days of mail.", zh: 设备都关着也照样收发，每一台上看到的都一样。你的邮箱密码（加密）和最近 30 天的信会存在上面。 }
 place.here: { en: This device, zh: 这台设备 }
 place.here.note: { en: The copy is on this device only. Mail comes and goes only while Lihua is open., zh: 只在这台设备上存一份，开着李华时才收发。 }
 place.here.note.touch: { en: "The copy is on this device only. While Lihua is closed, mail comes and goes only now and then.", zh: 只在这台设备上存一份。李华没打开时，隔一阵才收发一次。 }
-place.official: { en: Lihua’s server, zh: 李华的服务器 }
-place.official.note: { en: "Works even while your devices are off, and all of them show the same.", zh: 设备都关着也照样收发，每一台上看到的都一样。 }
 place.own: { en: Your own server, zh: 自己的服务器 }
-place.own.note: { en: "Does the same, but you set it up and look after it.", zh: 本领一样，不过要自己搭、自己照看。 }
+place.own.note: { en: "Like Lihua’s, but you run it yourself.", zh: 和李华的一样，不过要自己搭、自己照看。 }
 
 signin.title: { en: Add your email, zh: 添加邮箱 }
 signin.hail: { en: "Dear Lihua,", zh: 李华： }
@@ -24,9 +25,9 @@ signin.is: { en: "My %{code} is", zh: "%{code}是" }
 signin.paste: { en: Paste, zh: 粘贴 }
 signin.count: { en: "%{count} of %{all} characters", zh: "填了 %{count} 位，一共 %{all} 位" }
 signin.over: { en: "%{count} characters, but there should be %{all}", zh: "填了 %{count} 位，应该只有 %{all} 位" }
-signin.length: { en: "%{all} characters", zh: "一共 %{all} 位" }
 signin.whole: { en: "All %{all} characters are there", zh: "%{all} 位，齐了" }
 signin.keychain: { en: "It stays on this device, encrypted.", zh: 只存在这台设备上，加密保存。 }
+signin.keychain.server: { en: "%{host} keeps it encrypted, for your mail only.", zh: "由 %{host} 加密保存，只用来收发你的邮件。" }
 
 signin.signed: { en: "My name is", zh: 我的名字是 }
 signin.signed.label: { en: Your name, zh: 你的名字 }
@@ -34,7 +35,6 @@ signin.signed.note: { en: "Without a name, people only see your address.", zh: �
 
 signin.kept: { en: "Lihua keeps a copy on this device. Everything stays in your mailbox too.", zh: 李华在这台设备上存一份，原来的邮箱里都还在。 }
 signin.kept.server: { en: "%{host} gets and keeps your mail.", zh: "%{host} 替你收信、存信。" }
-signin.kept.server…: { en: Keep It on a Server…, zh: 存到服务器上… }
 signin.kept.change…: { en: Change…, zh: 更改… }
 signin.elsewhere: { en: "Used Lihua on another device?", zh: 在别的设备上用过李华？ }
 signin.elsewhere…: { en: Sign In…, zh: 登录… }
@@ -62,6 +62,7 @@ signin.another…: { en: Add Another…, zh: 再加一个… }
 
 signin.offline: { en: "There is no connection right now. Press %{go} once you are online.", zh: "现在没有网络，连上以后再点“%{go}”。" }
 signin.silent: { en: "%{service} does not answer. Wait a moment, then press %{go} again.", zh: "%{service} 没有回应，过一会儿再点“%{go}”。" }
+signin.instead: { en: " You can also choose “This device” for now, and move your mail to a server later.", zh: 也可以先选“这台设备”，以后再把邮件搬到服务器上。 }
 signin.refused: { en: "%{service} did not take this %{code}. Check that the address above is right, and that it is the account you were signed in to when you made it. If so, make a new one.", zh: "%{service} 没有接受这个%{code}。看看上面的地址对不对，拿它的时候登录的是不是这个邮箱。都没错的话，重新拿一个。" }
 signin.refused.name: { en: " If you sign in to %{service} with another name, enter it under Server settings.", zh: "要是你平时用别的名字登录 %{service}，就填到“服务器设置”里。" }
 signin.refused.length: { en: "%{service} did not take it. What goes here is the %{code} with its %{all} characters, not your usual password.", zh: "%{service} 没有接受它。这里要填的是 %{all} 位的%{code}，不是平时的登录密码。" }
@@ -90,7 +91,6 @@ signin.address: { en: Address of the server, zh: 服务器地址 }
 signin.address.note: { en: "Or paste the link from Settings › Devices on another device.", zh: 也可以粘贴另一台设备“设置 › 设备”里的链接。 }
 signin.invitation: { en: My invitation is, zh: 我的邀请码是 }
 signin.invitation.note: { en: You need it only the first time you use this server., zh: 第一次用这台服务器才要填。 }
-signin.before: { en: "If you have used this server before, sign in with the mailbox you added first, or with the one you allowed in its place. You can also use a code.", zh: 以前用过这台服务器的话，用最早添加的那个邮箱登录；在设置里改过，就用改过的那个。也可以用配对码。 }
 signin.returning: { en: "A device that is linked already can give you a code instead.", zh: 也可以在已经登录的设备上拿一个配对码，不用输密码。 }
 signin.useCode…: { en: Use a Code…, zh: 用配对码… }
 signin.code: { en: Enter the code, zh: 输入配对码 }

@@ -1,7 +1,7 @@
 // Adding mailboxes, and taking them away.
 import { expect, test } from "nsh/test";
 import { engine, type Hosts } from "../src/native";
-import { greet, type Request, row, start } from "./start";
+import { add, greet, type Request, row, start } from "./start";
 
 test("an address is finished by a press, and a refused code says what to do", async () => {
   const tried: Request[] = [];
@@ -12,7 +12,7 @@ test("an address is finished by a press, and a refused code says what to do", as
     if (tried.length > 1) return { answer: engine.openSample(false, "Hello", "Hello") };
     return { problem: { kind: "password", host: "imap.gmail.com", said: null, text: "" } };
   }, copied);
-  await app.press("Add Email Account…");
+  await add(app);
   await app.type("label:My email is", "hua");
   await app.press("@gmail.com");
   await app.press("Paste");
@@ -30,11 +30,11 @@ test("without a connection the sheet says so, and nothing on it is lost", async 
   const app = await greet(() =>
     online ? { answer: null } : { problem: { kind: "offline", host: null, said: null, text: "" } },
   );
-  await app.press("Add Email Account…");
+  await add(app);
   await app.type("label:My email is", "hua@paperboat.example");
   await app.press("label:Continue");
   await app.waitFor("text:/There is no connection right now/");
-  await app.keyboard.press("escape");
+  await app.press("label:Close");
   await app.press("Add Email Account…");
   expect(app.value("label:My email is")).toBe("hua@paperboat.example");
   online = true;
@@ -47,7 +47,7 @@ test("a password that is refused once its sheet was put away is told of, and the
   const refusal = { kind: "password", host: "imap.gmail.com", said: null, text: "" };
   const app = await start(() => new Promise((answer) => (refuse = () => answer({ problem: refusal }))));
   const told = "text:/Gmail did not take this app password/";
-  await app.press("Add Email Account…");
+  await add(app);
   await app.type("label:My email is", "hua@gmail.com");
   await app.type("label:app password", "abcdefghijklmnop");
   await app.press("label:Add Account");
@@ -66,7 +66,7 @@ test("only those who know its servers fill them in for an address that nobody kn
     asked.push(request);
     return { answer: request.do === "findServer" ? null : engine.openSample(false, "Hello", "Hello") };
   });
-  await app.press("Add Email Account…");
+  await add(app);
   await app.type("label:My email is", "hua@paperboat.example");
   await app.press("label:Continue");
   await app.waitFor("text:/Is the address right/");
@@ -101,7 +101,7 @@ test("a password goes to the service it was typed for, and to no other", async (
     return { problem: { kind: "password", host: "imap.paperboat.example", said: "LOGIN failed", text: "" } };
   });
   const refused = "text:/paperboat.example did not take this password/";
-  await app.press("Add Email Account…");
+  await add(app);
   await app.type("label:My email is", "hua@paperboat.example");
   await app.press("label:Continue");
   await app.type("label:password", "secret");
@@ -151,7 +151,7 @@ function outlook(other: (request: Request) => object) {
 test("whoever has their mail at Microsoft signs in there, and may think better of it", async () => {
   const { asked, them, come, answer } = outlook(() => ({ answer: engine.openSample(false, "Hello", "Hello") }));
   const app = await greet(answer);
-  await app.press("Add Email Account…");
+  await add(app);
   await app.type("label:My email is", "hua");
   await app.press("@outlook.com");
   await app.press("label:Sign In with Microsoft");
@@ -178,7 +178,6 @@ test("whoever has been at Microsoft does not go there again only because a serve
   });
   const app = await greet(answer);
   await app.press("Add Email Account…");
-  await app.press("label:Keep It on a Server…");
   await app.press("text:Your own server");
   await app.type("label:Address of the server", "mail.paperboat.example");
   await app.press("label:Continue");
@@ -199,7 +198,7 @@ test("where a company may want to be asked, there is a link for whoever decides 
     answer: { name: "Microsoft 365", hosts: null, passwordPage: null, words: null, approval },
   }));
   const app = await greet(answer);
-  await app.press("Add Email Account…");
+  await add(app);
   await app.type("label:My email is", "hua@paperboat.example");
   await app.press("label:Continue");
   await app.press("label:Copy Link");
@@ -219,7 +218,6 @@ test("the first mailbox goes to a server, with the invitation that one asks for"
     return { problem: { kind: "uninvited", host: "mail.paperboat.example", said: null, text: "" } };
   });
   await app.press("Add Email Account…");
-  await app.press("label:Keep It on a Server…");
   await app.press("text:Your own server");
   await app.type("label:Address of the server", "mail.paperboat.example");
   await app.press("label:Continue");
@@ -244,7 +242,6 @@ test("a link from another device is all it takes", async () => {
     return { answer: engine.openSample(false, "Hello", "Hello") };
   });
   await app.press("Add Email Account…");
-  await app.press("label:Keep It on a Server…");
   await app.press("text:Your own server");
   await app.type("label:Address of the server", `${paperboat}link#ABCDE-FGHJK`);
   await app.press("label:Continue");
@@ -267,9 +264,71 @@ test("a phone that has read the code of another device asks before it is linked"
   expect(asked).toEqual([{ do: "join", server: "https://mail.paperboat.example", code: "ABCDEFGHJK" }]);
 });
 
+const lihua = "https://lihua.app/";
+
+test("the first mail goes to lihua.app, unless one chooses otherwise", async () => {
+  const asked: Request[] = [];
+  const app = await greet((request) => {
+    asked.push(request);
+    if (request.do === "about") return { answer: { server: lihua, open: true } };
+    return { answer: engine.openSample(false, "Hello", "Hello") };
+  });
+  await app.press("Add Email Account…");
+  await app.keyboard.press("enter");
+  await app.type("label:My email is", "hua@gmail.com");
+  await app.type("label:app password", "abcdefghijklmnop");
+  await app.press("label:Add Account");
+  await app.waitFor(row("Come to Beijing"));
+  expect(asked.map((request) => [request.do, request.server, request.who])).toEqual([
+    ["about", "https://lihua.app", undefined],
+    ["enter", lihua, "anybody"],
+  ]);
+});
+
+test("where lihua.app does not get through, one can begin without it", async () => {
+  const asked: string[] = [];
+  let there = false;
+  const app = await greet((request) => {
+    asked.push(request.do);
+    const silent = (host: string) => ({ problem: { kind: "unreachable", host, said: null, text: "" } });
+    if (request.do === "about") return there ? { answer: { server: lihua, open: true } } : silent("lihua.app");
+    if (request.do === "enter") return silent("imap.gmail.com");
+    return { answer: engine.openSample(false, "Hello", "Hello") };
+  });
+  await app.press("Add Email Account…");
+  await app.press("label:Continue");
+  await app.waitFor("text:/^lihua.app does not answer.*“This device”/");
+  there = true;
+  await app.press("label:Continue");
+  await app.type("label:My email is", "hua@gmail.com");
+  await app.type("label:app password", "abcdefghijklmnop");
+  await app.press("label:Add Account");
+  await app.waitFor("text:/^Gmail does not answer.*“This device”/");
+  await app.press("label:Change…");
+  await app.press("text:This device");
+  await app.press("label:Continue");
+  // What was filled in is still there.
+  await app.press("label:Add Account");
+  await app.waitFor(row("Come to Beijing"));
+  expect(asked).toEqual(["about", "about", "enter", "signIn"]);
+});
+
+test("one goes back on the sheet a step at a time", async () => {
+  const app = await greet(() => ({ answer: { server: lihua, open: true } }));
+  await app.press("Add Email Account…");
+  await app.press("label:Sign In…");
+  await app.press("label:Use a Code…");
+  expect(app.shows("text:Enter the code")).toBe(true);
+  for (const step of ["label:My email is", "text:Where to keep mail", "label:Try with Sample Emails"]) {
+    await app.keyboard.press("escape");
+    expect(app.shows(step)).toBe(true);
+  }
+});
+
 test("whoever was here before is not somebody new without a word when their mailbox lets nobody in", async () => {
   const entered: Request[] = [];
   const app = await greet((request) => {
+    if (request.do === "about") return { answer: { server: lihua, open: true } };
     entered.push(request);
     if (request.who === "new") return { answer: engine.openSample(false, "Hello", "Hello") };
     return { problem: { kind: "shut", host: "lihua.app", said: null, text: "" } };
@@ -285,8 +344,8 @@ test("whoever was here before is not somebody new without a word when their mail
   await app.keyboard.press("enter");
   await app.waitFor(row("Come to Beijing"));
   expect(entered.map((request) => [request.do, request.server, request.who])).toEqual([
-    ["enter", "https://lihua.app", "known"],
-    ["enter", "https://lihua.app", "new"],
+    ["enter", lihua, "known"],
+    ["enter", lihua, "new"],
   ]);
 });
 
@@ -305,7 +364,7 @@ test("the mail of this computer moves to a server, and nothing can be done with 
     engine.openSample(false, "Hello", "Hello");
     return { answer: { mailbox: "own" } };
   });
-  await app.press("Add Email Account…");
+  await add(app);
   await app.type("label:My email is", "hua@gmail.com");
   await app.type("label:app password", "abcdefghijklmnop");
   await app.press("label:Add Account");

@@ -134,7 +134,7 @@ devices.another: { en: Link another device, zh: 连接另一台设备 }
 devices.another.how: { en: "Point a phone’s camera at this, or open the link on the other device.", zh: 用手机自带的相机扫一扫，或者在另一台设备上打开这个链接。 }
 devices.code.drawn: { en: QR code with the link, zh: 链接的二维码 }
 devices.code.note: { en: "Good for one device, until %{time}", zh: "只能用一次，%{time} 前有效" }
-devices.code.type: { en: "To type it in, press “Add Email Account…” there, then “Keep It on a Server…”. Enter %{host} as its address and press “Use a Code…”.", zh: "要手动输入的话，在那边点“添加邮箱…”、“存到服务器上…”，服务器地址填 %{host}，再点“用配对码…”。" }
+devices.code.type: { en: "To type it in, press “Add Email Account…” there, choose “Your own server” and enter %{host} as its address. Then press “Sign In…” and “Use a Code…”.", zh: "要手动输入的话，在那边点“添加邮箱…”，选“自己的服务器”，地址填 %{host}，再依次点“登录…”、“用配对码…”。" }
 devices.code.type.official: { en: "To type it in, press “Add Email Account…” there, then “Sign In…” and “Use a Code…”.", zh: "要手动输入的话，在那边依次点“添加邮箱…”、“登录…”、“用配对码…”。" }
 devices.copyLink: { en: Copy Link, zh: 复制链接 }
 devices.remove: { en: Remove, zh: 移除 }
