@@ -33,7 +33,7 @@ tokio = { version = "1", features = ["sync"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["NSBitmapImageRep", "NSGraphicsContext", "NSImage", "NSImageRep", "NSWorkspace", "block2", "objc2-core-graphics", "std"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSApplication", "NSBitmapImageRep", "NSGraphicsContext", "NSImage", "NSImageRep", "NSPanel", "NSResponder", "NSView", "NSWindow", "NSWorkspace", "block2", "objc2-core-graphics", "std"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSBundle", "NSData", "NSDictionary", "NSError", "NSGeometry", "NSString", "NSURL", "NSValue", "std"] }
 objc2-user-notifications = { version = "0.3", default-features = false, features = ["UNNotificationContent", "UNNotificationRequest", "UNNotificationSound", "UNNotificationTrigger", "UNUserNotificationCenter", "block2", "std"] }
 

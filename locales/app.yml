@@ -353,6 +353,7 @@ link.gone: { en: That email is not here, zh: 那封信不在这里 }
 file.fetching: { en: "Fetching %{name}…", zh: "正在下载 %{name}…" }
 file.coming: { en: Adding…, zh: 正在添加… }
 file.open: { en: Open, zh: 打开 }
+file.look: { en: Quick Look, zh: 快速查看 }
 file.share: { en: Share…, zh: 分享… }
 file.photos: { en: Photos, zh: 照片 }
 file.files: { en: Files, zh: 文件 }

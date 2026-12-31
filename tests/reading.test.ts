@@ -1,7 +1,7 @@
 // Looking for a letter, and what one that lies open shows.
 import { expect, test } from "nsh/test";
 import { engine } from "../src/native";
-import { isOpen, placeOf, row, start, statement } from "./start";
+import { isOpen, placeOf, type Request, row, start, statement } from "./start";
 
 test("a link opens in the browser", async () => {
   const app = await start();
@@ -24,6 +24,50 @@ test("a newsletter is as its sender drew it, until its words are asked for", asy
     await app.press("label:More actions");
     await app.press(`role:menuitem[${way}]`);
     expect(app.shows(words)).toBe(shown);
+  }
+});
+
+test("Space goes down a letter, and from its end or under the pointer on to what came with it", async () => {
+  const looks: [names: string[], first: number, place: number][] = [];
+  const look = async (names: string[], first: number, _: string, place: number[]) => {
+    looks.push([names, first, place.length]);
+    return null;
+  };
+  // The copy that is shown is not made: there is no folder for it here.
+  const app = await start(async () => ({}), "macos", { "lihua-native": { "Apps.look": look } });
+  const file = "Harbour signs, both options.pdf";
+  await app.setViewport(1240, 440);
+  await app.press(row("Harbour Museum signs: A or B?"));
+  await app.keyboard.press("space");
+  expect(looks).toEqual([]);
+  for (let i = 0; i < 5 && !looks.length; i++) await app.keyboard.press("space");
+  expect(looks).toEqual([[[file], 0, 0]]);
+  await app.hover(`label:/^${file}/`);
+  await app.keyboard.press("space");
+  // It grows out of there.
+  expect(looks[1]).toEqual([[file], 0, 4]);
+});
+
+test("a file that takes its time comes into no other preview than its own", async () => {
+  // It is the first that the user wants to see of its letter, or the second.
+  for (const late of [1, 2]) {
+    let [fetched, shown] = [0, 0];
+    let arrive = () => {};
+    const slow = new Promise<object>((resolve) => (arrive = () => resolve({})));
+    const native = {
+      "Apps.look": async () => (++shown < late ? 0 : null),
+      "Apps.lookOn": async () => (shown++, null),
+    };
+    const answer = ({ do: what }: Request) => (what === "saveFile" && ++fetched === late ? slow : {});
+    const app = await start(answer, "macos", { "lihua-native": native });
+    await app.press(row("Harbour Museum signs: A or B?"));
+    await app.hover("label:/^Harbour signs, both options.pdf/");
+    await app.keyboard.press("space");
+    await app.keyboard.press("space");
+    await app.waitUntil(() => shown === late);
+    arrive();
+    await app.wait(50);
+    expect(shown).toBe(late);
   }
 });
 

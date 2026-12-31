@@ -1,9 +1,10 @@
-import { Image, Text, untracked, View, type ViewRef } from "nsh";
+import { cleanup, Image, keymap, Text, untracked, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { pathToFileURL } from "url";
 import type { Attachment } from "../src/native";
 import { attachmentItems, openFile, saveFile } from "../src/files";
-import { isPicture, look, type Picture, pictureItems, placeOf } from "../src/pictures";
+import { along, forget, peek, point, quick, shows } from "../src/peek";
+import { look, type Picture, pictureItems, placeOf } from "../src/pictures";
 import { fileLabel, size } from "../src/text";
 import { windowHere } from "../src/windows";
 import { IconButton } from "../ui/Button";
@@ -12,9 +13,6 @@ import { Icon } from "../ui/Icon";
 import type { IconName } from "../ui/icons";
 import { asking } from "../ui/Menu";
 import { touch } from "../ui/touch";
-
-/** Whether a file is shown as a picture: it is here, and its sender and its name both say that it is one. */
-const shows = (file: Attachment) => file.path !== null && file.mime.startsWith("image/") && isPicture(file);
 
 function icon(file: Attachment): IconName {
   if (file.mime.startsWith("image/")) return "image";
@@ -35,10 +33,29 @@ const Save = (props: { file: Attachment; class?: string }) => (
 
 /** What came with a letter: pictures as pictures, the rest by name. */
 export function Attachments(props: { files: Attachment[] }) {
-  const files = () => props.files.filter((file) => !file.inline);
+  const files = () => along(props.files);
   const pictures = () => files().filter(shows);
   const views = new Map<string, ViewRef>();
   const window = windowHere();
+  const it = (file: Attachment) => ({
+    all: files(),
+    at: files().findIndex(({ id }) => id === file.id),
+    window,
+    place: () => placeOf(views.get(file.id)),
+  });
+  /** Space looks into the one that the pointer is on, and into one that has the focus instead of opening it. */
+  function looks(file: () => Attachment) {
+    let unbind: (() => void) | undefined;
+    cleanup(() => forget(untracked(file)));
+    return {
+      onMouseMove: () => point(it(file())),
+      onMouseLeave: () => point(null),
+      onFocus: () => {
+        if (quick) unbind = keymap.bind("space", () => void peek(it(file())), { forFocus: true });
+      },
+      onBlur: () => unbind?.(),
+    };
+  }
   const picture = (from: Attachment): Picture => ({
     from,
     about: from.name,
@@ -55,6 +72,7 @@ export function Attachments(props: { files: Attachment[] }) {
               role="button"
               accessibilityLabel={file().name}
               onPress={() => closer(file())}
+              {...looks(file)}
               {...asking(() => pictureItems(picture(file()), () => closer(file())), window)}
               class={`group overflow-hidden rounded-[10px] ring-1 ring-border active:opacity-85 ${focus}`}
             >
@@ -70,10 +88,12 @@ export function Attachments(props: { files: Attachment[] }) {
         <Each of={files().filter((file) => !shows(file))} key={(file) => file.id}>
           {(file) => (
             <View
+              ref={(view) => views.set(untracked(file).id, view)}
               role="button"
               accessibilityLabel={fileLabel(file())}
               onPress={() => void openFile(file())}
-              {...asking(() => attachmentItems(file()), window)}
+              {...looks(file)}
+              {...asking(() => attachmentItems(file(), () => void peek(it(file()))), window)}
               class={`min-h-12 max-w-full flex-row items-center py-1.5 gap-2.5 rounded-[10px] border border-input pr-2 pl-3 transition-colors duration-120 hover:bg-hover active:bg-press ${focus}`}
             >
               <Icon name={icon(file())} />
