@@ -405,15 +405,31 @@ test("the mail of this computer moves to a server, and nothing can be done with 
   await app.press(row("Come to Beijing"));
 });
 
-test("without its last account the app greets as on the first day", async () => {
-  const app = await start();
+test("without its last account the app greets as on the first day, and asks anew where mail is to be kept", async () => {
+  const app = await greet((request) => {
+    if (request.do === "removeAccount") return engine.removeAccount(String(request.id)).then((answer) => ({ answer }));
+    engine.openSample(false, "Hello", "Hello");
+    return { answer: { mailbox: "own" } };
+  });
+  await add(app);
+  await app.type("label:My email is", "hua@gmail.com");
+  await app.type("label:app password", "abcdefghijklmnop");
+  await app.press("label:Add Account");
+  await app.waitFor(row("Come to Beijing"));
+  await app.waitUntil(() => !app.shows("label:My email is"));
+
   app.onDialog(() => "Remove Account");
   await app.keyboard.press("mod+,");
   await app.press("role:tab[Accounts]");
+  // One more is begun, and left as it is.
+  await app.press("text:Add Email Account…");
+  await app.keyboard.press("escape");
   for (const { email } of engine.accounts()) {
     if (!app.shows("text:Remove Account…")) await app.press(`text:${email}`);
     await app.press("text:Remove Account…");
     await app.waitUntil(() => !app.shows(`text:${email}`));
   }
   await app.waitFor("label:Try with Sample Emails");
+  await app.press("Add Email Account… >> nth=0");
+  expect(app.shows("text:Where to keep mail")).toBe(true);
 });

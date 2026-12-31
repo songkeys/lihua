@@ -96,6 +96,8 @@ onHappened((event) => event.type === "moving" && moving.set(event));
 
 /** Everything the sheet shows, for a new account, for one whose password was refused, or for one that `moves` them all. */
 function signInForm(account: Account | null, moves: boolean) {
+  /** Whether there was mail of the user's own here when the sheet was begun. */
+  const had = mailbox() === "own";
   /** Nobody has mail here yet, so where it is to be kept is still open. That is asked before anything else. */
   const first = () => !account && mailbox() !== "own";
   const again = account !== null || forgotten();
@@ -233,6 +235,7 @@ function signInForm(account: Account | null, moves: boolean) {
     account,
     moves,
     again,
+    had,
     first,
     atStart,
     page,
@@ -596,8 +599,10 @@ function ask(account: Account | null, moves: boolean) {
   const now = signingIn();
   if (now?.account === account && now.moves === moves) return showMain();
   // A server that has forgotten this computer comes first, and its sheet is for nothing else. A code that somebody did
-  // not want is not brought up again.
-  if (unfinished?.again !== forgotten() || unfinished.moves !== moves || unfinished.given()) unfinished = null;
+  // not want is not brought up again. And whoever has no mail here any more is asked anew where it is to be kept.
+  const had = mailbox() === "own";
+  if (unfinished?.again !== forgotten() || unfinished.moves !== moves || unfinished.had !== had || unfinished.given())
+    unfinished = null;
   lay(account ? signInForm(account, false) : (unfinished ??= signInForm(null, moves)));
 }
 
