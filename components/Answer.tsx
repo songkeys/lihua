@@ -147,7 +147,7 @@ export function Slip(props: { one: Lying }) {
         </If>
       </View>
       <Holes seen={one().sheet !== undefined} />
-      <If when={!touch && one().out && !one().leaves}>
+      <If when={!small() && one().out && !one().leaves}>
         <Edge at={now().white} />
       </If>
     </View>
@@ -184,9 +184,10 @@ function Edge(props: { at: number }) {
       accessibilityLabel={t("answer.edge")}
       onPress={(e) => e.clickCount === 2 && resetEdge()}
       onKeyDown={step}
-      class={`group absolute inset-x-0 -top-1.5 h-4 cursor-ns-resize items-center rounded-[4px] ${focus}`}
+      // A finger needs more of it, and only at the middle, clear of what else there is to press.
+      class={`group absolute cursor-ns-resize items-center rounded-[4px] ${touch ? "-top-6 h-10 w-32 self-center pt-6" : "inset-x-0 -top-1.5 h-4 pt-1.5"} ${focus}`}
     >
-      <View class="mt-[11px] h-1 w-9 rounded-full bg-blue-ink/20 transition-colors duration-120 group-hover:bg-blue-ink/45 group-active:bg-blue-ink/60" />
+      <View class="mt-[5px] h-1 w-9 rounded-full bg-blue-ink/20 transition-colors duration-120 group-hover:bg-blue-ink/45 group-active:bg-blue-ink/60" />
     </View>
   );
 }
