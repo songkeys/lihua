@@ -1,6 +1,7 @@
 // Signing in to a mailbox, and moving the mail to a server: what is asked on the sheet for it, and what comes of it.
 import { batch, computed, type InputRef, linkedSignal, openUrl, reduceMotion, signal, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
+import { OAuth2 } from "nsh-oauth2";
 import { complain, toast } from "../ui/Toast";
 import { touch } from "../ui/touch";
 import { small } from "./desk";
@@ -43,6 +44,9 @@ export type Place = "official" | "own" | "here";
 /** The address of the server that we run. */
 const official = "https://lihua.app";
 export const isOfficial = (server: string) => hostOf(server) === hostOf(official);
+
+/** Where Microsoft sends whoever has signed in there on a phone. It knows this address, which leads back into the app. */
+const APPROVED = "lihua://approved";
 
 /** The services most people have, to finish an address with. */
 const usual = {
@@ -534,13 +538,10 @@ function signInForm(account: Account | null, moves: boolean) {
     });
   }
 
-  /** Has the user sign in at Microsoft in their browser, and says whether there is something to go on with then. */
+  /** Has the user sign in at Microsoft, and says whether there is something to go on with then. */
   async function visit() {
     const service = provider();
-    doing.set("browsing");
-    visiting.set(await engine.microsoftPage(address()));
-    void openUrl(visiting());
-    const back = await engine.fromMicrosoft().finally(showMain);
+    const back = await (touch ? overTheApp() : inTheirBrowser());
     if (!back) return false;
     if (!account)
       batch(() => {
@@ -551,6 +552,21 @@ function signInForm(account: Account | null, moves: boolean) {
     if (here()) return false;
     visited.set({ ...back, id: account?.id ?? null });
     return true;
+  }
+
+  async function inTheirBrowser() {
+    doing.set("browsing");
+    visiting.set(await engine.microsoftPage(address()));
+    void openUrl(visiting());
+    return engine.fromMicrosoft().finally(showMain);
+  }
+
+  /** A phone shows the page over the app until they are done with it, one way or another. */
+  async function overTheApp() {
+    doing.set("checking");
+    const url = await engine.microsoftPage(address(), APPROVED);
+    const link = await OAuth2.openAuthSession({ url, callbackScheme: "lihua" });
+    return link ? engine.fromMicrosoft(link) : null;
   }
 
   async function enter(who: SignIn) {

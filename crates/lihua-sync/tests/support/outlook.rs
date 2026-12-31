@@ -173,6 +173,11 @@ impl Outlook {
         Outlook(persons.len() - 1)
     }
 
+    /// It answers nobody before this is done.
+    pub fn is_slow<T>(&self, then: impl FnOnce() -> T) -> T {
+        self.on(|_| then())
+    }
+
     fn on<T>(&self, then: impl FnOnce(&mut Person) -> T) -> T {
         then(&mut PERSONS.lock().unwrap()[self.0])
     }
@@ -801,7 +806,10 @@ fn back(with: &str) -> String {
     let number = persons.iter().position(|person| person.email == with["login_hint"]).unwrap();
     let code = format!("{}.{}", persons[number].token(number, "code"), with["code_challenge"]);
     let mut back = Url::parse(&with["redirect_uri"]).unwrap();
-    assert_eq!((back.host_str(), &*with["code_challenge_method"]), (Some("localhost"), "S256"));
+    // It goes by what is registered there: any port of their computer, and one link into the app.
+    let known = [("http", Some("localhost")), ("lihua", Some("approved"))];
+    assert!(known.contains(&(back.scheme(), back.host_str())), "it does not know {back}");
+    assert_eq!(with["code_challenge_method"], "S256");
     back.query_pairs_mut().append_pair("code", &code).append_pair("state", &with["state"]);
     back.into()
 }

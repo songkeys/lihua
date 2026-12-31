@@ -31,6 +31,8 @@ export const followLinks = () =>
     const { protocol, host, search } = new URL(url);
     if (protocol === "mailto:") return composeTo(url);
     if (host === "link") return linkThis(decodeURIComponent(search.slice(1)));
+    // Somebody has signed in at Microsoft on a phone, which has ended the app meanwhile. Nobody waits for them here.
+    if (host === "approved") return;
     // Assistants see an id with how many letters there are, as in `thr_x.4`.
     const [id] = host.split(".");
     if (id) turnTo(id);

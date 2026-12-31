@@ -48,7 +48,7 @@ fn way_back(page: &MicrosoftPage) -> String {
 #[test]
 fn somebody_signs_in_in_their_browser() {
     let hua = Outlook::of("browser@outlook.example");
-    let page = MicrosoftPage::of("browser@outlook.example").unwrap();
+    let page = MicrosoftPage::of("browser@outlook.example", None).unwrap();
     let signed_in = thread::scope(|scope| {
         let waiting = scope.spawn(|| page.wait());
         let back = way_back(&page);
@@ -62,18 +62,40 @@ fn somebody_signs_in_in_their_browser() {
     let Server::Microsoft { microsoft } = check(signed_in, &Machine::Own).unwrap().server else { unreachable!() };
     assert_eq!((microsoft.tenant, microsoft.user), (PEOPLE.into(), hua.user()));
 
-    let ends_with_nobody = |how: fn(&MicrosoftPage)| {
-        let page = MicrosoftPage::of("browser@outlook.example").unwrap();
+    let ends_with_nobody = |how: &dyn Fn(&MicrosoftPage)| {
+        let page = MicrosoftPage::of("browser@outlook.example", None).unwrap();
         thread::scope(|scope| {
             let waiting = scope.spawn(|| page.wait());
             how(&page);
             waiting.join().unwrap().unwrap().is_none()
         })
     };
-    assert!(ends_with_nobody(MicrosoftPage::leave));
+    assert!(ends_with_nobody(&MicrosoftPage::leave));
+    // They are back, but it is still being asked who they are.
+    assert!(ends_with_nobody(&|page| {
+        let back = way_back(page);
+        hua.is_slow(|| {
+            browse(&back);
+            page.leave();
+        });
+    }));
     // They press Cancel there.
     let no = |page: &MicrosoftPage| drop(browse(&way_back(page).replace("code=", "error=access_denied&not=")));
-    assert!(ends_with_nobody(no));
+    assert!(ends_with_nobody(&no));
+}
+
+#[test]
+fn on_a_phone_they_come_back_by_a_link_into_the_app() {
+    let hua = Outlook::of("phone@outlook.example");
+    let page = MicrosoftPage::of("phone@outlook.example", Some("lihua://approved".into())).unwrap();
+    let back = way_back(&page);
+    assert!(back.starts_with("lihua://approved?"));
+    // Any app and any page can open such a link.
+    assert!(page.came("lihua://approved?code=theirs&state=guessed").unwrap().is_none());
+    assert!(page.came(&back.replace("code=", "error=access_denied&not=")).unwrap().is_none());
+    let signed_in = page.came(&back).unwrap().unwrap();
+    let Server::Microsoft { microsoft } = signed_in.server else { unreachable!() };
+    assert_eq!((&*signed_in.email, microsoft.user), ("phone@outlook.example", hua.user()));
 }
 
 #[test]

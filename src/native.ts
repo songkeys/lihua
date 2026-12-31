@@ -617,10 +617,13 @@ export const engine = {
   findServer: (email: string) => request<Provider | null>("findServer", { email }),
   /** Tries the password, and keeps the account when the server takes it. */
   signIn: (account: SignIn) => request<Mailbox>("signIn", { account }),
-  /** The address of a page at Microsoft for the user to sign in on, in their browser. */
-  microsoftPage: (email: string) => request<string>("microsoftPage", { email }),
-  /** Waits until they are back from it. `null` if nobody waits for them any longer. */
-  fromMicrosoft: () => request<SignIn | null>("fromMicrosoft"),
+  /**
+   * The address of a page at Microsoft for the user to sign in on, in their browser. It sends them back by `link`, or
+   * without one to this computer.
+   */
+  microsoftPage: (email: string, link?: string) => request<string>("microsoftPage", { email, link }),
+  /** Waits until they are back from it, unless they are with `link`. `null` if nobody waits for them any longer. */
+  fromMicrosoft: (link?: string) => request<SignIn | null>("fromMicrosoft", { link }),
   leaveMicrosoft: () => request<null>("leaveMicrosoft"),
 
   /** Asks for a Lihua server at an address, the way somebody types it. */

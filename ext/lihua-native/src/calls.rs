@@ -188,12 +188,17 @@ enum Request {
     SignIn {
         account: SignIn,
     },
-    /// The address of a page at Microsoft for whoever has this one to sign in on.
+    /// The address of a page at Microsoft for whoever has this one to sign in on. It sends
+    /// them back by the link, or without one to this computer.
     MicrosoftPage {
         email: String,
+        link: Option<String>,
     },
-    /// Waits until they are back from it, and gives what signs them in.
-    FromMicrosoft,
+    /// Gives what signs them in, once they are back from it: by this link, or else when
+    /// this computer hears of it.
+    FromMicrosoft {
+        link: Option<String>,
+    },
     /// Has nobody wait for them any longer.
     LeaveMicrosoft,
     RemoveAccount {
@@ -361,8 +366,8 @@ pub fn request(request: &str) -> Result<String, String> {
     let answer = match serde_json::from_str(request).map_err(|e| format!("bad request: {e}"))? {
         Request::FindServer { email } => told(providers::guess(&email)),
         Request::SignIn { account } => sign_in(account),
-        Request::MicrosoftPage { email } => told(MicrosoftPage::of(&email).map(show_page)),
-        Request::FromMicrosoft => from_microsoft(),
+        Request::MicrosoftPage { email, link } => told(MicrosoftPage::of(&email, link).map(show_page)),
+        Request::FromMicrosoft { link } => from_microsoft(link.as_deref()),
         Request::LeaveMicrosoft => {
             leave_page();
             Ok(Value::Null)
@@ -417,9 +422,9 @@ fn leave_page() {
     }
 }
 
-fn from_microsoft() -> Result<Value, Problem> {
+fn from_microsoft(link: Option<&str>) -> Result<Value, Problem> {
     let page = PAGE.lock().unwrap().clone();
-    let back = page.as_ref().map_or(Ok(None), |page| page.wait());
+    let back = page.as_ref().map_or(Ok(None), |page| link.map_or_else(|| page.wait(), |link| page.came(link)));
     // Nobody comes back twice.
     PAGE.lock().unwrap().take_if(|now| page.is_some_and(|page| Arc::ptr_eq(now, &page)));
     back.map(|back| json!(back))

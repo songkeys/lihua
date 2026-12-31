@@ -64,7 +64,8 @@
         "ios",
         "android"
       ]
-    }
+    },
+    "nsh-oauth2": "^0.4.0"
   },
   "assets": [
     "bin"
