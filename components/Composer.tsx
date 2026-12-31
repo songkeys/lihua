@@ -397,7 +397,7 @@ function Fields(props: { letter: Letter; autoFocus: boolean; short: number }) {
     copies.set(true);
   };
   const inputs: { [field in Field | "subject"]?: InputRef } = {};
-  /** Tab goes from the people on to the subject, over what is seldom needed between them. */
+  /** Tab and Return go from the people on to the subject, over what is seldom needed between them. */
   const on = () => (inputs.subject ?? letter.editor).focus();
   return (
     <View>
@@ -409,6 +409,7 @@ function Fields(props: { letter: Letter; autoFocus: boolean; short: number }) {
           label={t("compose.to")}
           autoFocus={props.autoFocus}
           onTab={copies() ? undefined : on}
+          onDone={on}
         />
         <If when={!copies()}>
           <View
@@ -431,10 +432,17 @@ function Fields(props: { letter: Letter; autoFocus: boolean; short: number }) {
             field="cc"
             label={t("compose.cc")}
             autoFocus={asked}
+            onDone={on}
           />
         </Line>
         <Line label={t("compose.bcc")} onPress={() => inputs.bcc?.focus()}>
-          <Recipients ref={(input) => (inputs.bcc = input)} letter={letter} field="bcc" label={t("compose.bcc")} />
+          <Recipients
+            ref={(input) => (inputs.bcc = input)}
+            letter={letter}
+            field="bcc"
+            label={t("compose.bcc")}
+            onDone={on}
+          />
         </Line>
       </If>
       <If when={addresses(letter).length > 1}>
@@ -464,6 +472,7 @@ function Subject(props: { ref: (input: InputRef) => void; letter: Letter }) {
       scrollbar={false}
       submitBehavior="submit"
       onSubmit={() => letter.editor.focus()}
+      returnKeyType="next"
       value={letter.subject()}
       onChange={(e) => letter.subject.set(e.value.replace(/\s*[\n\t]\s*/g, " "))}
       onContentSizeChange={(e) => tall.set(Math.max(26, Math.ceil(e.size.height)))}

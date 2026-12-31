@@ -21,6 +21,8 @@ export function Recipients(props: {
   autoFocus?: boolean;
   /** Where Tab goes from here, if not to what comes next. */
   onTab?: () => void;
+  /** Return with nothing typed: everybody is on it. */
+  onDone: () => void;
 }) {
   const { letter, field } = props;
   const people = letter[field];
@@ -63,11 +65,21 @@ export function Recipients(props: {
     const typed = person(text());
     add(typed && typed.address !== lit.address ? { ...lit, name: "" } : lit);
   };
+  /** A name written out in full is somebody too, if only one goes by it. */
+  const whole = () => {
+    const named = found().filter((p) => p.name === text().trim());
+    return person(text()) ?? (named.length === 1 ? named[0] : null);
+  };
+  /** Return, also that of a phone's keyboard. From a name that nobody goes by it leads nowhere. */
+  const done = () => {
+    if (open()) return take();
+    const who = whole();
+    if (who) add(who);
+    else if (!text().trim()) props.onDone();
+  };
   const step = (by: number) => () => at.set((at() + by + found().length) % found().length);
   effect(() => {
-    if (!open()) return;
-    cleanup(keymap.bind({ up: step(-1), down: step(1) }, { when: "always", repeat: true }));
-    cleanup(keymap.bind("enter", take, { when: "always" }));
+    if (open()) cleanup(keymap.bind({ up: step(-1), down: step(1) }, { when: "always", repeat: true }));
   });
   effect(() => {
     if (!focused()) return;
@@ -104,9 +116,7 @@ export function Recipients(props: {
       onFocusOut={() => {
         focused.set(false);
         listed.set(false);
-        // A name written out in full is somebody too, if only one goes by it.
-        const named = found().filter((p) => p.name === text().trim());
-        const who = person(text()) ?? (named.length === 1 ? named[0] : null);
+        const who = whole();
         if (who) add(who);
       }}
     >
@@ -143,6 +153,9 @@ export function Recipients(props: {
               autoFocus={props.autoFocus}
               value={text()}
               onChange={(e) => type(e.value)}
+              submitBehavior="submit"
+              onSubmit={done}
+              returnKeyType="next"
               accessibilityLabel={props.label}
               placeholder={field === "to" && !people().length && fontScale() < 1.4 ? t("recipient.hint") : undefined}
               autoCorrect={false}

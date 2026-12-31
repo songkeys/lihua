@@ -210,6 +210,23 @@ test("who a letter goes to is typed, and nothing typed is passed over", async ()
   expect(letter()?.to.map(({ name }) => name)).toEqual(["Tom Whitfield", "Jonas Weber", ""]);
 });
 
+test("Return takes a person, stays at a name that nobody goes by, and goes on once nothing is typed", async () => {
+  const app = await start();
+  const press = async (...keys: string[]) => {
+    for (const key of keys) await app.keyboard.press(key);
+  };
+  await press("mod+n", ..."tom", "enter", ..."xy", "enter");
+  expect(app.value("label:To")).toBe("xy");
+  await press("backspace", "backspace", "enter", ..."tea");
+  expect(app.value("label:Subject")).toBe("tea");
+  // The keyboard on a phone's glass has no keys, only this.
+  await app.type("label:To", "mei l");
+  await app.submit("label:To");
+  await app.wait(1000);
+  const letter = engine.drafts().find((draft) => draft.subject === "tea");
+  expect(letter?.to.map(({ name }) => name)).toEqual(["Tom Whitfield", "Mei Lin"]);
+});
+
 test("a mail address that is pressed in another app begins a letter of its own", async () => {
   const app = await start();
   await app.press(row("Come to Beijing"));
