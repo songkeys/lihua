@@ -1,6 +1,6 @@
 // How Lihua tells the user of mail they want to hear about: in its window while they are in one, or else by a
 // notification of the system. And the number on its icon.
-import { Clipboard, effect, lifecycle, localeSettings, Notifications, platform, signal, Storage } from "nsh";
+import { Clipboard, effect, lifecycle, localeSettings, Notifications, signal, Storage } from "nsh";
 import { focusedWindow } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { failure } from "./letters";
@@ -68,11 +68,10 @@ function show(notice: Notice) {
   notices.show(notice, 8000);
 }
 
-/** Has the system tell of it. On a Mac what a letter is called stands out there. */
+/** Has the system tell of it. */
 function notify({ id, back }: Told, { title, subject, text }: News) {
   keep([...lying.filter((one) => one.id !== id), { id, back }]);
-  if (platform.os === "macos") void engine.notify(id, title, subject, text);
-  else void Notifications.show({ id, title, body: [subject, text].filter(Boolean).join("\n") });
+  void Notifications.show({ id, title, subtitle: subject, body: text });
 }
 
 /** Takes away what is no news any more, since it was read or dealt with here or on another device. */

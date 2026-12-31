@@ -121,11 +121,6 @@ impl Apps {
         blocking(move || json!(apps::openers(schemes)).to_string()).await.map_err(|e| e.to_string())
     }
 
-    /// Tells of something in a notification, with a line that stands out. Only on a Mac.
-    pub async fn notify(id: String, title: String, subtitle: String, body: String) {
-        notices::show(&id, &title, &subtitle, &body, true, None);
-    }
-
     /// Takes away what a phone told of while Lihua was not open, as far as it does not wait for the user any more or they
     /// have it `open`.
     pub async fn tidy(open: Option<String>) -> Result<(), String> {

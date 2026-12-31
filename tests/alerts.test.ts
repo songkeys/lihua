@@ -17,9 +17,7 @@ async function again(told: Thread[]) {
       nsh: {
         "Notifications.close": (id: string) => void lying.delete(id),
         "Notifications.setBadge": (count: number) => void (badge = count),
-      },
-      "lihua-native": {
-        "Apps.notify": (id: string, _title: string, subtitle: string) => void lying.set(id, subtitle),
+        "Notifications.show": ({ id, subtitle }: { id: string; subtitle: string }) => !!lying.set(id, subtitle),
       },
     },
   });
