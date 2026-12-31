@@ -644,8 +644,6 @@ export const engine = {
 
   /** Who opens links with these schemes, for those that anybody does. */
   openers: async (schemes: string[]) => JSON.parse(await Apps.openers(schemes)) as Opener[],
-  /** Has a Mac tell of something, with a line that stands out under the first. */
-  notify: (id: string, title: string, subtitle: string, body: string) => Apps.notify(id, title, subtitle, body),
   /** Has a phone tell of mail by itself while Lihua is not open, in these words. */
   leavePhrases: (phrases: Phrases) => call<null>("leavePhrases", { phrases }),
   /** Takes away what it told of by then and does not wait for the user any more, or that they have open. */
