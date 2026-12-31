@@ -38,13 +38,13 @@ export function Writing() {
       onOpenChange={(e) => void (!e.open && putAway())}
       closeOnSwipe
       detents={["large"]}
-      backdropClass={`bg-scrim transition-opacity duration-240 ${leaves() ? "opacity-0" : ""}`}
+      backdropClass={`transition-colors duration-240 ${last() && !leaves() ? "bg-scrim" : "bg-transparent"}`}
       accessibilityLabel={t(last()?.letter?.kind() === "new" ? "compose.new" : "act.reply")}
     >
       <View class="flex-1">
         <Flying id={leaves()?.id ?? ""} at={{ x: desk().width / 2, y: desk().height / 2 }}>
           <View
-            class={`flex-1 rounded-t-[22px] pb-[env(safe-area-inset-bottom)] shadow-2xl ${paper.blue}`}
+            class={`flex-1 rounded-t-[22px] pb-[env(safe-area-inset-bottom)] shadow-2xl ${paper.blue} ${last() ? "" : "opacity-0"}`}
             style={sides()}
           >
             <Each of={last()?.letter ? [last()!.letter!] : []}>
