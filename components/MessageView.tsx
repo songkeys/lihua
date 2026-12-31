@@ -163,28 +163,31 @@ export function MessageBody(props: { message: Message; inset?: boolean }) {
     if (bare()) void engine.fetchFiles(untracked(() => missingPictures(message())).map(({ id }) => id)).catch(() => {});
   });
   return (
-    <View onContextMenu={(e) => menuAt(e.pagePosition, messageItems(at, message()), at.window)}>
+    <View>
       <If when={!laidOut(message())} else={<Original message={message()} inset={props.inset} />}>
-        <If when={message().html} else={<Blank message={message()} />}>
-          <Words of={message()} html={message().html} />
-        </If>
-        <If when={message().history}>
-          <View class="mt-5 self-start">
-            <Button
-              small
-              kind="quiet"
-              icon={history() ? "chevron-down" : "chevron-right"}
-              label={t("history")}
-              onPress={() => history.update((on) => !on)}
-              class="-ml-3"
-            />
-          </View>
-          <If when={history()}>
-            <View class="mt-3">
-              <Words of={message()} html={message().history} quoted />
-            </View>
+        {/* A page has menus of its own, and on Linux it would not hear that somebody wants one if this was around it. */}
+        <View onContextMenu={(e) => menuAt(e.pagePosition, messageItems(at, message()), at.window)}>
+          <If when={message().html} else={<Blank message={message()} />}>
+            <Words of={message()} html={message().html} />
           </If>
-        </If>
+          <If when={message().history}>
+            <View class="mt-5 self-start">
+              <Button
+                small
+                kind="quiet"
+                icon={history() ? "chevron-down" : "chevron-right"}
+                label={t("history")}
+                onPress={() => history.update((on) => !on)}
+                class="-ml-3"
+              />
+            </View>
+            <If when={history()}>
+              <View class="mt-3">
+                <Words of={message()} html={message().history} quoted />
+              </View>
+            </If>
+          </If>
+        </View>
       </If>
       <If when={message().held !== "whole"}>
         <Rest of={message()} />
