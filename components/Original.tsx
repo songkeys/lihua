@@ -49,6 +49,8 @@ type Told = { of: string } & (
 
 /** On a phone what is no wider than this stays as it is: a sign, a button. */
 const SIGN = 96;
+/** Where a page that shall not be scrolled is kept from it by its body, too. */
+const walled = platform.os === "windows" || platform.os === "linux";
 
 /**
  * Tells how high the page is, which is when it can be seen. Pictures that come after that open up where they belong, for
@@ -134,6 +136,12 @@ const measure = (of: string, size: number, margin: number, bare: boolean) => `((
       changed.delete(it);
     }
   };
+  /** How wide all of it is. On Windows and Linux nothing shows beyond the body, so that gets as wide as what is in it. */
+  const extent = () => {
+    const wide = body.scrollWidth;
+    if (${walled} && wide > body.clientWidth) change(body, { "box-sizing": "border-box", "min-width": wide + "px" });
+    return page.scrollWidth;
+  };
   /** A picture that is too wide gets smaller by itself then, in the shape that it has. */
   const shrinks = (it) => {
     const { width, height, maxWidth } = getComputedStyle(it);
@@ -153,7 +161,7 @@ const measure = (of: string, size: number, margin: number, bare: boolean) => `((
    * words to keep their size. They take more lines then, and there has to be room for those. Gmail does the like.
    */
   const narrow = () => {
-    const wide = page.scrollWidth;
+    const wide = extent();
     if (wide <= width + 1) return;
     const less = (margin) => Math.max(16, (margin * width) / wide) + "px";
     const narrower = (it) => {
@@ -184,7 +192,7 @@ const measure = (of: string, size: number, margin: number, bare: boolean) => `((
     const all = [body, ...body.querySelectorAll("*:not(img)")];
     const styles = all.map(narrower);
     all.forEach((it, i) => change(it, styles[i]));
-    if (page.scrollWidth <= width + 1) return;
+    if (extent() <= width + 1) return;
     const breaks = all.map((it) => ({ nowrap: "normal", pre: "pre-wrap" })[getComputedStyle(it).whiteSpace]);
     all.forEach((it, i) => breaks[i] && change(it, { "white-space": breaks[i] }));
   };
@@ -197,16 +205,16 @@ const measure = (of: string, size: number, margin: number, bare: boolean) => `((
     body.style.transform = "scale(1)";
     inset(0);
     // Nor for a picture that is wider than the paper. It gets smaller by itself, unless a table keeps it that wide.
-    const most = ${touch} && page.scrollWidth > width + 1 ? ${SIGN} : width;
+    const most = ${touch} && extent() > width + 1 ? ${SIGN} : width;
     const wide = pictures.filter((it) => !late.has(it) && it.getBoundingClientRect().width > most);
     const styles = wide.map(shrinks);
     wide.forEach((it, i) => change(it, styles[i]));
     if (${touch}) narrow();
     // One that is too wide as it is has little room to give away.
-    const lack = ${margin} && lacking(page.scrollWidth > width ? 16 : ${margin});
+    const lack = ${margin} && lacking(extent() > width ? 16 : ${margin});
     inset(lack);
     const share = () => {
-      const wide = page.scrollWidth;
+      const wide = extent();
       return wide > width + 1 ? (width - 2 * lack) / (wide - lack) : 1;
     };
     const zoom = ${size} * share();
