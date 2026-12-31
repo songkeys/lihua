@@ -205,7 +205,7 @@ export function Flying(props: {
   children?: JSX.Element;
 }) {
   const ahead = () => props.ahead ?? false;
-  const { flying, from, style } = flight(
+  const { flying, back, from, style } = flight(
     () => (ahead() ? "" : props.id),
     () => props.at,
   );
@@ -220,7 +220,8 @@ export function Flying(props: {
   const still = () => flying() || under() || ahead();
   return (
     <View
-      disabled={still()}
+      // A letter that was taken back is written on again at once.
+      disabled={still() && !back()}
       accessibilityElementsHidden={still()}
       class={`absolute inset-0 transition-opacity duration-180 ${still() ? "pointer-events-none" : "pointer-events-box-none"} ${under() ? "opacity-0" : ""}`}
       style={{ zIndex: flying() ? 10 : 0 }}

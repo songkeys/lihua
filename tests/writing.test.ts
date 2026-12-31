@@ -158,10 +158,13 @@ test("an answer that is taken back lies open again, whatever page that happens o
   const app = await start();
   await app.press(row("Table manners (urgent)"));
   await app.keyboard.press("r");
-  await app.type("label:Write…", "Sit where they tell you to.");
+  await app.type("label:Write…", "Sit where they tell you to");
   await app.keyboard.press("mod+enter");
   await app.keyboard.press("a");
   await app.keyboard.press("mod+z");
+  // The caret is back in it too.
+  await app.wait(500);
+  await app.keyboard.press(".");
   expect(app.value("label:Write…")).toBe("Sit where they tell you to.");
 });
 
