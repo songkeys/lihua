@@ -483,8 +483,9 @@ export function Original(props: { message: Message; inset?: boolean }) {
             ref={(it) => (view = it)}
             class="flex-1"
             html={html()}
-            // Android runs no script then, not ours either. The page has none left in it, and its policy forbids any.
-            javaScriptEnabled={platform.os === "android"}
+            // Android and Windows run no script then, not ours either. The page has none left in it, and its policy
+            // forbids any.
+            javaScriptEnabled={platform.os === "android" || platform.os === "windows"}
             injectedJavaScript={measure(
               id(),
               size(),

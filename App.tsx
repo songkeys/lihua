@@ -140,8 +140,8 @@ function Main() {
         <Settings />
         <SignInSheet />
       </If>
-      {/* On computers a sheet of paper keeps its web view. */}
-      <If when={touch && mailbox()}>
+      {/* On computers a sheet of paper keeps its web view, but on Windows the first one takes long to start. */}
+      <If when={(touch || platform.os === "windows") && mailbox()}>
         <Awake />
       </If>
     </View>
