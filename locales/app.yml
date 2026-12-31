@@ -321,7 +321,7 @@ desk.clear.note: { en: What you dealt with is in Done, zh: 处理完的信都在
 
 letter.subject: { en: Your mail is in good hands, zh: 以后你的邮件，我来收 }
 letter.greeting: { en: "Hello,", zh: 你好： }
-letter.text: { en: "I am Lihua, your new mail app. Letters to all your addresses come to this one desk. When you are done with one, I put it away where you can find it again. If you use an AI assistant, it can have replies ready too, and you decide whether they go out.\n\nWhich address is yours? Write it on the reply, and I will fetch your mail.", zh: "　　我是李华。你在英语试卷上替我写过那么多信，这回轮到我了。\n\n　　几个邮箱的来信，都放在一张桌上。处理完一封，我就收好一封，随时找得回来。你要是用 AI 助手，回信也能先替你拟好，发不发由你。\n\n　　你的邮箱是哪个？回信告诉我，我这就去取信。" }
+letter.text: { en: "I am Lihua, your new mail app. Letters to all your addresses come to this one desk. When you are done with one, I put it away where you can find it again. If you use an AI assistant, it can have replies ready too, and you decide whether they go out.\n\nWhere shall I keep your mail, and which address is yours? Tell me on the reply, and I will fetch it.", zh: "　　我是李华。你在英语试卷上替我写过那么多信，这回轮到我了。\n\n　　几个邮箱的来信，都放在一张桌上。处理完一封，我就收好一封，随时找得回来。你要是用 AI 助手，回信也能先替你拟好，发不发由你。\n\n　　信存在哪儿，你的邮箱是哪个？回信告诉我，我这就去取信。" }
 letter.closing: { en: "Yours,", zh: "　　此致\n敬礼！" }
 letter.signature: { en: Lihua, zh: 李华 }
 letter.look: { en: Try with Sample Emails, zh: 先用示例邮件试试 }

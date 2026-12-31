@@ -35,8 +35,8 @@ import {
 import { chinese, hostOf, offline, spaced } from "./text";
 import { closeSettings, openSettings, showMain } from "./windows";
 
-/** What the sheet asks for: a mailbox, where mail is to be kept, a code from another device, or whether to move it all. */
-type Page = "account" | "place" | "code" | "move";
+/** What the sheet asks for: where mail is to be kept, a mailbox, a code from another device, or whether to move it all. */
+type Page = "place" | "account" | "code" | "move";
 /** Where the mail is kept: on the server that we run, on one that the user runs, or on this computer alone. */
 export type Place = "official" | "own" | "here";
 
@@ -96,13 +96,13 @@ onHappened((event) => event.type === "moving" && moving.set(event));
 
 /** Everything the sheet shows, for a new account, for one whose password was refused, or for one that `moves` them all. */
 function signInForm(account: Account | null, moves: boolean) {
-  /** Nobody has mail here yet, so where it is to be kept is still open. */
+  /** Nobody has mail here yet, so where it is to be kept is still open. That is asked before anything else. */
   const first = () => !account && mailbox() !== "own";
   const again = account !== null || forgotten();
   /** Where the sheet begins. */
-  const start: Page = moves ? "place" : "account";
+  const start: Page = moves || first() ? "place" : "account";
   const page = signal<Page>(start);
-  const place = signal<Place>(moves ? "official" : "here");
+  const place = signal<Place>("official");
   /** The address of their own server as the user typed it, or the link that another device gave them. */
   const typed = signal("");
   /** The server that the user comes to with their mailbox. Without one, it is added to what is here. */
@@ -137,7 +137,8 @@ function signInForm(account: Account | null, moves: boolean) {
   const stamped = signal(false);
   /**
    * What the focus goes to: the address, the servers, the button for the page a password is made on, the password, the
-   * name and the button that goes on. Where the mail is to be kept, it is the place that is chosen.
+   * name and the button that goes on. Where the mail is to be kept, it is the place that is chosen, or the address of
+   * the server that is the user's own.
    */
   const at: {
     address?: InputRef;
@@ -148,6 +149,7 @@ function signInForm(account: Account | null, moves: boolean) {
     name?: InputRef;
     go?: ViewRef;
     place?: ViewRef;
+    server?: InputRef;
   } = {};
 
   if (returning()) {
@@ -233,8 +235,6 @@ function signInForm(account: Account | null, moves: boolean) {
     again,
     first,
     atStart,
-    /** Whether the password stays on this computer. */
-    alone: () => !keeper() && !following(),
     page,
     place,
     typed,
@@ -307,35 +307,28 @@ function signInForm(account: Account | null, moves: boolean) {
   }
 
   function show(next: Page) {
-    error.set(null);
-    given.set(false);
-    page.set(next);
+    batch(() => {
+      error.set(null);
+      given.set(false);
+      // Whether they have been there before is asked together with where that is.
+      if (next === "place") returning.set(false);
+      page.set(next);
+    });
     focus();
   }
 
   /** Whether there is nothing to go back to on the sheet. */
   function atStart() {
-    return given() || (page() === start && (again || !returning()));
+    return given() || page() === start;
   }
 
-  /** Goes back one step: to where the sheet began, from there to where the user was. What is under way goes on. */
+  /** Goes back one step on the sheet, and from where it began to where the user was. What is under way goes on. */
   function back() {
     // But nobody waits any longer for whoever is in their browser.
     if (doing() === "browsing") return void engine.leaveMicrosoft();
     if (working()) return;
     if (atStart()) return putAway();
-    if (page() === start) stay();
-    show(start);
-  }
-
-  /** Asks for what signs the user in where the mail of their other devices is. */
-  function comeBack() {
-    batch(() => {
-      returning.set(true);
-      place.set("official");
-      keeper.set({ server: official, open: true });
-      show("account");
-    });
+    show(page() === "code" ? "account" : "place");
   }
 
   /** Takes the code that came with a link, and asks before it is used. */
@@ -350,13 +343,6 @@ function signInForm(account: Account | null, moves: boolean) {
       show("code");
       given.set(true);
     });
-  }
-
-  /** Has the mail kept on this computer after all. */
-  function stay() {
-    returning.set(false);
-    place.set("here");
-    keeper.set(null);
   }
 
   /** Has them be somebody new there with this mailbox. Whoever has said that they were there before gives a name first. */
@@ -413,12 +399,17 @@ function signInForm(account: Account | null, moves: boolean) {
     // Where new people need an invitation, that is what whoever is not known hears.
     if (again && (problem.kind === "stranger" || problem.kind === "uninvited"))
       return t("signin.again.stranger", { host: problem.host ?? "" });
-    const of = provider();
+    /** Whether it is about our own server, and not about their mail service. */
+    const ours = problem.host === hostOf(official);
+    const of = ours ? null : provider();
     const service = of ? serviceOf(of) : (problem.host ?? "");
     /** Whether it is about a service whose servers are known, so that nothing is wrong with their names. */
-    const known = atMicrosoft() || [of?.hosts?.imap.host, of?.hosts?.smtp.host].includes(problem.host ?? "");
+    const known = ours || atMicrosoft() || [of?.hosts?.imap.host, of?.hosts?.smtp.host].includes(problem.host ?? "");
+    /** What else they can do where a server does not get through. */
+    const instead = first() && place() !== "here" ? t("signin.instead") : "";
     if (problem.kind === "offline" || (known && problem.kind === "unknown")) return t("signin.offline", { go: go() });
-    if (known && offline(problem)) return spaced(t("signin.silent", { service, go: go() }));
+    if (known && offline(problem)) return spaced(t("signin.silent", { service, go: go() }) + instead);
+    if (problem.kind === "private") return message + instead;
     // The user filled in what it is called themselves.
     if (problem.kind === "unknown" || problem.kind === "unreachable")
       return spaced(t(`signin.${problem.kind}`, { host: problem.host ?? "" }));
@@ -447,19 +438,33 @@ function signInForm(account: Account | null, moves: boolean) {
     });
   }
 
-  /** Settles where the mail is to be kept. A link from another device has the code in it. */
   function keep() {
+    return settle(false);
+  }
+
+  /** The same for those whose mail is there already, from another device. None of that is on this one alone. */
+  function comeBack() {
+    if (place() === "here") place.set("official");
+    return settle(true);
+  }
+
+  /** Settles where the mail is kept, and asks for the mailbox next. */
+  function settle(known: boolean) {
     return attempt(async () => {
-      if (place() === "here") {
-        stay();
-        return show("account");
+      let there: Lihua | null = null;
+      if (place() !== "here") {
+        // A link from another device has the code in it.
+        const [server, code] = (place() === "official" ? official : typed().trim()).split("/link#");
+        if (!server) return at.server?.focus();
+        doing.set(code && !moves ? "linking" : "asking");
+        if (code && !moves) return done(await engine.join(server, code));
+        there = await engine.about(server);
       }
-      const [server, code] = (place() === "official" ? official : typed().trim()).split("/link#");
-      if (!server) return;
-      doing.set(code && !moves ? "linking" : "asking");
-      if (code && !moves) return done(await engine.join(server, code));
-      keeper.set(await engine.about(server));
-      show(moves ? "move" : "account");
+      batch(() => {
+        keeper.set(there);
+        returning.set(known);
+        show(moves ? "move" : "account");
+      });
     });
   }
 

@@ -64,6 +64,13 @@ export async function start(answer?: Answer, device?: Device, stand?: OpenOption
 
 export type App = Awaited<ReturnType<typeof start>>;
 
+/** Has the sheet ask for the first mailbox, whose mail is to stay on this device. */
+export async function add(app: App) {
+  await app.press("Add Email Account…");
+  await app.press("text:This device");
+  await app.press("label:Continue");
+}
+
 /** A letter in the list, which comes before the one that is open. */
 export const row = (subject: string) => `label:/, ${subject.replace(/[()?#[\]]/g, "\\$&")}, / >> nth=0`;
 

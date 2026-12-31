@@ -48,7 +48,8 @@ const english: Record<string, string> = {
   授权码: "app password",
   密码: "password",
   继续: "Continue",
-  "存到服务器上…": "Keep It on a Server…",
+  返回: "Back",
+  这台设备: "This device",
   自己的服务器: "Your own server",
   我知道服务器地址: "I know the server addresses",
   还有: "Show",
@@ -96,10 +97,7 @@ const scenes: Record<string, Scene> = {
   async welcome(app, take) {
     await take("welcome");
     await answer(app, take, "first");
-    // That is asked before it knows the address.
-    await app.clear(`label:${say("我的邮箱是")}`);
-    await app.press(say("存到服务器上…"));
-    await take("first-place");
+    await app.press(say("返回"));
     await app.press(say("自己的服务器"));
     await take("first-server");
   },
@@ -459,7 +457,7 @@ const scenes: Record<string, Scene> = {
   /** What the sheet says to addresses that it cannot do much with. One of them it looks for on the network. */
   async addresses(app, take) {
     const address = `label:${say("我的邮箱是")}`;
-    await app.press(say("添加邮箱…"));
+    await add(app);
     await app.type(address, "hua@outlook.com");
     await take("add-outlook");
     await app.clear(address);
@@ -482,10 +480,18 @@ const scenes: Record<string, Scene> = {
   },
 };
 
+/** Begins to add a mailbox whose mail stays here: no picture asks lihua.app for anything. */
+async function add(app: App, take?: () => Promise<void>) {
+  await app.press(say("添加邮箱…"));
+  await take?.();
+  await app.press(say("这台设备"));
+  await app.press(say("继续"));
+}
+
 /** Fills in the sheet that asks for a mailbox. It is never sent off: that would be a real account. */
 async function answer(app: App, take: Parameters<Scene>[1], name: string) {
   const address = `label:${say("我的邮箱是")}`;
-  await app.press(say("添加邮箱…"));
+  await add(app, () => take(`${name}-place`));
   await take(`${name}-blank`);
   await app.type(address, "hua");
   await take(`${name}-endings`, 300);

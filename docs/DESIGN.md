@@ -22,7 +22,7 @@ Lihua is a desk at a window, with a letter on it and a cat asleep under it. One 
 
 **Trouble is said where one looks.** A letter that did not get through comes back to the top of the list, as returned mail does. An account that needs the user puts a red dot on the cat, wherever they are.
 
-**The first minute is a letter too.** Before there is a mailbox, a letter from Lihua lies on the desk and says what this is, and one answers it on the blue sheet with one's own address. Whoever only wants to look gets a sample in which nothing is really sent.
+**The first minute is a letter too.** Before there is a mailbox, a letter from Lihua lies on the desk and says what this is. One answers it on the blue sheet: first where one's mail is to be kept, and then with one's own address. Whoever only wants to look gets a sample in which nothing is really sent.
 
 **Say it once, quietly.** A page without letters says so in a sentence and what comes next in another. Nothing congratulates, nothing sells. A new version comes without a word and takes over when the user quits. Whoever does not want to wait for that finds a dot on the settings, and the button for it there, under the sections.
 
