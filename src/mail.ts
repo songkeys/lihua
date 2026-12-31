@@ -1,9 +1,21 @@
 // The mail as the app shows it: what is on screen, and everything that can be
 // done to it. Buttons, menus, keys and the palette all call the functions here.
-import { announce, batch, computed, effect, Keyboard, LayoutAnimation, network, signal, untracked } from "nsh";
+import {
+  announce,
+  batch,
+  computed,
+  context,
+  effect,
+  Keyboard,
+  LayoutAnimation,
+  network,
+  type Signal,
+  signal,
+  untracked,
+} from "nsh";
 import { t } from "nsh/i18n";
 import { complain, meanwhile, toast } from "../ui/Toast";
-import { small } from "./desk";
+import { desk, type Measures, small } from "./desk";
 import { around, type Match, matchesIn, saidIn } from "./find";
 import {
   type Account,
@@ -208,16 +220,40 @@ export const loads = signal(0);
 
 /** What is open. */
 export const selected = signal<string | null>(null);
-/** Whether the answer that is written to it already was taken out from under it. */
-export const pulled = signal(false);
-/** Whether the user goes through such answers, so that the next one comes by itself. */
+/** Whether the user goes through what is written to letters already, so that the next one comes by itself. */
 export const goingThrough = signal(false);
 const none: ReadonlySet<string> = new Set();
 /** Threads picked to be dealt with at once: several, or none. */
 const picked = signal(none);
 /** A conversation that lies open, the letter in it that it was opened for, and one that came to it since. */
 export type Open = Conversation & { main: Message; news?: Message };
-export const conversation = stored<Open | null>(null);
+/** Where one can lie open. */
+export type Spot = {
+  /** The name of the window. */
+  window: string;
+  open: Signal<Open | null>;
+  /** Whether the answer that is written to it already was taken out from under it. */
+  pulled: Signal<boolean>;
+  desk: () => Measures;
+  /** How high each thing there would be with all it says in view: letters by their conversation, others by their name. */
+  wants: Signal<Record<string, number>>;
+  /** Whether it came up by itself, and nobody turned to it yet. */
+  unasked: boolean;
+  /** What marks it read once it was there for a moment. */
+  reading?: ReturnType<typeof setTimeout>;
+};
+/** On the desk of the main window, beside the list. */
+export const MAIN: Spot = {
+  window: "main",
+  open: stored<Open | null>(null),
+  pulled: signal(false),
+  desk,
+  wants: signal({}),
+  unasked: false,
+};
+export const { open: conversation, pulled } = MAIN;
+/** Where a letter lies, for whatever is shown in it. */
+export const Here = context(MAIN);
 /** Whether something lies over it. Only what is written knows that, and builds on this. */
 let covered = (): unknown => null;
 export const coverWith = (what: typeof covered) => (covered = what);
@@ -269,6 +305,8 @@ export const tidying: Verb[] = ["done", "later", "file", "spam", "trash"];
 
 /** Whether the list has what the user sent, each with their own words and the day they wrote them. */
 export const outgoing = computed(() => page() === "sent" && query() === null);
+/** Whether a letter lies there among those. */
+export const amongSent = (at: Spot) => at === MAIN && outgoing();
 
 const row = (thread: Thread): Listed => ({ type: "thread", id: thread.id, thread, at: when(thread.date) });
 const written = (draft: Draft): Row => ({ type: "draft", id: draft.id, draft });
@@ -353,11 +391,11 @@ export const atOffer = () => !inside() && offered().some(isAt);
 /** The place in the open letter that one went to, and how often one went to any. */
 const there = () => matches()[reached()];
 export const went = signal(0);
-/** Which of those times one last came to such a place, and 0 before that. */
-export const came = (to: (place: Match) => boolean) =>
+/** Which of those times one last came to such a place there, and 0 before that. */
+export const came = (at: Spot, to: (place: Match) => boolean) =>
   computed((last: number | undefined) => {
     const now = went();
-    const place = untracked(there);
+    const place = at === MAIN && untracked(there);
     return place && to(place) ? now : (last ?? 0);
   });
 
@@ -699,9 +737,6 @@ function uncover(id: string) {
 const SEEN = 700;
 const PASSED = 2500;
 
-let reading: ReturnType<typeof setTimeout> | undefined;
-/** Whether the open letter came up by itself, and nobody turned to it yet. */
-let unasked = false;
 /** Changes whenever the user turns to a letter themselves. */
 export const turned = signal(0);
 
@@ -729,7 +764,7 @@ export function select(id: string | null, { at, out = false, through = false, se
   if (id && !typing && seen === SEEN) Keyboard.dismiss();
   if (id && seen === SEEN) turned.update((n) => n + 1);
   anchor = null;
-  unasked = seen === Infinity;
+  MAIN.unasked = seen === Infinity;
   if (id && !typing && seen === SEEN && wanted()) keepSearch({ words: query()!, filters: filters() });
   batch(() => {
     if (id) uncover(id);
@@ -740,23 +775,23 @@ export function select(id: string | null, { at, out = false, through = false, se
     pulled.set(out || failed().some((draft) => draft.threadId === id));
     goingThrough.set(through);
   });
-  see(seen);
+  see(MAIN, seen);
 }
 
-/** Marks the open letter read, once it was there that long. */
-function see(after: number) {
-  clearTimeout(reading);
-  const open = conversation()?.thread;
+/** Marks the letter read that is open there, once it was that long. */
+function see(at: Spot, after: number) {
+  clearTimeout(at.reading);
+  const open = at.open()?.thread;
   // Among what the user sent it is their own letter that is open, and not what came back.
-  if (!open?.unread || outgoing() || after === Infinity) return;
-  reading = setTimeout(() => attempt(() => engine.act({ to: "read" }, [open])), after);
+  if (!open?.unread || amongSent(at) || after === Infinity) return;
+  at.reading = setTimeout(() => attempt(() => engine.act({ to: "read" }, [open])), after);
 }
 
-/** The user turned to the letter that came up by itself, so it counts as any other from here on. */
-export function attend() {
-  if (!unasked) return;
-  unasked = false;
-  see(SEEN);
+/** The user turned to a letter that came up by itself, so it counts as any other from here on. */
+export function attend(at: Spot) {
+  if (!at.unasked) return;
+  at.unasked = false;
+  see(at, SEEN);
 }
 
 /** Whether a draft unfolds where one turns to it. What the user only began goes on once they ask for that. */
@@ -776,9 +811,9 @@ function openFirst() {
   if (first) open(first, { seen: Infinity });
 }
 
-/** Turns to a letter that came to the open conversation meanwhile. Gives whether there was one. */
-export function catchUp() {
-  const { thread, news } = conversation() ?? {};
+/** Turns to a letter that came to an open conversation meanwhile. Gives whether there was one. */
+export function catchUp(at: Spot) {
+  const { thread, news } = at.open() ?? {};
   if (news) select(thread!.id, { at: news.id, out: pulled(), through: goingThrough() });
   return news !== undefined;
 }
@@ -797,7 +832,7 @@ const oneByOne = () => small() || choosing();
 /** Takes several threads in hand; one alone is simply opened, unless more are to come to it. */
 function pick(ids: string[], last: string | null) {
   if (ids.length < (oneByOne() ? 1 : 2)) return select(ids[0] ?? null);
-  clearTimeout(reading);
+  clearTimeout(MAIN.reading);
   batch(() => {
     picked.set(new Set(ids));
     selected.set(last);
@@ -963,7 +998,7 @@ function walk(by: number) {
 export const goTo = (match: Match) =>
   batch(() => {
     // Whoever looks through the letter has turned to it.
-    attend();
+    attend(MAIN);
     turned.update((n) => n + 1);
     reached.set(matches().indexOf(match));
     went.update((n) => n + 1);
@@ -1216,7 +1251,7 @@ export function put(change: Move | Filing, them = inHand(), to = change.to as Pa
 /** The same, and says so. Gives whether it was done. */
 function file(change: Move | Filing, said: (name: string) => string, them = inHand(), to = change.to as Page) {
   // Nobody puts away what they have not seen: what came meanwhile is shown first.
-  if (them.length === 1 && them[0].id === conversation()?.thread.id && catchUp()) {
+  if (them.length === 1 && them[0].id === conversation()?.thread.id && catchUp(MAIN)) {
     toast(spaced(t("said.another", { name: face(them[0]) })));
     return false;
   }
@@ -1308,7 +1343,7 @@ export function toggleMute(them = inHand()) {
   else attempt(() => engine.act({ to }, them), said());
 }
 export function toggleRead(them = inHand()) {
-  if (them.some(({ id }) => id === selected())) clearTimeout(reading);
+  if (them.some(({ id }) => id === selected())) clearTimeout(MAIN.reading);
   mark(them.some((one) => one.unread) ? "read" : "unread", them);
 }
 

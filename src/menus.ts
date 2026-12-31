@@ -11,7 +11,7 @@ import { askLater, laterName } from "./later";
 import { answer, compose, forward, inWindows, popOut, toAnswer, writing } from "./letters";
 import { linkTo } from "./links";
 import * as mail from "./mail";
-import { defers, filed, fromOthers, strange } from "./mail";
+import { defers, filed, fromOthers, MAIN, type Spot, strange } from "./mail";
 import type { Message, Thread } from "./native";
 import { type Picture, pictureItems, taken } from "./pictures";
 import { resizeText } from "./prefs";
@@ -56,17 +56,12 @@ export const folderItems = (): Items => [
 ];
 
 /**
- * Everything that can be done to threads, from the menu `bar` or under the pointer. Over the open letter it is only the
- * `rest`, since what is done most often has a button there. What is asked for that hangs from what is `at` that name.
+ * Everything that can be done to threads, from the menu `bar` or under the pointer. Where one is `reading` them it is only
+ * the `rest`, since what is done most often has a button there. What is asked for that hangs from what is `at` that name.
  */
 export function threadItems(
   them: Thread[],
-  {
-    reading = false,
-    bar = false,
-    rest = false,
-    at,
-  }: { reading?: boolean; bar?: boolean; rest?: boolean; at?: string } = {},
+  { reading, bar = false, rest = false, at }: { reading?: Spot; bar?: boolean; rest?: boolean; at?: string } = {},
 ): Items {
   const all = (are: (one: Thread) => unknown) => them.length > 0 && them.every(are);
   const [one] = them;
@@ -79,7 +74,7 @@ export function threadItems(
     label: t(`${laterName(them)}…`),
     tile: t("act.later"),
     icon: "alarm-clock",
-    onSelect: () => askLater(them, at),
+    onSelect: () => askLater(them, at, reading?.window),
   } as const;
   return [
     [
@@ -103,7 +98,7 @@ export function threadItems(
               label: t("act.folder…"),
               icon: "folder",
               shortcut: key("folder", bar),
-              onSelect: () => askFolder(them, at),
+              onSelect: () => askFolder(them, at, reading?.window),
             } as const,
           ]
         : []),
@@ -135,7 +130,7 @@ export function threadItems(
         onSelect: () => mail.toggleRead(them),
       },
     ],
-    ...(reading ? readingItems(bar, rest) : []),
+    ...(reading ? readingItems(reading, bar, rest) : []),
     [
       ...(them.length === 1 && mail.keeps(one) ? priorityItems(one) : []),
       // An invitation is one, whoever it is from.
@@ -175,14 +170,14 @@ function priorityItems(one: Thread): Item[] {
   return [{ label: t("act.prioritize"), icon: "user-round-star", onSelect: () => mail.prioritize(address) }];
 }
 
-/** What only makes sense for the conversation that is open. */
-function readingItems(bar: boolean, rest: boolean): Items {
-  const open = mail.conversation();
+/** What only makes sense for the conversation that is open there. */
+function readingItems(at: Spot, bar: boolean, rest: boolean): Items {
+  const open = at.open();
   if (!open) return [];
   const message = open.main;
   return [
     // The menu bar has these for every letter.
-    bar || strange(open.thread) ? [] : writingItems(message, toAnswer(open)),
+    bar || strange(open.thread) ? [] : writingItems(at, message, toAnswer(open)),
     [
       ...ownItems(message),
       // That of a newsletter has a button too.
@@ -194,24 +189,24 @@ function readingItems(bar: boolean, rest: boolean): Items {
 }
 
 /** Another letter than the one that goes on may be what an answer goes `to`. */
-const writingItems = (message: Message, to = message): Item[] => [
+const writingItems = (at: Spot, message: Message, to = message): Item[] => [
   // Whoever was not let in yet gets no answer.
-  ...(strange(mail.conversation()!.thread)
+  ...(strange(at.open()!.thread)
     ? []
     : ([
-        { label: t("act.reply"), tile: t("act.reply"), icon: "reply", onSelect: () => answer(false, to) },
+        { label: t("act.reply"), tile: t("act.reply"), icon: "reply", onSelect: () => answer(at, false, to) },
         {
           label: t("act.replyAll"),
           tile: t("act.replyAll"),
           icon: "reply-all",
-          onSelect: () => answer(true, to),
+          onSelect: () => answer(at, true, to),
         },
       ] as const)),
   {
     label: t("act.forward"),
     tile: t("act.forward.word"),
     icon: "forward",
-    onSelect: () => forward(message),
+    onSelect: () => forward(at, message),
   },
 ];
 
@@ -232,14 +227,14 @@ const ownItems = (message: Message): Item[] => [
 ];
 
 /** What can be done with one letter of a conversation, or only the `rest` of it, beside its buttons. */
-export const messageItems = (message: Message, rest = false): Items => [
-  rest ? [] : writingItems(message),
+export const messageItems = (at: Spot, message: Message, rest = false): Items => [
+  rest ? [] : writingItems(at, message),
   ownItems(message),
 ];
 
 /** What can be done with a link in a letter, a picture that can be looked `closer` at, one that is a link, or the letter. */
-export function itemsAt(message: Message, link?: string, picture?: Picture, closer?: () => void): Items {
-  if (!link && !picture) return messageItems(message);
+export function itemsAt(at: Spot, message: Message, link?: string, picture?: Picture, closer?: () => void): Items {
+  if (!link && !picture) return messageItems(at, message);
   return [
     link
       ? [
@@ -293,12 +288,13 @@ const listen = (items: readonly (MenuItem | null | undefined | false)[]): void =
 export const menuBar = () =>
   effect(() => {
     const them = mail.inHand();
+    const letter = writing(MAIN);
     const away = !mail.mailbox() || mail.closing();
     /** Keys such as ⌘E are for the letter in hand: not while one is written, or something else lies over it. */
-    const none = away || !them.length || writing() !== null || inSettings() || taken();
+    const none = away || !them.length || letter !== null || inSettings() || taken();
     const nobody = none || them.every(strange);
     /** An answer that is being written can still be made one to all. */
-    const answering = !inSettings() && writing()?.kind() === "reply" && writing()!.place() === "beside";
+    const answering = !inSettings() && letter?.kind() === "reply" && letter.place() === "beside";
     const bar: MenuItem[] = [
       {
         label: "Lihua",
@@ -337,8 +333,8 @@ export const menuBar = () =>
                 {
                   label: t("compose.window"),
                   shortcut: key("window", true),
-                  disabled: mail.closing() || inSettings() || !writing(),
-                  onSelect: () => popOut(writing()!),
+                  disabled: mail.closing() || inSettings() || !letter,
+                  onSelect: () => popOut(letter!),
                 },
                 // Not by its role: the menu with that is where the system lists the windows.
                 { label: t("menu.close"), shortcut: usual("mod+w"), onSelect: () => Menu.perform("close") },
@@ -405,16 +401,21 @@ export const menuBar = () =>
       {
         label: t("menu.message"),
         submenu: [
-          { label: t("act.reply"), shortcut: key("reply", true), disabled: nobody, onSelect: () => answer(false) },
+          {
+            label: t("act.reply"),
+            shortcut: key("reply", true),
+            disabled: nobody,
+            onSelect: () => answer(MAIN, false),
+          },
           {
             label: t("act.replyAll"),
             shortcut: key("replyAll", true),
             disabled: nobody && !answering,
-            onSelect: () => answer(true),
+            onSelect: () => answer(MAIN, true),
           },
-          { label: t("act.forward"), shortcut: key("forward", true), disabled: none, onSelect: () => forward() },
+          { label: t("act.forward"), shortcut: key("forward", true), disabled: none, onSelect: () => forward(MAIN) },
           line,
-          ...inWords(threadItems(them, { reading: mail.conversation() !== null, bar: true }), none),
+          ...inWords(threadItems(them, { reading: MAIN, bar: true }), none),
           ...(readable(them) ? [line, { label: t("ask"), disabled: none, submenu: inWords(askItems(them)) }] : []),
         ],
       },
@@ -428,7 +429,7 @@ export const menuBar = () =>
       },
     ];
     // The editor of a letter leaves the keys that it has no use for to these, but not to the menu bar.
-    if (platform.os === "android" || writing() || inWindows().length) listen(bar);
+    if (platform.os === "android" || letter || inWindows().length) listen(bar);
     if (platform.os === "android") return;
     Menu.setApplicationMenu(bar);
     Menu.setDockMenu([{ label: t("menu.compose"), disabled: away, onSelect: () => compose() }]);

@@ -5,6 +5,7 @@ import type { Attachment } from "../src/native";
 import { attachmentItems, openFile, saveFile } from "../src/files";
 import { isPicture, look, type Picture, pictureItems, placeOf } from "../src/pictures";
 import { fileLabel, size } from "../src/text";
+import { windowHere } from "../src/windows";
 import { IconButton } from "../ui/Button";
 import { focus } from "../ui/focus";
 import { Icon } from "../ui/Icon";
@@ -37,12 +38,13 @@ export function Attachments(props: { files: Attachment[] }) {
   const files = () => props.files.filter((file) => !file.inline);
   const pictures = () => files().filter(shows);
   const views = new Map<string, ViewRef>();
+  const window = windowHere();
   const picture = (from: Attachment): Picture => ({
     from,
     about: from.name,
     place: () => placeOf(views.get(from.id)),
   });
-  const closer = (file: Attachment) => look(pictures().map(picture), pictures().indexOf(file));
+  const closer = (file: Attachment) => look({ all: pictures().map(picture), at: pictures().indexOf(file), window });
   return (
     <If when={files().length}>
       <View class="mt-5 flex-row flex-wrap gap-2.5">
@@ -53,7 +55,7 @@ export function Attachments(props: { files: Attachment[] }) {
               role="button"
               accessibilityLabel={file().name}
               onPress={() => closer(file())}
-              {...asking(() => pictureItems(picture(file()), () => closer(file())))}
+              {...asking(() => pictureItems(picture(file()), () => closer(file())), window)}
               class={`group overflow-hidden rounded-[10px] ring-1 ring-border active:opacity-85 ${focus}`}
             >
               <Image src={pathToFileURL(file().path!).href} class="h-44 w-64 object-cover" />
@@ -71,7 +73,7 @@ export function Attachments(props: { files: Attachment[] }) {
               role="button"
               accessibilityLabel={fileLabel(file())}
               onPress={() => void openFile(file())}
-              {...asking(() => attachmentItems(file()))}
+              {...asking(() => attachmentItems(file()), window)}
               class={`min-h-12 max-w-full flex-row items-center py-1.5 gap-2.5 rounded-[10px] border border-input pr-2 pl-3 transition-colors duration-120 hover:bg-hover active:bg-press ${focus}`}
             >
               <Icon name={icon(file())} />

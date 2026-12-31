@@ -174,6 +174,9 @@ export const desk = computed(() => {
   };
 });
 
+/** What a letter has to know of the desk it lies on. */
+export type Measures = Pick<ReturnType<typeof desk>, "top" | "room" | "letter" | "step">;
+
 /** Where the letter lies that greets, by itself and with the blue sheet beside it that it is answered on. */
 export const doorstep = computed(() => {
   const { width: all, height } = windowSize();

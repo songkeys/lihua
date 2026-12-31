@@ -59,6 +59,7 @@ import {
   load,
   loads,
   mailbox,
+  MAIN,
   offer,
   onceThere,
   onHappened,
@@ -71,6 +72,7 @@ import {
   select,
   selected,
   settings,
+  type Spot,
   type Stop,
   strange,
   stuck,
@@ -153,8 +155,9 @@ export function isUp(row: Stop) {
   const written = amongDrafts() && onDesk()?.kept()?.id;
   return written ? row.id === written : isOn(row);
 }
-/** The one in the main window that the keys are for. */
-export const writing = () => onDesk() ?? (conversation() ? beside(conversation()!.thread.id) : null);
+/** The one there that the keys are for. */
+export const writing = (at: Spot) =>
+  (at === MAIN ? onDesk() : null) ?? (at.open() ? beside(at.open()!.thread.id) : null);
 
 /** Leaves it to `markdown` to read what is typed: by the rules of the kit "10 * 20 * 30" has italics in it. */
 const unread = { addInputRules: () => [], addPasteRules: () => [] };
@@ -681,7 +684,7 @@ export function post(draft: Draft, { at, was, done, letter }: Sending = {}) {
   const home = batch(() => {
     // It leaves as it lies there, and the letter it answers goes its own way, unless there is another one now.
     const home = off({ id: sent.id, to, draft, letter, paid: true });
-    if (goes && its && !(its.id === open ? catchUp() : its.unread)) filed = put(goes, [its]);
+    if (goes && its && !(its.id === open ? catchUp(MAIN) : its.unread)) filed = put(goes, [its]);
     else glide(0);
     load();
     if (selected() === sent.id) select(null);
@@ -901,8 +904,8 @@ export function advised({ thread, main }: Open) {
   return engine.answer(main.id, draft.answer).body === draft.body ? draft : undefined;
 }
 
-/** Whether the open letter asks the user to a meeting, for them to say if they come. */
-export const asked = (open = conversation()) =>
+/** Whether an open letter asks the user to a meeting, for them to say if they come. */
+export const asked = (open: Open | null) =>
   open !== null && !open.main.outgoing && !strange(open.thread) && asks(open.main.meeting) ? open : null;
 
 /** Has whoever asks the user to a meeting told whether they come, in the place of what has not left yet. */
@@ -924,14 +927,14 @@ function tell(open: Open, answer: Answer | null) {
 }
 
 /**
- * Says whether the user comes to the meeting that the open letter asks them to. The letter stays where it is and shows
- * that, and the user may say something else at any time.
+ * Says whether the user comes to the meeting that the letter which is open there asks them to. The letter stays where it
+ * is and shows that, and the user may say something else at any time.
  */
-export function respond(answer: Answer) {
-  const open = asked();
+export function respond(at: Spot, answer: Answer) {
+  const open = asked(at.open());
   const before = open?.main.meeting!.answer ?? null;
   if (!open || before === answer) return;
-  attend();
+  attend(at);
   if (!attempt(() => tell(open, answer))) return;
   const lasts = settings().undoSendSeconds * 1000 - 300;
   if (lasts > 0) offer(t(`meeting.said.${answer}`), () => attempt(() => tell(open, before)), { lasts });
@@ -965,11 +968,11 @@ function goOn() {
 }
 
 /**
- * Writes back to the open letter, or to another `message` of the conversation. An answer that was begun goes on, and one
- * that an agent wrote is looked at first.
+ * Writes back to the letter that is open there, or to another `message` of the conversation. An answer that was begun goes
+ * on, and one that an agent wrote is looked at first.
  */
-export function answer(all: boolean, message?: Message) {
-  const open = conversation();
+export function answer(at: Spot, all: boolean, message?: Message) {
+  const open = at.open();
   if (!open) return goOn();
   if (strange(open.thread)) return;
   const { thread } = open;
@@ -977,34 +980,35 @@ export function answer(all: boolean, message?: Message) {
     kind === "reply" && (!message || messageId === message.id);
   const there = begun().find((letter) => letter.threadId === thread.id && its(words(letter)));
   const kept = drafts().find((draft) => draft.threadId === thread.id && draft.state === "editing" && its(draft));
-  if (!there && !kept && !all && !message && !pulled() && written(thread.id)[0]?.state === "waiting") return takeOut();
+  if (!there && !kept && !all && !message && !at.pulled() && written(thread.id)[0]?.state === "waiting")
+    return takeOut(at);
   if (there?.place() === "beside" && !makeRoom()) return;
   const to = message ?? toAnswer(open) ?? open.main;
   const letter = there ?? (kept ? add(again(kept, thread.id)) : begin(thread.id, engine.reply(to.id, all)));
-  attend();
+  attend(at);
   if (all) toAll(letter, to);
   if (there) goBack(there);
 }
 
-/** Puts the user's own answer to the open letter away; it stays with that. Gives whether there is room for something else. */
-const aside = () => {
-  const letter = conversation() && beside(conversation()!.thread.id);
+/** Puts the user's own answer to an open letter away; it stays with that. Gives whether there is room for something else. */
+const aside = (at: Spot) => {
+  const letter = at.open() && beside(at.open()!.thread.id);
   return !letter || close(letter);
 };
 
-/** Takes out what is written to the open letter already, for it to be read. */
-export const takeOut = () =>
+/** Takes out what is written to an open letter already, for it to be read. */
+export const takeOut = (at: Spot) =>
   batch(() => {
-    if (!conversation() || !aside()) return;
-    attend();
-    pulled.set(true);
+    if (!at.open() || !aside(at)) return;
+    attend(at);
+    at.pulled.set(true);
   });
 
 /** Lets the user write an answer of their own beside the one that an agent wrote. */
-export const writeOwn = () =>
+export const writeOwn = (at: Spot) =>
   batch(() => {
-    takeOut();
-    answer(false);
+    takeOut(at);
+    answer(at, false);
   });
 
 /** Throws away a letter that did not leave yet, also while it is being written. One that an agent wrote goes back to it. */
@@ -1023,8 +1027,8 @@ export function throwLit() {
   return true;
 }
 
-/** Folds the blue sheet under the open letter again. What the user wrote on it stays there. */
-export const foldUp = () => batch(() => void (aside() && pulled.set(false)));
+/** Folds the blue sheet under an open letter again. What the user wrote on it stays there. */
+export const foldUp = (at: Spot) => batch(() => void (aside(at) && at.pulled.set(false)));
 
 /** Has an answer go to everybody who got the letter: the `open` one, if it does not say which. */
 function toAll(letter: Letter, open: Message) {
@@ -1034,8 +1038,8 @@ function toAll(letter: Letter, open: Message) {
     for (const who of all[field]) if (!on.has(who.address)) enter(letter, field, who);
 }
 
-export async function forward(which?: Message) {
-  const open = conversation();
+export async function forward(at: Spot, which?: Message) {
+  const open = at.open();
   const message = which ?? open?.main;
   if (!message || !open) return;
   const there = () => onDesk() ?? beside(open.thread.id);
@@ -1081,8 +1085,8 @@ function knownBy(who?: Person) {
 /** A new letter to somebody, from the address they know the user by. */
 export const writeTo = (who: Person) => compose({ to: [who], ...knownBy(who) });
 
-/** Starts the letter a `mailto:` link asks for: beside the letter it stands `within`, or by itself if in none. */
-export function composeTo(link: string, within?: Partial<Write>) {
+/** Starts the letter a `mailto:` link asks for: beside the conversation it stands `within`, or by itself if in none. */
+export function composeTo(link: string, within?: Partial<Write>, threadId?: string) {
   // A plus is a plus there, not a space as on the web.
   const fields = new URLSearchParams(link.replace(/^mailto:([^?]*)\??/i, "to=$1&").replaceAll("+", "%2B"));
   const asked = (field: string) =>
@@ -1106,7 +1110,7 @@ export function composeTo(link: string, within?: Partial<Write>) {
     subject: asked("subject") || within?.subject || "",
     body: body || within?.body || "",
   };
-  compose(asks, within && conversation()?.thread.id);
+  compose(asks, threadId);
 }
 
 /** Shows a letter where the user finds it from now on. */

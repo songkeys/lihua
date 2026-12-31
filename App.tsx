@@ -31,7 +31,6 @@ import { alerts } from "./src/alerts";
 import { followAssistants } from "./src/assistants";
 import { desk, small, TOP } from "./src/desk";
 import { bindBack, bindKeys } from "./src/keys";
-import { asking } from "./src/later";
 import { alone, followDrafts, onDesk } from "./src/letters";
 import { followLinks } from "./src/links";
 import { greeting, mailbox, page, picks, query, start } from "./src/mail";
@@ -158,7 +157,7 @@ function Wide() {
       <If when={greets()}>
         <Welcome />
       </If>
-      <LaterPanel asking={asking} />
+      <LaterPanel />
       <FolderPanel />
       <PointerMenu />
       <Viewer />

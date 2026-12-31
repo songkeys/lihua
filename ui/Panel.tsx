@@ -1,5 +1,6 @@
 import {
   type Bounds,
+  cleanup,
   computed,
   fontScale,
   type JSX,
@@ -10,11 +11,11 @@ import {
   untracked,
   View,
   type ViewRef,
-  windowSize,
 } from "nsh";
 import { Popover, Sheet } from "nsh/base";
 import { t } from "nsh/i18n";
 import { small } from "../src/desk";
+import { sizeHere, windowHere } from "../src/windows";
 import { card } from "./below";
 import { IconButton } from "./Button";
 import { touch } from "./touch";
@@ -22,19 +23,22 @@ import { touch } from "./touch";
 /** Round as the menus are, where what is in it is round and large, for fingers. */
 const round = touch ? "rounded-[24px]" : "rounded-[18px]";
 
-/** What a question hangs from, or stands beside. Without that it is in the middle of the window. */
-export type Asked = { by?: ViewRef; side: "top" | "right" | "bottom" | "left" };
+/** What a question hangs from, or stands beside. Without that it is in the middle of its window. */
+export type Asked = { window: string; by?: ViewRef; side: "top" | "right" | "bottom" | "left" };
 
-/** Asks something next to what it is about. */
+/** Asks something next to what it is about, if that is in this window. There is one question at a time in all of them. */
 export function Panel<T extends Asked>(props: {
   asked: Signal<T | null>;
   width: number;
   onClose?: () => void;
   children: (ask: T, close: () => void) => JSX.Element;
 }) {
+  const [here, room] = [windowHere(), sizeHere()];
+  const asked = () => (props.asked()?.window === here ? props.asked() : null);
   const close = () => props.asked.set(null);
+  cleanup(() => here !== "main" && untracked(asked) && close());
   // What was asked stays the same while the panel closes.
-  const ask = computed((before?: T | null): T | null => props.asked() ?? before ?? null);
+  const ask = computed((before?: T | null): T | null => asked() ?? before ?? null);
   /** Whether it hangs over or under what it is for, and not beside that. */
   const hangs = () => ask()?.side === "top" || ask()?.side === "bottom";
 
@@ -45,7 +49,7 @@ export function Panel<T extends Asked>(props: {
   const keepIn = ({ origin, size }: Bounds) => {
     // It has a place before it has a height.
     if (!size.height) return;
-    const { width, height } = windowSize();
+    const { width, height } = room();
     const out = hangs() ? origin.x + size.width > width : origin.y + size.height > height;
     if (out) align.set(align() === "start" ? "center" : "end");
   };
@@ -55,7 +59,7 @@ export function Panel<T extends Asked>(props: {
   if (untracked(small))
     return (
       <Sheet
-        open={props.asked() !== null}
+        open={asked() !== null}
         onOpenChange={(e) => !e.open && close()}
         onClose={() => props.onClose?.()}
         closeOnSwipe
@@ -68,7 +72,7 @@ export function Panel<T extends Asked>(props: {
     <Popover
       class="absolute top-[24%] left-1/2"
       style={{ marginLeft: -width() / 2 }}
-      open={props.asked() !== null}
+      open={asked() !== null}
       onOpenChange={(e) => !e.open && close()}
       onClose={() => props.onClose?.()}
       onPosition={({ bounds }) => keepIn(bounds)}

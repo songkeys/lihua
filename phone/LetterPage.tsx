@@ -19,7 +19,7 @@ import { lying as shadow, paper } from "../components/Paper";
 import { centre, foresee, lies, type Lying, lying, tall, want } from "../components/pile";
 import { Contents, Flying, News } from "../components/Reader";
 import { desk, EDGE, sides } from "../src/desk";
-import { next } from "../src/mail";
+import { MAIN, next } from "../src/mail";
 import { laidOut } from "../src/reader";
 import { way } from "./nav";
 
@@ -77,7 +77,7 @@ function Sheet(props: { one: Lying }) {
   let words!: ViewRef;
   effect(() => {
     const one = id();
-    void words.measure().then((at) => at && one === id() && want(one, at.bounds.size.height));
+    void words.measure().then((at) => at && one === id() && want(MAIN, one, at.bounds.size.height));
   });
   return (
     <>
@@ -96,7 +96,7 @@ function Sheet(props: { one: Lying }) {
             ref={words}
             class="pt-6 pb-8 text-pretty"
             style={{ ...arrival(), paddingHorizontal: desk().letter.margin }}
-            onLayout={(e) => want(id(), e.bounds.size.height)}
+            onLayout={(e) => want(MAIN, id(), e.bounds.size.height)}
             accessibilityLabel={open().thread.subject}
           >
             <Contents open={open()} head={(view) => (head = view)} />

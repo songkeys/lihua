@@ -18,9 +18,9 @@ import {
 } from "nsh";
 import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
-import { desk, low, pushed, small } from "../src/desk";
+import { low, pushed, small } from "../src/desk";
 import { attach, attachDropped, attachItems } from "../src/files";
-import { type Asking, askReminder, askSendTime, asking as here } from "../src/later";
+import { askReminder, askSendTime, asking } from "../src/later";
 import {
   about,
   ahead,
@@ -41,11 +41,11 @@ import {
   stray,
   writing,
 } from "../src/letters";
-import { accountOf, accounts, filed, glide, type Leaving } from "../src/mail";
+import { accountOf, accounts, filed, glide, Here, type Leaving } from "../src/mail";
 import { setSettles, settles } from "../src/prefs";
 import { keyOf } from "../src/shortcuts";
 import { assistant, chinese, listed, moment, nameOf, to } from "../src/text";
-import { paletteOpen } from "../src/windows";
+import { paletteOpen, windowHere } from "../src/windows";
 import { Button, IconButton } from "../ui/Button";
 import { focus } from "../ui/focus";
 import { Icon } from "../ui/Icon";
@@ -92,7 +92,8 @@ export function Page(props: {
   /** How far from the edges its words begin: as far as those of the letter it lies under. */
   margin?: number;
 }) {
-  const margin = () => props.margin ?? desk().letter.margin;
+  const at = Here();
+  const margin = () => props.margin ?? at.desk().letter.margin;
   const tools = () => `shrink-0 transition-opacity duration-100 ${props.gone ? "opacity-0" : ""}`;
   let scroll!: ScrollRef;
   let top = 0;
@@ -182,7 +183,8 @@ export const Crown = (props: {
   onPopOut?: () => void;
   children: JSX.Element;
 }) => {
-  const margin = () => props.margin ?? desk().letter.margin;
+  const at = Here();
+  const margin = () => props.margin ?? at.desk().letter.margin;
   /** What the buttons take there. */
   const corner = () => (props.onPopOut ? 86 : 54);
   const close = { icon: "x", label: t("close"), shortcut: "escape" } as const;
@@ -253,20 +255,20 @@ const kinds = {
   forward: ["forward", "act.forward.word"],
 } as const;
 
-/** A letter while it is written, and until it is gone from there. One in a window of its own asks for a time there. */
+/** A letter while it is written, and until it is gone from there. */
 export function Composer(props: {
   letter: Letter;
   /** What stands in the first line instead of what it is. */
   crown?: JSX.Element;
   onClose?: () => void;
   margin?: number;
-  asking?: Signal<Asking | null>;
   leaves?: Leaving;
 }) {
+  const at = Here();
   const { letter } = props;
   const icon = () => kinds[letter.kind()][0];
   const kind = () => kinds[letter.kind()][1];
-  const margin = () => props.margin ?? desk().letter.margin;
+  const margin = () => props.margin ?? at.desk().letter.margin;
   /** An answer has its people already. They can be changed once somebody wants to, or has to. */
   const wanted = signal(letter.bcc().length > 0);
   const people = computed<boolean>(
@@ -298,7 +300,7 @@ export function Composer(props: {
           <Crown
             margin={margin()}
             onClose={props.onClose}
-            onPopOut={touch || props.asking ? undefined : () => popOut(letter)}
+            onPopOut={touch || letter.place() === "window" ? undefined : () => popOut(letter)}
           >
             {props.crown}
             <If when={!props.crown}>
@@ -311,7 +313,7 @@ export function Composer(props: {
           </Crown>
         }
         under={<LetterFiles letter={letter} class={low() ? "pt-4" : ""} />}
-        foot={<Actions letter={letter} asking={props.asking} gone={props.leaves !== undefined} />}
+        foot={<Actions letter={letter} gone={props.leaves !== undefined} />}
       >
         <If when={people()} else={props.crown && <Whom letter={letter} onPress={change} />}>
           <Fields
@@ -588,7 +590,6 @@ export function SendRow(props: {
   /** Whether there is something missing that it does not go without. Whoever presses all the same is told what. */
   pale?: boolean;
   onSend: (done: boolean) => void;
-  asking?: Signal<Asking | null>;
   /** Whether it was sent, and stays as it was only for as long as it is seen. */
   gone: boolean;
   /** Whether the keys are for something else that is written now. */
@@ -608,8 +609,11 @@ export function SendRow(props: {
   let since = 0;
   effect(() => void (idle() || (since = Date.now())));
   const go = (done: boolean) => Date.now() - since > LAIN && props.onSend(done);
+  const window = windowHere();
+  /** Whether something else in its window has the keys. */
+  const covered = () => asking()?.window === window || (window === "main" && paletteOpen());
   const by = (other: boolean) => () => {
-    if (props.gone || idle() || paletteOpen() || (props.asking ?? here)()) return;
+    if (props.gone || idle() || covered()) return;
     go(settling(settles() !== other));
   };
   keymap.bind({ "mod+enter": by(false), "mod+shift+enter": by(true) }, { when: "always", overFocused: true });
@@ -663,7 +667,9 @@ const Settles = () => (
   </View>
 );
 
-function Actions(props: { letter: Letter; asking?: Signal<Asking | null>; gone: boolean }) {
+function Actions(props: { letter: Letter; gone: boolean }) {
+  const at = Here();
+  const window = windowHere();
   const { letter } = props;
   let later!: ViewRef;
   let remindMe!: ViewRef;
@@ -671,11 +677,10 @@ function Actions(props: { letter: Letter; asking?: Signal<Asking | null>; gone: 
   const formats = signal(false);
   /** One that was only taken out again leaves when it was to, and says so. */
   const planned = () => (plan(letter) ? t("later.send.take", { time: moment(plan(letter)!, true) }) : undefined);
-  const askLater = (by: ViewRef) =>
-    complete(letter) && askSendTime((at) => send(letter, { at }), by, props.asking ?? here);
-  const askWhen = (by: ViewRef) => askReminder((at) => remind(letter, at), by, props.asking ?? here);
+  const askLater = (by: ViewRef) => complete(letter) && askSendTime((at) => send(letter, { at }), by, window);
+  const askWhen = (by: ViewRef) => askReminder((at) => remind(letter, at), by, window);
   /** Whether all of it has to be in one line: on a phone, and on a tablet under a letter that is hardly wider. */
-  const brief = () => small() || (touch && isAnswer(letter) && desk().letter.width < 540 * fontScale());
+  const brief = () => small() || (touch && isAnswer(letter) && at.desk().letter.width < 540 * fontScale());
   /** What there is no room for then beside the word that sends. It is said in words. */
   const rest = (): Items => [
     [
@@ -706,9 +711,8 @@ function Actions(props: { letter: Letter; asking?: Signal<Asking | null>; gone: 
       </If>
       <SendRow
         answers={isAnswer(letter) ? letter.threadId : null}
-        asking={props.asking}
         gone={props.gone}
-        idle={!props.asking && writing() !== letter}
+        idle={letter.place() !== "window" && writing(at) !== letter}
         icon={planned() ? "calendar-clock" : undefined}
         label={optional(letter.lacks()) ? t("compose.anyway") : planned()}
         pale={!ready(letter)}

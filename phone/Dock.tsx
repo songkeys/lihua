@@ -51,6 +51,7 @@ import {
   keeps,
   legible,
   letGo,
+  MAIN,
   matches,
   move,
   news,
@@ -265,7 +266,8 @@ function acts(): Act[] {
 
 /** What is done less often. */
 function rest(): Items {
-  const [place, state, ...others] = threadItems(inHand(), { reading: !picks().length, rest: true, at: MORE });
+  const reading = picks().length ? undefined : MAIN;
+  const [place, state, ...others] = threadItems(inHand(), { reading, rest: true, at: MORE });
   return [
     small() && inHand().some(keeps)
       ? [
@@ -566,7 +568,7 @@ function Reply(props: { seen: boolean }) {
       idle={!draft() && (!thread() || strange(thread()!))}
       icon={waits() ? "bot" : state() === "editing" ? "file-pen" : "reply"}
       label={t(waits() ? "draft.look" : "act.reply")}
-      onPress={() => (waits() ? takeOut() : answer(false))}
+      onPress={() => (waits() ? takeOut(MAIN) : answer(MAIN, false))}
     />
   );
 }

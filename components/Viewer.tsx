@@ -1,5 +1,6 @@
 import {
   type AnimatedValue,
+  cleanup,
   computed,
   createAnimatedValue,
   effect,
@@ -18,14 +19,15 @@ import {
   untracked,
   View,
   type ViewRef,
-  windowSize,
 } from "nsh";
 import { Dialog } from "nsh/base";
 import { t } from "nsh/i18n";
-import { desk, small, under } from "../src/desk";
+import { small, under } from "../src/desk";
 import { saves } from "../src/files";
+import { Here } from "../src/mail";
 import {
   copyPicture,
+  look,
   type Look,
   looking,
   openPicture,
@@ -38,9 +40,10 @@ import {
   shownFrom,
   taken,
 } from "../src/pictures";
+import { sizeHere, windowHere } from "../src/windows";
 import { IconButton } from "../ui/Button";
 import type { IconName } from "../ui/icons";
-import { menuAt, PointerMenu } from "../ui/Menu";
+import { closeMenu, menuAt, menuOpen, PointerMenu } from "../ui/Menu";
 import { Toaster } from "../ui/Toast";
 import { touch } from "../ui/touch";
 import { through } from "./flight";
@@ -51,11 +54,14 @@ const around = () => (small() ? { x: 0, y: BAR + foot() + 8 } : { x: 56, y: 72 }
 const BAR = 44;
 const foot = () => Math.max(16, under());
 
-/** A picture out of its letter, in the dark, and those beside it there. */
+/** A picture out of its letter in this window, in the dark, and those beside it there. */
 export function Viewer() {
+  const here = windowHere();
+  const it = () => (looking()?.window === here ? looking() : null);
+  cleanup(() => here !== "main" && untracked(it) && look(null));
   return (
     <Dialog
-      open={looking() !== null}
+      open={it() !== null}
       animation="none"
       // It has a way to go first.
       closeOnEscape={false}
@@ -66,7 +72,7 @@ export function Viewer() {
       android={{ statusBarTranslucent: true }}
       class="absolute inset-0"
     >
-      <Each of={looking() ? [looking()!] : []}>{(look) => <Row look={look()} />}</Each>
+      <Each of={it() ? [it()!] : []}>{(look) => <Row look={look()} />}</Each>
     </Dialog>
   );
 }
@@ -76,13 +82,14 @@ const home = (value: AnimatedValue) =>
   reduceMotion() ? value.set(0) : value.timing(0, { duration: 260, easing: [0.3, 0, 0.1, 1] });
 
 function Row(props: { look: Look }) {
-  const { all, at: first } = props.look;
+  const { all, at: first, window } = props.look;
   const last = all.length - 1;
   const at = signal(first);
   const picture = () => all[at()];
-  const width = () => windowSize().width;
+  const room = sizeHere();
+  const width = () => room().width;
   const dark = createAnimatedValue(0);
-  effect(() => (taken() ? bring(dark, 1, settle) : void home(dark)));
+  effect(() => (taken(window) ? bring(dark, 1, settle) : void home(dark)));
 
   /** How far a finger has pulled it up or down. Pulled away it is put back from there. */
   const pull = createAnimatedValue(0);
@@ -118,6 +125,7 @@ function Row(props: { look: Look }) {
     left: () => go(-1),
     right: () => go(1),
     space: putBack,
+    escape: () => (menuOpen() ? closeMenu() : putBack()),
     "mod+c": () => void copy(),
     "mod+s": () => (saves ? void savePicture(picture()) : send()),
   };
@@ -149,6 +157,7 @@ function Row(props: { look: Look }) {
             >
               <If when={Math.abs(index() - at()) < 2}>
                 <Sheet
+                  window={window}
                   picture={one()}
                   first={index() === first}
                   here={index() === at()}
@@ -246,6 +255,7 @@ const Tool = (props: {
 );
 
 type SheetProps = {
+  window: string;
   picture: Picture;
   /** It comes out of its letter. The others are there already. */
   first: boolean;
@@ -261,7 +271,7 @@ type Known = { src: string; size: PixelSize; place: Place | undefined };
 
 /** One of the pictures, once it is here. */
 function Sheet(props: SheetProps) {
-  const { picture } = props;
+  const { picture, window } = props;
   const known = signal<Known | null>(null);
   const failed = signal(false);
   const late = signal(false);
@@ -273,11 +283,11 @@ function Sheet(props: SheetProps) {
   fetch().catch(() => failed.set(true));
   // A picture sees to its way back itself. Without one there is only the dark to wait for.
   effect(() => {
-    if (!taken() && props.here && !untracked(known)) void untracked(leave);
+    if (!taken(window) && props.here && !untracked(known)) void untracked(leave);
   });
   async function leave() {
     await home(props.dark);
-    if (!taken()) looking.set(null);
+    if (!taken(window)) look(null);
   }
   return (
     <If
@@ -297,13 +307,15 @@ function Sheet(props: SheetProps) {
 
 /** The picture itself. It is seen closer where it is pressed, or pinched. */
 function Print(props: SheetProps & { known: Known }) {
-  const { picture, known } = props;
+  const { picture, known, window } = props;
   const { src, size } = known;
+  const at = Here();
+  const room = sizeHere();
   const there = signal(known.place);
 
   /** As large as the window has room for, but no larger than it is or than its letter shows it. */
   const box = computed(() => {
-    const { width, height } = windowSize();
+    const { width, height } = room();
     const most = Math.max(1, (known.place?.width ?? 0) / size.width);
     const { x, y } = around();
     const scale = Math.min((width - 2 * x) / size.width, (height - 2 * y) / size.height, most);
@@ -311,23 +323,23 @@ function Print(props: SheetProps & { known: Known }) {
   });
 
   let lens: ScrollRef | undefined;
-  const out = createAnimatedValue(untracked(() => props.first && taken()) ? 0 : 1);
+  const out = createAnimatedValue(untracked(() => props.first && taken(window)) ? 0 : 1);
   const ready = signal(false);
   const start = () => {
     ready.set(true);
     bring(out, 1, settle);
   };
   effect(() => {
-    if (!taken() && props.here) void untracked(back);
+    if (!taken(window) && props.here) void untracked(back);
   });
   async function back() {
     const place = await picture.place();
     const middle = place && place.y + place.height / 2;
-    there.set(middle && middle > desk().top && middle < windowSize().height ? place : undefined);
+    there.set(middle && middle > at.desk().top && middle < room().height ? place : undefined);
     lens?.zoomTo({ scale: 1, animated: !reduceMotion() });
     if (there()) void home(props.pull);
     await home(out);
-    if (!taken()) looking.set(null);
+    if (!taken(window)) look(null);
   }
 
   /**
@@ -338,7 +350,7 @@ function Print(props: SheetProps & { known: Known }) {
     const from = there();
     if (!from) return { frame: { opacity: props.dark }, inside: {} };
     const { width, height } = box();
-    const room = windowSize();
+    const all = room();
     const by = (at: (t: number) => number) => out.interpolate(through(1, at));
     const growing = (start: number) => (t: number) => start + (1 - start) * t;
     const [x, y] = [growing(from.width / width), growing(from.height / height)];
@@ -347,8 +359,8 @@ function Print(props: SheetProps & { known: Known }) {
       frame: {
         opacity: by((t) => Math.min(1, 8 * t)),
         transform: [
-          { translateX: by((t) => (1 - t) * (from.x + (from.width - room.width) / 2)) },
-          { translateY: by((t) => (1 - t) * (from.y + (from.height - room.height) / 2)) },
+          { translateX: by((t) => (1 - t) * (from.x + (from.width - all.width) / 2)) },
+          { translateY: by((t) => (1 - t) * (from.y + (from.height - all.height) / 2)) },
           { scaleX: by(x) },
           { scaleY: by(y) },
         ],
@@ -363,7 +375,7 @@ function Print(props: SheetProps & { known: Known }) {
   });
   /** How much larger it can be before one sees its dots. */
   const deep = () => size.width / box().width;
-  const look = ({ position, clickCount }: PressEvent) => {
+  const press = ({ position, clickCount }: PressEvent) => {
     // The second press of two comes from habit.
     if (clickCount > 1) return;
     const scale = closer() ? 1 : Math.max(2, Math.min(deep(), 4));
@@ -385,7 +397,7 @@ function Print(props: SheetProps & { known: Known }) {
       <View
         role="image"
         accessibilityLabel={picture.about || t("picture")}
-        onPress={look}
+        onPress={press}
         onContextMenu={(e) => menuAt(e.pagePosition, pictureItems(picture), "picture")}
         // One without a ground of its own was made for paper.
         class={`overflow-hidden rounded-[3px] ${ready() ? "bg-white" : ""}`}

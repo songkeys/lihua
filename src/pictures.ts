@@ -1,5 +1,5 @@
 // Pictures in letters: each can be taken out to look at it, copied and kept.
-import { Clipboard, computed, Image, linkedSignal, OffscreenCanvas, type ViewRef } from "nsh";
+import { batch, Clipboard, computed, Image, linkedSignal, OffscreenCanvas, signal, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { readFile } from "fs/promises";
 import { fileURLToPath, pathToFileURL } from "url";
@@ -24,18 +24,26 @@ export type Picture = {
   place: () => Promise<Place | undefined>;
 };
 
-/** The pictures that lie together in a letter, and the first one that is looked at. */
-export type Look = { all: Picture[]; at: number };
+/** The pictures that lie together in a letter, the first one that is looked at, and the window that they are in. */
+export type Look = { all: Picture[]; at: number; window: string };
 
-/** What is under a picture that is looked at. When that is no longer there, nor is the picture. */
+/** What is under a picture in the main window. When that is no longer there, nor is the picture. */
 const under = computed(() => [page(), query() === null, conversation()?.thread.id, onDesk() === null].join());
+const inMain = linkedSignal<Look | null>(() => (under(), null));
+/** One in another window goes with that. */
+const elsewhere = signal<Look | null>(null);
 /** What is looked at, until it is back in its letter. */
-export const looking = linkedSignal<Look | null>(() => (under(), null));
+export const looking = () => inMain() ?? elsewhere();
 const leaving = linkedSignal(() => (looking(), false));
-/** Whether a picture is out of its letter, and not on its way back. */
-export const taken = () => looking() !== null && !leaving();
+/** Whether a picture is out of its letter in that window, and not on its way back. */
+export const taken = (window = "main") => looking()?.window === window && !leaving();
 
-export const look = (all: Picture[], at: number) => looking.set({ all, at });
+export const look = (what: Look | null) =>
+  batch(() => {
+    const main = what?.window === "main";
+    inMain.set(main ? what : null);
+    elsewhere.set(main ? null : what);
+  });
 export const putBack = () => leaving.set(true);
 
 export async function placeOf(view: ViewRef | undefined): Promise<Place | undefined> {

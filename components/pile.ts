@@ -20,12 +20,13 @@ import {
   inList,
   type Leaving,
   leaving,
+  MAIN,
   onTheWay,
   type Open,
-  pulled,
   returning,
   rows,
   selected,
+  type Spot,
   strange,
   unfolded,
 } from "../src/mail";
@@ -62,8 +63,8 @@ export type Lying = {
   turned?: boolean;
 };
 
-/** Whether there is something written to it already, and that was taken out to be read. */
-const reads = (thread: Thread) => pulled() && selected() === thread.id && written(thread.id).length > 0;
+/** Whether there is something written to it already, and that was taken out there to be read. */
+const reads = (at: Spot, { id }: Thread) => at.pulled() && at.open()?.thread.id === id && written(id).length > 0;
 
 /**
  * Whether there is a blue sheet: under every letter that can be answered, and where an answer is written already. With
@@ -117,11 +118,11 @@ export function foresee() {
   soon(near, 80);
 }
 
-/** A letter by itself, which has the room beside the sheet it is answered on. */
-function letterOf(open: Open): Lying {
+/** A letter by itself, which has the room there beside the sheet it is answered on. */
+function letterOf(at: Spot, open: Open): Lying {
   const { id } = open.thread;
   const writes = beside(id) !== null;
-  const out = writes || reads(open.thread);
+  const out = writes || reads(at, open.thread);
   return { key: id, id, open, sheet: answers(open, out) ? sheetOf(id) : undefined, out, writes };
 }
 
@@ -129,7 +130,7 @@ function letterOf(open: Open): Lying {
 function opened(open: Open, before: Lying[]): Lying[] {
   const { id } = open.thread;
   const last = before.find((one) => one.open && !one.blue && !one.leaves && !one.ahead);
-  const letter: Lying = { ...letterOf(open), since: Date.now() };
+  const letter: Lying = { ...letterOf(MAIN, open), since: Date.now() };
   if (last?.id === id) Object.assign(letter, { since: last.since, behind: last.behind, turned: last.turned });
   else if (!returning() && !(last && letter.since! - last.since! < QUICK)) {
     const at = (id: string) => untracked(rows).findIndex((row) => row.id === id);
@@ -184,7 +185,7 @@ export const lying = computed<Lying[]>((before = []) => {
     : drafts().find(({ id }) => id === selected() && id !== onDesk()?.kept()?.id);
   const since = (id: string) => before.find(({ key }) => key === id)?.since;
   const all = [
-    ...ahead().map((open) => ({ ...letterOf(open), since: since(open.thread.id), ahead: true })),
+    ...ahead().map((open) => ({ ...letterOf(MAIN, open), since: since(open.thread.id), ahead: true })),
     // It gives way to the one that comes back.
     ...(over ? [...was(over), ...was(sheetOf(over))] : []),
     ...(conversation()
@@ -208,9 +209,8 @@ export const lying = computed<Lying[]>((before = []) => {
 /** The letter that is open now, or the one that goes out and is read by itself. */
 const front = () => lying().findLast((one) => !one.leaves && !one.blue && !one.ahead);
 
-/** How high each of them would be with all it says in view: letters by their conversation, others by their own name. */
-const wants = signal<Record<string, number>>({});
-export function want(key: string, height: number) {
+/** Tells how high something there would be with all it says in view. */
+export function want({ wants }: Spot, key: string, height: number) {
   if (Math.abs((wants()[key] ?? 0) - height) < 1) return;
   const there = Object.entries(wants()).filter(([one]) => lying().some(({ key }) => key === one));
   wants.set({ ...Object.fromEntries(there), [key]: height });
@@ -228,9 +228,9 @@ const KEEPS = 0.44;
 const moving = signal<number | null>(null);
 const keeps = () => moving() ?? (Number(letterKeeps()) || KEEPS);
 
-/** Has the edge follow the pointer, to where that is in the room beside the list. */
-export function moveEdge(to: number) {
-  const room = desk().room.height;
+/** Has the edge follow the pointer, to where that is in the room there. */
+export function moveEdge(at: Spot, to: number) {
+  const room = at.desk().room.height;
   moving.set(Math.max(HEAD, Math.min(to, room - LEAST)) / room);
 }
 /** Leaves it where it is now, for every other answer too. */
@@ -243,9 +243,9 @@ export const leaveEdge = () =>
 export const resetEdge = () => setLetterKeeps("");
 
 /** Whether what an assistant advises about an invitation stands over the buttons, as there is no room for it beside them. */
-export function overButtons(open: Open) {
+export function overButtons(at: Spot, open: Open) {
   const meeting = asked(open)?.main.meeting;
-  if (!meeting || desk().letter.width >= 600 * fontScale()) return false;
+  if (!meeting || at.desk().letter.width >= 600 * fontScale()) return false;
   // Those for a finger are larger, and leave no room beside them.
   return touch || (meeting.answer === null && advised(open) !== undefined);
 }
@@ -254,13 +254,13 @@ export function overButtons(open: Open) {
  * How high the edge of the blue sheet is that looks out from under a letter: a line, two about what an agent wrote there
  * or what was sent off, or a question.
  */
-export function edge(open: Open) {
+export function edge(at: Spot, open: Open) {
   const draft = foremost(open.thread.id);
   /** The larger words of a tablet go on in a second line there. */
-  const narrow = touch && desk().letter.width < 600 * fontScale();
+  const narrow = touch && at.desk().letter.width < 600 * fontScale();
   const lines = () => {
     if (strange(open.thread)) return narrow ? 146 : 122;
-    if (overButtons(open)) return narrow && advised(open) ? 138 : 112;
+    if (overButtons(at, open)) return narrow && advised(open) ? 138 : 112;
     return draft && draft.state !== "editing" ? 70 : 54;
   };
   return Math.round(lines() * Math.max(1, fontScale()));
@@ -270,25 +270,25 @@ export function edge(open: Open) {
  * How a letter and the blue sheet under it share the room. A sheet that is written on takes all that the letter leaves,
  * so that nothing moves as the words on it grow more.
  */
-export function share({ open, sheet, out, writes }: Lying) {
-  const room = desk().room.height;
-  const words = Math.min(wants()[open!.thread.id] ?? latest, room);
+export function share(at: Spot, { open, sheet, out, writes }: Lying) {
+  const room = at.desk().room.height;
+  const words = Math.min(at.wants()[open!.thread.id] ?? latest, room);
   if (!sheet) return { white: words, blue: 0 };
   const most = room - Math.min(words, keeps() * room);
-  const needs = writes ? most : Math.min(wants()[sheet] ?? most, most);
-  const blue = Math.round(out ? Math.max(LEAST, needs) : edge(open!));
+  const needs = writes ? most : Math.min(at.wants()[sheet] ?? most, most);
+  const blue = Math.round(out ? Math.max(LEAST, needs) : edge(at, open!));
   return { white: Math.round(Math.min(words, room - blue)), blue };
 }
 
 /** The same for a blue sheet that lies there by itself. */
-export const alone = (key: string) => Math.min(Math.max(LEAST, wants()[key] ?? Infinity), desk().room.height);
+export const alone = (key: string) => Math.min(Math.max(LEAST, MAIN.wants()[key] ?? Infinity), desk().room.height);
 
 /** How high it all lies there now. */
 export const tall = computed(() => {
   const one = front();
   if (!one) return 0;
-  const { white, blue } = one.open ? share(one) : { white: 0, blue: alone(one.key) };
-  if (!one.open || wants()[one.key]) latest = white + blue;
+  const { white, blue } = one.open ? share(MAIN, one) : { white: 0, blue: alone(one.key) };
+  if (!one.open || MAIN.wants()[one.key]) latest = white + blue;
   return white + blue;
 });
 
@@ -299,10 +299,10 @@ export const centre = () => ({
 });
 
 /**
- * Lets a sheet glide to its new place and height. With the window it changes at once, and also with the pointer that
- * moves its edge; and so it does with the letter `on` it, or without one that is seen.
+ * Lets a sheet glide to its new place and height there. With the window it changes at once, and also with the pointer
+ * that moves its edge; and so it does with the letter `on` it, or without one that is seen.
  */
-export function sliding(place: () => unknown, on: () => string | undefined = () => "") {
+export function sliding({ desk }: Spot, place: () => unknown, on: () => string | undefined = () => "") {
   let sheet: ViewRef | undefined;
   let [last, room, letter] = untracked(() => [String(place()), desk(), on()]);
   effect(() => {

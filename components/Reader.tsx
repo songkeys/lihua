@@ -17,15 +17,17 @@ import {
 import { t } from "nsh/i18n";
 import { desk, doorstep } from "../src/desk";
 import { OWN } from "../src/faces";
-import { beside, onDesk, openDraft } from "../src/letters";
+import { onDesk, openDraft, writing } from "../src/letters";
 import {
+  amongSent,
   catchUp,
   caught,
+  Here,
+  MAIN,
   mailbox,
   next,
   type Open,
   others,
-  outgoing,
   ownOnTop,
   page,
   query,
@@ -68,7 +70,7 @@ export function Reader() {
   const under = () => onDesk() !== null || signingIn() !== null;
   const middle = (one: Lying) => {
     if (!one.leaves?.sheet) return centre();
-    const { white, blue } = share(one);
+    const { white, blue } = share(MAIN, one);
     return { x: centre().x, y: desk().top + white + blue / 2 };
   };
   return (
@@ -126,7 +128,7 @@ function Behind(props: { seen: boolean }) {
         };
         return (
           <View
-            ref={sliding(tall)}
+            ref={sliding(MAIN, tall)}
             class={`absolute rounded-[8px] ${there() ? "" : "pointer-events-none"} ${mine(shown()) ? paper.blue : paper.white}`}
             style={{
               top: desk().top,
@@ -240,20 +242,21 @@ export function Flying(props: {
 
 /** The letter itself, on the ground it shares with the blue sheet, so that the two throw one shadow. */
 function Letter(props: { one: Lying }) {
+  const at = Here();
   const open = () => props.one.open!;
-  const now = () => share(props.one);
+  const now = () => share(at, props.one);
   const all = () => now().white + now().blue;
   const seen = () => (props.one.ahead ? undefined : props.one.key);
   const ground = () => (open().main.outgoing ? paper.blue : laidOut(open().main) ? paper.plain : paper.white);
   return (
     <View
-      ref={sliding(all, seen)}
+      ref={sliding(at, all, seen)}
       class="absolute"
-      style={{ top: desk().top, left: desk().letter.left, width: desk().letter.width, height: all() }}
+      style={{ top: at.desk().top, left: at.desk().letter.left, width: at.desk().letter.width, height: all() }}
     >
       <View class={`absolute inset-0 rounded-[8px] ${ground()}`} style={{ boxShadow: shadow() }} />
       <View
-        ref={sliding(() => now().white, seen)}
+        ref={sliding(at, () => now().white, seen)}
         class={`absolute inset-x-0 top-0 overflow-hidden ${now().blue ? "rounded-t-[8px]" : "rounded-[8px]"} ${ground()}`}
         style={{ height: now().white }}
         accessibilityLabel={open().thread.subject}
@@ -269,6 +272,7 @@ function Letter(props: { one: Lying }) {
  * place on the same paper.
  */
 function Words(props: { open: Open; turned?: boolean; ahead?: boolean }) {
+  const at = Here();
   const thread = () => props.open.thread;
   const main = () => props.open.main;
   const id = computed(() => thread().id);
@@ -279,8 +283,7 @@ function Words(props: { open: Open; turned?: boolean; ahead?: boolean }) {
   let scroll!: ScrollRef;
   let top = 0;
   let height = 0;
-  const turn = (by: number) => () =>
-    !beside(id()) && !onDesk() && scroll?.scrollTo({ y: top + by * height, animated: true });
+  const turn = (by: number) => () => !writing(at) && scroll?.scrollTo({ y: top + by * height, animated: true });
   /** Whoever has the screen read to them starts at what the letter is about. */
   let head!: ViewRef;
   effect(() => {
@@ -294,7 +297,7 @@ function Words(props: { open: Open; turned?: boolean; ahead?: boolean }) {
   let words!: ViewRef;
   effect(() => {
     const one = id();
-    void words.measure().then((at) => at && one === id() && want(one, at.bounds.size.height));
+    void words.measure().then((it) => it && one === id() && want(at, one, it.bounds.size.height));
   });
   return (
     <>
@@ -313,8 +316,8 @@ function Words(props: { open: Open; turned?: boolean; ahead?: boolean }) {
         <View
           ref={words}
           class="pt-7 pb-8 text-pretty"
-          style={{ paddingHorizontal: desk().letter.margin }}
-          onLayout={(e) => want(id(), e.bounds.size.height)}
+          style={{ paddingHorizontal: at.desk().letter.margin }}
+          onLayout={(e) => want(at, id(), e.bounds.size.height)}
         >
           <Contents open={props.open} head={(view) => (head = view)} />
         </View>
@@ -362,17 +365,19 @@ export function Contents(props: { open: Open; head?: (view: ViewRef) => void }) 
 
 /** Over the end of a letter: that another one came to the conversation, for whoever wants to turn to it. */
 export function News(props: { of: Message }) {
+  const at = Here();
   const said = () => spaced(t("news", { name: senderOf(props.of) }));
   effect(() => announce(said()));
   return (
     <View class="pointer-events-box-none absolute inset-x-0 bottom-4 items-center">
-      <Button kind="primary" icon="mail" label={said()} onPress={() => void catchUp()} class="shadow-lg" />
+      <Button kind="primary" icon="mail" label={said()} onPress={() => void catchUp(at)} class="shadow-lg" />
     </View>
   );
 }
 
 /** The top of an open letter. */
 function Top(props: { open: Open }) {
+  const at = Here();
   const thread = () => props.open.thread;
   const message = () => props.open.main;
   return (
@@ -391,7 +396,7 @@ function Top(props: { open: Open }) {
       <If when={!message().meeting?.form}>
         <Ways of={message()} />
       </If>
-      <If when={outgoing() ? undefined : thread().note}>{(note) => <Note note={note()} class="select-text" />}</If>
+      <If when={amongSent(at) ? undefined : thread().note}>{(note) => <Note note={note()} class="select-text" />}</If>
     </>
   );
 }

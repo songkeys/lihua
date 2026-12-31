@@ -54,7 +54,7 @@ function metAt(message: Message) {
 
 /** Follows a link that stands in a letter. */
 export function openLink(url: string, message: Message) {
-  if (url.startsWith("mailto:")) composeTo(url, metAt(message));
+  if (url.startsWith("mailto:")) composeTo(url, metAt(message), message.threadId);
   else void openUrl(url);
 }
 
@@ -63,7 +63,7 @@ export const unsubscribe = (message: Message) =>
     const { page } = await engine.unsubscribe(message.id);
     // Some lists want a letter. What it says is up to them.
     if (page?.startsWith("mailto:")) {
-      composeTo(page, { ...metAt(message), subject: "unsubscribe", body: "unsubscribe" });
+      composeTo(page, { ...metAt(message), subject: "unsubscribe", body: "unsubscribe" }, message.threadId);
       toast(t("said.unsubscribe.letter"), undefined, 10_000);
     } else if (page) void openUrl(page);
     else toast(spaced(t("said.unsubscribed", { name: senderOf(message) })));
