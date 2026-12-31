@@ -622,9 +622,12 @@ impl Store {
 
     /// What the server should change for an account, oldest first.
     pub fn wants(&self, account_id: &str) -> Result<Vec<Want>> {
+        // Asked before every step, and mostly there is nothing. With a plain JOIN
+        // SQLite would begin with the messages, and go through all of them.
         let rows = all(
             &self.db,
-            "SELECT w.* FROM wants w JOIN messages m ON m.id = w.message_id WHERE m.account_id = ? ORDER BY m.row, w.what",
+            "SELECT w.* FROM wants w CROSS JOIN messages m ON m.id = w.message_id
+             WHERE m.account_id = ? ORDER BY m.row, w.what",
             [account_id],
             |r| {
                 Ok((
