@@ -7,7 +7,9 @@ import { complain } from "../ui/Toast";
 import { touch } from "../ui/touch";
 import { onThis, paint, type Tint } from "./colors";
 
-const chosen = new Map<string, (value: string) => void>();
+const chosen = new Map<string, (value: string | null) => void>();
+/** Whether what the user chooses is kept. */
+let lasting = true;
 
 /** Something the user chooses, kept on this machine. */
 function choice<T extends string>(name: string, first: T, apply: (to: T) => void = () => {}) {
@@ -17,12 +19,15 @@ function choice<T extends string>(name: string, first: T, apply: (to: T) => void
       now.set(to);
       apply(to);
     });
-  chosen.set(name, take as (value: string) => void);
+  chosen.set(name, (value) => {
+    if (value) take(value as T);
+    else if (now() !== first) take(first);
+  });
   return [
     now,
     (to: T) => {
       take(to);
-      void Storage.setItem(name, to);
+      if (lasting) void Storage.setItem(name, to);
     },
   ] as const;
 }
@@ -103,12 +108,11 @@ export const [heardOfTray, setHeardOfTray] = option("heardOfTray", false);
 
 /** Puts back what the user chose, before anything shows. */
 export const loadPrefs = () => {
+  lasting = true;
   // The colour is only set by itself where one was chosen.
   if (onThis) paint(tint());
-  return Promise.all(
-    [...chosen].map(async ([name, take]) => {
-      const value = await Storage.getItem(name);
-      if (value) take(value);
-    }),
-  );
+  return Promise.all([...chosen].map(async ([name, take]) => take(await Storage.getItem(name))));
 };
+
+/** Has what is chosen from now on only hold until that. */
+export const onlyTry = () => void (lasting = false);

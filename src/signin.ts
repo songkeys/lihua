@@ -631,6 +631,12 @@ export function putAway() {
   setTimeout(() => going.set(false), AWAY);
 }
 
+/** The same for good, with what is written on it. */
+export function discard() {
+  putAway();
+  unfinished = null;
+}
+
 /** The sheet that is for that, as it leaves the desk. */
 export const SHEET = "sign in";
 /** What it says. It is still there while it leaves. */

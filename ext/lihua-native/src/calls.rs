@@ -229,6 +229,11 @@ enum Request {
     },
     /// The same after the server has deleted everything too.
     MoveOut,
+    /// Has nothing here, for whoever works on Lihua to begin as somebody new
+    /// does, or opens what there was before that.
+    BeginAnew {
+        on: bool,
+    },
     /// Makes a code for another device.
     NewCode,
     /// The devices and agents that the server lets in.
@@ -312,7 +317,11 @@ type Answer = Result<Value, String>;
 pub fn call(request: &str) -> Result<String, String> {
     let call = serde_json::from_str(request).map_err(|e| format!("bad call {request}: {e}"))?;
     let answer = match call {
-        Call::Open => open(),
+        Call::Open => {
+            // It may be a server that has to let go of this device.
+            std::thread::spawn(clear_tries);
+            open()
+        }
         Call::OpenSample { chinese, subject, greeting } => open_sample(chinese, &subject, &greeting),
         Call::CloseSample => close_sample(),
         Call::Provider { email } => Ok(json!(providers::for_email(&email))),
@@ -370,6 +379,7 @@ pub fn request(request: &str) -> Result<String, String> {
             let dir = here()?;
             lihua_sync::move_out(&dir).map_err(problem).and_then(|()| leave(&dir, true))
         }
+        Request::BeginAnew { on } => begin_anew(on),
         Request::NewCode => told(lihua_sync::new_code(&here()?)),
         Request::Tokens => told(lihua_sync::tokens(&here()?)),
         Request::LetAgentIn { name } => told(lihua_sync::let_agent_in(&here()?, &name)),
@@ -461,6 +471,51 @@ fn leave(dir: &Path, anyway: bool) -> Result<Value, Problem> {
     finish();
     let left = lihua_sync::leave(dir, anyway, || *OPEN.lock().unwrap() = None);
     reopen().and_then(|mailbox| left.map(|()| mailbox).map_err(problem))
+}
+
+/// What there was stays as it is. It is opened again the next time that Lihua
+/// starts, too.
+fn begin_anew(on: bool) -> Result<Value, Problem> {
+    finish();
+    *OPEN.lock().unwrap() = None;
+    store::keep_in(None);
+    clear_tries();
+    if on {
+        let dir = store::data_dir().map_err(problem)?;
+        store::keep_in(Some(dir.join(ANEW).join(lihua_core::now().to_string())));
+    }
+    reopen()
+}
+
+/// Where each time that somebody begins anew has a folder.
+const ANEW: &str = "anew";
+
+/// Deletes those that are over. Lihua may have been quit in one of them.
+fn clear_tries() {
+    let all = store::data_dir().and_then(|dir| Ok(std::fs::read_dir(dir.join(ANEW))?));
+    for one in all.into_iter().flatten().flatten().collect::<Vec<_>>() {
+        // What does not go now goes the next time.
+        let _ = clear(&one.path());
+    }
+}
+
+/// Deletes a folder with mail, the passwords that the keychain has for it, and
+/// what lets this device in at its server.
+fn clear(dir: &Path) -> lihua_sync::Result<()> {
+    // Another version of Lihua may have made it.
+    if let Ok(store) = Store::open(dir) {
+        if store.followed()?.is_some() {
+            drop(store);
+            // Only with what is in the folder can the server be told, so that
+            // stays until it has answered.
+            lihua_sync::leave(dir, false, || {})?;
+        } else {
+            for account in store.accounts()? {
+                remove_account(dir, &account.id)?;
+            }
+        }
+    }
+    Ok(std::fs::remove_dir_all(dir).map_err(lihua_core::Error::from)?)
 }
 
 fn reopen() -> Result<Value, Problem> {

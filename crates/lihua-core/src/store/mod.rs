@@ -24,7 +24,10 @@ mod server;
 mod threads;
 mod words;
 
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    sync::Mutex,
+};
 
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
 use serde::{Serialize, de::DeserializeOwned};
@@ -67,9 +70,20 @@ pub struct Store {
     follows: bool,
 }
 
+static ELSEWHERE: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// Has this program keep the mail in another folder for as long as it runs, or
+/// again where it does by itself.
+pub fn keep_in(dir: Option<PathBuf>) {
+    *ELSEWHERE.lock().unwrap() = dir;
+}
+
 /// Where this machine keeps the mail: `LIHUA_DATA_DIR`, or the platform's
 /// place for an app's data.
 pub fn data_dir() -> Result<PathBuf> {
+    if let Some(dir) = &*ELSEWHERE.lock().unwrap() {
+        return Ok(dir.clone());
+    }
     if let Some(dir) = std::env::var_os("LIHUA_DATA_DIR").filter(|dir| !dir.is_empty()) {
         // Assistants are told of files by their whole path, and letters find their pictures by it.
         return Ok(std::path::absolute(dir)?);

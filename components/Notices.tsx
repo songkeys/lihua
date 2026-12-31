@@ -3,9 +3,9 @@ import { Toast, type ToastEntry, ToastStack } from "nsh/base";
 import { t } from "nsh/i18n";
 import { notices } from "../src/alerts";
 import { desk, small } from "../src/desk";
-import { reveal } from "../src/mail";
+import { turnTo } from "../src/links";
 import { aloud } from "../src/text";
-import { showMain, windowHere } from "../src/windows";
+import { windowHere } from "../src/windows";
 import { focus } from "../ui/focus";
 import { Icon } from "../ui/Icon";
 import { touch } from "../ui/touch";
@@ -50,8 +50,7 @@ function Notice(props: { entry: ToastEntry; under: boolean }) {
   const open = () =>
     batch(() => {
       hide();
-      showMain();
-      reveal(thread.id);
+      turnTo(thread.id);
     });
   return (
     <Toast

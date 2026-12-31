@@ -636,6 +636,8 @@ export const engine = {
   leave: (anyway: boolean) => request<Mailbox>("leave", { anyway }),
   /** The same after the server has deleted everything too. */
   moveOut: () => request<Mailbox>("moveOut"),
+  /** Has nothing here, as for somebody new, or opens what there was before that. */
+  beginAnew: (on: boolean) => request<Mailbox>("beginAnew", { on }),
   newCode: () => request<Code>("newCode"),
   tokens: () => request<Token[]>("tokens"),
   /** Gives an agent a token of its own for the server. */

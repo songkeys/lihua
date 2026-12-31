@@ -127,6 +127,8 @@ scripts/test.sh                                          # App 和引擎一起�
 scripts/test.sh macos                                    # 只有真窗口才看得到的（或 linux、windows）
 ```
 
+用 `nsh run` 打开的 App，设置里多一页“开发工具”：可以把首次使用从头走一遍，自己的邮件原样不动；可以选服务器这时怎么回应；还能预览每一种通知。打好的安装包，环境变量里有 `LIHUA_DEV` 时也有这一页。
+
 要连真实邮件服务器的测试，不指定服务器就什么也不做；怎么指定，写在 `crates/lihua-sync/tests/servers.rs` 开头。
 
 - `crates/lihua-core`：本地存储、邮件的解析和生成、搜索，以及 Agent 要遵守的规则

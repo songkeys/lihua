@@ -123,6 +123,11 @@
       ]
     },
     "picker": true,
+    "process": {
+      "env": [
+        "LIHUA_DEV"
+      ]
+    },
     "share": true,
     "statusBar": true,
     "webview": {

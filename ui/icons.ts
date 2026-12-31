@@ -81,6 +81,7 @@ import userRound from "../assets/icons/user-round.svg";
 import userRoundCheck from "../assets/icons/user-round-check.svg";
 import userRoundStar from "../assets/icons/user-round-star.svg";
 import video from "../assets/icons/video.svg";
+import wrench from "../assets/icons/wrench.svg";
 import x from "../assets/icons/x.svg";
 
 export const icons = {
@@ -166,6 +167,7 @@ export const icons = {
   "user-round-check": userRoundCheck,
   "user-round-star": userRoundStar,
   video,
+  wrench,
   x,
 };
 

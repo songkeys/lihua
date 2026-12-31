@@ -17,7 +17,7 @@ import { touch } from "../ui/touch";
  * The window of Lihua that the user is in, if any. A phone has only one. While they do not see that, what happens is not
  * told here but by the engine, which a phone lets run without the app now and then.
  */
-const front = () => (touch ? "main" : focusedWindow()?.id);
+export const front = () => (touch ? "main" : focusedWindow()?.id);
 /** The conversation that lies open in it. What happens to that they see. */
 const watched = () =>
   lifecycle() === "background"
@@ -100,6 +100,15 @@ function newsOf(thread: Thread, messages: Message[], back: boolean): News {
   };
 }
 
+/** Tells of the newest letter in a conversation in a `window` of Lihua, or without one by the system. */
+export function tell(thread: Thread, messages: Message[], back: boolean, window: string | undefined) {
+  const told = { id: thread.id, back };
+  const news = newsOf(thread, messages, back);
+  if (window) return show({ ...told, ...news, thread, window });
+  const { code } = thread;
+  notify(told, code ? { ...news, subject: t("alert.code", { code }), text: t("alert.code.copy") } : news);
+}
+
 /** How Lihua says things now, for the engine to tell of mail while nothing of this runs. */
 const phrases = (): Phrases => ({
   locale: `${written()}-u-hc-${localeSettings().hourCycle}`,
@@ -154,18 +163,14 @@ export function alerts() {
     }
     if (event.type !== "arrived" && event.type !== "due") return;
     const { thread, messages } = engine.thread(event.threadId);
-    const told = { id: thread.id, back: event.type === "due" };
+    const back = event.type === "due";
     // It may have been read on another device already.
-    if (!holds(told)) return;
+    if (!holds({ id: thread.id, back })) return;
     // What came to a phone long before is in the list that they see now. What just came may be why they are here.
-    if (touch && !told.back && thread.date < (since || Date.now()) - 120_000) return;
+    if (touch && !back && thread.date < (since || Date.now()) - 120_000) return;
     // Over the letter that lies open a line says that there is an answer.
     if (watched() === thread.id) return;
-    const news = newsOf(thread, messages, told.back);
-    const window = front();
-    if (window) return show({ ...told, ...news, thread, window });
-    const { code } = thread;
-    notify(told, code ? { ...news, subject: t("alert.code", { code }), text: t("alert.code.copy") } : news);
+    tell(thread, messages, back, front());
   });
 
   Notifications.on("press", ({ id }) => {
