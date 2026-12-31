@@ -289,6 +289,10 @@ pub struct Serving {
     /// Take in everybody who has a mailbox, not only those with an invitation
     #[arg(long, env = "LIHUA_OPEN")]
     pub open: bool,
+    /// With --open, how many people there is room for. Once they are there,
+    /// somebody new needs an invitation all the same
+    #[arg(long, value_name = "PEOPLE", env = "LIHUA_ROOM")]
+    pub room: Option<usize>,
     /// Connect to mail servers in private networks too. Whoever lives here can
     /// then reach the machines beside this one
     #[arg(long, env = "LIHUA_ANY_ADDRESS")]

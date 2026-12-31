@@ -105,7 +105,7 @@ docker run -d --name lihua --restart unless-stopped -p 127.0.0.1:8420:8420 -v li
 
 It speaks plain HTTP, so put something in front of it that speaks HTTPS, such as Caddy or `tailscale serve`. Then add your first mailbox in the app, where you choose "Your own server" and type its address. If your mail is in Lihua already, "Move to a Server…" under Settings › Devices takes all of it there. On your next device you sign in with the mailbox you added first or another that you have allowed to, or with a code from the same page, which a phone reads with its camera.
 
-Whoever is new on your server needs an invitation, which `lihua server invite` makes. Start it with `--open`, and it takes in everybody who has a mailbox, as lihua.app does.
+Whoever is new on your server needs an invitation, which `lihua server invite` makes. Start it with `--open`, and it takes in everybody who has a mailbox, as lihua.app does. `--room 100` lets the first hundred people in that way.
 
 The server keeps what letters say, and their files, for 30 days; `--keep` changes that. Of older ones it knows who wrote, when, about what and how they begin. Your devices have all the words, and get the files when you open them. When an agent searches at the server, your mail service looks through the older ones. Gmail and Outlook.com do that well. QQ Mail, Exmail and NetEase cannot, by what others report, and the agent is told so.
 

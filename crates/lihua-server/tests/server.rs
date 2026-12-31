@@ -18,10 +18,10 @@ use lihua_core::{
 };
 use lihua_sync::{
     SignIn,
-    protocol::{Added, Answers, Code, Enter, Entered, Join, Letters, NewAgent, Orders, Tokens, Wanted, Who},
+    protocol::{About, Added, Answers, Code, Enter, Entered, Join, Letters, NewAgent, Orders, Tokens, Wanted, Who},
 };
 use outlook::{Outlook, PEOPLE};
-use reqwest::{Method, StatusCode};
+use reqwest::{Client, Method, StatusCode};
 use running::{Device, Mailbox, Running};
 use serde_json::{Value, json};
 use support::{MEI, Manner, letter};
@@ -149,7 +149,7 @@ async fn whoever_has_the_password_is_let_in() {
 
     // It all is there after the server was away. Once it is open to all, nobody needs an invitation.
     server.stop().await;
-    let server = Running::start(dir.path(), true).await;
+    let server = Running::start(dir.path(), usize::MAX).await;
     let tablet = Device { at: server.at, ..tablet };
     assert_eq!(
         BTreeSet::from_iter(tablet.accounts().await.into_values()),
@@ -157,6 +157,36 @@ async fn whoever_has_the_password_is_let_in() {
     );
     let phone = server.sign_in(&mei, None).await.unwrap();
     assert!(phone.accounts().await.into_values().eq(["mei@pens.example"]));
+    server.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn it_takes_in_only_so_many_and_only_so_fast() {
+    let dir = TempDir::new().unwrap();
+    let server = Running::start(dir.path(), 1).await;
+    let (hua, mei) = (Mailbox::new("hua@lihua.example"), Mailbox::new("mei@pens.example"));
+    let is_open = async || server.guest().get::<About>("/v1").await.open;
+    assert!(is_open().await);
+    server.sign_in(&hua, None).await.unwrap();
+    // It is full. Whoever lives there still comes with another device, and somebody new with an invitation.
+    assert!(!is_open().await);
+    server.sign_in(&hua, None).await.unwrap();
+    assert_eq!(server.sign_in(&mei, None).await.err().unwrap().1["kind"], "uninvited");
+    let Code { code, .. } = lihua_server::invite(dir.path()).unwrap();
+    server.sign_in(&mei, Some(&code)).await.unwrap();
+
+    // One who tries again and again has to wait, whatever they say about where they come from.
+    let knock = async |hops: String| {
+        let request = Client::new().post(format!("http://{}/v1/pair", server.at)).header("X-Forwarded-For", hops);
+        let join = Join { code: "aaaaa-aaaaa".into(), device: "Phone".into() };
+        request.json(&join).send().await.unwrap().status()
+    };
+    for n in 1..=50 {
+        assert_eq!(knock(format!("2606:4700:4700::{n}")).await, StatusCode::FORBIDDEN);
+    }
+    assert_eq!(knock("1.1.1.1, 2606:4700:4700::51, 10.0.0.2".into()).await, StatusCode::TOO_MANY_REQUESTS);
+    // The others need not.
+    assert_eq!(knock("2606:4700:4700::51, 1.1.1.1".into()).await, StatusCode::FORBIDDEN);
     server.stop().await;
 }
 
@@ -338,7 +368,7 @@ async fn agents_have_a_door_of_their_own() {
 #[tokio::test(flavor = "multi_thread")]
 async fn accounts_and_people_come_and_go() {
     let dir = TempDir::new().unwrap();
-    let server = Running::start(dir.path(), true).await;
+    let server = Running::start(dir.path(), usize::MAX).await;
     let [home, work, club] = ["hua@lihua.example", "hua@work.example", "hua@club.example"].map(Mailbox::new);
     let people = || std::fs::read_dir(dir.path().join("people")).unwrap().count();
     let come = async |mailbox: &Mailbox, who| {

@@ -1,18 +1,24 @@
 //! What a server can be asked. `lihua_sync::protocol` has the words for it.
 
-use std::{collections::BTreeMap, sync::Arc, time::Duration};
+use std::{
+    collections::BTreeMap,
+    net::{IpAddr, SocketAddr},
+    sync::Arc,
+    time::Duration,
+};
 
 use axum::{
     Json, Router,
     body::Bytes,
-    extract::{DefaultBodyLimit, FromRequestParts, Path, Query, Request, State},
-    http::{StatusCode, request::Parts},
+    extract::{ConnectInfo, DefaultBodyLimit, FromRequestParts, Path, Query, Request, State},
+    http::{HeaderMap, StatusCode, request::Parts},
     middleware::{self, Next},
     response::{Html, IntoResponse, Response},
     routing::{delete, get, post},
 };
 use lihua_core::{
     Held, Store,
+    outside::is_public,
     store::{Actor, Answer as Carried, Order, Page, Rows},
 };
 use lihua_sync::{
@@ -114,6 +120,30 @@ impl FromRequestParts<Arc<House>> for Device {
     }
 }
 
+/// Somebody at the door, who has not been there too often.
+struct Visitor;
+
+impl FromRequestParts<Arc<House>> for Visitor {
+    type Rejection = Failure;
+
+    async fn from_request_parts(parts: &mut Parts, house: &Arc<House>) -> Result<Visitor, Failure> {
+        let ConnectInfo(peer) = *parts.extensions.get::<ConnectInfo<SocketAddr>>().expect("whoever has connected");
+        house.may_come(origin(peer.ip(), &parts.headers))?;
+        Ok(Visitor)
+    }
+}
+
+/// Where a request comes from. What stands in front of the server adds that at
+/// the end of a header, after whatever the sender has written there.
+fn origin(peer: IpAddr, headers: &HeaderMap) -> IpAddr {
+    if is_public(peer) {
+        return peer;
+    }
+    let lines = headers.get_all("x-forwarded-for").iter().filter_map(|line| line.to_str().ok());
+    let mut hops = lines.flat_map(|line| line.split(',')).filter_map(|hop| hop.trim().parse().ok());
+    hops.rfind(|hop| is_public(*hop)).unwrap_or(peer)
+}
+
 /// Lets agents through to their tools, and says which one it is.
 async fn only_agents(State(house): Here, mut request: Request, next: Next) -> Result<Response, Failure> {
     let (bearer, home) = house.who(request.headers()).await?;
@@ -126,14 +156,14 @@ async fn only_agents(State(house): Here, mut request: Request, next: Next) -> Re
 }
 
 async fn about(State(house): Here) -> Json<About> {
-    Json(About { lihua: env!("CARGO_PKG_VERSION").into(), open: house.open })
+    Json(About { lihua: env!("CARGO_PKG_VERSION").into(), open: house.is_open() })
 }
 
-async fn sign_in(State(house): Here, Json(enter): Json<Enter>) -> Answer<Entered> {
+async fn sign_in(State(house): Here, _: Visitor, Json(enter): Json<Enter>) -> Answer<Entered> {
     Ok(Json(house.sign_in(enter).await?))
 }
 
-async fn pair(State(house): Here, Json(Join { code, device }): Json<Join>) -> Answer<Entered> {
+async fn pair(State(house): Here, _: Visitor, Json(Join { code, device }): Json<Join>) -> Answer<Entered> {
     Ok(Json(house.pair(code, device).await?))
 }
 
@@ -328,7 +358,12 @@ async fn take_part(
 }
 
 /// Adds a mailbox, or signs in to one again.
-async fn add_account(State(house): Here, Device { home, .. }: Device, Json(new): Json<SignIn>) -> Answer<Added> {
+async fn add_account(
+    State(house): Here,
+    Device { home, .. }: Device,
+    _: Visitor,
+    Json(new): Json<SignIn>,
+) -> Answer<Added> {
     house.may_try(&new.server)?;
     let new = house.check(new).await?;
     let door = house.door.lock().await;

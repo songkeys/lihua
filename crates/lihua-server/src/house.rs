@@ -1,6 +1,7 @@
 use std::{
     collections::HashMap,
     fs,
+    net::{IpAddr, Ipv6Addr},
     num::NonZeroU32,
     path::{Path, PathBuf},
     sync::{Arc, RwLock},
@@ -37,8 +38,8 @@ const DAY: i64 = 24 * 3_600_000;
 /// Everybody who lives on this server.
 pub struct House {
     dir: PathBuf,
-    /// Whether new people need no invitation.
-    pub open: bool,
+    /// For how many people there is room without an invitation.
+    room: usize,
     pub machine: Machine,
     pub people: Desk<People>,
     homes: RwLock<HashMap<String, Arc<Home>>>,
@@ -48,6 +49,9 @@ pub struct House {
     /// How often each mailbox was tried. Mail services lock out a server that
     /// brings them many wrong passwords.
     tries: DefaultKeyedRateLimiter<[String; 2]>,
+    /// How often somebody has come to the door from each address. With a list of
+    /// other people's mailboxes and passwords they would try each only once.
+    visits: DefaultKeyedRateLimiter<IpAddr>,
     /// So many try a mailbox at the same time.
     checks: Semaphore,
     /// Says that the server is about to stop.
@@ -56,7 +60,7 @@ pub struct House {
 
 impl House {
     pub fn open(options: &Options) -> Result<Arc<House>> {
-        let Options { dir, key, open, anywhere, keep_days } = options;
+        let Options { dir, key, room, anywhere, keep_days } = options;
         make_dir(dir)?;
         let key = Arc::new(Key::at(&key.clone().unwrap_or_else(|| dir.join("key")))?);
         let machine = Machine::Serving { key, anywhere: *anywhere, keep_days: *keep_days };
@@ -81,18 +85,28 @@ impl House {
                 Err(error) => error!(id, "this person's mail does not open: {error}"),
             }
         }
-        let quota = Quota::with_period(Duration::from_secs(30)).expect("some time");
+        // So often at once, and then once in so many seconds.
+        let quota = |times, seconds| {
+            let slowly = Quota::with_period(Duration::from_secs(seconds)).expect("some time");
+            slowly.allow_burst(NonZeroU32::new(times).expect("some times"))
+        };
         Ok(Arc::new(House {
             dir: dir.clone(),
-            open: *open,
+            room: *room,
             machine,
             people: Desk::new(people),
             homes: RwLock::new(homes),
             door: Mutex::default(),
-            tries: RateLimiter::keyed(quota.allow_burst(NonZeroU32::new(10).expect("some tries"))),
+            tries: RateLimiter::keyed(quota(10, 30)),
+            visits: RateLimiter::keyed(quota(50, 60)),
             checks: Semaphore::new(16),
             closing: watch::Sender::new(false),
         }))
+    }
+
+    /// Whether somebody new needs no invitation.
+    pub fn is_open(&self) -> bool {
+        self.homes.read().unwrap().len() < self.room
     }
 
     pub fn is_empty(&self) -> bool {
@@ -192,7 +206,7 @@ impl House {
         };
         match self.people.with(look).await? {
             (whose @ Whose::Theirs { .. }, _) => Ok(whose),
-            (whose, invited) if self.open || invited => Ok(whose),
+            (whose, invited) if invited || self.is_open() => Ok(whose),
             _ => Err(if code.is_some() { Failure::WrongCode } else { Failure::Uninvited }),
         }
     }
@@ -254,6 +268,17 @@ impl House {
         home.changed();
         home.refresh();
         Ok(id)
+    }
+
+    /// Whether somebody may come to the door from there now.
+    pub fn may_come(&self, from: IpAddr) -> Result<(), Failure> {
+        // Whoever has one of the long addresses has all that begin like it.
+        let from = match from.to_canonical() {
+            IpAddr::V6(ip) => Ipv6Addr::from_bits(ip.to_bits() >> 64 << 64).into(),
+            ip => ip,
+        };
+        self.visits.retain_recent();
+        self.visits.check_key(&from).map_err(|_| Failure::Slower)
     }
 
     /// Whether a password may be tried at a server now.

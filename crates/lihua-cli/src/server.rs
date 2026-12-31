@@ -21,12 +21,13 @@ fn dir() -> lihua_core::Result<PathBuf> {
 }
 
 /// Runs until somebody stops it.
-pub fn run(Serving { listen, open, any_address, key_file, keep, .. }: Serving) -> lihua_core::Result<()> {
+pub fn run(Serving { listen, open, room, any_address, key_file, keep, .. }: Serving) -> lihua_core::Result<()> {
+    let room = if open { room.unwrap_or(usize::MAX) } else { 0 };
     // A dozen for each person. Systems often begin with 1024, and let a program have more if it asks.
     if let Err(error) = rlimit::increase_nofile_limit(u64::MAX) {
         warn!("the system allows no more open files: {error}");
     }
-    let options = Options { dir: dir()?, key: key_file, open, anywhere: any_address, keep_days: keep };
+    let options = Options { dir: dir()?, key: key_file, room, anywhere: any_address, keep_days: keep };
     runtime::Builder::new_multi_thread().enable_all().build()?.block_on(async {
         let listener = TcpListener::bind(listen).await?;
         let house = House::open(&options)?;
