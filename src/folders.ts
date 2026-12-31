@@ -6,8 +6,8 @@ import { buttonFor, placeAt, sideOf } from "./later";
 import { attempt, folder, go, inHand, inView, strange } from "./mail";
 import { engine, type Thread } from "./native";
 
-/** What is asked about folders, and what the question hangs from or stands beside. */
-export type Question = { by?: ViewRef; side: "right" | "bottom" | "left" } & (
+/** What is asked about folders, and what the question hangs from or stands beside in which window. */
+export type Question = { window: string; by?: ViewRef; side: "right" | "bottom" | "left" } & (
   | { what: "file"; them: Thread[] }
   /** The letters go right into the new one, if there are any. */
   | { what: "make"; them?: Thread[] }
@@ -23,16 +23,17 @@ export const NAME = "name";
 const held = (them: Thread[]) => buttonFor(them) === buttonFor(inHand());
 
 /** Asks into which folder letters go. */
-export function askFolder(them = inHand(), at = held(them) ? MORE : them[0].id) {
+export function askFolder(them = inHand(), at = held(them) ? MORE : them[0].id, window = "main") {
   if (!them.length || them.some(strange)) return;
-  question.set({ what: "file", them, by: placeAt(at), side: at === MORE ? sideOf() : "right" });
+  question.set({ what: "file", them, window, by: placeAt(at, window), side: at === MORE ? sideOf() : "right" });
 }
 
 /** Asks what a new folder is called. */
-export const askNew = () => question.set({ what: "make", by: placeAt(FOLDERS), side: "right" });
+export const askNew = () => question.set({ what: "make", window: "main", by: placeAt(FOLDERS), side: "right" });
 
 /** Asks what the folder on show is called from now on. */
-export const askName = () => question.set({ what: "rename", folder: folder()!, by: placeAt(NAME), side: "bottom" });
+export const askName = () =>
+  question.set({ what: "rename", folder: folder()!, window: "main", by: placeAt(NAME), side: "bottom" });
 
 /** The accounts on show that have it. */
 export const having = (name: string) => inView().filter(({ folders }) => folders.includes(name));

@@ -1,7 +1,17 @@
 // What is open beside the mail itself.
-import { batch, signal } from "nsh";
-import { Window } from "nsh/desktop";
+import { batch, signal, windowSize } from "nsh";
+import { currentWindow, Window } from "nsh/desktop";
 import { touch } from "../ui/touch";
+
+/** The name of the window that a view is in, for it to ask as it is made. Off the computers there is only one. */
+export const windowHere = () => (touch ? "main" : currentWindow().id);
+
+/** How large that window is. The app itself only knows it of the first one. */
+export function sizeHere() {
+  if (windowHere() === "main") return windowSize;
+  const window = currentWindow();
+  return () => window.state()?.contentBounds.size ?? windowSize();
+}
 
 /** The app keeps running, and mail keeps coming, with its window closed. */
 export const mainOpen = signal(true);

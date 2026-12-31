@@ -101,17 +101,15 @@ export function MenuButton(props: {
   );
 }
 
-/** What is on top in the main window: that itself, or a picture out of its letter. */
-type Layer = "window" | "picture";
-/** What is asked for with the other button of the mouse, and where. */
-type Asked = { items: Items; at: Point & { side?: "left" }; over: Layer };
+/** What is asked for with the other button of the mouse, and where: in a window, by its name, or in a "picture" over one. */
+type Asked = { items: Items; at: Point & { side?: "left" }; over: string };
 
-/** Opens a menu at a point of the main window, unless there is nothing for it. */
-export const menuAt = (at: Asked["at"], items: Items, over: Layer = "window") =>
+/** Opens a menu at a point there, unless there is nothing for it. */
+export const menuAt = (at: Asked["at"], items: Items, over = "main") =>
   items.some((group) => group.length) && current.set({ items, at, over } satisfies Asked);
 
 /** What opens a menu there: the other button of the mouse, or a finger that rests on it. */
-export function asking(items: () => Items, over?: Layer) {
+export function asking(items: () => Items, over?: string) {
   const ask = ({ pagePosition }: { pagePosition: Point }) => menuAt(pagePosition, items(), over);
   const rest = (e: PressEvent) => {
     void Haptics.impact();
@@ -124,11 +122,11 @@ export function asking(items: () => Items, over?: Layer) {
 export let spot: ViewRef | undefined;
 
 /** Where the menus under the pointer open. */
-export function PointerMenu(props: { over?: Layer }) {
+export function PointerMenu(props: { over?: string }) {
   let here: ViewRef | undefined;
   const asked = () => {
     const menu = current() as Partial<Asked> | null;
-    return menu?.over === (props.over ?? "window") ? (menu as Asked) : null;
+    return menu?.over === (props.over ?? "main") ? (menu as Asked) : null;
   };
   const open = following(() => asked() !== null);
   effect(() => void (open() && (spot = here)));

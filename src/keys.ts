@@ -12,6 +12,7 @@ import { askFolder, question } from "./folders";
 import { askLater, asking } from "./later";
 import { answer, close, compose, foldUp, forward, onDesk, popOut, respond, throwLit, writing } from "./letters";
 import * as mail from "./mail";
+import { MAIN } from "./mail";
 import { putBack, taken } from "./pictures";
 import { letterKeys, setLetterKeys } from "./prefs";
 import { keysOf, type Shortcut } from "./shortcuts";
@@ -27,14 +28,14 @@ const runs: Record<Shortcut, () => unknown> = {
   pin: () => mail.togglePin(),
   folder: () => askFolder(),
   read: () => mail.toggleRead(),
-  reply: () => answer(false),
-  replyAll: () => answer(true),
-  forward: () => forward(),
+  reply: () => answer(MAIN, false),
+  replyAll: () => answer(MAIN, true),
+  forward: () => forward(MAIN),
   compose: () => compose(),
-  window: () => writing() && popOut(writing()!),
+  window: () => writing(MAIN) && popOut(writing(MAIN)!),
   // Yes and no, to whatever is asked under the letter.
-  welcome: () => (mail.inHand().every(mail.strange) ? mail.welcome() : respond("accepted")),
-  block: () => (mail.inHand().every(mail.strange) ? mail.block() : respond("declined")),
+  welcome: () => (mail.inHand().every(mail.strange) ? mail.welcome() : respond(MAIN, "accepted")),
+  block: () => (mail.inHand().every(mail.strange) ? mail.block() : respond(MAIN, "declined")),
   fetch: () => mail.mailbox() === "own" && mail.fetchMail(),
   search: () => mail.find(),
   palette: () => mail.mailbox() && paletteOpen.set(true),
@@ -58,12 +59,12 @@ function wayOut(): (() => unknown) | null {
   if (menuOpen()) return closeMenu;
   if (paletteOpen()) return () => paletteOpen.set(false);
   if (taken()) return putBack;
-  if (asking()) return () => asking.set(null);
+  if (asking()?.window === "main") return () => asking.set(null);
   if (question()) return () => question.set(null);
   if (signingIn()) return signingIn()!.back;
   if (touch && !small() && inSettings()) return closeSettings;
   if (onDesk()) return () => close(onDesk()!);
-  if (writing() || mail.pulled()) return foldUp;
+  if (writing(MAIN) || mail.pulled()) return () => foldUp(MAIN);
   if (mail.picks().length || mail.choosing()) return mail.letGo;
   if (mail.query() !== null) return () => mail.search(null);
   return null;
@@ -105,8 +106,9 @@ export function bindKeys() {
   // The list's keys rest while something is open over it, or something is being
   // written: letters are for that then, wherever the focus is.
   const free = (run: () => unknown) => () => {
-    if (mail.closing() || paletteOpen() || taken() || asking() || question() || signingIn() || writing()) return;
-    if (!inSettings()) run();
+    const asks = asking()?.window === "main" || question() || signingIn();
+    if (mail.closing() || paletteOpen() || taken() || asks || writing(MAIN) || inSettings()) return;
+    run();
   };
   const tell = () => {
     if (!mail.mailbox() || told) return;

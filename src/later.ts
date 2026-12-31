@@ -1,12 +1,13 @@
 // "Not now": when mail comes back, or when a letter leaves.
-import { cleanup, type Signal, signal, type ViewRef } from "nsh";
+import { cleanup, signal, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { column } from "./desk";
 import { awaits, filed, following, inHand, later } from "./mail";
 import type { Thread } from "./native";
 
-/** What a time is asked for, what happens with it, and what the question hangs from. */
+/** What a time is asked for, what happens with it, and what the question hangs from in which window. */
 export type Asking = {
+  window: string;
   title: string;
   note?: string;
   /** What the button says that takes a day and an hour. */
@@ -19,14 +20,16 @@ export type Asking = {
 };
 export const asking = signal<Asking | null>(null);
 
-/** Where letters are on screen, by their ids, and the buttons that ask for a time, by the letters they are for. */
+/** Where letters are in a window, by their ids, and the buttons that ask for a time, by the letters they are for. */
 const places = new Map<string, ViewRef>();
+const nameIn = (window: string, name: string) => `${window} ${name}`;
 /** Keeps such a place for as long as it is there. To be called in an effect. */
-export function stand(name: string, view: ViewRef) {
-  places.set(name, view);
-  cleanup(() => places.get(name) === view && places.delete(name));
+export function stand(name: string, view: ViewRef, window = "main") {
+  const key = nameIn(window, name);
+  places.set(key, view);
+  cleanup(() => places.get(key) === view && places.delete(key));
 }
-export const placeAt = (name: string) => places.get(name);
+export const placeAt = (name: string, window = "main") => places.get(nameIn(window, name));
 /** At which side of a button over or under a letter such a question is: beside a dock that stands on end. */
 export const sideOf = () => (column() ? "left" : "bottom");
 export const buttonFor = (them: Thread[]) => `button ${them.map(({ id }) => id).join()}`;
@@ -34,7 +37,7 @@ export const buttonFor = (them: Thread[]) => `button ${them.map(({ id }) => id).
 /** For the letters in hand that is their button, if there is one, and for all others the row in the list. */
 function placeOf(them: Thread[]) {
   const button = buttonFor(them);
-  return button === buttonFor(inHand()) && places.has(button) ? button : them[0]?.id;
+  return button === buttonFor(inHand()) && placeAt(button) ? button : them[0]?.id;
 }
 
 /** What putting letters off is called. Where an answer is still to come, that is a reminder of it. */
@@ -47,12 +50,13 @@ const question = (awaited: boolean) => ({
 });
 
 /** Asks next to the letters it is about. */
-export function askLater(them = inHand(), at = placeOf(them)) {
+export function askLater(them = inHand(), at = placeOf(them), window = "main") {
   if (!them.length) return;
   const awaited = them.every(awaits);
   asking.set({
     ...question(awaited),
-    by: places.get(at),
+    window,
+    by: placeAt(at, window),
     side: at === buttonFor(them) ? sideOf() : "right",
     done: (until) => later(until, them),
     // What is out of the way comes back by itself when they answer.
@@ -60,14 +64,15 @@ export function askLater(them = inHand(), at = placeOf(them)) {
   });
 }
 
-/** Asks when to remind the user of a letter they write, in the window it is in. */
-export const askReminder = (done: (at: number) => void, by: ViewRef, where: Signal<Asking | null>) =>
-  where.set({ ...question(true), by, side: "top", done });
+/** Asks when to remind the user of a letter they write. */
+export const askReminder = (done: (at: number) => void, by: ViewRef, window: string) =>
+  asking.set({ ...question(true), window, by, side: "top", done });
 
-/** Asks in the window the letter is in. */
-export function askSendTime(done: (at: number) => void, by: ViewRef, where: Signal<Asking | null>) {
+/** Asks when one is to leave. */
+export function askSendTime(done: (at: number) => void, by: ViewRef, window: string) {
   const note = t(following() ? "later.send.note.server" : "later.send.note");
-  where.set({ title: t("later.send"), note, take: (time) => t("later.send.take", { time }), by, side: "top", done });
+  const take = (time: string) => t("later.send.take", { time });
+  asking.set({ title: t("later.send"), note, take, window, by, side: "top", done });
 }
 
 export type Time = { id: "today" | "evening" | "morning" | "tomorrow" | "weekend" | "week"; label: string; at: number };

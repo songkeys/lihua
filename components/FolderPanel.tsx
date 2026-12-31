@@ -32,7 +32,7 @@ const within = (them: Thread[], name: string) => them.every(({ folders }) => fol
 
 /** The folders there are, and one more: whatever name is typed that none of them has. */
 function Folders(props: { of: Of<"file">; onClose: () => void }) {
-  const { them, by, side } = props.of;
+  const { them, window, by, side } = props.of;
   const names = foldersFor(them);
   const text = signal("");
   const typed = () => text().trim();
@@ -48,7 +48,7 @@ function Folders(props: { of: Of<"file">; onClose: () => void }) {
   };
   const choose = (id: string) => {
     const [, how, name] = /^(in|new) (.*)$/.exec(id)!;
-    if (!name) return askInstead({ what: "make", them, by, side });
+    if (!name) return askInstead({ what: "make", them, window, by, side });
     props.onClose();
     toFolder(name, them, how === "new");
   };

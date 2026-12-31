@@ -50,7 +50,19 @@ import {
   writing,
   written,
 } from "../src/letters";
-import { block, type Leaving, leaving, type Open, page, strange, stuck, turned, welcome } from "../src/mail";
+import {
+  block,
+  Here,
+  type Leaving,
+  leaving,
+  MAIN,
+  type Open,
+  page,
+  strange,
+  stuck,
+  turned,
+  welcome,
+} from "../src/mail";
 import { type Answer as Answers, type Draft, engine, type Thread } from "../src/native";
 import { letterKeys } from "../src/prefs";
 import { keyOf } from "../src/shortcuts";
@@ -78,27 +90,29 @@ import { begins } from "./rows";
  * already, and opens up for the whole of that. What goes out by itself is torn off along its holes.
  */
 export function Slip(props: { one: Lying }) {
+  const at = Here();
   const one = () => props.one;
   const [id, key] = untracked(() => [one().open!.thread.id, one().key]);
-  const now = () => share(one());
+  const now = () => share(at, one());
   /** It goes by itself, with what was written on it. */
   const off = () => (one().leaves?.sheet === key ? one().leaves : undefined);
   const letter = () => (off() ? off()!.letter : beside(id));
   const draft = () => (off() ? off()!.draft : written(id)[0]);
   const waits = () => written(id).some(({ id, state }) => state === "waiting" && id !== letter()?.kept()?.id);
+  const close = () => foldUp(at);
   return (
     <View
-      ref={sliding(() => [now().white, now().blue])}
+      ref={sliding(at, () => [now().white, now().blue])}
       class={`absolute rounded-b-[8px] ${paper.blue}`}
       style={{
-        top: desk().top + now().white,
-        left: desk().letter.left,
-        width: desk().letter.width,
+        top: at.desk().top + now().white,
+        left: at.desk().letter.left,
+        width: at.desk().letter.width,
         height: now().blue,
         boxShadow: off() ? shadow() : undefined,
       }}
     >
-      <View ref={sliding(() => now().blue)} class="absolute inset-0 overflow-hidden rounded-b-[8px]">
+      <View ref={sliding(at, () => now().blue)} class="absolute inset-0 overflow-hidden rounded-b-[8px]">
         <If
           when={one().out}
           else={
@@ -113,7 +127,7 @@ export function Slip(props: { one: Lying }) {
                 <Composer
                   letter={letter()}
                   crown={letter().kind() === "reply" && waits() ? <Choice own /> : undefined}
-                  onClose={foldUp}
+                  onClose={close}
                   leaves={off()}
                 />
               )}
@@ -123,8 +137,8 @@ export function Slip(props: { one: Lying }) {
                 <Written
                   draft={draft()}
                   beside
-                  onClose={foldUp}
-                  onHeight={(height) => want(key, height)}
+                  onClose={close}
+                  onHeight={(height) => want(at, key, height)}
                   leaves={off()}
                 />
               )}
@@ -149,18 +163,19 @@ export const Holes = (props: { seen: boolean }) => (
 
 /** The edge between a letter and what is written to it, to be moved: whichever needs more room takes it from the other. */
 function Edge(props: { at: number }) {
+  const at = Here();
   let from = 0;
   const { panHandlers } = PanResponder.create({
     onStartShouldSetPanResponder: () => true,
     onPanResponderGrant: () => void (from = props.at),
     // A press that moves nothing is none of that.
-    onPanResponderMove: (_, { dy }) => void (dy && moveEdge(from + dy)),
+    onPanResponderMove: (_, { dy }) => void (dy && moveEdge(at, from + dy)),
     onPanResponderRelease: leaveEdge,
     onPanResponderTerminate: leaveEdge,
   });
   const step = ({ key }: KeyEvent) => {
     const by = key === "ArrowUp" ? -24 : key === "ArrowDown" ? 24 : 0;
-    if (by) batch(() => (moveEdge(props.at + by), leaveEdge()));
+    if (by) batch(() => (moveEdge(at, props.at + by), leaveEdge()));
   };
   return (
     <View
@@ -188,6 +203,7 @@ function Unfolded(props: { height: number; children: JSX.Element }) {
 
 /** What one sees of it as long as the letter is only read. */
 export function Folded(props: { open: Open }) {
+  const at = Here();
   const thread = () => props.open.thread;
   const draft = () => foremost(thread().id);
   const is = (begun: boolean) => (draft() && (draft()!.state === "editing") === begun ? draft() : undefined);
@@ -214,7 +230,7 @@ export function Folded(props: { open: Open }) {
                 icon="reply"
                 says={spaced(t("answer.invite", { name: senderOf(letter()) }))}
                 shortcut="reply"
-                onPress={() => answer(false)}
+                onPress={() => answer(at, false)}
               >
                 <If when={many()}>
                   <Button
@@ -223,7 +239,7 @@ export function Folded(props: { open: Open }) {
                     label={t("act.replyAll")}
                     shortcut={keyOf("replyAll")}
                     folds
-                    onPress={() => answer(true)}
+                    onPress={() => answer(at, true)}
                     class="min-h-8 px-3"
                   />
                 </If>
@@ -233,15 +249,15 @@ export function Folded(props: { open: Open }) {
                   label={t("act.forward.word")}
                   shortcut={keyOf("forward")}
                   folds
-                  onPress={() => void forward()}
+                  onPress={() => void forward(at)}
                   class="min-h-8 px-3"
                 />
               </Line>
             }
           >
             {(draft) => (
-              <Line icon="file-pen" label={t("draft")} says={begins(draft())} onPress={() => answer(false)}>
-                <Button kind="clear" label={t("draft.goOn")} onPress={() => answer(false)} class="min-h-8 px-3" />
+              <Line icon="file-pen" label={t("draft")} says={begins(draft())} onPress={() => answer(at, false)}>
+                <Button kind="clear" label={t("draft.goOn")} onPress={() => answer(at, false)} class="min-h-8 px-3" />
               </Line>
             )}
           </If>
@@ -253,16 +269,16 @@ export function Folded(props: { open: Open }) {
             bad={standing(draft()).bad}
             label={draft().state === "waiting" ? t("answer.waits") : standing(draft()).text}
             below={begins(draft())}
-            onPress={takeOut}
+            onPress={() => takeOut(at)}
           >
             {/* Where there is less room that is only where the draft is looked at. */}
-            <If when={draft().state === "waiting" && desk().letter.width > 520}>
-              <Button kind="clear" label={t("draft.own")} onPress={writeOwn} class="min-h-8 px-3" />
+            <If when={draft().state === "waiting" && at.desk().letter.width > 520}>
+              <Button kind="clear" label={t("draft.own")} onPress={() => writeOwn(at)} class="min-h-8 px-3" />
             </If>
             <Button
               kind="primary"
               label={t(draft().state === "waiting" ? "draft.look" : "look")}
-              onPress={takeOut}
+              onPress={() => takeOut(at)}
               class="min-h-8 px-4"
             />
           </Line>
@@ -284,8 +300,9 @@ function Line(props: {
   onPress: () => void;
   children: JSX.Element;
 }) {
+  const at = Here();
   /** The icon hangs in the margin, for which that of a letter on a phone has no room. */
-  const margin = () => (small() ? 40 : desk().letter.margin);
+  const margin = () => (small() ? 40 : at.desk().letter.margin);
   /** There the strip may be as high as what it says. */
   const whole = () => (small() ? "text-pretty" : "truncate");
   return (
@@ -341,6 +358,7 @@ const Before = (props: { icon: IconName; bad?: boolean }) => (
  * they may tick something else at any time.
  */
 function Coming(props: { open: Open }) {
+  const at = Here();
   const now = () => props.open.main.meeting!.answer;
   const advice = () => (now() ? undefined : advised(props.open));
   const says = () => {
@@ -349,8 +367,8 @@ function Coming(props: { open: Open }) {
     return t(now() ? `meeting.${heard(props.open)}` : "meeting.question");
   };
   const begun = () => unsent(props.open.thread.id);
-  const over = () => small() || overButtons(props.open);
-  const margin = () => desk().letter.margin;
+  const over = () => small() || overButtons(at, props.open);
+  const margin = () => at.desk().letter.margin;
   return (
     <View
       class={`flex-1 ${over() ? "justify-center" : "flex-row items-center gap-1"} ${small() ? "gap-3 px-3 py-3" : "gap-2"}`}
@@ -386,7 +404,7 @@ function Coming(props: { open: Open }) {
                 icon="reply"
                 label={t("act.reply")}
                 shortcut={keyOf("reply")}
-                onPress={() => answer(false)}
+                onPress={() => answer(at, false)}
               />
             }
           >
@@ -394,7 +412,7 @@ function Coming(props: { open: Open }) {
               kind="clear"
               icon="file-pen"
               label={t("draft")}
-              onPress={() => answer(false)}
+              onPress={() => answer(at, false)}
               class="min-h-8 px-3"
             />
           </If>
@@ -408,6 +426,7 @@ const keys: Partial<Record<Answers, "welcome" | "block">> = { accepted: "welcome
 
 /** One of the boxes on that card. What stands in it takes the same room as an empty one, so that nothing moves. */
 function Box(props: { answer: Answers; ticked: boolean; advised: boolean }) {
+  const at = Here();
   const label = () => t(`meeting.${props.answer}`);
   const key = () => (keys[props.answer] && letterKeys() ? keyOf(keys[props.answer]!) : undefined);
   return (
@@ -416,7 +435,7 @@ function Box(props: { answer: Answers; ticked: boolean; advised: boolean }) {
       accessibilityLabel={label()}
       accessibilityState={{ selected: props.ticked }}
       tooltip={key() && <Tip label={label()} shortcut={key()} />}
-      onPress={() => respond(props.answer)}
+      onPress={() => respond(at, props.answer)}
       class={`${part(props.ticked)} ${small() ? "flex-1 justify-center" : ""}`}
     >
       <If
@@ -436,11 +455,13 @@ function Box(props: { answer: Answers; ticked: boolean; advised: boolean }) {
 
 /** Whoever writes for the first time is let in or not, before anything else is said to them. */
 function Question(props: { thread: Thread }) {
+  const at = Here();
+  const them = () => [props.thread];
   const name = () => face(props.thread);
   return (
     <View
       class={`flex-1 justify-center gap-0.5 ${small() ? "py-4" : ""}`}
-      style={{ paddingHorizontal: desk().letter.margin }}
+      style={{ paddingHorizontal: at.desk().letter.margin }}
     >
       <Text role="header" class="truncate text-base font-semibold text-blue-ink">
         {spaced(t("screener.ask", { name: name() }))}
@@ -452,9 +473,15 @@ function Question(props: { thread: Thread }) {
           icon="user-round-check"
           label={t("screener.welcome")}
           shortcut={keyOf("welcome")}
-          onPress={() => welcome()}
+          onPress={() => welcome(them())}
         />
-        <Button kind="clear" icon="ban" label={t("screener.block")} shortcut={keyOf("block")} onPress={() => block()} />
+        <Button
+          kind="clear"
+          icon="ban"
+          label={t("screener.block")}
+          shortcut={keyOf("block")}
+          onPress={() => block(them())}
+        />
       </View>
     </View>
   );
@@ -465,12 +492,15 @@ const part = (on: boolean) =>
   `${touch ? "min-h-9" : "min-h-7"} flex-row items-center gap-1.5 rounded-full px-3 transition-colors duration-120 ${focus} ${on ? "bg-glass-press shadow-xs" : "hover:bg-blue-line active:bg-blue-line"}`;
 
 /** What an assistant wrote lies there beside a sheet of the user's own, and neither gets in the way of the other. */
-export const Choice = (props: { own?: boolean }) => (
-  <View role="tablist" class={`flex-row ${capsule}`}>
-    <Pick icon="bot" label={t("draft.theirs")} on={!props.own} onPress={takeOut} />
-    <Pick icon="square-pen" label={t("draft.own")} on={props.own ?? false} onPress={() => answer(false)} />
-  </View>
-);
+export function Choice(props: { own?: boolean }) {
+  const at = Here();
+  return (
+    <View role="tablist" class={`flex-row ${capsule}`}>
+      <Pick icon="bot" label={t("draft.theirs")} on={!props.own} onPress={() => takeOut(at)} />
+      <Pick icon="square-pen" label={t("draft.own")} on={props.own ?? false} onPress={() => answer(at, false)} />
+    </View>
+  );
+}
 
 const Pick = (props: { icon: IconName; label: string; on: boolean; onPress: () => void }) => (
   <View
@@ -526,7 +556,7 @@ export function Lone(props: { draft: Draft; leaves?: Leaving }) {
   const id = untracked(() => props.draft.id);
   return (
     <View
-      ref={sliding(() => alone(id))}
+      ref={sliding(MAIN, () => alone(id))}
       sharedElement={`letter ${id}`}
       sharedTransition={unfold}
       sharedResize="clip"
@@ -539,7 +569,7 @@ export function Lone(props: { draft: Draft; leaves?: Leaving }) {
         boxShadow: shadow(),
       }}
     >
-      <Written draft={props.draft} onHeight={(height) => want(id, height)} leaves={props.leaves} />
+      <Written draft={props.draft} onHeight={(height) => want(MAIN, id, height)} leaves={props.leaves} />
     </View>
   );
 }
@@ -735,6 +765,7 @@ const wishes = new Map<string, string>();
 
 /** What the user can say to a letter an agent wrote. Nothing goes out without it. */
 function Ready(props: { draft: Draft; gone: boolean }) {
+  const at = Here();
   const draft = () => props.draft;
   const again = signal(untracked(() => wishes.has(draft().id)));
   const since = Date.now();
@@ -746,7 +777,7 @@ function Ready(props: { draft: Draft; gone: boolean }) {
         answers={draft().kind === "reply" ? draft().threadId : null}
         icon={later() ? "calendar-clock" : undefined}
         label={later() ? t("later.send.take", { time: moment(later()!, true) }) : undefined}
-        idle={writing() !== null}
+        idle={writing(at) !== null}
         remindAt={ahead(draft().remindAt)}
         onSend={(done) => post(draft(), { done })}
         gone={props.gone}

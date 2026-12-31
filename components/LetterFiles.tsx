@@ -7,6 +7,7 @@ import { glide } from "../src/mail";
 import { type DraftFile, engine } from "../src/native";
 import { isPicture, look, placeOf } from "../src/pictures";
 import { fileLabel, size } from "../src/text";
+import { windowHere } from "../src/windows";
 import { IconButton } from "../ui/Button";
 import { focus } from "../ui/focus";
 import { Icon } from "../ui/Icon";
@@ -83,9 +84,10 @@ export function LetterFiles(props: { letter: Letter; class?: string }) {
 
 function Scrap(props: { file: DraftFile }) {
   let view!: ViewRef;
+  const window = windowHere();
   const open = () => {
     const { file } = props;
-    if (isPicture(file)) look([{ from: file, about: file.name, place: () => placeOf(view) }], 0);
+    if (isPicture(file)) look({ all: [{ from: file, about: file.name, place: () => placeOf(view) }], at: 0, window });
     else void openFile(file);
   };
   return (

@@ -7,16 +7,16 @@ import { MORE } from "../src/folders";
 import { askLater, asking, buttonFor, laterName, stand } from "../src/later";
 import { forward, onDesk } from "../src/letters";
 import {
+  amongSent,
   awaits,
   block,
-  conversation,
   defers,
   filed,
   finish,
+  Here,
   inHand,
   keeps,
   letGo,
-  outgoing,
   page,
   picks,
   query,
@@ -56,7 +56,7 @@ export function Bar() {
       style={{ top: 0, height: TOP, left: desk().letter.left, width: width() }}
       desktop={{ windowDrag: true }}
     >
-      <Acts />
+      <Acts them={inHand()} picked={picks().length > 0} />
       <If when={picks().length} else={<One />}>
         <View class="flex-row items-center gap-1 pl-1">
           <Text class="text-sm text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
@@ -69,22 +69,26 @@ export function Bar() {
   );
 }
 
-/** What is done with letters most often, and at its end a menu with the rest. */
-function Acts() {
-  const all = (are: (one: Thread) => boolean) => inHand().length > 0 && inHand().every(are);
+/** What is done most often with the letter that is open, or with those that were picked, and at its end a menu with the rest. */
+function Acts(props: { them: Thread[]; picked: boolean }) {
+  const at = Here();
+  const them = () => props.them;
+  const all = (are: (one: Thread) => boolean) => them().length > 0 && them().every(are);
+  /** Whether it is one that the user sent. */
+  const sent = () => amongSent(at) && !props.picked;
   const pinned = () => all((one) => one.pinned);
   let more!: ViewRef;
-  effect(() => stand(MORE, more));
+  effect(() => stand(MORE, more, at.window));
   return (
     <View class="flex-row items-center rounded-full bg-glass ring-1 ring-border">
       <If
-        when={!outgoing() || picks().length}
+        when={!sent()}
         else={
           <Act
             icon="forward"
             label={t("act.forward.word")}
             shortcut={keyOf("forward")}
-            onPress={() => void forward()}
+            onPress={() => void forward(at)}
           />
         }
       >
@@ -92,51 +96,51 @@ function Acts() {
           when={!all(strange)}
           else={
             // For one alone that is asked under its letter.
-            <If when={picks().length}>
+            <If when={props.picked}>
               <Act
                 icon="user-round-check"
                 label={t("screener.welcome")}
                 shortcut={keyOf("welcome")}
-                onPress={() => welcome()}
+                onPress={() => welcome(them())}
               />
-              <Act icon="ban" label={t("screener.block")} shortcut={keyOf("block")} onPress={() => block()} />
+              <Act icon="ban" label={t("screener.block")} shortcut={keyOf("block")} onPress={() => block(them())} />
             </If>
           }
         >
-          <If when={!all(filed)} else={<Act icon="inbox" label={t("act.inbox")} onPress={() => toInbox()} />}>
+          <If when={!all(filed)} else={<Act icon="inbox" label={t("act.inbox")} onPress={() => toInbox(them())} />}>
             <Act
               icon="check"
               iconClass="tint-done"
               label={t("act.done")}
               tip={t("act.done.tip")}
               shortcut={keyOf("done")}
-              onPress={() => finish()}
+              onPress={() => finish(them())}
             />
           </If>
         </If>
       </If>
       {/* Of what the user sent themselves, only an answer can be waited for. */}
-      <If when={defers(inHand()) && (!outgoing() || picks().length || all(awaits))}>
-        <Later />
+      <If when={defers(them()) && (!sent() || all(awaits))}>
+        <Later them={them()} />
       </If>
-      <If when={inHand().some(keeps)}>
+      <If when={them().some(keeps)}>
         <Act
           icon={pinned() ? "pinned" : "pin"}
           iconClass={pinned() ? "tint-pin" : undefined}
           label={t(pinned() ? "act.unpin" : "act.pin")}
           shortcut={keyOf("pin")}
-          onPress={() => togglePin()}
+          onPress={() => togglePin(them())}
         />
       </If>
       <If when={!all(({ place }) => place === "trash")}>
-        <Act icon="trash-2" label={t("act.trash")} shortcut={keyOf("trash")} onPress={() => trash()} />
+        <Act icon="trash-2" label={t("act.trash")} shortcut={keyOf("trash")} onPress={() => trash(them())} />
       </If>
-      <If when={readable(inHand())}>
-        <MenuButton items={() => askItems(inHand())}>
+      <If when={readable(them())}>
+        <MenuButton items={() => askItems(them())}>
           {(open) => <Act icon="bot" label={t("ask")} on={open()} />}
         </MenuButton>
       </If>
-      <MenuButton items={() => threadItems(inHand(), { reading: !picks().length, rest: true })}>
+      <MenuButton items={() => threadItems(them(), { reading: props.picked ? undefined : at, rest: true })}>
         {(open) => <Act ref={(view) => (more = view)} icon="ellipsis" label={t("act.more")} on={open()} />}
       </MenuButton>
     </View>
@@ -169,30 +173,38 @@ function Act(props: {
 }
 
 /** Puts letters off. The question till when hangs from here, whoever asks it. */
-function Later() {
+function Later(props: { them: Thread[] }) {
+  const { window } = Here();
+  const name = () => buttonFor(props.them);
   let button!: ViewRef;
-  effect(() => stand(buttonFor(inHand()), button));
+  effect(() => stand(name(), button, window));
   return (
     <Act
       ref={(view) => (button = view)}
       icon="alarm-clock"
-      label={t(laterName(inHand()))}
+      label={t(laterName(props.them))}
       shortcut={keyOf("later")}
       on={asking() !== null && asking()!.by === button}
-      onPress={() => askLater(inHand(), buttonFor(inHand()))}
+      onPress={() => askLater(props.them, name(), window)}
     />
   );
 }
 
 /** What there is to do about the one letter that is open, and not about most others. */
 function One() {
-  const thread = () => conversation()?.thread;
-  const list = () => conversation()?.messages.findLast((one) => one.kind === "newsletter" && one.unsubscribe);
-  const left = () => conversation()?.activity.some(({ verb }) => verb === "unsubscribe");
+  const { open } = Here();
+  const thread = () => open()?.thread;
+  const list = () => open()?.messages.findLast((one) => one.kind === "newsletter" && one.unsubscribe);
+  const left = () => open()?.activity.some(({ verb }) => verb === "unsubscribe");
   return (
     <>
       <If when={thread()?.muted}>
-        <IconButton icon="bell-off" iconClass="tint-primary" label={t("act.unmute")} onPress={() => toggleMute()} />
+        <IconButton
+          icon="bell-off"
+          iconClass="tint-primary"
+          label={t("act.unmute")}
+          onPress={() => toggleMute([thread()!])}
+        />
       </If>
       <If when={list()}>
         {(message) => (

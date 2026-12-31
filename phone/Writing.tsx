@@ -7,7 +7,7 @@ import { Behind, paper } from "../components/Paper";
 import { Flying } from "../components/Reader";
 import { desk, sides } from "../src/desk";
 import { close, foldUp, type Letter, onDesk, writing, written } from "../src/letters";
-import { conversation, type Leaving, leaving, pulled } from "../src/mail";
+import { conversation, type Leaving, leaving, MAIN, pulled } from "../src/mail";
 import type { Draft } from "../src/native";
 import { Toaster } from "../ui/Toast";
 
@@ -17,7 +17,7 @@ type On = { letter?: Letter; draft?: Draft; leaves?: Leaving };
 const on = computed<On | null>(() => {
   const leaves = leaving().find((one) => one.paid && (one.letter || one.sheet));
   if (leaves) return { ...leaves, leaves };
-  const letter = writing();
+  const letter = writing(MAIN);
   if (letter) return { letter };
   const thread = pulled() ? conversation()?.thread : undefined;
   const [draft] = thread ? written(thread.id) : [];
@@ -31,7 +31,7 @@ export function Writing() {
   const leaves = () => last()?.leaves;
   const waits = (letter: Letter) =>
     written(letter.threadId ?? "").some(({ id, state }) => state === "waiting" && id !== letter.kept()?.id);
-  const putAway = () => (onDesk() ? close(onDesk()!) : foldUp());
+  const putAway = () => (onDesk() ? close(onDesk()!) : foldUp(MAIN));
   return (
     <Sheet
       open={on() !== null}
@@ -58,7 +58,7 @@ export function Writing() {
               )}
             </Each>
             <If when={last()?.letter ? null : last()?.draft}>
-              {(draft) => <Written draft={draft()} beside onClose={foldUp} onHeight={() => {}} leaves={leaves()} />}
+              {(draft) => <Written draft={draft()} beside onClose={putAway} onHeight={() => {}} leaves={leaves()} />}
             </If>
             <If when={!leaves()}>
               <Behind class="bg-linear-to-r from-blue to-blue-low" />

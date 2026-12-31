@@ -2,7 +2,7 @@ import { computed, createAnimatedValue, effect, reduceMotion, signal, Text, untr
 import { t } from "nsh/i18n";
 import { desk } from "../src/desk";
 import { OWN } from "../src/faces";
-import { caught, conversation, leaving, outgoing, select, spread } from "../src/mail";
+import { caught, conversation, leaving, MAIN, outgoing, select, spread } from "../src/mail";
 import type { Thread } from "../src/native";
 import { face, human, moment, others, to } from "../src/text";
 import { focus } from "../ui/focus";
@@ -82,7 +82,7 @@ function Small(props: { thread: Thread; at: number; many: number; from?: Place }
   const person = () => human(thread().kind);
   return (
     <View
-      ref={sliding(() => [folded(), props.at, props.many])}
+      ref={sliding(MAIN, () => [folded(), props.at, props.many])}
       class="absolute"
       style={{ ...(folded() ? place() : from), ...(flying() ? style() : {}) }}
       onLayout={() => folded.set(true)}

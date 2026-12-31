@@ -110,26 +110,27 @@ export function commands(them = mail.inHand()): Command[] {
     } else if (them.every(({ place }) => place !== "inbox")) {
       often("moveToInbox", t("act.inbox"), "inbox", () => mail.toInbox(them));
     }
-    const invited = single && asked();
+    const invited = single && asked(mail.conversation());
     if (invited) {
       const say = (answer: Answer, icon: IconName, key?: string) =>
         invited.main.meeting!.answer !== answer &&
-        often(answer, t(`meeting.${answer}`), icon, () => respond(answer), key);
+        often(answer, t(`meeting.${answer}`), icon, () => respond(mail.MAIN, answer), key);
       say("accepted", "check", keyOf("welcome"));
       say("tentative", "calendar-clock");
       say("declined", "x", keyOf("block"));
     }
     if (single) {
-      if (written(one.id)[0]?.state === "waiting") often("answer", t("command.answer"), "bot", takeOut);
+      if (written(one.id)[0]?.state === "waiting")
+        often("answer", t("command.answer"), "bot", () => takeOut(mail.MAIN));
       const reply = one.kind === "person" ? often : rarely;
-      reply("reply", t("act.reply"), "reply", () => answer(false), keyOf("reply"));
+      reply("reply", t("act.reply"), "reply", () => answer(mail.MAIN, false), keyOf("reply"));
     }
     if (!them.every(mail.filed)) often("done", t("command.done"), "check", () => mail.finish(them), keyOf("done"));
     if (mail.defers(them))
       often("later", t(`${laterName(them)}…`), "alarm-clock", () => askLater(them), keyOf("later"));
     if (single) {
-      rarely("replyAll", t("act.replyAll"), "reply-all", () => answer(true), keyOf("replyAll"));
-      often("forward", t("act.forward"), "forward", () => void forward(), keyOf("forward"));
+      rarely("replyAll", t("act.replyAll"), "reply-all", () => answer(mail.MAIN, true), keyOf("replyAll"));
+      often("forward", t("act.forward"), "forward", () => void forward(mail.MAIN), keyOf("forward"));
     }
     const unread = them.some((thread) => thread.unread);
     const [read, how] = [t(unread ? "act.read" : "act.unread"), unread ? "mail-open" : "mail"] as const;

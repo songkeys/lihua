@@ -14,9 +14,8 @@ import {
   type WebViewRef,
 } from "nsh";
 import { t } from "nsh/i18n";
-import { desk } from "../src/desk";
 import { printed } from "../src/find";
-import { isAt, matches, query, went } from "../src/mail";
+import { Here, isAt, MAIN, matches, query, went } from "../src/mail";
 import { itemsAt } from "../src/menus";
 import { engine, type Message } from "../src/native";
 import { fileOf, look, type Picture, type Place, placeOf } from "../src/pictures";
@@ -376,6 +375,7 @@ const PATIENCE = 5000;
  * In the light the paper is seen where it has no color of its own. Another letter may take its place in the same web view.
  */
 export function Original(props: { message: Message; inset?: boolean }) {
+  const at = Here();
   const id = computed(() => props.message.id);
   /**
    * Whoever sent it would think that it was opened. So it has no pictures as long as it only lies ready, and is loaded
@@ -383,6 +383,7 @@ export function Original(props: { message: Message; inset?: boolean }) {
    */
   const bare = computed(
     () =>
+      at === MAIN &&
       pictured(props.message) &&
       lying().some(({ open, since }) => open?.thread.id === props.message.threadId && since === undefined),
   );
@@ -397,7 +398,9 @@ export function Original(props: { message: Message; inset?: boolean }) {
   });
   let page!: ViewRef;
   let view!: WebViewRef;
+  /** What is looked for is marked where the list is that has it. */
   const marks = computed(() => {
+    if (at !== MAIN) return null;
     const told = printed().has(id());
     if (high() === null || (query() === null && !told)) return null;
     const found = told ? matches().filter(({ message }) => message === id()) : [];
@@ -409,6 +412,7 @@ export function Original(props: { message: Message; inset?: boolean }) {
     mark();
   });
   effect(() => {
+    if (at !== MAIN) return;
     const one = id();
     return () => printed.update((all) => new Map([...all].filter(([other]) => other !== one)));
   });
@@ -424,7 +428,7 @@ export function Original(props: { message: Message; inset?: boolean }) {
   };
   // Few pages are lower than the paper can be, so what comes after one is out of sight until it has found its place. An
   // inset one takes half of that, for the letter around it not to move away and come back.
-  const most = () => heights.get(id()) ?? desk().room.height / (props.inset ? 2 : 1);
+  const most = () => heights.get(id()) ?? at.desk().room.height / (props.inset ? 2 : 1);
   const picture = ({ from, about, at }: Printed): Picture => ({
     from: props.message.attachments.find(({ id }) => id === from) ?? from,
     about,
@@ -439,15 +443,15 @@ export function Original(props: { message: Message; inset?: boolean }) {
     if (what.does === "words") return printed.update((all) => new Map([...all, [id(), what.text]]));
     if (what.does === "there") return come(what.top, what.height);
     const all = what.pictures.map(picture);
-    const closer = () => look(all, what.at);
+    const closer = () => look({ all, at: what.at, window: at.window });
     if (what.does === "look") closer();
-    else if (what.does === "menu") void open(what, itemsAt(props.message, what.link, all[what.at], closer));
+    else if (what.does === "menu") void open(what, itemsAt(at, props.message, what.link, all[what.at], closer));
     // One from the web is on its way by the time that the button is let go.
     else void fileOf(all[what.at]).catch(() => {});
   };
   const open = async (on: Point, items: Items) => {
     const there = await placeOf(page);
-    if (there) menuAt({ x: there.x + on.x, y: there.y + on.y }, items);
+    if (there) menuAt({ x: there.x + on.x, y: there.y + on.y }, items, at.window);
   };
   const measured = (height: number, open: boolean) => {
     // The same letter may have been loaded anew.
@@ -461,7 +465,7 @@ export function Original(props: { message: Message; inset?: boolean }) {
       ref={page}
       // The page before it goes at once.
       class={`${props.inset ? "overflow-hidden rounded-[8px]" : ""} ${high() === null ? "opacity-0" : "transition-opacity duration-180"}`}
-      style={{ marginHorizontal: props.inset ? 0 : -desk().letter.margin, height: high() || most() }}
+      style={{ marginHorizontal: props.inset ? 0 : -at.desk().letter.margin, height: high() || most() }}
     >
       <View ref={place} class="pointer-events-none absolute inset-x-0" style={there()} />
       {/* A page is only measured as it is loaded, so for another text size there is another one. */}
@@ -473,7 +477,12 @@ export function Original(props: { message: Message; inset?: boolean }) {
             html={html()}
             // Android runs no script then, not ours either. The page has none left in it, and its policy forbids any.
             javaScriptEnabled={platform.os === "android"}
-            injectedJavaScript={measure(id(), size(), props.inset ? 0 : untracked(() => desk().letter.margin), bare())}
+            injectedJavaScript={measure(
+              id(),
+              size(),
+              props.inset ? 0 : untracked(() => at.desk().letter.margin),
+              bare(),
+            )}
             onMessage={({ data }) => {
               const what = JSON.parse(data) as Told;
               if (what.of === id()) told(what);

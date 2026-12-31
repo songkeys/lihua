@@ -5,7 +5,7 @@ import { t } from "nsh/i18n";
 import { small } from "../src/desk";
 import { choosePicture, OWN, onStamp, removePicture } from "../src/faces";
 import { writeTo } from "../src/letters";
-import { attempt, block, caught, conversation, isUser, prioritize, take, welcome } from "../src/mail";
+import { attempt, block, caught, Here, isUser, prioritize, take, welcome } from "../src/mail";
 import { engine, type Message, type Person } from "../src/native";
 import { lettersOf } from "../src/search";
 import { aloud, human, nameOf, people, spaced } from "../src/text";
@@ -77,8 +77,9 @@ function Card(props: { of: Person; onDone: () => void }) {
   const { name, address } = props.of;
   const { received = 0, sent = 0, standing, kind } = engine.contact(address) ?? {};
   const own = isUser(address);
+  const open = Here().open();
   /** The conversation that lies open, if it is from them. What they are is seen there, and it goes where they do. */
-  const thread = conversation()?.thread.address === address ? conversation()!.thread : undefined;
+  const thread = open?.thread.address === address ? open.thread : undefined;
   const person = human(kind ?? thread?.kind ?? "person");
   const doubtful = thread && caught(thread);
   const waits = received > 0 && standing === "new";

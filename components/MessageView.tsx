@@ -17,7 +17,7 @@ import { OWN } from "../src/faces";
 import { missingPictures } from "../src/files";
 import { asides, type Match } from "../src/find";
 import { answer, forward } from "../src/letters";
-import { came, caught, cutOff, inside, isAt, matches, outgoing, strange } from "../src/mail";
+import { amongSent, came, caught, cutOff, Here, inside, isAt, MAIN, matches, strange } from "../src/mail";
 import { inShort } from "../src/meetings";
 import { itemsAt, messageItems } from "../src/menus";
 import { engine, type Message, type Thread } from "../src/native";
@@ -71,14 +71,15 @@ export function Words(props: { of: Message; html: string; quoted?: boolean; as?:
   const typed = () => human(props.of.kind) && !props.of.meeting?.form;
   const classes = () => lettering[props.as ?? (props.of.outgoing ? "mine" : typed() ? "person" : "machine")];
   const pictures: Among[] = [];
+  const at = Here();
   let view!: TextViewRef;
   const own = ({ message, quoted }: Match) => message === props.of.id && quoted === (props.quoted ?? false);
-  const found = computed(() => matches().filter(own));
-  const at = () => found().findIndex(isAt);
+  const found = computed(() => (at === MAIN ? matches().filter(own) : []));
+  const now = () => found().findIndex(isAt);
   // The place that one goes to comes into view, and then the letter is left where it is.
-  const asked = came(own);
+  const asked = came(at, own);
   effect(() => {
-    if (asked()) view.revealRange(untracked(() => found()[at()]));
+    if (asked()) view.revealRange(untracked(() => found()[now()]));
   });
   return (
     <TextView
@@ -87,7 +88,7 @@ export function Words(props: { of: Message; html: string; quoted?: boolean; as?:
       extensions={asides}
       classes={props.quoted ? { ...classes(), root: `${classes().root} opacity-75` } : classes()}
       searchMatches={found()}
-      currentSearchMatch={at() < 0 ? null : at()}
+      currentSearchMatch={now() < 0 ? null : now()}
       selectable
       onLinkPress={(e) => openLink(e.url, props.of)}
       contextMenu={[
@@ -105,6 +106,7 @@ type Among = { picture: Picture; sign: () => boolean };
 /** A picture among the words: as large as its letter says or as it is, and no wider than the lines are. */
 function Drawn(props: { it: TextViewImage; link?: string; of: Message; among: Among[] }) {
   const { it, link, among } = props;
+  const at = Here();
   let view!: ViewRef;
   const own = signal<PixelSize | null>(null);
   const size = computed(() => {
@@ -124,7 +126,7 @@ function Drawn(props: { it: TextViewImage; link?: string; of: Message; among: Am
   }
   const closer = () => {
     const all = among.filter((one) => !one.sign()).map((one) => one.picture);
-    look(all, all.indexOf(picture));
+    look({ all, at: all.indexOf(picture), window: at.window });
   };
   return (
     <If when={file} else={<Text class="text-muted-foreground">{it.alt}</Text>}>
@@ -132,7 +134,7 @@ function Drawn(props: { it: TextViewImage; link?: string; of: Message; among: Am
         ref={(it) => (view = it)}
         // A press on one in a link is one on the link.
         onPress={link || sign() ? undefined : closer}
-        {...asking(() => itemsAt(props.of, link, sign() ? undefined : picture, closer))}
+        {...asking(() => itemsAt(at, props.of, link, sign() ? undefined : picture, closer), at.window)}
         class={`max-w-full overflow-hidden ${sign() ? "" : "rounded-[8px]"}`}
         style={{
           width: size().width,
@@ -150,9 +152,10 @@ function Drawn(props: { it: TextViewImage; link?: string; of: Message; among: Am
 
 /** What a letter says, with what came along. In a row of its conversation it is `inset`. */
 export function MessageBody(props: { message: Message; inset?: boolean }) {
+  const at = Here();
   const message = () => props.message;
   // It unfolds for whoever goes to what was found there.
-  const asked = came(({ message, quoted }) => quoted && message === props.message.id);
+  const asked = came(at, ({ message, quoted }) => quoted && message === props.message.id);
   const history = linkedSignal(() => asked() > 0);
   // A server sends pictures when somebody looks at the letter, and each shows once it is here.
   const bare = computed(() => (!cutOff() && missingPictures(message()).length ? message().id : null));
@@ -160,7 +163,7 @@ export function MessageBody(props: { message: Message; inset?: boolean }) {
     if (bare()) void engine.fetchFiles(untracked(() => missingPictures(message())).map(({ id }) => id)).catch(() => {});
   });
   return (
-    <View onContextMenu={(e) => menuAt(e.pagePosition, messageItems(message()))}>
+    <View onContextMenu={(e) => menuAt(e.pagePosition, messageItems(at, message()), at.window)}>
       <If when={!laidOut(message())} else={<Original message={message()} inset={props.inset} />}>
         <If when={message().html} else={<Blank message={message()} />}>
           <Words of={message()} html={message().html} />
@@ -197,13 +200,14 @@ export function MessageBody(props: { message: Message; inset?: boolean }) {
  * sheet lies there on a piece of its own, which needs no line to part it from the next.
  */
 export function MessageRow(props: { message: Message; among: Message[]; thread: Thread; on: "white" | "blue" }) {
+  const at = Here();
   const message = () => props.message;
   const doubtful = () => caught(props.thread);
   const about = () => message().ownSubject && message().subject;
   const says = () => (message().meeting && !message().outgoing ? inShort(message(), props.among) : message().snippet);
-  const news = untracked(() => !outgoing() && props.message.unread && !props.message.meeting);
+  const news = untracked(() => !amongSent(at) && props.message.unread && !props.message.meeting);
   // It unfolds too for whoever goes to what was found in it.
-  const asked = came(({ message }) => message === props.message.id);
+  const asked = came(at, ({ message }) => message === props.message.id);
   const open = linkedSignal(() => asked() > 0 || news);
   /** Whether it was open before. What nobody asks for need not be laid out. */
   const known = computed((was: boolean | undefined) => was || open());
@@ -260,7 +264,7 @@ export function MessageRow(props: { message: Message; among: Message[]; thread: 
         accessibilityLabel={aloud(who(), moment(message().date), about(), says())}
         accessibilityState={{ expanded: open() }}
         onPress={toggle}
-        {...asking(() => messageItems(message()))}
+        {...asking(() => messageItems(at, message()), at.window)}
         class={`group -mx-3 my-1.5 min-h-12 flex-row items-center gap-3 rounded-[10px] px-3 transition-colors duration-120 ${piece()} ${message().outgoing ? "hover:bg-blue-low" : "hover:bg-hover"} ${focus}`}
       >
         <Face
@@ -304,51 +308,54 @@ export function MessageRow(props: { message: Message; among: Message[]; thread: 
 }
 
 /** What can be done with one letter of a conversation by itself. */
-const Acts = (props: { of: Message; name: string; thread: Thread; small?: boolean; blue?: boolean }) => (
-  <>
-    {/* Whoever was not let in yet gets no answer. */}
-    <If when={!strange(props.thread)}>
+function Acts(props: { of: Message; name: string; thread: Thread; small?: boolean; blue?: boolean }) {
+  const at = Here();
+  return (
+    <>
+      {/* Whoever was not let in yet gets no answer. */}
+      <If when={!strange(props.thread)}>
+        <IconButton
+          small={props.small}
+          blue={props.blue}
+          icon="reply"
+          label={t("act.reply")}
+          of={props.name}
+          onPress={() => answer(at, false, props.of)}
+        />
+        <If when={props.of.to.length + props.of.cc.length > 1}>
+          <IconButton
+            small={props.small}
+            blue={props.blue}
+            icon="reply-all"
+            label={t("act.replyAll")}
+            of={props.name}
+            onPress={() => answer(at, true, props.of)}
+          />
+        </If>
+      </If>
       <IconButton
         small={props.small}
         blue={props.blue}
-        icon="reply"
-        label={t("act.reply")}
+        icon="forward"
+        label={t("act.forward.word")}
         of={props.name}
-        onPress={() => answer(false, props.of)}
+        onPress={() => void forward(at, props.of)}
       />
-      <If when={props.of.to.length + props.of.cc.length > 1}>
-        <IconButton
-          small={props.small}
-          blue={props.blue}
-          icon="reply-all"
-          label={t("act.replyAll")}
-          of={props.name}
-          onPress={() => answer(true, props.of)}
-        />
-      </If>
-    </If>
-    <IconButton
-      small={props.small}
-      blue={props.blue}
-      icon="forward"
-      label={t("act.forward.word")}
-      of={props.name}
-      onPress={() => void forward(props.of)}
-    />
-    <MenuButton items={() => messageItems(props.of, true)}>
-      {(open) => (
-        <IconButton
-          small={props.small}
-          blue={props.blue}
-          icon="ellipsis"
-          label={t("act.more")}
-          of={props.name}
-          on={open()}
-        />
-      )}
-    </MenuButton>
-  </>
-);
+      <MenuButton items={() => messageItems(at, props.of, true)}>
+        {(open) => (
+          <IconButton
+            small={props.small}
+            blue={props.blue}
+            icon="ellipsis"
+            label={t("act.more")}
+            of={props.name}
+            on={open()}
+          />
+        )}
+      </MenuButton>
+    </>
+  );
+}
 
 /** Stands in for a letter without words. */
 function Blank(props: { message: Message }) {

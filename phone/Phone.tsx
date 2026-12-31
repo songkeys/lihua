@@ -6,7 +6,6 @@ import { LaterPanel } from "../components/LaterPanel";
 import { Notices } from "../components/Notices";
 import { Viewer } from "../components/Viewer";
 import { desk } from "../src/desk";
-import { asking } from "../src/later";
 import { looking } from "../src/pictures";
 import { PointerMenu } from "../ui/Menu";
 import { Toaster } from "../ui/Toast";
@@ -26,7 +25,7 @@ export function Phone() {
       </NavStack>
       <Dock />
       <Writing />
-      <LaterPanel asking={asking} />
+      <LaterPanel />
       <FolderPanel />
       <PointerMenu />
       <Viewer />

@@ -1,12 +1,11 @@
 import { batch, Overlay, platform, safeArea, Text, View } from "nsh";
 import { Toast, type ToastEntry, ToastStack } from "nsh/base";
-import { currentWindow } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { notices } from "../src/alerts";
 import { desk, small } from "../src/desk";
 import { reveal } from "../src/mail";
 import { aloud } from "../src/text";
-import { showMain } from "../src/windows";
+import { showMain, windowHere } from "../src/windows";
 import { focus } from "../ui/focus";
 import { Icon } from "../ui/Icon";
 import { touch } from "../ui/touch";
@@ -18,7 +17,7 @@ import { Sign } from "./Sign";
  * stays clear of the buttons that a window has there, and where there is little room it is as wide as a letter.
  */
 export function Notices() {
-  const window = touch ? "main" : currentWindow().id;
+  const window = windowHere();
   const here = () => notices.shown().filter(({ id }) => notices.of(id).window === window);
   const place = () => {
     const { left, width } = desk().room;

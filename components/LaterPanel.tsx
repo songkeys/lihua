@@ -1,19 +1,7 @@
-import {
-  cleanup,
-  computed,
-  effect,
-  linkedSignal,
-  locale,
-  localeSettings,
-  type Signal,
-  signal,
-  Text,
-  View,
-  type ViewRef,
-} from "nsh";
+import { cleanup, computed, effect, linkedSignal, locale, localeSettings, signal, Text, View, type ViewRef } from "nsh";
 import { Calendar, type CalendarEntry, Command, Radio, RadioGroup, TimeField } from "nsh/base";
 import { t } from "nsh/i18n";
-import { type Asking, choices, type Time } from "../src/later";
+import { type Asking, asking, choices, type Time } from "../src/later";
 import { engine } from "../src/native";
 import { aloud, clock, daysAgo, moment, month, two } from "../src/text";
 import { Button, IconButton } from "../ui/Button";
@@ -25,11 +13,11 @@ import { rowText, touch } from "../ui/touch";
 import { lightOf } from "./Daylight";
 
 /** Asks for a time next to what it is for. */
-export function LaterPanel(props: { asking: Signal<Asking | null> }) {
+export function LaterPanel() {
   // With a letter that has a window of its own, the panel is gone before it can close.
   cleanup(() => lightOf());
   return (
-    <Panel asked={props.asking} width={384} onClose={() => lightOf()}>
+    <Panel asked={asking} width={384} onClose={() => lightOf()}>
       {(ask, close) => <Question ask={ask} onClose={close} />}
     </Panel>
   );

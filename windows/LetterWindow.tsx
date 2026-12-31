@@ -1,4 +1,4 @@
-import { signal, untracked, View } from "nsh";
+import { untracked, View } from "nsh";
 import { Window } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { Composer } from "../components/Composer";
@@ -6,7 +6,6 @@ import { LaterPanel } from "../components/LaterPanel";
 import { Notices } from "../components/Notices";
 import { paper } from "../components/Paper";
 import { desk } from "../src/desk";
-import type { Asking } from "../src/later";
 import { close, inWindows, type Letter } from "../src/letters";
 import { Toaster } from "../ui/Toast";
 
@@ -61,13 +60,11 @@ export function LetterWindows() {
 }
 
 function Sheet(props: { letter: Letter }) {
-  const { letter } = props;
-  const asking = signal<Asking | null>(null);
   return (
     <View class={`flex-1 ${paper.blue}`}>
       <View class="h-6 shrink-0" desktop={{ windowDrag: true }} />
-      <Composer letter={letter} margin={40} asking={asking} />
-      <LaterPanel asking={asking} />
+      <Composer letter={props.letter} margin={40} />
+      <LaterPanel />
       <Toaster onlyBad class="inset-x-0 bottom-20 px-6" />
       <Notices />
     </View>
