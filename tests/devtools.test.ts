@@ -22,7 +22,7 @@ test("the first day begins anew, and the mail and the choices from before come b
   await devtools(app);
   await answer(app, "Refuse the password");
   await app.press("Start Over");
-  await app.waitFor("Add Email Account…", patience);
+  await app.waitFor("label:Try with Sample Emails", patience);
   expect(engine.accounts).toThrow();
   await app.press("role:tab[General]");
   await app.press("label:Dark");
