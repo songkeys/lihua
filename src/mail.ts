@@ -64,6 +64,7 @@ import {
 import { keysOf } from "./shortcuts";
 import {
   aloud,
+  asTyped,
   chinese,
   clock,
   day,
@@ -330,7 +331,7 @@ const written = (draft: Draft): Row => ({ type: "draft", id: draft.id, draft });
  */
 export const wanted = () => {
   if (query() === null || inside()) return "";
-  const words = query()!
+  const words = asTyped(query()!)
     .replace(/(^|\s)-?\w+:$/, "")
     .trim();
   return [...filters().map(({ text }) => text), words].filter(Boolean).join(" ");
@@ -374,7 +375,7 @@ const letters = computed(() => {
   return open ? [open.main, ...others(open)] : [];
 });
 const said = computed(() => saidIn(letters()));
-const places = computed(() => (query()?.trim() ? matchesIn(said(), query()!) : []));
+const places = computed(() => (query()?.trim() ? matchesIn(said(), asTyped(query()!)) : []));
 /** These, as long as nothing else is looked through. */
 export const matches = () => (inside() ? places() : []);
 /** How many there are to go to once it is that letter alone. That is said over it: what was found in the list lies still. */
@@ -391,7 +392,7 @@ function closer(): Offer[] {
 const offered = computed(() => {
   if (query() === null || inside()) return [];
   if (!query()!.trim() && !filters().length) return [...closer(), ...beginnings()];
-  return offers({ words: query()!, filters: filters() }, folders());
+  return offers({ words: asTyped(query()!), filters: filters() }, folders());
 });
 /**
  * Which of these the arrow keys are at: none of them to begin with, and beyond them all once it is what was found. In the

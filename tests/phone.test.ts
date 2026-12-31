@@ -96,6 +96,18 @@ test("on a phone Backspace takes back whoever was chosen last, but not while one
   expect(there()).toEqual(["Tom Whitfield"]);
 });
 
+test("people and letters are found by what the iPhone's Pinyin is still at, with thin spaces in it", async () => {
+  const app = await start(undefined, "iphone");
+  await app.press("label:Write");
+  await app.type("label:To", "to\u2006m");
+  await app.submit("label:To");
+  expect(app.shows("label:/^Tom Whitfield, /")).toBe(true);
+  await app.press("label:Close");
+  await app.press("label:Search");
+  await app.type("label:Search", "to\u2006m");
+  await app.waitFor(row("Come to Beijing"));
+});
+
 test("a phone that lies on its side leaves room to write", async () => {
   const app = await start(undefined, "pixel");
   await app.setViewport(923, 411);
