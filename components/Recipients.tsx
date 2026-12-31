@@ -3,7 +3,7 @@ import { Input, Popover } from "nsh/base";
 import { t } from "nsh/i18n";
 import { enter, type Field, type Letter, person } from "../src/letters";
 import { engine, type Person } from "../src/native";
-import { aloud, nameOf } from "../src/text";
+import { aloud, asTyped, nameOf } from "../src/text";
 import { backspace } from "../ui/backspace";
 import { focus } from "../ui/focus";
 import { popup } from "../ui/Select";
@@ -38,7 +38,7 @@ export function Recipients(props: {
   });
 
   const found = computed((): Person[] => {
-    const wanted = text().trim();
+    const wanted = asTyped(text()).trim();
     if (!wanted) return [];
     const known = engine.contacts(wanted).map(({ name, address }) => ({ name, address }));
     const other = person(wanted);
@@ -55,12 +55,15 @@ export function Recipients(props: {
     if (lit) announce(full(lit));
   });
 
-  const add = (who: Person) =>
+  const add = (who: Person) => {
     batch(() => {
       enter(letter, field, who);
       text.set("");
       announce(t("recipient.added", { name: nameOf(who) }));
     });
+    // An input method may still be at what they were found by.
+    input.commitComposition();
+  };
   /** Whoever typed a whole address sees which one is taken for it, and not only whose that is. */
   const take = () => {
     const lit = found()[at()];

@@ -609,9 +609,16 @@ function Field(props: { seen: boolean }) {
   let input!: InputRef;
   effect(() => {
     recalled();
+    // What was chosen takes the place of what an input method is still at.
+    queueMicrotask(() => input.commitComposition());
     // Whoever was led here looks at what was found. The keys are for what is still to be written.
     if (untracked(() => props.seen && (typing() || !wanted()))) input.focus();
   });
+  const clear = () => {
+    search("");
+    input.commitComposition();
+    input.focus();
+  };
   const onKeyPress = bindSearch();
   return (
     <View class="flex-1 flex-row items-center pr-1">
@@ -635,7 +642,7 @@ function Field(props: { seen: boolean }) {
         class="h-full min-w-0 flex-1 text-[17px] text-foreground caret-primary placeholder:text-muted-foreground"
       />
       <If when={query()}>
-        <If when={inside() && small()} else={<Clear onPress={() => input.focus()} />}>
+        <If when={inside() && small()} else={<Clear onPress={clear} />}>
           <Places />
         </If>
       </If>
@@ -647,10 +654,7 @@ const Clear = (props: { onPress: () => void }) => (
   <View
     role="button"
     accessibilityLabel={t("search.clear")}
-    onPress={() => {
-      search("");
-      props.onPress();
-    }}
+    onPress={props.onPress}
     class="size-10 items-center justify-center"
   >
     <View class="size-[18px] items-center justify-center rounded-full bg-muted-foreground">

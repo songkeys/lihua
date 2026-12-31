@@ -132,6 +132,9 @@ export const aloud = (...parts: (string | number | false | null | undefined)[]) 
 export const unbroken = (text: string) =>
   text.replaceAll(" ", "\u00a0").replace(/(?<=[\p{Script=Han}，])(?=\S)|(?<=\S)(?=\p{Script=Han})/gu, "\u2060");
 
+/** What was typed, without the thin spaces that the iPhone's Pinyin has between syllables until a word is chosen. */
+export const asTyped = (text: string) => text.replaceAll("\u2006", "");
+
 /** Names or addresses, one after the other. */
 export const listed = (names: string[]) => names.join(chinese() ? "、" : ", ");
 
