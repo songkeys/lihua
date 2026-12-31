@@ -166,7 +166,7 @@ export function Recipients(props: {
               autoCorrect={false}
               autoCapitalize="none"
               keyboardType="email-address"
-              class={`min-h-7 flex-1 text-base caret-primary placeholder:text-blue-ink/75 ${people().length && !text() ? "min-w-6" : "min-w-32"} ${focused() || !text() ? "text-blue-ink" : "text-destructive"}`}
+              class={`min-h-7 flex-1 text-base caret-primary placeholder:text-blue-ink/75 ${people().length && !text() ? "min-w-1" : "min-w-32"} ${focused() || !text() ? "text-blue-ink" : "text-destructive"}`}
             />
           </View>
         }
