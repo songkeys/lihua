@@ -127,6 +127,8 @@ scripts/test.sh                                          # the app together with
 scripts/test.sh macos                                    # what only a real window shows (or linux, or windows)
 ```
 
+The app that `nsh run` opens has one page more in its settings, Devtools. There you can have your first day with Lihua again while your own mail stays as it is, choose what the servers answer then, and see every kind of notification. A package has that page too when it finds `LIHUA_DEV` in its environment.
+
 The tests against a real mail server do nothing until you name one; `crates/lihua-sync/tests/servers.rs` says how.
 
 - `crates/lihua-core`: the local store, reading and writing mail, search, and the rules agents work under

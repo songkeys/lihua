@@ -1578,6 +1578,8 @@ export async function closed(work: Promise<Mailbox>) {
   closing.set(true);
   try {
     const open = await work;
+    // How far it was with its accounts is nothing to the next one.
+    fetching.set({});
     settled(open.mailbox);
     return open;
   } finally {

@@ -6,6 +6,7 @@ import { Hold } from "../components/Hold";
 import { Notices } from "../components/Notices";
 import { Sheet } from "../components/Paper";
 import { clear, column, small, under } from "../src/desk";
+import { developing } from "../src/devtools";
 import { mailbox } from "../src/mail";
 import { version } from "../src/updates";
 import { closeSettings, inSettings, type Section, section, settingsOpen } from "../src/windows";
@@ -18,6 +19,7 @@ import { touch } from "../ui/touch";
 import { Accounts } from "./settings/Accounts";
 import { Assistants } from "./settings/Assistants";
 import { Devices } from "./settings/Devices";
+import { Devtools } from "./settings/Devtools";
 import { General } from "./settings/General";
 import { Shortcuts } from "./settings/Shortcuts";
 import { Swipes } from "./settings/Swipes";
@@ -30,6 +32,7 @@ export const sections: Record<Section, [IconName, () => JSX.Element]> = {
   agents: ["bot", Assistants],
   swipes: ["move-horizontal", Swipes],
   shortcuts: ["keyboard", Shortcuts],
+  devtools: ["wrench", Devtools],
 };
 
 /**
@@ -40,6 +43,7 @@ export const listed = () =>
   (Object.keys(sections) as Section[]).filter((id) => {
     if (id === "agents") return mailbox();
     if (id === "devices") return mailbox() === "own";
+    if (id === "devtools") return developing;
     return id !== "shortcuts" || !small();
   });
 

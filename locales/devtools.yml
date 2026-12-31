@@ -1,0 +1,55 @@
+_version: 2
+
+settings.devtools: { en: Devtools, zh: 开发工具 }
+
+devtools.first: { en: First use, zh: 首次使用 }
+devtools.first.note: { en: "Your mail and settings stay as they are. No new mail comes in until you go back to them or open Lihua again", zh: 你的邮件和设置原样放着，回来或重新打开李华之前不会收新邮件 }
+devtools.first.off: { en: See Lihua as somebody new does, zh: 像新用户一样从头走一遍 }
+devtools.first.on: { en: This is how somebody new sees Lihua, zh: 现在是新用户看到的样子 }
+devtools.first.start: { en: Start Over, zh: 从头开始 }
+devtools.first.back: { en: Back to My Mail, zh: 回到我的邮件 }
+devtools.servers: { en: What servers answer then, zh: 这时服务器怎么回应 }
+devtools.servers.note: { en: Whoever is let in finds the sample emails there, zh: 直接放行后看到的是示例邮件 }
+devtools.servers.asked: { en: As they really do, zh: 真实连接 }
+devtools.servers.open: { en: Let everybody in, zh: 直接放行 }
+devtools.servers.refused: { en: Refuse the password, zh: 密码不对 }
+devtools.servers.silent: { en: Mail service is silent, zh: 邮箱服务连不上 }
+devtools.servers.gone: { en: Lihua's server is silent, zh: 李华服务器连不上 }
+
+devtools.notices: { en: Notifications, zh: 通知 }
+devtools.here: { en: In Lihua, zh: 应用内 }
+devtools.system: { en: By the System, zh: 系统通知 }
+devtools.letter: { en: Email, zh: 普通邮件 }
+devtools.letter.from: { en: Amara Okafor, zh: 周洋 }
+devtools.letter.subject: { en: Saturday at the lake, zh: 周六去湖边 }
+devtools.letter.text: { en: "The weather looks good after all. Shall we meet at the station at nine, as last time?", zh: 天气看来不错，还是九点在车站见？我带相机，你带吃的。 }
+devtools.stranger: { en: Email from somebody new, zh: 陌生人来信 }
+devtools.stranger.from: { en: Jonas Weber, zh: 陈默 }
+devtools.stranger.subject: { en: A question about your talk, zh: 想请教一下你上次的分享 }
+devtools.stranger.text: { en: "I was in the audience last week, and one of your slides has not left me since.", zh: 上周在现场听了你的分享，有一页一直没想明白。 }
+devtools.code: { en: Sign-in code, zh: 验证码 }
+devtools.code.from: { en: Paper Boat, zh: 纸船 }
+devtools.code.subject: { en: Your sign-in code, zh: 你的登录验证码 }
+devtools.code.text: { en: It is good for ten minutes., zh: 十分钟内有效。 }
+devtools.invitation: { en: Invitation, zh: 会议邀请 }
+devtools.invitation.from: { en: Leslie Grant, zh: 林晓 }
+devtools.invitation.subject: { en: Plans for spring, zh: 春季计划讨论 }
+devtools.invitation.text: { en: "", zh: "" }
+devtools.due: { en: Back from Later, zh: 稍后处理到时间 }
+devtools.due.from: { en: Tom Whitfield, zh: 王建国 }
+devtools.due.subject: { en: The lease for next year, zh: 明年的租约 }
+devtools.due.text: { en: "", zh: "" }
+
+devtools.rest: { en: Everything else, zh: 其他 }
+devtools.toast: { en: Message at the foot, zh: 底部提示 }
+devtools.toast.undo: { en: With Undo, zh: 带撤销 }
+devtools.toast.text: { en: Moved to Done, zh: 已移到完成 }
+devtools.toast.bad: { en: Something Went Wrong, zh: 出错 }
+devtools.toast.bad.text: { en: "imap.example.com does not answer. Lihua tries again in a minute", zh: imap.example.com 没有回应，李华一分钟后再试 }
+devtools.update: { en: New version, zh: 新版本 }
+devtools.update.latest: { en: None, zh: 没有 }
+devtools.update.coming: { en: On its way, zh: 正在下载 }
+devtools.update.ready: { en: Ready, zh: 等待重启 }
+devtools.update.out: { en: To be downloaded by hand, zh: 需要手动下载 }
+devtools.frames: { en: Frame rate, zh: 帧率 }
+devtools.running: { en: This version, zh: 当前版本 }

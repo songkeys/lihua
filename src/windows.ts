@@ -44,7 +44,7 @@ export function showMain() {
 
 export const paletteOpen = signal(false);
 
-export type Section = "general" | "accounts" | "devices" | "agents" | "swipes" | "shortcuts";
+export type Section = "general" | "accounts" | "devices" | "agents" | "swipes" | "shortcuts" | "devtools";
 export const settingsOpen = signal(false);
 export const section = signal<Section>("general");
 /** Whether the user is in the settings, which may lie over the mail, so that what is said has to be said there. */

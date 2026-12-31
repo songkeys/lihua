@@ -42,6 +42,7 @@ const english: Record<string, string> = {
   "AI 助手": "AI assistants",
   滑动手势: "Swipes",
   快捷键: "Shortcuts",
+  开发工具: "Devtools",
   "添加邮箱…": "Add Email Account…",
   我的邮箱是: "My email is",
   "@qq.com": "@gmail.com",
@@ -443,6 +444,7 @@ const scenes: Record<string, Scene> = {
       ["AI 助手", "agents"],
       ["滑动手势", "swipes"],
       ["快捷键", "shortcuts"],
+      ["开发工具", "devtools"],
     ]) {
       await app.press(`label:${say("设置")} >> text:${say(section)}`);
       await take(`settings-${name}`, 600, "settings");
