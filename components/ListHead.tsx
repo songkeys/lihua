@@ -6,20 +6,7 @@ import { NAME } from "../src/folders";
 import { bindSearch } from "../src/keys";
 import { stand } from "../src/later";
 import { compose, onDesk } from "../src/letters";
-import {
-  account,
-  accountOf,
-  enter,
-  find,
-  inside,
-  leaving,
-  page,
-  pageName,
-  query,
-  recalled,
-  search,
-  typing,
-} from "../src/mail";
+import { account, accountOf, enter, find, inside, page, pageName, query, recalled, search, typing } from "../src/mail";
 import { folderItems } from "../src/menus";
 import { keyOf } from "../src/shortcuts";
 import { IconButton } from "../ui/Button";
@@ -27,7 +14,7 @@ import { focus } from "../ui/focus";
 import { Icon } from "../ui/Icon";
 import { MenuButton } from "../ui/Menu";
 import { Tip } from "../ui/Tip";
-import { BLANK } from "./Composer";
+import { BLANK, shared } from "./Composer";
 import { follow, unfold } from "./motion";
 import { paper } from "./Paper";
 
@@ -148,9 +135,6 @@ function Field(props: { on: boolean }) {
     </View>
   );
 }
-
-/** What it shares with the page it opens into. One that was sent off does not come back here. */
-const shared = (what: string) => (leaving().length ? undefined : what);
 
 /** Blue paper to write on. It opens into a page and is gone from here for as long as that lies on the desk. */
 const Blank = () => (

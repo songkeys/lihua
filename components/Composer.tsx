@@ -41,7 +41,7 @@ import {
   stray,
   writing,
 } from "../src/letters";
-import { accountOf, accounts, filed, glide, Here, type Leaving } from "../src/mail";
+import { accountOf, accounts, filed, glide, Here, type Leaving, leaving } from "../src/mail";
 import { setSettles, settles } from "../src/prefs";
 import { keyOf } from "../src/shortcuts";
 import { assistant, chinese, listed, moment, nameOf, to } from "../src/text";
@@ -248,6 +248,8 @@ export const Kind = (props: { icon: IconName; bad?: boolean; from?: string; chil
 
 /** What a new letter grows out of, and goes back into: the paper of the button that starts one. */
 export const BLANK = "blank";
+/** What that shares with the page it opens into. One that was sent off does not come back there. */
+export const shared = (what: string) => (leaving().length ? undefined : what);
 
 const kinds = {
   new: ["square-pen", "compose.new"],

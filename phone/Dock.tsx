@@ -20,6 +20,8 @@ import { t } from "nsh/i18n";
 import { Haptics } from "nsh/mobile";
 import night from "../assets/lihua-night.svg";
 import day from "../assets/lihua.svg";
+import { BLANK, shared } from "../components/Composer";
+import { unfold } from "../components/motion";
 import { paper } from "../components/Paper";
 import { places, pulse } from "../components/Rail";
 import { askItems, readable } from "../src/assistants";
@@ -492,11 +494,16 @@ function Slot(props: { act: Act; place: Where[]; home?: boolean }) {
 const Round = (props: {
   class: string;
   style?: ViewStyle;
+  /** What it opens into. */
+  into?: string;
   label: string;
   onPress: () => void;
   children: JSX.Element;
 }) => (
   <View
+    sharedElement={props.into && shared(props.into)}
+    sharedTransition={unfold}
+    sharedResize="clip"
     role="button"
     accessibilityLabel={props.label}
     onPress={() => {
@@ -538,21 +545,45 @@ function Count() {
 }
 
 /** Blue paper, to write on. */
-const Blue = (props: { seen: boolean; idle?: boolean; icon: IconName; label: string; onPress: () => void }) => (
+const Blue = (props: {
+  seen: boolean;
+  idle?: boolean;
+  into?: string;
+  icon: IconName;
+  label: string;
+  onPress: () => void;
+}) => (
   <View
     class={`transition-opacity duration-180 ${props.seen ? (props.idle ? "pointer-events-none opacity-40" : "") : "pointer-events-none opacity-0"}`}
     disabled={!props.seen || props.idle}
     accessibilityElementsHidden={!props.seen}
   >
-    <Round class={`${paper.blue} shadow-md ring-1 ring-blue-line`} label={props.label} onPress={props.onPress}>
-      <Icon name={props.icon} class="size-[22px] tint-blue-ink" />
+    <Round
+      class={`${paper.blue} shadow-md ring-1 ring-blue-line`}
+      into={props.into}
+      label={props.label}
+      onPress={props.onPress}
+    >
+      <View sharedElement={props.into && shared(`${props.into} word`)} sharedTransition={unfold}>
+        <Icon name={props.icon} class="size-[22px] tint-blue-ink" />
+      </View>
     </Round>
   </View>
 );
 
-/** For a new letter. */
+/** For a new letter. On a tablet it opens into the page, and is gone from there for as long as that lies on the desk. */
 const Pen = (props: { seen: boolean }) => (
-  <Blue seen={props.seen} icon="square-pen" label={t("compose")} onPress={() => compose()} />
+  <View style={{ width: DOCK, height: DOCK }}>
+    <If when={small() || !onDesk()}>
+      <Blue
+        seen={props.seen}
+        into={small() ? undefined : BLANK}
+        icon="square-pen"
+        label={t("compose")}
+        onPress={() => compose()}
+      />
+    </If>
+  </View>
 );
 
 /** To answer the one that is open. */
