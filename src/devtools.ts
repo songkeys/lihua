@@ -57,10 +57,10 @@ export const beginAnew = (on: boolean) =>
   });
 
 /**
- * What servers say on that day to whoever signs in: they are really asked, let everybody in, refuse the password, or do
- * not answer, be it the mail service or Lihua's own.
+ * What servers say on that day to whoever signs in: they are really asked, let everybody in, have no room for them,
+ * refuse the password, or do not answer, be it the mail service or Lihua's own.
  */
-export const sayings = ["asked", "open", "refused", "silent", "gone"] as const;
+export const sayings = ["asked", "open", "full", "refused", "silent", "gone"] as const;
 export const saying = signal<(typeof sayings)[number]>("asked");
 
 const refusal = (kind: Problem["kind"], host: string) => new Refusal({ kind, host, said: null, text: "" });
@@ -93,7 +93,7 @@ if (developing) {
     about: pretending(engine.about, (typed) => {
       const server = typed.includes("://") ? typed : `https://${typed}`;
       if (saying() === "gone") throw refusal("unreachable", hostOf(server));
-      return { server, open: true };
+      return { server, open: saying() !== "full" };
     }),
     signIn: pretending(engine.signIn, withMailbox),
     enter: pretending(engine.enter, (_, who) => withMailbox(who)),

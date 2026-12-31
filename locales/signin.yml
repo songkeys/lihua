@@ -91,6 +91,7 @@ signin.address: { en: Address of the server, zh: 服务器地址 }
 signin.address.note: { en: "Or paste the link from Settings › Devices on another device.", zh: 也可以粘贴另一台设备“设置 › 设备”里的链接。 }
 signin.invitation: { en: My invitation is, zh: 我的邀请码是 }
 signin.invitation.note: { en: You need it only the first time you use this server., zh: 第一次用这台服务器才要填。 }
+signin.invitation.full: { en: "Lihua’s server is full for now, so new people need one. You can also go back and choose “This device”, and move your mail there later.", zh: 李华的服务器暂时满了，新来的人要有邀请码。也可以退回去选“这台设备”，以后再把邮件搬上去。 }
 signin.returning: { en: "A device that is linked already can give you a code instead.", zh: 也可以在已经登录的设备上拿一个配对码，不用输密码。 }
 signin.useCode…: { en: Use a Code…, zh: 用配对码… }
 signin.code: { en: Enter the code, zh: 输入配对码 }

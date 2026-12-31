@@ -12,6 +12,7 @@ devtools.servers: { en: What servers answer then, zh: 这时服务器怎么回�
 devtools.servers.note: { en: Whoever is let in finds the sample emails there, zh: 直接放行后看到的是示例邮件 }
 devtools.servers.asked: { en: As they really do, zh: 真实连接 }
 devtools.servers.open: { en: Let everybody in, zh: 直接放行 }
+devtools.servers.full: { en: Lihua's server is full, zh: 李华服务器满了 }
 devtools.servers.refused: { en: Refuse the password, zh: 密码不对 }
 devtools.servers.silent: { en: Mail service is silent, zh: 邮箱服务连不上 }
 devtools.servers.gone: { en: Lihua's server is silent, zh: 李华服务器连不上 }

@@ -19,7 +19,7 @@ pub enum Failure {
     Uninvited,
     /// A code that is good for nothing, or not any more.
     WrongCode,
-    /// Too many tries to sign in to one mailbox.
+    /// Too many tries to sign in, to one mailbox or from one address.
     Slower,
     /// Somebody's mail is here already, so that of a computer cannot move here.
     LivesHere,

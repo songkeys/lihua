@@ -475,7 +475,7 @@ function Known(props: { form: SignInForm; invited: boolean }) {
           value={form.invitation()}
           onChange={form.invitation.set}
           onSubmit={form.submit}
-          note={<Note>{t("signin.invitation.note")}</Note>}
+          note={<Note>{t(form.place() === "official" ? "signin.invitation.full" : "signin.invitation.note")}</Note>}
         />
       </If>
       <If when={form.atMicrosoft()} else={<Password form={form} />}>

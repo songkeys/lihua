@@ -32,15 +32,15 @@ pub struct Running {
 impl Running {
     /// Starts a server that takes new people by invitation.
     pub async fn new(dir: &Path) -> Running {
-        Running::start(dir, false).await
+        Running::start(dir, 0).await
     }
 
-    /// Starts one that takes in everybody, or not.
-    pub async fn start(dir: &Path, open: bool) -> Running {
+    /// Starts one that takes in so many people without one.
+    pub async fn start(dir: &Path, room: usize) -> Running {
         // The HTTP client wants it, though nothing here is encrypted.
         #[expect(deprecated, reason = "it is the one Lihua uses")]
         let _ = rustls::crypto::ring::default_provider().install_default();
-        let options = Options { dir: dir.into(), key: None, open, anywhere: true, keep_days: 30 };
+        let options = Options { dir: dir.into(), key: None, room, anywhere: true, keep_days: 30 };
         let house = House::open(&options).unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (at, (stop, stopped)) = (listener.local_addr().unwrap(), oneshot::channel());

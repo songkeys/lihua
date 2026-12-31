@@ -12,6 +12,7 @@ mod people;
 
 use std::{
     io,
+    net::SocketAddr,
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
@@ -30,9 +31,9 @@ pub struct Options {
     /// The file with the key that passwords are sealed with. It is best kept
     /// apart from the rest, and lies with it if nothing else is said.
     pub key: Option<PathBuf>,
-    /// Whether anybody with a mailbox can come and live here, or only who has
-    /// an invitation.
-    pub open: bool,
+    /// How many people can live here who bring nothing but a mailbox. Whoever
+    /// comes after them needs an invitation, and with 0 everybody does.
+    pub room: usize,
     /// Whether it may connect to mail servers on its own network.
     pub anywhere: bool,
     /// For how many days it keeps what letters say, and their files.
@@ -61,8 +62,9 @@ pub async fn serve(
         stop.await;
         closing.closing.send_replace(true);
     };
+    let answers = api::router(house.clone(), agents).into_make_service_with_connect_info::<SocketAddr>();
     select! {
-        served = axum::serve(listener, api::router(house.clone(), agents)).with_graceful_shutdown(stop) => served?,
+        served = axum::serve(listener, answers).with_graceful_shutdown(stop) => served?,
         // Whoever is not done by then asks again later.
         () = async {
             let _ = closed.wait_for(|closed| *closed).await;
