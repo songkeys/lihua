@@ -2,7 +2,7 @@ _version: 2
 
 place.recommended: { en: Recommended, zh: 推荐 }
 place.official: { en: Lihua’s server, zh: 李华的服务器 }
-place.official.note: { en: "Works even when your devices are off, and they all show the same. It keeps your password, encrypted, and 30 days of mail.", zh: 设备都关着也照样收发，每一台上看到的都一样。你的邮箱密码（加密）和最近 30 天的信会存在上面。 }
+place.official.note: { en: "Works even when your devices are off, and they all show the same. It keeps your password encrypted.", zh: 设备都关着也照样收发，每一台上看到的都一样。你的邮箱密码会加密保存。 }
 place.here: { en: This device, zh: 这台设备 }
 place.here.note: { en: The copy is on this device only. Mail comes and goes only while Lihua is open., zh: 只在这台设备上存一份，开着李华时才收发。 }
 place.here.note.touch: { en: "The copy is on this device only. While Lihua is closed, mail comes and goes only now and then.", zh: 只在这台设备上存一份。李华没打开时，隔一阵才收发一次。 }
