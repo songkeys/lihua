@@ -1,6 +1,6 @@
 // What can be done with letters and what is in them, for every menu there is, and the menu bar.
 import { cleanup, Clipboard, effect, keymap, openUrl, platform } from "nsh";
-import { focusedWindow, Menu, type MenuItem } from "nsh/desktop";
+import { Menu, type MenuItem } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { type Item, type Items, menuOpen } from "../ui/Menu";
 import { touch } from "../ui/touch";
@@ -8,7 +8,7 @@ import { askItems, readable } from "./assistants";
 import { pages } from "./commands";
 import { askFolder, askName, askNew, drop } from "./folders";
 import { askLater, laterName } from "./later";
-import { answer, compose, forward, intoWindow, inWindows, toAnswer, writing } from "./letters";
+import { answer, compose, forward, intoWindow, toAnswer, writing } from "./letters";
 import { linkTo } from "./links";
 import * as mail from "./mail";
 import { defers, filed, fromOthers, MAIN, openApart, type Spot, strange } from "./mail";
@@ -367,12 +367,8 @@ export const menuBar = () =>
           ...(touch
             ? []
             : [
-                // Not by its role: the menu with that is where the system lists the windows. On Linux that closes none.
-                {
-                  label: t("menu.close"),
-                  shortcut: usual("mod+w"),
-                  onSelect: () => (platform.os === "linux" ? focusedWindow()?.close() : Menu.perform("close")),
-                },
+                // Not by its role: the menu with that is where the system lists the windows.
+                { label: t("menu.close"), shortcut: usual("mod+w"), onSelect: () => Menu.perform("close") },
               ]),
         ],
       },
@@ -463,9 +459,7 @@ export const menuBar = () =>
         ],
       },
     ];
-    // The editor of a letter leaves the keys that it has no use for to these, but not to the menu bar.
-    if (platform.os === "android" || letter || inWindows().length) listen(bar);
-    if (platform.os === "android") return;
+    if (platform.os === "android") return listen(bar);
     Menu.setApplicationMenu(bar);
     Menu.setDockMenu([{ label: t("menu.compose"), disabled: away, onSelect: () => compose() }]);
   });
