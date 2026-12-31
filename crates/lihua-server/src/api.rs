@@ -284,7 +284,8 @@ async fn letters(
                 coming.push(id);
             }
         }
-        Ok(Letters { letters, later: ids.collect(), coming })
+        let files = store.tell_files(&letters.keys().collect::<Vec<_>>())?;
+        Ok(Letters { letters, files, later: ids.collect(), coming })
     };
     Ok(Json(home.store.with(read).await?))
 }

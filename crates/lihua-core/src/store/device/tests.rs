@@ -380,24 +380,31 @@ fn words_and_files_come_when_they_are_asked_for() {
     let mut server = server();
     server.receive("mei@pens.example", None, Role::Inbox);
     server.receive("tom@pens.example", None, Role::Inbox);
-    let raw =
-        "From: <rex@pitch.example>\r\nMessage-ID: <deck@test>\r\nContent-Type: text/csv; name=plan.csv\r\n\r\na,b\r\n";
-    let deck = mime::read(raw.as_bytes(), now(), Held::Whole).unwrap();
-    let deck = server.store.arrive(&server.account, &Letter::new(Role::Inbox, &deck)).unwrap().message_id;
+    let header = "From: <rex@pitch.example>\r\nMessage-ID: <deck@test>\r\n";
+    let whole = format!("{header}Content-Type: text/csv; name=plan.csv\r\n\r\na,b\r\n");
+    let listed = mime::read(header.as_bytes(), now(), Held::Nothing).unwrap();
+    let deck = server.store.arrive(&server.account, &Letter::new(Role::Inbox, &listed)).unwrap().message_id;
     server.store.db.execute("UPDATE messages SET date = row", []).unwrap();
     let mut device = device_of(&server);
+    // The server reads it only now, and the device has not heard of its file yet.
+    let whole = mime::read(whole.as_bytes(), now(), Held::Whole);
+    server.store.fill(&[(deck.clone(), whole)], false).unwrap();
 
     let without = |device: &Device, limit| device.store.without_words(&server.account, limit).unwrap();
     let newest = without(&device, 2);
     assert_eq!(newest[0], deck);
     let said = |id: &String| (id.clone(), server.store.words(id).unwrap().unwrap());
-    device.store.keep_words(&newest.iter().map(said).collect()).unwrap();
+    let files = server.store.tell_files(&newest.iter().collect::<Vec<_>>()).unwrap();
+    let words = newest.iter().map(said).collect();
+    for store in [&mut device.store, &mut device.idle] {
+        store.keep_words(&words, &files).unwrap();
+    }
     assert_eq!(device.store.message(&newest[1]).unwrap().text, "Hello 2");
     let found = |device: &Device, words| found(&device.store, words);
-    assert_eq!((found(&device, "hello"), without(&device, 9).len()), (1, 1));
+    assert_eq!((found(&device, "hello"), found(&device, "plan"), without(&device, 9).len()), (1, 1, 1));
     // Somebody has fetched more of it already.
     let less = Words { held: Held::Beginning, text: "Hel".into(), history: String::new(), html: None };
-    device.store.keep_words(&[(newest[1].clone(), less)].into()).unwrap();
+    device.store.keep_words(&[(newest[1].clone(), less)].into(), &[]).unwrap();
     assert_eq!(device.store.message(&newest[1]).unwrap().text, "Hello 2");
 
     let plan = device.store.message(&deck).unwrap().attachments.remove(0);

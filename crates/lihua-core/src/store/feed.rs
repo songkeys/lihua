@@ -210,6 +210,15 @@ impl Store {
         Ok(Some(Page { changes, first, next: cursor.to_string(), more: first || cursor.seq < at, at }))
     }
 
+    /// What there is to tell of the files of these messages, for a device that
+    /// asks what they say.
+    pub fn tell_files(&self, message_ids: &[&String]) -> Result<Vec<Changed>> {
+        let mut files = vec![];
+        let which = "message_id IN (SELECT value FROM json_each(?))";
+        tell(&self.db, "attachment", which, &[&to_json(&message_ids)?], &mut files)?;
+        Ok(files)
+    }
+
     /// Carries out what a device hands over, one after the other but at one
     /// moment: a letter that was sent and taken back does not leave in between.
     /// Somebody else signs in with the accounts that are `taken`. Gives the

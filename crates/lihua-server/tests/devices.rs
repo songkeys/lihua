@@ -207,6 +207,16 @@ fn draft(computer: &Computer, body: &str) -> Write {
     }
 }
 
+/// A letter with a file.
+fn the_house(drawing: &str) -> String {
+    let parts = format!(
+        "--part\r\nContent-Type: text/plain\r\n\r\nSee the file.\r\n--part\r\nContent-Type: text/csv\r\n\
+         Content-Disposition: attachment; filename=\"house.csv\"\r\n\r\n{drawing}--part--"
+    );
+    let headers = "MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"part\"\r\nSubject:";
+    letter("house@pens.example", MEI, "The house", &parts).replacen("Subject:", headers, 1)
+}
+
 #[test]
 fn computers_keep_up_with_their_server() {
     let world = World::new();
@@ -218,13 +228,7 @@ fn computers_keep_up_with_their_server() {
     desk.until("it is there too", |it| it.says("Friday").is_some());
 
     let drawing = "A house\r\n".repeat(50);
-    let parts = format!(
-        "--part\r\nContent-Type: text/plain\r\n\r\nSee the file.\r\n--part\r\nContent-Type: text/csv\r\n\
-         Content-Disposition: attachment; filename=\"house.csv\"\r\n\r\n{drawing}--part--"
-    );
-    let headers = "MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"part\"\r\nSubject:";
-    let raw = letter("2@pens.example", MEI, "The house", &parts).replacen("Subject:", headers, 1);
-    world.hua.imap.put(&["INBOX"], &raw);
+    world.hua.imap.put(&["INBOX"], &the_house(&drawing));
     for computer in [&mut laptop, &mut desk] {
         computer.until("new mail is told", |it| it.says("The house").is_some());
         // Old mail was not, and new mail is once.
@@ -328,6 +332,7 @@ fn what_is_done_without_the_server_reaches_it_later() {
 #[test]
 fn commands_do_without_the_app() {
     let world = World::new();
+    world.hua.imap.put_cut(&the_house("A house"));
     let wire = Wire::to(world.at);
     let (user, claude) = (&Actor::User, &Actor::Agent("claude".into()));
     let mut laptop = world.first(wire.at);
@@ -337,6 +342,15 @@ fn commands_do_without_the_app() {
     });
     let mut desk = world.another(&laptop);
     lihua_sync::flush(desk.dir(), &Machine::Own, Duration::ZERO).unwrap();
+
+    // A letter shows its file at once, though the server reads it only now.
+    world.hua.imap.mend();
+    let house = desk.thread("The house").unwrap().id;
+    let listed = desk.store.messages(&house).unwrap().remove(0);
+    assert_eq!((listed.held, listed.attachments.len()), (Held::Nothing, 0));
+    lihua_sync::download(desk.dir(), &Machine::Own, &[listed.id]).unwrap();
+    let read = desk.store.messages(&house).unwrap().remove(0);
+    assert_eq!((read.text.trim(), &*read.attachments[0].name), ("See the file.", "house.csv"));
 
     // Who gives a command sees what came of it, wherever that was done.
     let pin = act(&laptop, Change::Pin, "Friday");
