@@ -1,9 +1,11 @@
 import { announce, batch, cleanup, computed, effect, fontScale, type InputRef, keymap, signal, Text, View } from "nsh";
 import { Input, Popover } from "nsh/base";
 import { t } from "nsh/i18n";
+import { EDGE } from "../src/desk";
 import { enter, type Field, type Letter, person } from "../src/letters";
 import { engine, type Person } from "../src/native";
 import { aloud, asTyped, nameOf } from "../src/text";
+import { sizeHere } from "../src/windows";
 import { backspace } from "../ui/backspace";
 import { focus } from "../ui/focus";
 import { popup } from "../ui/Select";
@@ -27,6 +29,7 @@ export function Recipients(props: {
   onDone: () => void;
 }) {
   const { letter, field } = props;
+  const room = sizeHere();
   const people = letter[field];
   const text = letter.typed[field];
   const focused = signal(false);
@@ -131,7 +134,9 @@ export function Recipients(props: {
         closeOnPressOutside={!touch}
         align="start"
         offset={4}
-        popupClass={`${popup} min-w-80`}
+        margin={EDGE}
+        popupClass={`${popup} min-w-76`}
+        popupStyle={{ maxWidth: Math.min(room().width - 2 * EDGE, 440) }}
         popupMacos={{ backdrop: { material: "menu", blending: "behindWindow" } }}
         trigger={
           <View class="min-h-11 flex-1 flex-row flex-wrap items-center gap-1.5 py-2" focusable={false}>
