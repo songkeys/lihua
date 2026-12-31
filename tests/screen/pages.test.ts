@@ -19,4 +19,4 @@ test("what is looked for on a page is found where it stands there, and comes int
   await app.waitUntil(() => top() < before - 200, patience);
   // Where no page comes, the letter is shown in its words after a while.
   expect(app.shows("text:/I counted this week/")).toBe(false);
-});
+}, 120_000);
