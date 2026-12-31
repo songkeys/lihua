@@ -4,6 +4,10 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Native Shell's nightly is another one every day. This tells which of them broke something, before it gets in the way of
+  # somebody's work.
+  schedule:
+    - cron: "17 8 * * *"
 
 permissions:
   contents: read
@@ -55,6 +59,15 @@ jobs:
       # What is written in C is compiled by Android's own compiler.
       - if: endsWith(matrix.target, 'android')
         run: echo "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin" >> "$GITHUB_PATH"
+      # nsh builds it with the crates of the nightly that it is of, and Cargo would take those of the last release.
+      - run: |
+          cat >> ~/.cargo/config.toml <<'EOF'
+          [patch.crates-io]
+          nsh-core = { git = "https://github.com/longbridge/nsh", tag = "nightly" }
+          nsh-platform-android = { git = "https://github.com/longbridge/nsh", tag = "nightly" }
+          nsh-platform-ios = { git = "https://github.com/longbridge/nsh", tag = "nightly" }
+          EOF
+          cargo update --manifest-path ext/lihua-native/Cargo.toml nsh-core nsh-platform-android nsh-platform-ios
       - run: cargo check --manifest-path ext/lihua-native/Cargo.toml --target ${{ matrix.target }}
 
   # Without a server the tests that need one do nothing.
@@ -89,11 +102,14 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7.0.1
-      # In the version that .nsh_version names. No release of this action reads that file yet.
+      # The nightly, as .nsh_version says. No release of this action reads that file yet.
       - uses: native-shell/setup-nsh@main
+        id: nsh
       - uses: Swatinem/rust-cache@v2.9.3
         id: cache
         with:
+          # Without it the cache would stay that of the nightly it was first made with.
+          key: ${{ steps.nsh.outputs.cachekey }}
           workspaces: |
             ext/lihua-native
             .nsh/rust -> ../../target

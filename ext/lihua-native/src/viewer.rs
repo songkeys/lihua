@@ -77,7 +77,7 @@ mod system {
 
 #[cfg(target_os = "android")]
 mod system {
-    use std::{path::Path, pin::Pin};
+    use std::path::Path;
 
     use nsh::{
         activity::{self, ActivityError, ActivityResult, ContentUri, RESULT_OK},
@@ -103,8 +103,7 @@ mod system {
             let what = env.new_string(what)?;
             let intent = env.new_object("android/content/Intent", "(Ljava/lang/String;)V", &[JValue::Object(&what)])?;
             says(env, &intent, &file)?;
-            // In a box, since its type names what it was started with, though it holds on to nothing of it.
-            Ok(Some(Box::pin(activity::start_for_result(env, &intent)) as Pin<Box<dyn Future<Output = _> + Send>>))
+            Ok(Some(activity::start_for_result(env, &intent)))
         });
         match started {
             Ok(Some(started)) => started.await,

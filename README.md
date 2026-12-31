@@ -45,7 +45,7 @@ What is missing:
 
 ## Try it
 
-You need [Rust](https://rustup.rs) and [nsh](https://nsh.dev) 0.12 or newer, and one of these systems:
+You need [Rust](https://rustup.rs) and the nightly [nsh](https://nsh.dev) (install it, then run `nsh upgrade --nightly`), and one of these systems:
 
 - macOS 14 or later
 - Windows 10 or later, with the Visual Studio Build Tools and Git Bash
