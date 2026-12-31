@@ -4,6 +4,7 @@ import { t } from "nsh/i18n";
 import { enter, type Field, type Letter, person } from "../src/letters";
 import { engine, type Person } from "../src/native";
 import { aloud, nameOf } from "../src/text";
+import { backspace } from "../ui/backspace";
 import { focus } from "../ui/focus";
 import { popup } from "../ui/Select";
 import { Tip } from "../ui/Tip";
@@ -88,10 +89,8 @@ export function Recipients(props: {
       props.onTab?.();
     };
     if (open() || props.onTab) cleanup(keymap.bind("tab", tab, { when: "always", passThrough: !props.onTab }));
-    // With nothing typed, Backspace takes the last one back.
-    if (!text() && people().length)
-      cleanup(keymap.bind("backspace", () => people.set(people().slice(0, -1)), { when: "always", forFocus: true }));
   });
+  const onKeyPress = backspace(focused, text, () => people().length && people.set(people().slice(0, -1)));
 
   const type = (value: string) =>
     batch(() => {
@@ -153,6 +152,7 @@ export function Recipients(props: {
               autoFocus={props.autoFocus}
               value={text()}
               onChange={(e) => type(e.value)}
+              onKeyPress={onKeyPress}
               submitBehavior="submit"
               onSubmit={done}
               returnKeyType="next"

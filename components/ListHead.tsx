@@ -109,7 +109,7 @@ function Field(props: { on: boolean }) {
     input?.focus();
     if (over) input?.setSelection(0, untracked(query)?.length ?? 0);
   });
-  bindSearch();
+  const onKeyPress = bindSearch();
   return (
     <View
       ref={field}
@@ -134,6 +134,7 @@ function Field(props: { on: boolean }) {
           autoFocus
           value={query() ?? ""}
           onChange={(e) => search(e.value)}
+          onKeyPress={onKeyPress}
           // What was found takes the keys as it opens, and nothing else does.
           submitBehavior="submit"
           onSubmit={() => void enter()}

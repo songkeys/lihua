@@ -6,6 +6,7 @@ import { BackHandler } from "nsh/mobile";
 import { covered } from "../phone/nav";
 import { closeMenu, menuOpen } from "../ui/Menu";
 import { toast } from "../ui/Toast";
+import { backspace } from "../ui/backspace";
 import { touch } from "../ui/touch";
 import { small } from "./desk";
 import { askFolder, question } from "./folders";
@@ -104,17 +105,20 @@ export function bindBack() {
 
 /**
  * While the user types what they look for, the arrows go through what there is, and with nothing typed Backspace takes
- * back a filter.
+ * back a filter. What this returns is the field's `onKeyPress`.
  */
-export const bindSearch = () =>
+export function bindSearch() {
   effect(() => {
     // On a phone the first letter that they came to would lie over it all.
-    if (!mail.typing() || small()) return;
-    cleanup(keymap.bind({ down: () => mail.step(1), up: () => mail.step(-1) }, { when: "always", repeat: true }));
-    const filters = mail.filters();
-    if (!mail.query() && filters.length)
-      cleanup(keymap.bind("backspace", () => mail.narrow(filters.slice(0, -1)), { when: "always", forFocus: true }));
+    if (mail.typing() && !small())
+      cleanup(keymap.bind({ down: () => mail.step(1), up: () => mail.step(-1) }, { when: "always", repeat: true }));
   });
+  return backspace(mail.typing, mail.query, () => {
+    // Whoever looks through the open letter on a phone sees no filter there.
+    if (small() && mail.inside()) return;
+    if (mail.filters().length) mail.narrow(mail.filters().slice(0, -1));
+  });
+}
 
 /** Whether somebody who pressed such a letter was told already that they can be switched on. */
 let told = false;

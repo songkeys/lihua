@@ -219,6 +219,9 @@ test("Return takes a person, stays at a name that nobody goes by, and goes on on
   expect(app.value("label:To")).toBe("xy");
   await press("backspace", "backspace", "enter", ..."tea");
   expect(app.value("label:Subject")).toBe("tea");
+  // Backspace after them takes the last one back.
+  await app.type("label:To", "jonas");
+  await press("enter", "backspace");
   // The keyboard on a phone's glass has no keys, only this.
   await app.type("label:To", "mei l");
   await app.submit("label:To");
