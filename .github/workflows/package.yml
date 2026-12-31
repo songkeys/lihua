@@ -39,7 +39,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7.0.1
-      # In the version that .nsh_version names. No release of this action reads that file yet.
+      # The nightly, as .nsh_version says. No release of this action reads that file yet.
       - uses: native-shell/setup-nsh@main
       # Nothing comes from a cache here: only the source goes into what people get.
       - name: Build it for every Mac
