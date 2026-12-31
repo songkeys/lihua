@@ -19,6 +19,9 @@ import { Sign } from "./Sign";
 export function Notices() {
   const window = windowHere();
   const here = () => notices.shown().filter(({ id }) => notices.of(id).window === window);
+  /** Whether it lies under another one. As long as the pointer is not there, only its edge shows. */
+  const under = ({ id, status }: ToastEntry) =>
+    !notices.held() && status !== "ending" && id !== here().findLast((one) => one.status !== "ending")?.id;
   const place = () => {
     const { left, width } = desk().room;
     if (small()) return { top: safeArea().top + 6, left, width };
@@ -33,14 +36,14 @@ export function Notices() {
         closeOnEscape={false}
       >
         <Each of={here()} key={(entry: ToastEntry) => entry.id}>
-          {(entry) => <Notice entry={entry()} />}
+          {(entry) => <Notice entry={entry()} under={under(entry())} />}
         </Each>
       </ToastStack>
     </Overlay>
   );
 }
 
-function Notice(props: { entry: ToastEntry }) {
+function Notice(props: { entry: ToastEntry; under: boolean }) {
   const { id } = props.entry;
   const { thread, title, subject, text } = notices.of(id);
   const hide = () => notices.hide(id);
@@ -65,17 +68,19 @@ function Notice(props: { entry: ToastEntry }) {
         role="button"
         accessibilityLabel={aloud(title, subject, text)}
         onPress={open}
-        class={`flex-row gap-3 rounded-[16px] bg-popover-solid py-3 pr-4 pl-3 shadow-2xl ring-1 ring-input ${focus}`}
+        class={`rounded-[16px] bg-popover-solid py-3 pr-4 pl-3 shadow-2xl ring-1 ring-input ${focus}`}
       >
-        <Sign thread={thread} size={36} />
-        <View class="min-w-0 flex-1">
-          <Text class="truncate text-small text-muted-foreground">{title}</Text>
-          <Text class="truncate text-sm font-semibold text-foreground">{subject}</Text>
-          <If when={thread.code} else={<Text class="line-clamp-2 text-small text-aside">{text}</Text>}>
-            <View class="flex-row pt-1.5">
-              <Code thread={thread} />
-            </View>
-          </If>
+        <View class={`flex-row gap-3 transition-opacity duration-240 ${props.under ? "opacity-0" : ""}`}>
+          <Sign thread={thread} size={36} />
+          <View class="min-w-0 flex-1">
+            <Text class="truncate text-small text-muted-foreground">{title}</Text>
+            <Text class="truncate text-sm font-semibold text-foreground">{subject}</Text>
+            <If when={thread.code} else={<Text class="line-clamp-2 text-small text-aside">{text}</Text>}>
+              <View class="flex-row pt-1.5">
+                <Code thread={thread} />
+              </View>
+            </If>
+          </View>
         </View>
       </View>
       <If when={!touch}>
