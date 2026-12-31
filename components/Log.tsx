@@ -377,7 +377,7 @@ function Saying(props: { of: Telling; open?: boolean; onUnfold?: () => void; cla
                   role={unfolds() ? "button" : "link"}
                   accessibilityState={unfolds() ? { expanded: props.open } : undefined}
                   onPress={press}
-                  class={`group max-w-[94%] flex-row items-center gap-0.5 rounded-[5px] hover:bg-hover active:bg-press ${focus}`}
+                  class={`group -mx-1.5 -my-0.5 max-w-[94%] flex-row items-center gap-0.5 rounded-[7px] px-1.5 py-0.5 hover:bg-hover active:bg-press ${focus}`}
                 >
                   {name()}
                   <If when={unfolds()}>
@@ -390,7 +390,7 @@ function Saying(props: { of: Telling; open?: boolean; onUnfold?: () => void; cla
               }
             >
               {(person) => (
-                <Who is={person()} class="group rounded-[5px] px-0 py-0">
+                <Who is={person()} class="group">
                   {name()}
                 </Who>
               )}
