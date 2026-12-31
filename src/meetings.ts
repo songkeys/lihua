@@ -1,8 +1,7 @@
 // What the app says of a meeting that a letter is about.
-import { locale } from "nsh";
 import { t } from "nsh/i18n";
 import type { Attachment, Meeting, Message } from "./native";
-import { aloud, clock, date, day, daysAgo, listed, timed } from "./text";
+import { aloud, chinese, clock, date, day, daysAgo, listed, timed, write } from "./text";
 
 const DAY = 86_400_000;
 
@@ -36,8 +35,7 @@ export function time(meeting: Meeting, short = false) {
 /** The day it begins on, which is enough to tell one that was called off. */
 export const dayOf = (meeting: Meeting) => on(next(meeting).from);
 
-const weekday = (at: number) =>
-  new Intl.DateTimeFormat(locale(), { weekday: locale().startsWith("zh") ? "short" : "long" }).format(at);
+const weekday = (at: number) => write(at, { weekday: chinese() ? "short" : "long" });
 
 /** How often it takes place, if it does more than once. */
 export function often({ repeats, allDay }: Meeting) {

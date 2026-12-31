@@ -17,6 +17,14 @@ export const patience = { timeout: 20_000 };
 const devices = {
   macos: { platform: "macos", width: 1240, height: 800 },
   linux: { platform: "linux", width: 1240, height: 800 },
+  /** One in English whose dates, numbers and hours are set to be as they are in China. */
+  windows: {
+    platform: "windows",
+    width: 1240,
+    height: 800,
+    locale: "zh-CN",
+    localeSettings: { languages: ["en-US", "zh-CN"] },
+  },
   iphone: { platform: "ios", width: 402, height: 874, safeArea: { top: 62, right: 0, bottom: 34, left: 0 } },
   pixel: { platform: "android", width: 411, height: 923, safeArea: { top: 52, right: 0, bottom: 24, left: 0 } },
   ipad: { platform: "ios", width: 820, height: 1180, safeArea: { top: 32, right: 0, bottom: 20, left: 0 } },

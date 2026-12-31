@@ -38,6 +38,13 @@ test("the page that comes next lies ready, and nobody hears of it before it is o
   expect(app.shows(heading)).toBe(true);
 });
 
+test("dates are in the language of the words around them", async () => {
+  const app = await start(undefined, "windows");
+  await app.press(row("Reading group: Lu Xun"));
+  await app.waitFor("text:Accept >> nth=0");
+  expect(app.texts().filter((words) => /\p{Script=Han}/u.test(words))).toEqual([]);
+});
+
 test("what was looked for is walked through and opened without leaving the field", async () => {
   const app = await start();
   const [plan, ticket] = ["Come to Beijing", "Booked: Beijing South to Hangzhou East"];
