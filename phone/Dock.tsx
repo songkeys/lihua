@@ -39,6 +39,7 @@ import {
   conversation,
   defers,
   drafts,
+  endSearch,
   enter,
   filed,
   find,
@@ -519,7 +520,7 @@ const Round = (props: {
 
 /** Puts away what was looked for. */
 const Shut = () => (
-  <Round class={glass} style={inGlass()} label={t("close")} onPress={() => search(null)}>
+  <Round class={glass} style={inGlass()} label={t("close")} onPress={endSearch}>
     <Icon name="x" class="size-[22px] tint-foreground" />
   </Round>
 );

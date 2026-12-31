@@ -36,7 +36,14 @@ test("the way back from a letter that was found leads to what was found, where i
   await app.press("role:tab[Search]");
   await app.type("label:Search", "manners");
   await app.waitFor("text:/manners/");
-  for (const back of [() => app.press("label:Back"), () => app.back()]) {
+  // Somebody may have looked for the words in that letter alone before.
+  const within = async () => {
+    await app.press("label:More actions");
+    await app.press("label:Find in This Email");
+    await app.press("label:Close");
+    await app.back();
+  };
+  for (const back of [() => app.press("label:Back"), () => app.back(), within]) {
     await app.press(row(LETTER));
     await app.waitFor("role:button[Reply]");
     await back();

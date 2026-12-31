@@ -108,6 +108,11 @@ test("the open letter is looked through by itself, with those of its conversatio
   await app.clear(inside);
   await app.type(inside, "nobody writes this");
   expect(app.shows("text:Nothing found")).toBe(true);
+  // The way out leads back to what was found before that.
+  await app.keyboard.press("escape");
+  expect(app.value(field)).toBe("letter");
+  await app.waitFor(row("Are you the Li Hua?"));
+  await app.keyboard.press("mod+f");
   // Whoever is done with the letter is done with this too.
   await app.keyboard.press("mod+e");
   expect([placeOf(plan), app.shows(inside)]).toEqual(["done", false]);

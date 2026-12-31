@@ -86,7 +86,7 @@ function wayOut(at: Spot): (() => unknown) | null {
   if (writing(at) || at.pulled()) return () => foldUp(at);
   if (!main) return () => closeApart(at);
   if (mail.picks().length || mail.choosing()) return mail.letGo;
-  if (mail.query() !== null) return () => mail.search(null);
+  if (mail.query() !== null) return mail.endSearch;
   return null;
 }
 

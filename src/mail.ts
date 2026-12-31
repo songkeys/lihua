@@ -787,7 +787,8 @@ export function select(id: string | null, how: How = {}) {
   const { at, out = false, through = false, seen = SEEN, typing = false } = how;
   still = how.still ?? false;
   // What is looked for in one letter is not looked for in the next.
-  if (inside() && (!id || id !== selected())) search(null);
+  if (inside() && !id) endSearch();
+  else if (inside() && id !== selected()) search(null);
   // What the assistants did leaves no room for a letter, but what was found from there does.
   if (id && page() === "activity" && query() === null) go("inbox");
   // From here the keys are for the letter.
@@ -1009,18 +1010,33 @@ export const recalled = signal({ over: false }, { equals: false });
 /** Begins a search, or another one. Once more while one types, it is for the open letter alone, or for all mail again. */
 export function find() {
   if (query() === null) search("");
-  else if (typing() && legible()) toggle(here());
-  else recalled.set({ over: true });
+  else if (!typing() || !legible()) recalled.set({ over: true });
+  else if (inside()) toggle(here());
+  else findHere();
 }
 /** Looks for something in the open letter. */
 export const findHere = () => take({ words: query() ?? "", filters: [here()] });
 
+/** What was looked for before that was for the open letter alone. */
+let outside: Search | null = null;
+
 /** Looks for what was offered. */
 export const take = ({ words, filters: by }: Search) =>
   batch(() => {
+    if (!inside()) outside = wanted() ? { words: query()!, filters: filters() } : null;
     filters.set(by);
     search(words);
     recalled.set({ over: false });
+  });
+
+/** Ends the search. Whoever looked through the open letter alone is back at what they had found before, if anything. */
+export const endSearch = () =>
+  batch(() => {
+    const before = inside() ? outside : null;
+    if (before) filters.set(before.filters);
+    search(before?.words ?? null);
+    // On a phone the letter lies over what was found, and over the field.
+    if (small()) Keyboard.dismiss();
   });
 
 /** Narrows the search down to what goes with these. */
