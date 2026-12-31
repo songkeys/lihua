@@ -1,5 +1,5 @@
 // What leaves the app for the rest of the machine: codes and files.
-import { Clipboard, type PickedFile, type PickedImage, Picker, platform } from "nsh";
+import { announce, Clipboard, type PickedFile, type PickedImage, Picker, platform, signal } from "nsh";
 import type { RichEditorPastedFiles } from "nsh/base";
 import { FileDialog, openPath, revealPath } from "nsh/desktop";
 import { t } from "nsh/i18n";
@@ -7,15 +7,25 @@ import { exists, mkdir, stat, writeFile } from "fs/promises";
 import { basename } from "path";
 import { fileURLToPath } from "url";
 import { type Item, type Items, spot } from "../ui/Menu";
-import { meanwhile, toast, trying } from "../ui/Toast";
+import { meanwhile, trying } from "../ui/Toast";
 import { touch } from "../ui/touch";
 import { fill, type Letter } from "./letters";
 import { following } from "./mail";
 import { type Attachment, type DraftFile, engine, type Message } from "./native";
 
-export function copyCode(code: string) {
-  void Clipboard.writeText(code);
-  toast(t("said.copied", { code }), undefined, 2500);
+/** For a button that copies something and says so itself, since that is where the user looks: for a moment it is `copied`. */
+export function copying(text: () => string) {
+  // Not only that, but what: a row of the list may stand for another letter by then.
+  const last = signal<string | null>(null);
+  let over: ReturnType<typeof setTimeout> | undefined;
+  const copy = () => {
+    last.set(text());
+    void Clipboard.writeText(text());
+    announce(t("said.copied.quietly"));
+    clearTimeout(over);
+    over = setTimeout(() => last.set(null), 2000);
+  };
+  return { copied: () => last() === text(), copy };
 }
 
 export type File = Pick<DraftFile, "id" | "name">;

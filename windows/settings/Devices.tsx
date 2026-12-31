@@ -1,6 +1,7 @@
 import { announce, effect, Image, Text, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
-import { copyQuietly, letIn, linkWith, moveOut, pairing, unlink } from "../../src/devices";
+import { letIn, linkWith, moveOut, pairing, unlink } from "../../src/devices";
+import { copying } from "../../src/files";
 import { cutOff, following, mailbox } from "../../src/mail";
 import { engine, type Following, type Token } from "../../src/native";
 import { isOfficial, moveMail, signIn } from "../../src/signin";
@@ -85,6 +86,7 @@ function Linked(props: { to: Following }) {
 function Pairing(props: { code: string; until: number; server: string }) {
   let place!: ViewRef;
   const link = () => linkWith(props.server, props.code);
+  const { copied, copy } = copying(link);
   // Of the one that we run, no address has to be filled in.
   const by = () => t(`devices.code.type${isOfficial(props.server) ? ".official" : ""}`, { host: hostOf(props.server) });
   // It takes more room than the button did, and what it does not have lies below what is in view.
@@ -110,7 +112,12 @@ function Pairing(props: { code: string; until: number; server: string }) {
             <Text class="text-sm text-faint">{t("devices.code.note", { time: clock(props.until) })}</Text>
           </View>
           <Text class="text-sm text-faint">{by()}</Text>
-          <Button icon="copy" label={t("devices.copyLink")} onPress={() => copyQuietly(link())} />
+          <Button
+            icon={copied() ? "check" : "copy"}
+            iconClass={copied() ? "tint-done" : undefined}
+            label={t("devices.copyLink")}
+            onPress={copy}
+          />
         </View>
       </View>
     </View>

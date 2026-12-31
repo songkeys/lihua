@@ -1,9 +1,9 @@
 // What gets at the user's mail on their Lihua server: their devices, and
 // agents that work there by themselves.
-import { Clipboard, cleanup, effect, resource, signal } from "nsh";
+import { cleanup, effect, resource, signal } from "nsh";
 import { t } from "nsh/i18n";
 import { confirm } from "../ui/confirm";
-import { meanwhile, toast, trying } from "../ui/Toast";
+import { meanwhile, trying } from "../ui/Toast";
 import { forget, tidy } from "./letters";
 import { closed, cutOff, following } from "./mail";
 import { type Code, engine, type Following, type Mailbox, type Token } from "./native";
@@ -61,12 +61,6 @@ export function pairing({ devices, refetch }: LetIn) {
 
 /** Leads the other device here with a code. The page there hands it on to the app, and `linkThis` takes it. */
 export const linkWith = (server: string, code: string) => `${server}link#${code}`;
-
-/** Copies what is not to be seen again in the words about it. */
-export function copyQuietly(secret: string) {
-  void Clipboard.writeText(secret);
-  toast(t("said.copied.quietly"), undefined, 2500);
-}
 
 /** Waits until this computer has nothing of the server's any more, and shows the letter that greets. */
 async function left(saying: string, work: () => Promise<Mailbox>) {

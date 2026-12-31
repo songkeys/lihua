@@ -36,6 +36,11 @@ test("a sign-in code is copied in the list, and its letter put away there like a
   await app.hover(letter);
   await app.press(`${letter} >> label:/^Copy code 482 913/`);
   expect(app.clipboard()).toBe("482913");
+  // The large button over the letter says so in its place, and then what it does again.
+  await app.press("text:Copy 482 913");
+  expect(app.shows("text:Copied")).toBe(true);
+  await app.wait(2100);
+  expect(app.shows("text:Copied")).toBe(false);
   await app.press(`${letter} >> label:Done`);
   expect(placeOf("Your sign-in code")).toBe("done");
 });

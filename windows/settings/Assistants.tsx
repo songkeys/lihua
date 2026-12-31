@@ -1,8 +1,9 @@
-import { announce, Clipboard, effect, type JSX, signal, Text, View, type ViewRef } from "nsh";
+import { announce, effect, type JSX, signal, Text, View, type ViewRef } from "nsh";
 import { Radio, RadioGroup } from "nsh/base";
 import { t } from "nsh/i18n";
 import { reach } from "../../src/assistants";
 import { letIn } from "../../src/devices";
+import { copying } from "../../src/files";
 import { agents, attempt, cutOff, following, mailbox, set, settings } from "../../src/mail";
 import { type Agent, engine, type Level } from "../../src/native";
 import { moveMail } from "../../src/signin";
@@ -185,15 +186,7 @@ function Step(props: { at: number; label: string; note: string; children?: JSX.E
 
 /** A line to copy, which says so in its own place. */
 function Line(props: { of: string; label?: string }) {
-  const copied = signal(false);
-  let said: ReturnType<typeof setTimeout> | undefined;
-  const copy = () => {
-    void Clipboard.writeText(props.of);
-    copied.set(true);
-    announce(t("said.copied.quietly"));
-    clearTimeout(said);
-    said = setTimeout(() => copied.set(false), 2500);
-  };
+  const { copied, copy } = copying(() => props.of);
   return (
     <View
       role="button"

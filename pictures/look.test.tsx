@@ -121,6 +121,14 @@ const scenes: Record<string, Scene> = {
     await app.press(from("小姨"));
     await take("letter-short");
   },
+  /** A sign-in code that was just copied: in the list, and in its letter. */
+  async code(app, take) {
+    const copy = "label:/^(复制|Copy code) .*482 913/";
+    await point(app, `${copy} >> nth=0`);
+    await take("code-list", 300);
+    await point(app, `${copy} >> nth=1`);
+    await take("code-letter", 300);
+  },
   /** What an assistant wrote, and an answer of one's own in its place. */
   async assistant(app, take) {
     await app.press(from("Tom Whitfield"));
