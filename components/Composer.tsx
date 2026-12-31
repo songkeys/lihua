@@ -289,8 +289,9 @@ export function Composer(props: {
   const asked = !untracked(people);
   /** Whom an answer goes to is all there is to say of it. */
   const plain = () => letter.kind() === "reply" && !props.crown && !people();
+  const goOn = () => letter.editor.focus();
   keepSaved(letter);
-  effect(() => void (letter.lacks() === "words" && letter.editor.focus()));
+  effect(() => void (letter.lacks() === "words" && goOn()));
   return (
     <View class="flex-1" onFileDrop={(e) => void attachDropped(letter, e)}>
       <Page
@@ -299,7 +300,7 @@ export function Composer(props: {
         stamped={letter.kind() === "new" && !low()}
         paid={props.leaves?.paid}
         gone={props.leaves !== undefined}
-        onRest={() => letter.editor.focus()}
+        onRest={goOn}
         crown={
           <Crown
             margin={margin()}
@@ -327,7 +328,7 @@ export function Composer(props: {
           />
         </If>
         <Writing letter={letter} autoFocus={!blank} class={people() ? "mt-4" : props.crown ? "mt-2.5" : "mt-1"} />
-        <Signature of={letter.accountId()} under={letter.body()} />
+        <Signature of={letter.accountId()} under={letter.body()} onPress={goOn} />
         <If when={letter.kind() === "forward"}>
           <Text class="pt-5 text-sm text-blue-ink/80">{t("compose.forwarded")}</Text>
         </If>
@@ -791,13 +792,20 @@ function Actions(props: { letter: Letter; gone: boolean }) {
 
 /**
  * The ending an account puts under its letters, shown where it will be. A letter that was begun in another mail program
- * may have one already.
+ * may have one already. It is not written on, so a press there does what one on the paper below does.
  */
-export function Signature(props: { of: string; under: string }) {
+export function Signature(props: { of: string; under: string; onPress?: () => void }) {
   const signature = () => !/^(\\?-){2}\s*$/m.test(props.under) && accountOf(props.of)?.signature.trim();
   return (
     <If when={signature()}>
-      <Text class={`pt-3.5 ${serif} text-base text-blue-ink/80`}>{signature()}</Text>
+      <View
+        class={`pt-3.5 ${props.onPress ? "cursor-text" : ""}`}
+        focusable={false}
+        accessible={false}
+        onPress={props.onPress}
+      >
+        <Text class={`${serif} text-base text-blue-ink/80`}>{signature()}</Text>
+      </View>
     </If>
   );
 }

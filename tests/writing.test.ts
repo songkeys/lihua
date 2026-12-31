@@ -367,6 +367,17 @@ test("a letter that is signed already is not signed again", async () => {
   await signed(0);
 });
 
+test("a press on the signature is for the letter that it stands under", async () => {
+  const app = await start();
+  engine.updateAccount(engine.accounts()[0].id, { signature: "Yours by pigeon" });
+  await app.keyboard.press("mod+n");
+  await app.waitFor("text:Yours by pigeon", patience);
+  // The keys are for whom it goes to until then.
+  await app.press("text:Yours by pigeon");
+  await app.keyboard.press("w");
+  expect(app.value("label:Write…")).toBe("w");
+});
+
 test("a draft lies there to be read, and takes the keys only once somebody writes on it", async () => {
   const app = await start();
   writeElsewhere("Boats", "Shall we ro");

@@ -695,7 +695,7 @@ function Version(props: Reads) {
           selectable={!goOn()}
         />
       </View>
-      <Signature of={draft().accountId} under={draft().body} />
+      <Signature of={draft().accountId} under={draft().body} onPress={goOn()} />
     </Page>
   );
 }
