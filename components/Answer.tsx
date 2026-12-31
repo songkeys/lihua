@@ -96,7 +96,7 @@ export function Slip(props: { one: Lying }) {
   const now = () => share(at, one());
   /** It goes by itself, with what was written on it. */
   const off = () => (one().leaves?.sheet === key ? one().leaves : undefined);
-  const letter = () => (off() ? off()!.letter : beside(id));
+  const letter = () => (off() ? off()!.letter : beside(id, at));
   const draft = () => (off() ? off()!.draft : written(id)[0]);
   const waits = () => written(id).some(({ id, state }) => state === "waiting" && id !== letter()?.kept()?.id);
   const close = () => foldUp(at);

@@ -2,6 +2,7 @@
 // tablet the list and the letter each have a dock under them that is in reach of a thumb, and no rail. On a phone there
 // is one of the two at a time.
 import { computed, keyboardFrame, platform, reservedRegions, safeArea, windowSize } from "nsh";
+import { Window } from "nsh/desktop";
 import { touch } from "../ui/touch";
 
 /** What the bar over the letter takes, and what stands over the list. The window's buttons lie at the same height. */
@@ -9,7 +10,7 @@ export const TOP = 54;
 /** How wide the rail is: the window's buttons on a Mac lie in the middle of it. */
 export const RAIL = 72;
 /** What stays free around the letter. */
-const MARGIN = 12;
+export const MARGIN = 12;
 /** What is clear of the window's buttons, which are at the right everywhere but on a Mac. */
 const CLEAR = platform.os === "macos" ? 24 : 56;
 
@@ -105,6 +106,15 @@ function inHand(width: number, height: number) {
   };
 }
 
+/** A letter, and how far from its edges its words begin: a line is never too long to be read with ease. */
+const letter = (left: number, width: number) => ({
+  left,
+  width,
+  margin: between(Math.min(36, width * 0.085), (width - 660) / 2, 100),
+});
+/** How wide one is at most. */
+const WIDEST = 860;
+
 /** What there is around the letters where there is room for both: over them, under them, the list, and what follows at the right. */
 function beside(width: number) {
   if (!touch) {
@@ -139,7 +149,7 @@ export const desk = computed(() => {
   const room = { left, width: width - left - end, height: height - top - foot };
   /** How far each of the letters under the open one looks out at its side. */
   const step = between(24, (room.width - 740) / 2, 58);
-  const letter = Math.min(860, room.width - 2 * step);
+  const wide = Math.min(WIDEST, room.width - 2 * step);
   const middle = left + room.width / 2;
   /** The middle of what is said where no letter lies, and how much room the cat has there. */
   const rest = Math.round((top + height - usual + MARGIN) / 2 + 34);
@@ -154,12 +164,8 @@ export const desk = computed(() => {
     list,
     /** All the room beside the list. */
     room,
-    /** The open letter, and how far from its edges its words begin: a line is never too long to be read with ease. */
-    letter: {
-      left: left + Math.round((room.width - letter) / 2) - step,
-      width: letter,
-      margin: between(Math.min(36, letter * 0.085), (letter - 660) / 2, 100),
-    },
+    /** The open letter. */
+    letter: letter(left + Math.round((room.width - wide) / 2) - step, wide),
     step,
     middle,
     /** Where the cat lies, from the left and from the top. */
@@ -176,6 +182,17 @@ export const desk = computed(() => {
 
 /** What a letter has to know of the desk it lies on. */
 export type Measures = Pick<ReturnType<typeof desk>, "top" | "room" | "letter" | "step">;
+
+/** How large the window of a letter is until the user makes it another size. */
+export const WINDOW = { width: 760, height: 800 };
+/** The desk in a window that a letter has to itself. */
+export const deskIn = (window: string) =>
+  computed((): Measures => {
+    const { width, height } = Window.get(window)?.state()?.contentBounds.size ?? WINDOW;
+    const room = { left: MARGIN, width: width - 2 * MARGIN, height: height - TOP - MARGIN };
+    const wide = Math.min(WIDEST, room.width);
+    return { top: TOP, room, letter: letter(room.left + Math.round((room.width - wide) / 2), wide), step: 0 };
+  });
 
 /** Where the letter lies that greets, by itself and with the blue sheet beside it that it is answered on. */
 export const doorstep = computed(() => {

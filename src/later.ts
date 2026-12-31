@@ -33,11 +33,17 @@ export const placeAt = (name: string, window = "main") => places.get(nameIn(wind
 /** At which side of a button over or under a letter such a question is: beside a dock that stands on end. */
 export const sideOf = () => (column() ? "left" : "bottom");
 export const buttonFor = (them: Thread[]) => `button ${them.map(({ id }) => id).join()}`;
+/** The button with all that can be done with a letter. */
+export const MORE = "more";
 
-/** For the letters in hand that is their button, if there is one, and for all others the row in the list. */
-function placeOf(them: Thread[]) {
+/**
+ * For the letters in hand that is their button, if there is one, and for all others the row in the list. In the window
+ * that a letter has to itself there always is one with the rest.
+ */
+function placeOf(them: Thread[], window: string) {
   const button = buttonFor(them);
-  return button === buttonFor(inHand()) && placeAt(button) ? button : them[0]?.id;
+  if (window !== "main") return placeAt(button, window) ? button : MORE;
+  return button === buttonFor(inHand()) && placeAt(button) ? button : them[0].id;
 }
 
 /** What putting letters off is called. Where an answer is still to come, that is a reminder of it. */
@@ -50,14 +56,15 @@ const question = (awaited: boolean) => ({
 });
 
 /** Asks next to the letters it is about. */
-export function askLater(them = inHand(), at = placeOf(them), window = "main") {
+export function askLater(them = inHand(), at?: string, window = "main") {
   if (!them.length) return;
+  at ??= placeOf(them, window);
   const awaited = them.every(awaits);
   asking.set({
     ...question(awaited),
     window,
     by: placeAt(at, window),
-    side: at === buttonFor(them) ? sideOf() : "right",
+    side: at === them[0].id ? "right" : sideOf(),
     done: (until) => later(until, them),
     // What is out of the way comes back by itself when they answer.
     wait: awaited && !them.every(filed) ? () => later(null, them) : undefined,

@@ -19,7 +19,6 @@ import { desk, doorstep } from "../src/desk";
 import { OWN } from "../src/faces";
 import { onDesk, openDraft, writing } from "../src/letters";
 import {
-  amongSent,
   catchUp,
   caught,
   Here,
@@ -241,7 +240,7 @@ export function Flying(props: {
 }
 
 /** The letter itself, on the ground it shares with the blue sheet, so that the two throw one shadow. */
-function Letter(props: { one: Lying }) {
+export function Letter(props: { one: Lying }) {
   const at = Here();
   const open = () => props.one.open!;
   const now = () => share(at, props.one);
@@ -284,6 +283,8 @@ function Words(props: { open: Open; turned?: boolean; ahead?: boolean }) {
   let top = 0;
   let height = 0;
   const turn = (by: number) => () => !writing(at) && scroll?.scrollTo({ y: top + by * height, animated: true });
+  /** Beside the list the arrows go through that. */
+  const arrows: Record<string, () => void> = at === MAIN ? {} : { down: turn(0.12), up: turn(-0.12) };
   /** Whoever has the screen read to them starts at what the letter is about. */
   let head!: ViewRef;
   effect(() => {
@@ -291,7 +292,7 @@ function Words(props: { open: Open; turned?: boolean; ahead?: boolean }) {
     scroll.scrollTo({ y: 0, animated: false });
     if (!seen()) return;
     setTimeout(() => setAccessibilityFocus(head), 60);
-    return keymap.bind({ space: turn(0.85), "shift+space": turn(-0.85) }, { repeat: true });
+    return keymap.bind({ space: turn(0.85), "shift+space": turn(-0.85), ...arrows }, { repeat: true });
   });
   /** One that is as high as the letter before is not laid out anew, so it is asked how high it is. */
   let words!: ViewRef;
@@ -396,7 +397,7 @@ function Top(props: { open: Open }) {
       <If when={!message().meeting?.form}>
         <Ways of={message()} />
       </If>
-      <If when={amongSent(at) ? undefined : thread().note}>{(note) => <Note note={note()} class="select-text" />}</If>
+      <If when={at.sent() ? undefined : thread().note}>{(note) => <Note note={note()} class="select-text" />}</If>
     </>
   );
 }

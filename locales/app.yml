@@ -176,6 +176,7 @@ act.folder: { en: Move to Folder, zh: 放进文件夹 }
 act.folder…: { en: Move to Folder…, zh: 放进文件夹… }
 act.read: { en: Mark as Read, zh: 标为已读 }
 act.unread: { en: Mark as Unread, zh: 标为未读 }
+act.window: { en: Open in New Window, zh: 在新窗口打开 }
 act.mute: { en: Mute Conversation, zh: 这个对话不再提醒 }
 act.unmute: { en: Unmute Conversation, zh: 恢复提醒 }
 act.welcome: { en: Accept Sender, zh: 收下 TA 的信 }
@@ -390,7 +391,6 @@ compose.sendLater: { en: Send Later, zh: 定时发送 }
 compose.sendLater…: { en: Send Later…, zh: 定时发送… }
 compose.attach: { en: Attach Files…, zh: 添加附件… }
 compose.formats: { en: Text Style, zh: 文字样式 }
-compose.window: { en: Open in New Window, zh: 在新窗口打开 }
 compose.discard: { en: Delete Draft, zh: 删除草稿 }
 recipient.remove: { en: Press to remove, zh: 点按移除 }
 recipient.added: { en: "%{name} added", zh: "已添加 %{name}" }

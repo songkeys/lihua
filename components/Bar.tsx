@@ -3,12 +3,10 @@ import { titleBar } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { askItems, readable } from "../src/assistants";
 import { desk, TOP } from "../src/desk";
-import { MORE } from "../src/folders";
-import { askLater, asking, buttonFor, laterName, stand } from "../src/later";
+import { askLater, asking, buttonFor, laterName, MORE, stand } from "../src/later";
 import { forward, onDesk } from "../src/letters";
 import {
   ahead,
-  amongSent,
   awaits,
   block,
   defers,
@@ -73,12 +71,12 @@ export function Bar() {
 }
 
 /** What is done most often with the letter that is open, or with those that were picked, and at its end a menu with the rest. */
-function Acts(props: { them: Thread[]; picked: boolean }) {
+export function Acts(props: { them: Thread[]; picked?: boolean }) {
   const at = Here();
   const them = () => props.them;
   const all = (are: (one: Thread) => boolean) => them().length > 0 && them().every(are);
   /** Whether it is one that the user sent. */
-  const sent = () => amongSent(at) && !props.picked;
+  const sent = () => at.sent() && !props.picked;
   const pinned = () => all((one) => one.pinned);
   let more!: ViewRef;
   effect(() => stand(MORE, more, at.window));
@@ -194,7 +192,7 @@ function Later(props: { them: Thread[] }) {
 }
 
 /** What there is to do about the one letter that is open, and not about most others. */
-function One() {
+export function One() {
   const at = Here();
   const thread = () => at.open()?.thread;
   const list = () => at.open()?.messages.findLast((one) => one.kind === "newsletter" && one.unsubscribe);

@@ -57,6 +57,8 @@ A picture in a letter is looked at in the same window, in the dark, with the oth
 
 A new letter is written on a sheet as high as the room beside the list, and at most 860 wide too. Every blue sheet is put away at its upper left corner: the pointer comes from the list, and goes back there. The button beside that takes what is written into a window of its own, to lie beside the letter it answers or anything else that is open. It opens where it covers the least of that letter, and from then on where the user had it last. In the other corner is the place for the stamp, as on an envelope. What is no letter lies on the same desk. The sheet for a mailbox is blue, since it is the user who writes on it. The settings, in a window of their own, are one white sheet with the sections as words beside it. What the assistants did is a note they left, day by day, in the first person and with the reason. What they only read is told in a lower voice, all in one sentence. Every name in the note leads to what it stands for: a letter, a folder, a search, or the card of somebody.
 
+A double click in the list opens a letter in a window of its own, and the main one shows what it did before. ⌘O does so with the letter that is open. It lies there as it does beside the list, with what can be done with it over it and the sheet for the answer under it, and the two fill the window however large that is. Once the letter is dealt with its window closes, and Undo opens it again. Keys and the menu bar are for the letter in the window in front.
+
 The smallest window is 960 by 600, and nothing is hidden in it that is there in a larger one. Everything is readable at the largest text size too.
 
 The buttons of the window lie on the desk as well: at the left on a Mac, over the rail, and mostly at the right on Windows and Linux, where what stands over the letter ends before them.
@@ -181,7 +183,7 @@ There they can also be changed: a press on a key waits for the new one. A comman
 
 ## Components
 
-`ui/` is the app's own layer over `nsh/base`, and a button, a switch or a field comes from there. Only what is part of the desk or of a sheet, such as a row, a tab or a line that leads somewhere, is made where it is used. `components/` are the parts of the main window, `windows/` the other windows. State and commands are in `src/`, without any drawing. Radios, a calendar, a code in cells or a progress bar are those of `nsh/base` too: they bring their keys, their focus and what screen readers say, and only get their looks here.
+`ui/` is the app's own layer over `nsh/base`, and a button, a switch or a field comes from there. Only what is part of the desk or of a sheet, such as a row, a tab or a line that leads somewhere, is made where it is used. `components/` are the parts that windows are made of, `windows/` those beside the main one. State and commands are in `src/`, without any drawing. Radios, a calendar, a code in cells or a progress bar are those of `nsh/base` too: they bring their keys, their focus and what screen readers say, and only get their looks here.
 
 - One primary button on a surface. Everything next to it is plain or quiet.
 - An icon alone always has a label, which is its tooltip and its accessible name.

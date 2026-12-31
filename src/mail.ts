@@ -13,9 +13,10 @@ import {
   signal,
   untracked,
 } from "nsh";
+import { Window } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { complain, meanwhile, toast } from "../ui/Toast";
-import { desk, type Measures, small } from "./desk";
+import { desk, deskIn, type Measures, small } from "./desk";
 import { around, type Match, matchesIn, saidIn } from "./find";
 import {
   type Account,
@@ -77,6 +78,7 @@ import {
   when,
   writer,
 } from "./text";
+import { front, nameFor } from "./windows";
 
 export type Page = Exclude<Place, "screener"> | "pinned" | "sent" | "drafts" | "folder" | "activity";
 
@@ -234,6 +236,8 @@ export type Spot = {
   open: Signal<Open | null>;
   /** Whether the answer that is written to it already was taken out from under it. */
   pulled: Signal<boolean>;
+  /** Whether it lies there among what the user sent. Then it is their own letter that they look at. */
+  sent: () => boolean;
   desk: () => Measures;
   /** How high each thing there would be with all it says in view: letters by their conversation, others by their name. */
   wants: Signal<Record<string, number>>;
@@ -247,11 +251,22 @@ export const MAIN: Spot = {
   window: "main",
   open: stored<Open | null>(null),
   pulled: signal(false),
+  sent: () => outgoing(),
   desk,
   wants: signal({}),
   unasked: false,
 };
 export const { open: conversation, pulled } = MAIN;
+/** What lies open in windows of its own. */
+export const apart = signal<Spot[]>([]);
+/** Wherever something can lie open. */
+export const spots = () => [MAIN, ...apart()];
+/** Where one writes to a conversation: in the window that it has to itself, or else in the main one. */
+export const spotOf = (threadId: string | null) => apart().find(({ open }) => open()!.thread.id === threadId) ?? MAIN;
+/** Wherever a conversation lies open. */
+export const showing = (threadId: string | null) => spots().filter(({ open }) => open()?.thread.id === threadId);
+/** What the user has before them, unless they are in a window that is for something else. */
+export const facing = () => spots().find(({ window }) => window === front());
 /** Where a letter lies, for whatever is shown in it. */
 export const Here = context(MAIN);
 /** Whether something lies over it. Only what is written knows that, and builds on this. */
@@ -305,8 +320,6 @@ export const tidying: Verb[] = ["done", "later", "file", "spam", "trash"];
 
 /** Whether the list has what the user sent, each with their own words and the day they wrote them. */
 export const outgoing = computed(() => page() === "sent" && query() === null);
-/** Whether a letter lies there among those. */
-export const amongSent = (at: Spot) => at === MAIN && outgoing();
 
 const row = (thread: Thread): Listed => ({ type: "thread", id: thread.id, thread, at: when(thread.date) });
 const written = (draft: Draft): Row => ({ type: "draft", id: draft.id, draft });
@@ -364,7 +377,6 @@ const said = computed(() => saidIn(letters()));
 const places = computed(() => (query()?.trim() ? matchesIn(said(), query()!) : []));
 /** These, as long as nothing else is looked through. */
 export const matches = () => (inside() ? places() : []);
-
 /** How many there are to go to once it is that letter alone. That is said over it: what was found in the list lies still. */
 export const ahead = () => (legible() && !inside() ? places().length : 0);
 
@@ -641,6 +653,7 @@ export function load() {
       threads.set(keep(threads(), engine.threads({ view, account: account(), limit: limit() })));
     }
     read(before);
+    for (const at of apart()) readAt(at);
     // The mail service may have cleared it. Nobody turned to the next one, so that stays unread.
     if (before && !selected()) goOn(new Set([before]), Infinity);
     if (!selected() && !picked().size) openFirst();
@@ -707,6 +720,16 @@ function read(id: string | null, at?: string) {
       selected.set(null);
       conversation.set(null);
     });
+  }
+}
+
+/** The same in a window that a conversation has to itself. That goes with it. */
+function readAt(at: Spot) {
+  const before = at.open()!;
+  try {
+    at.open.set(unfolded(before.thread.id, before.main.id, before));
+  } catch {
+    shut((one) => one === at);
   }
 }
 
@@ -779,10 +802,48 @@ export function select(id: string | null, how: How = {}) {
     choosing.set(false);
     selected.set(id);
     read(id, at);
-    pulled.set(out || failed().some((draft) => draft.threadId === id));
+    pulled.set(out || bounced(id));
     goingThrough.set(through);
   });
   see(MAIN, seen);
+}
+
+/** Whether an answer to it did not get through. */
+const bounced = (id: string | null) => failed().some((draft) => draft.threadId === id);
+
+/**
+ * Opens a thread in a window of its own, as `select` does beside the list. One that has a window already comes to the
+ * front.
+ */
+export function openApart(id: string, { at, out = false }: How = {}) {
+  const there = spotOf(id);
+  if (there !== MAIN) {
+    if (out) there.pulled.set(true);
+    return Window.get(there.window)?.focus();
+  }
+  const window = nameFor(
+    "mail",
+    apart().map((one) => one.window),
+  );
+  const sent = outgoing();
+  const spot: Spot = {
+    window,
+    open: stored<Open | null>(unfolded(id, at)),
+    pulled: signal(out || bounced(id)),
+    sent: () => sent,
+    desk: deskIn(window),
+    wants: signal({}),
+    unasked: false,
+  };
+  apart.set([...apart(), spot]);
+  see(spot, SEEN);
+}
+
+/** Closes such windows. */
+export function shut(which: (at: Spot) => boolean) {
+  const gone = apart().filter(which);
+  for (const { reading } of gone) clearTimeout(reading);
+  if (gone.length) apart.set(apart().filter((at) => !gone.includes(at)));
 }
 
 /** Marks the letter read that is open there, once it was that long. */
@@ -790,7 +851,7 @@ function see(at: Spot, after: number) {
   clearTimeout(at.reading);
   const open = at.open()?.thread;
   // Among what the user sent it is their own letter that is open, and not what came back.
-  if (!open?.unread || amongSent(at) || after === Infinity) return;
+  if (!open?.unread || at.sent() || after === Infinity) return;
   at.reading = setTimeout(() => attempt(() => engine.act({ to: "read" }, [open])), after);
 }
 
@@ -821,8 +882,13 @@ function openFirst() {
 /** Turns to a letter that came to an open conversation meanwhile. Gives whether there was one. */
 export function catchUp(at: Spot) {
   const { thread, news } = at.open() ?? {};
-  if (news) select(thread!.id, { at: news.id, out: pulled(), through: goingThrough() });
-  return news !== undefined;
+  if (!news) return false;
+  if (at === MAIN) select(thread!.id, { at: news.id, out: pulled(), through: goingThrough() });
+  else {
+    at.open.set(unfolded(thread!.id, news.id, at.open()));
+    see(at, SEEN);
+  }
+  return true;
 }
 
 /** Where a range of picked threads began. */
@@ -1106,9 +1172,19 @@ export function attempt(work: () => Outcome | unknown, said?: string) {
 /** Changes a setting. */
 export const set = (what: Partial<Settings>) => attempt(() => engine.setSettings(what));
 
-/** What was open before some letters were dealt with, and where those are put. */
-type Before = { to: Page; open: string | undefined; out: boolean };
-const remember = (to: Page): Before => ({ to, open: conversation()?.thread.id, out: pulled() });
+/** What was open before some letters were dealt with, and where those are put, unless they stay in the list on show. */
+type Before = {
+  to: Page | null;
+  open: string | undefined;
+  out: boolean;
+  apart: { id: string; at: string; out: boolean }[];
+};
+const remember = (to: Page): Before => ({
+  to: remains(to) ? null : to,
+  open: conversation()?.thread.id,
+  out: pulled(),
+  apart: apart().map(({ open, pulled }) => ({ id: open()!.thread.id, at: open()!.main.id, out: pulled() })),
+});
 
 /** Takes back logged changes, or all of what a command did. What was in hand is there again. */
 export function revert(ids: string[], before?: Before) {
@@ -1122,6 +1198,8 @@ export function revert(ids: string[], before?: Before) {
     leaving.set([]);
     glide(0);
     if (!before) return;
+    for (const { id, ...how } of before.apart) if (back.includes(id) && spotOf(id) === MAIN) openApart(id, how);
+    if (!before.to) return;
     flyBack(back, before.to);
     // On another page than where that was it is only put back.
     if (inList(before.open) && back.includes(before.open!)) select(before.open!, { out: before.out });
@@ -1163,8 +1241,10 @@ export const keeps = ({ place }: Thread) => ["inbox", "later", "done"].includes(
  * What an action works on unless it is told: the threads that were picked, or the open one. In Drafts it is none: there
  * one deals with what was not sent yet, and not with the letter that it answers.
  */
-export const inHand = () =>
-  picked().size || choosing() ? picks() : conversation() && !amongDrafts() ? [conversation()!.thread] : [];
+export function inHand(at = MAIN) {
+  if (at === MAIN && (picked().size || choosing())) return picks();
+  return at.open() && !(at === MAIN && amongDrafts()) ? [at.open()!.thread] : [];
+}
 
 /** How long a letter takes to where it is put, and how much of that it lies there for its mark to come down. */
 export const FLIGHT = 560;
@@ -1247,8 +1327,10 @@ export function put(change: Move | Filing, them = inHand(), to = change.to as Pa
       made = outcome.batch;
       return outcome;
     };
-    if (!attempt(work) || remains(to)) return;
+    if (!attempt(work)) return;
     const gone = new Set(them.map(({ id }) => id));
+    shut(({ open }) => gone.has(open()!.thread.id));
+    if (remains(to)) return;
     fly(...seen.filter(({ id }) => gone.has(id)));
     goOn(gone);
   });
@@ -1258,11 +1340,11 @@ export function put(change: Move | Filing, them = inHand(), to = change.to as Pa
 /** The same, and says so. Gives whether it was done. */
 function file(change: Move | Filing, said: (name: string) => string, them = inHand(), to = change.to as Page) {
   // Nobody puts away what they have not seen: what came meanwhile is shown first.
-  if (them.length === 1 && them[0].id === conversation()?.thread.id && catchUp(MAIN)) {
+  if (them.length === 1 && showing(them[0].id).filter(catchUp).length) {
     toast(spaced(t("said.another", { name: face(them[0]) })));
     return false;
   }
-  const was = remains(to) ? undefined : remember(to);
+  const was = remember(to);
   const made = put(change, them, to);
   if (!made) return false;
   const folder = "folder" in change ? change.folder : "";
@@ -1350,7 +1432,7 @@ export function toggleMute(them = inHand()) {
   else attempt(() => engine.act({ to }, them), said());
 }
 export function toggleRead(them = inHand()) {
-  if (them.some(({ id }) => id === selected())) clearTimeout(MAIN.reading);
+  for (const { reading } of them.flatMap(({ id }) => showing(id))) clearTimeout(reading);
   mark(them.some((one) => one.unread) ? "read" : "unread", them);
 }
 
@@ -1394,6 +1476,8 @@ function decide(change: "welcome" | "block", them = inHand()) {
     // Letters that others wrote in as well are still where they were.
     const gone = stays ? [] : them.flatMap(({ id }) => (engine.thread(id).thread.place === to ? [id] : []));
     if (gone.length) {
+      // Who is let in may be answered there, too.
+      if (change === "block") shut(({ open }) => gone.includes(open()!.thread.id));
       fly(...seen.filter(({ id }) => gone.includes(id)));
       goOn(new Set(gone));
     }
@@ -1458,6 +1542,7 @@ export function settled(open: Mailbox["mailbox"]) {
   // What was looked for in one mailbox is nothing to the next one.
   if (mailbox() && mailbox() !== open) forgetSearches();
   batch(() => {
+    shut(() => true);
     mailbox.set(open);
     account.set(null);
     if (!open) {

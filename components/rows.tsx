@@ -15,7 +15,7 @@ import { Haptics } from "nsh/mobile";
 import { desk } from "../src/desk";
 import { copyCode } from "../src/files";
 import { askLater, laterName, stand } from "../src/later";
-import { foremost, goesTo, isUp, openDraft, sending, standing } from "../src/letters";
+import { foremost, goesTo, isUp, openRow, sending, standing } from "../src/letters";
 import {
   account,
   accountOf,
@@ -40,7 +40,7 @@ import {
   query,
   returning,
   type Row,
-  select,
+  type Stop,
   strange,
   stuck,
   sweep,
@@ -127,11 +127,14 @@ export const More = (props: { part: Part; count: number }) => (
 );
 
 /** Opens a thread, or picks it along with others: with keys as lists on the desktop do, or once one was picked by hand. */
-function press(id: string, { modifiers }: PressEvent) {
-  if (modifiers.shift) pickTo(id);
-  else if (modifiers.platform || modifiers.control || choosing()) pickAlso(id);
-  else select(id, { still: true });
+function press(row: Stop, { modifiers, clickCount }: PressEvent) {
+  if (modifiers.shift) pickTo(row.id);
+  else if (modifiers.platform || modifiers.control || choosing()) pickAlso(row.id);
+  else open(row, clickCount);
 }
+
+/** Opens it beside the list, or with two clicks in a window of its own. More of them do nothing else. */
+const open = (row: Stop, clicks: number) => clicks < 3 && openRow(row, clicks === 2);
 
 /** The thread whose menu was asked for last. As long as that is open, its row shows what it is about. */
 const asked = signal<string | null>(null);
@@ -305,7 +308,8 @@ export function ThreadRow(props: { thread: Thread; at: string }) {
   effect(() => void (comes() && setTimeout(() => comes.set(false), 90)));
   let place!: ViewRef;
   effect(() => stand(thread().id, place));
-  const on = () => isOn({ type: "thread", id: thread().id, thread: thread(), at: props.at });
+  const stop = () => ({ type: "thread", id: thread().id, thread: thread(), at: props.at }) as const;
+  const on = () => isOn(stop());
   return (
     <Swipe id={known(thread())} sides={sides(thread())}>
       <View
@@ -313,7 +317,7 @@ export function ThreadRow(props: { thread: Thread; at: string }) {
         role="button"
         accessibilityLabel={read(thread(), props.at)}
         accessibilityState={{ selected: on() }}
-        onPress={(e) => press(thread().id, e)}
+        onPress={(e) => press(stop(), e)}
         onMouseMove={(e) => point(thread().id, e)}
         onMouseLeave={() => pointed.set(null)}
         onContextMenu={(e) => ask(thread(), e)}
@@ -497,7 +501,7 @@ export function DraftRow(props: { row: Extract<Row, { type: "draft" }> }) {
         role="button"
         accessibilityLabel={readDraft(draft())}
         accessibilityState={{ selected: on() }}
-        onPress={() => openDraft(draft())}
+        onPress={(e) => open(props.row, e.clickCount)}
         class={`${three} ${row} ${lit(on())}`}
       >
         <Face of={draft().to[0]?.address || names()} name={goesTo(draft())} size={FACE} />

@@ -23,6 +23,7 @@ const groups = (): [TranslationKey, Entry[]][] => [
       { does: "shortcuts.next", keys: ["down", "j"] },
       { does: "shortcuts.previous", keys: ["up", "k"] },
       { does: "shortcuts.on", keys: ["space"] },
+      ...(touch ? [] : [{ does: "act.window", keys: "window" } as const]),
       { does: "back", keys: ["escape"] },
     ],
   ],
@@ -49,7 +50,6 @@ const groups = (): [TranslationKey, Entry[]][] => [
       { does: "act.reply", keys: "reply" },
       { does: "shortcuts.replyAll", keys: "replyAll" },
       { does: "act.forward.word", keys: "forward" },
-      ...(touch ? [] : [{ does: "compose.window", keys: "window" } as const]),
       { does: "compose.send", keys: ["mod+enter"] },
       // With Shift it is the other of the two.
       { does: settles() ? "shortcuts.sendOnly" : "shortcuts.sendDone", keys: ["mod+shift+enter"] },

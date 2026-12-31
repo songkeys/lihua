@@ -24,9 +24,8 @@ import { paper } from "../components/Paper";
 import { places, pulse } from "../components/Rail";
 import { askItems, readable } from "../src/assistants";
 import { column, desk, DOCK, small, under } from "../src/desk";
-import { MORE } from "../src/folders";
 import { bindSearch } from "../src/keys";
-import { askLater, buttonFor, laterName, stand } from "../src/later";
+import { askLater, buttonFor, laterName, MORE, stand } from "../src/later";
 import { answer, compose, foremost, onDesk, takeOut, throwOut } from "../src/letters";
 import {
   account,

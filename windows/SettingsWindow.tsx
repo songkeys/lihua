@@ -51,11 +51,7 @@ export function SettingsWindow() {
     <Window
       id="settings"
       open={settingsOpen()}
-      onOpenChange={(e) => {
-        settingsOpen.set(e.open);
-        inSettings.set(e.open);
-      }}
-      onFocusChange={(e) => e.focused && inSettings.set(true)}
+      onOpenChange={(e) => settingsOpen.set(e.open)}
       title={t("settings")}
       titleBar={{ style: "hidden", ...(mac ? { height: 64, controlsOffset: { x: 24, y: 25 } } : { height: 44 }) }}
       defaultSize={{ width: 840, height: 720 }}

@@ -1,20 +1,7 @@
 import { signal, Text, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
 import { OWN } from "../src/faces";
-import {
-  account,
-  accountOf,
-  accounts,
-  amongSent,
-  awaits,
-  caught,
-  folder,
-  glide,
-  Here,
-  leaving,
-  MAIN,
-  strange,
-} from "../src/mail";
+import { account, accountOf, accounts, awaits, caught, folder, glide, Here, leaving, MAIN, strange } from "../src/mail";
 import type { Message, Note as Noted, Thread } from "../src/native";
 import {
   aloud,
@@ -73,7 +60,7 @@ export function Head(props: {
   const all = signal(false);
   /** Whether the mark comes down now. */
   const struck = () => leaving().some((one) => one.id === thread().id && one.to === "done");
-  const marked = () => struck() || (thread().place === "done" && !amongSent(here));
+  const marked = () => struck() || (thread().place === "done" && !here.sent());
   const at = () => (struck() ? Date.now() : (thread().doneAt ?? thread().date));
   /** A title is not set anew under a mark that comes down on it. */
   const clear = untracked(marked);
