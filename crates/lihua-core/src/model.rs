@@ -857,8 +857,9 @@ pub struct Counts {
     /// How much of it nothing was added to for two weeks, but for what is pinned
     /// or comes first.
     pub old: u32,
-    /// Letters from priority senders and people, and invitations, not read yet;
-    /// what machines send does not count.
+    /// Letters from priority senders and people, invitations, and codes that
+    /// somebody may be waiting for, not read yet. What else machines send does
+    /// not count.
     pub unread: u32,
     pub later: u32,
     /// When the next of those comes back, in milliseconds.

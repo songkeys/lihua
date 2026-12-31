@@ -257,8 +257,8 @@ impl Store {
         )?;
         let (at, first) = (now(), threads::PRIORITY);
         let old = Sweep::Old.condition(at);
-        let [people, invitations, notices, newsletters] =
-            [Part::People, Part::Invitations, Part::Notices, Part::Newsletters]
+        let [people, invitations, codes, notices, newsletters] =
+            [Part::People, Part::Invitations, Part::Codes, Part::Notices, Part::Newsletters]
                 .map(|part| format!("({} AND NOT {first})", part.condition(at)));
         Ok(self.db.query_row(
             &format!(
@@ -271,8 +271,8 @@ impl Store {
                    count(*) FILTER (WHERE place = 'inbox' AND {notices}) AS notices,
                    count(*) FILTER (WHERE place = 'inbox' AND {newsletters}) AS newsletters,
                    count(*) FILTER (WHERE place = 'inbox' AND {old} AND NOT {first}) AS old,
-                   count(*) FILTER (WHERE place = 'inbox' AND unread AND ({first} OR {people} OR {invitations}))
-                     AS unread,
+                   count(*) FILTER (WHERE place = 'inbox' AND unread
+                                      AND ({first} OR {people} OR {invitations} OR {codes})) AS unread,
                    count(*) FILTER (WHERE place = 'later') AS later,
                    (SELECT min(later_until) FROM threads WHERE place = 'later' AND account_id = ifnull(?1, account_id)) AS back,
                    count(*) FILTER (WHERE place = 'screener') AS screener,
