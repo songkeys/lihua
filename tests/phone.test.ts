@@ -88,6 +88,13 @@ test("on a tablet the list stays beside the letter and goes on with it", async (
   const app = await start(undefined, "ipad");
   await app.press(row(LETTER));
   expect(isOpen(app, LETTER)).toBe(true);
+  // A finger moves the edge between the letter and what is written to it, too.
+  await app.press("role:button[Reply]");
+  const edge = () => app.layout("role:splitter")!.y;
+  const before = edge();
+  await app.drag("role:splitter", { y: -80 });
+  expect(edge()).toBe(before - 80);
+  await app.press("role:button[Close]");
   await app.press("role:toolbar >> label:Done");
   expect(placeOf(LETTER)).toBe("done");
   expect(isOpen(app, "Invoice 118")).toBe(true);
