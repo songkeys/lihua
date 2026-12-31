@@ -217,6 +217,11 @@ impl Store {
                 row.map_or(Ok(()), |row| index::index(tx, row))?;
             }
             tx.execute("UPDATE link SET heard_at = ?", [now()])?;
+            // What a server had done after the day it was put back to is ordered
+            // again.
+            if let Some(kept) = page.kept {
+                tx.execute("UPDATE queue SET done_at = NULL WHERE done_at > ?", [kept])?;
+            }
             if page.more {
                 tx.execute("UPDATE link SET cursor = ?", [&page.next])?;
             } else {
