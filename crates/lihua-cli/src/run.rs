@@ -192,7 +192,7 @@ fn tally(counts: &Counts) -> String {
     let parts = [
         ("inbox", counts.inbox),
         ("from priority senders", counts.priority),
-        ("unread from people and invitations", counts.unread),
+        ("unread from people, invitations and codes", counts.unread),
         ("later", counts.later),
         ("screener", counts.screener),
         ("drafts", counts.drafts),

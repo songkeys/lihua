@@ -307,6 +307,8 @@ fn a_sweep_takes_what_was_counted_and_no_code_that_is_waited_for() {
     mail.clock = lihua_core::now() - 600_000;
     let codes = ["3", "4"].map(|id| mail.receive(id, &format!("no-reply@{id}.example"), "", "Your code is 771204"));
     let counts = mail.store.counts(None).unwrap();
+    // Of what machines send only that is new mail.
+    assert_eq!(counts.unread, 2);
     // One that came in when the user had looked, and dates from before.
     mail.clock -= 3_600_000;
     let late = mail.receive("5", "no-reply@rail.example", "", "Your ticket");

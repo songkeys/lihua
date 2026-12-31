@@ -192,7 +192,7 @@ export const counts = stored<Counts>({
   outbox: 0,
   folders: {},
 });
-/** Letters from people and invitations that were not read yet, in all accounts the user is told of new mail in. */
+/** How many letters are new, in all accounts the user is told of new mail in. */
 export const unread = signal(0);
 /** How far the first look at each new account is. */
 export const fetching = signal<Record<string, { done: number; total: number }>>({});
@@ -1314,10 +1314,8 @@ export function returned() {
 }
 /** Whether something is on its way there or back. What is said about a page changes once it has come to it. */
 export const onTheWay = computed(() => leaving().length > 0 || returning() !== null);
-/** How many letters are new, as the page is told to have them: those from people, and those with a code on top of them. */
-export const news = computed<number>((before) =>
-  before !== undefined && onTheWay() ? before : counts().unread + codes().filter((thread) => thread.unread).length,
-);
+/** How many letters are new, as the page is told to have them. */
+export const news = computed<number>((before) => (before !== undefined && onTheWay() ? before : counts().unread));
 /** The page something came to last, heard every time. */
 export const landing = signal<Where | null>(null, { equals: false });
 export function landed(...them: Leaving[]) {
