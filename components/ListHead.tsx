@@ -6,7 +6,20 @@ import { NAME } from "../src/folders";
 import { bindSearch } from "../src/keys";
 import { stand } from "../src/later";
 import { compose, onDesk } from "../src/letters";
-import { account, accountOf, enter, find, inside, page, pageName, query, recalled, search, typing } from "../src/mail";
+import {
+  account,
+  accountOf,
+  endSearch,
+  enter,
+  find,
+  inside,
+  page,
+  pageName,
+  query,
+  recalled,
+  search,
+  typing,
+} from "../src/mail";
 import { folderItems } from "../src/menus";
 import { keyOf } from "../src/shortcuts";
 import { IconButton } from "../ui/Button";
@@ -130,7 +143,7 @@ function Field(props: { on: boolean }) {
           placeholder={t(inside() ? "find" : "search.placeholder")}
           class="h-full min-w-0 flex-1 text-sm text-foreground caret-primary placeholder:text-muted-foreground"
         />
-        <IconButton small icon="x" label={t("close")} shortcut="escape" onPress={() => search(null)} />
+        <IconButton small icon="x" label={t("close")} shortcut="escape" onPress={endSearch} />
       </If>
     </View>
   );
