@@ -1,6 +1,7 @@
 // The user's folders: which of them letters go into, and how one is made, renamed and deleted.
-import { signal, type ViewRef } from "nsh";
+import type { ViewRef } from "nsh";
 import { t } from "nsh/i18n";
+import { panelFor } from "../ui/Panel";
 import { confirm } from "../ui/confirm";
 import { buttonFor, MORE, placeAt, sideOf } from "./later";
 import { attempt, folder, go, inHand, inView, strange } from "./mail";
@@ -13,7 +14,7 @@ export type Question = { window: string; by?: ViewRef; side: "right" | "bottom" 
   | { what: "make"; them?: Thread[] }
   | { what: "rename"; folder: string }
 );
-export const question = signal<Question | null>(null);
+export const question = panelFor<Question>();
 
 /** What such questions hang from besides letters: the button with the folders, and a folder's name. */
 export const FOLDERS = "folders";

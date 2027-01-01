@@ -5,12 +5,13 @@ import { t } from "nsh/i18n";
 import { BackHandler } from "nsh/mobile";
 import { covered } from "../phone/nav";
 import { closeMenu, menuOpen } from "../ui/Menu";
+import { askedIn } from "../ui/Panel";
 import { toast } from "../ui/Toast";
 import { backspace } from "../ui/backspace";
 import { touch } from "../ui/touch";
 import { small } from "./desk";
-import { askFolder, question } from "./folders";
-import { askLater, asking } from "./later";
+import { askFolder } from "./folders";
+import { askLater } from "./later";
 import {
   answer,
   close,
@@ -81,8 +82,8 @@ function wayOut(at: Spot): (() => unknown) | null {
   if (menuOpen()) return closeMenu;
   if (main && paletteOpen()) return () => paletteOpen.set(false);
   if (taken(at.window)) return putBack;
-  if (asking()?.window === at.window) return () => asking.set(null);
-  if (question()?.window === at.window) return () => question.set(null);
+  const panel = askedIn(at.window);
+  if (panel) return () => panel.set(null);
   if (main && signingIn()) return signingIn()!.back;
   if (touch && !small() && inSettings()) return closeSettings;
   if (main && onDesk()) return () => close(onDesk()!);
@@ -134,7 +135,7 @@ export function bindKeys(at = MAIN) {
   // All others rest while something is open over the letters, or something is being
   // written: letters are for that then, wherever the focus is.
   const free = (run: () => unknown) => () => {
-    const asks = [asking(), question()].some((one) => one?.window === at.window) || (main && signingIn());
+    const asks = askedIn(at.window) || (main && signingIn());
     if (mail.closing() || taken(at.window) || asks || writing(at) || (main && (paletteOpen() || inSettings()))) return;
     run();
   };

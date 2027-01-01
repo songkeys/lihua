@@ -1,6 +1,7 @@
 // "Not now": when mail comes back, or when a letter leaves.
-import { cleanup, signal, type ViewRef } from "nsh";
+import { cleanup, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
+import { panelFor } from "../ui/Panel";
 import { column } from "./desk";
 import { awaits, filed, following, inHand, later } from "./mail";
 import type { Thread } from "./native";
@@ -18,7 +19,7 @@ export type Asking = {
   /** Leaves it until somebody writes back, where that may happen. */
   wait?: () => void;
 };
-export const asking = signal<Asking | null>(null);
+export const asking = panelFor<Asking>();
 
 /** Where letters are in a window, by their ids, and the buttons that ask for a time, by the letters they are for. */
 const places = new Map<string, ViewRef>();

@@ -20,7 +20,7 @@ import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
 import { low, pushed, small } from "../src/desk";
 import { attach, attachDropped, attachItems, type Drop } from "../src/files";
-import { askReminder, askSendTime, asking } from "../src/later";
+import { askReminder, askSendTime } from "../src/later";
 import {
   about,
   ahead,
@@ -57,6 +57,7 @@ import { Icon } from "../ui/Icon";
 import { type Items, MenuButton } from "../ui/Menu";
 import type { IconName } from "../ui/icons";
 import { Lead } from "../ui/Lead";
+import { askedIn } from "../ui/Panel";
 import { Select } from "../ui/Select";
 import { touch } from "../ui/touch";
 import { onceTyped, typing } from "../ui/typing";
@@ -670,7 +671,7 @@ export function SendRow(props: {
   const go = (done: boolean) => Date.now() - since > LAIN && props.onSend(done);
   const window = windowHere();
   /** Whether something else in its window has the keys. */
-  const covered = () => asking()?.window === window || (window === "main" && paletteOpen());
+  const covered = () => askedIn(window) || (window === "main" && paletteOpen());
   const by = (other: boolean) => () => {
     if (props.gone || idle() || covered()) return;
     go(settling(settles() !== other));
