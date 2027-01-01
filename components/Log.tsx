@@ -31,7 +31,21 @@ import {
   work,
 } from "../src/mail";
 import { type Activity, engine, type Person, type Reading, type Verb } from "../src/native";
-import { aloud, and, assistant, chinese, clock, day, human, marked, nameOf, senders, spaced } from "../src/text";
+import {
+  aloud,
+  and,
+  assistant,
+  chinese,
+  clock,
+  day,
+  domainOf,
+  human,
+  isEverybody,
+  marked,
+  nameOf,
+  senders,
+  spaced,
+} from "../src/text";
 import { openSettings } from "../src/windows";
 import { Button } from "../ui/Button";
 import { focus } from "../ui/focus";
@@ -231,9 +245,12 @@ function threadOf({ threadId }: Activity) {
 /** What an assistant wrote, as long as it is not sent. */
 const draftOf = ({ draftId }: Activity) => drafts().find(({ id }) => id === draftId);
 
+/** The domain something is about, if that is everybody there. */
+const domainIn = ({ address }: Activity) => (address && isEverybody(address) ? domainOf(address) : null);
+
 /** Whom something is about, if that is one. */
 const personOf = ({ who, address }: Activity): Person | null =>
-  address ? { name: who === address ? "" : who, address } : null;
+  address && !isEverybody(address) ? { name: who === address ? "" : who, address } : null;
 
 /** The way back, in words that leave no doubt about what they are for: a bill that was put away is not cancelled by it. */
 const backs = ({ verb }: Activity) =>
@@ -285,10 +302,11 @@ function whatWasDone(items: Activity[], name: Name) {
     case "deprioritize":
     case "unsubscribe":
     case "sort": {
+      const domain = domainIn(first);
       // The letters that moved along with a sender are in there too.
       const count = items.filter((item) => verb === "unsubscribe" || !item.threadId).length;
-      const who = count > 1 ? t("activity.senders", { count }) : name(first.who, personOf(first));
-      return t(`activity.did.${verb}`, { name: who });
+      const one = () => (count > 1 ? t("activity.senders", { count }) : name(first.who, personOf(first)));
+      return t(`activity.did.${verb}`, { name: domain ? t("activity.everybody", { domain }) : one() });
     }
     case "draft":
     case "ask":
@@ -435,8 +453,9 @@ function Read(props: { items: Activity[] }) {
 
 /** What it did, and why, with every letter and everybody it did that to. */
 function Done(props: { items: Activity[] }) {
-  /** Somebody comes before the letters that moved along with them. */
-  const items = computed(() => props.items.toSorted((a, b) => Number(!!a.threadId) - Number(!!b.threadId)));
+  /** A whole domain comes before those who write from there, and somebody before the letters that moved along with them. */
+  const rank = (item: Activity) => (item.threadId ? 2 : domainIn(item) ? 0 : 1);
+  const items = computed(() => props.items.toSorted((a, b) => rank(a) - rank(b)));
   const open = signal(false);
   const shown = () => (open() ? items() : items().slice(0, FEW));
   const said = computed(() => tell((name) => whatWasDone(items(), name)));
@@ -491,15 +510,19 @@ function ItemView(props: { ref?: (row: ViewRef) => void; item: Activity }) {
   const thread = computed(() => threadOf(item()));
   const draft = () => draftOf(item());
   const person = () => (item().threadId || item().draftId ? null : personOf(item()));
-  const who = () => (thread() ? senders(thread()!) : item().who);
-  const about = () => thread()?.subject ?? item().subject;
+  const domain = () => domainIn(item());
+  const who = () => {
+    if (thread()) return senders(thread()!);
+    return domain() ? t("who.everybody", { domain: domain()! }) : item().who;
+  };
+  const about = () => thread()?.subject ?? (domain() ? "" : item().subject);
   /** A letter that was not sent after all is one that was written, and nothing about that was undone. */
   const undone = () => item().undone && !item().draftId;
   const opens = () => Boolean(thread() || draft());
   /** What became of it since, or when it was read. */
   const now = () => {
     if (undone()) return t(backs(item()).done);
-    if (!opens() && !person()) return t("activity.gone");
+    if (!opens() && !person() && !domain()) return t("activity.gone");
     return isRead(item()) ? clock(item().at) : "";
   };
   const open = () =>
@@ -543,7 +566,7 @@ function ItemView(props: { ref?: (row: ViewRef) => void; item: Activity }) {
               else={
                 <Face
                   of={item().draftId ? draft()?.to[0]?.address || item().who : undefined}
-                  name={item().who}
+                  name={domain() ?? item().who}
                   machine={!item().draftId}
                   size={28}
                 />

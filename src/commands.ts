@@ -62,6 +62,7 @@ const also: Record<string, string> = {
   prioritize: "vip important favorite star 星标 特别关注 优先",
   deprioritize: "vip important favorite star 星标 特别关注 优先",
   block: "blacklist 拉黑 屏蔽 黑名单",
+  blockAll: "blacklist domain company 拉黑 屏蔽 黑名单 域名 公司",
   spam: "junk 垃圾",
   trash: "delete 删除 扔掉",
   compose: "new write 新邮件 写邮件",
@@ -172,6 +173,8 @@ export function commands(them = mail.inHand()): Command[] {
         rarely("prioritize", t("act.prioritize"), "user-round-star", () => mail.prioritize(one.address));
     }
     if (!stranger && them.every(mail.fromOthers)) rarely("block", t("act.block"), "ban", block);
+    const domain = others.length ? null : mail.blockable(one);
+    if (domain) rarely("blockAll", t("act.block.all", { domain }), "shield-ban", () => mail.block(them, `@${domain}`));
     if (!them.every(({ place }) => place === "spam"))
       rarely("spam", t("act.spam"), "octagon-alert", () => mail.spam(them));
     if (!them.every(({ place }) => place === "trash"))

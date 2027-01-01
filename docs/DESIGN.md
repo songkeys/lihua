@@ -51,7 +51,7 @@ A conversation is opened at its newest letter, whoever wrote it, so one the user
 
 The other letters lie under it as one line each, from the newest on, and open there. Each has its own buttons, to write back to it or pass it on: under its words, or at the end of its line, in the place of the date, while the pointer is there.
 
-Whoever a letter names can be pressed. Their card has the address, says how much mail came from them and went to them, and has what can be done about them: write to them, find their mail, let them in or block them, choose the picture on their stamp. The arrow beside the sender unfolds everybody the letter went to.
+Whoever a letter names can be pressed. Their card has the address, says how much mail came from them and went to them, and has what can be done about them: write to them, find their mail, let them in or block them, alone or with everybody else who writes from their domain, choose the picture on their stamp. The arrow beside the sender unfolds everybody the letter went to.
 
 A picture in a letter is looked at in the same window, in the dark, with the others of the letter to its left and right. A press on it shows it closer, and one beside it puts it back. Small ones, such as the marks in a signature, belong to the words and stay there. Copy, Save and Open stand under it, and in the menu that a right click on it has, in the letter too.
 

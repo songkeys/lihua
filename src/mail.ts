@@ -1493,9 +1493,10 @@ export async function clear() {
   attempt(() => engine.empty(at, of, there));
 }
 
-function decide(change: "welcome" | "block", them = inHand()) {
+/** Decides about whoever wrote these letters, or about `everybody` at a domain. */
+function decide(change: "welcome" | "block", them = inHand(), everybody?: string) {
   if (!them.length) return;
-  const addresses = [...new Set(them.map((thread) => thread.address))];
+  const addresses = everybody ? [everybody] : [...new Set(them.map((thread) => thread.address))];
   // Who is let in may be answered now, so their letter stays open.
   const stays = change === "welcome" && them.length === 1 && selected() === them[0].id;
   const goOn = dealing(them);
@@ -1524,11 +1525,18 @@ function decide(change: "welcome" | "block", them = inHand()) {
   });
   if (!done || !made.length) return;
   const count = addresses.length;
-  const said = count > 1 ? t(`did.${change}`, { count }) : spaced(t(`said.${change}`, { name: face(them[0]) }));
+  const name = everybody ? nameOf({ name: "", address: everybody }) : face(them[0]);
+  const said = count > 1 ? t(`did.${change}`, { count }) : spaced(t(`said.${change}`, { name }));
   offer(said, () => revert(made, was));
 }
-export const welcome = (them?: Thread[]) => decide("welcome", them);
-export const block = (them?: Thread[]) => decide("block", them);
+export const welcome = (them?: Thread[], everybody?: string) => decide("welcome", them, everybody);
+export const block = (them?: Thread[], everybody?: string) => decide("block", them, everybody);
+
+/** The domain that a letter is from, if everybody there can still be blocked. */
+export function blockable(thread: Thread) {
+  const company = fromOthers(thread) ? engine.company(thread.address) : null;
+  return company && !company.blocked ? company.domain : null;
+}
 
 /** Whether a thread lies among what people write, as what the post brings back does. */
 export const byHand = ({ kind }: Thread) => kind === "person" || kind === "returned";

@@ -108,6 +108,16 @@ fn mail_nobody_has_read_yet_is_not_put_away() {
 }
 
 #[test]
+fn everybody_at_a_domain_is_blocked_by_its_name() {
+    let home = Home::new();
+    let waiting = ["search", "from:parcelpost.example in:inbox", "--ids"];
+    assert_eq!(home.text(&waiting).lines().count(), 2);
+    let said = home.text(&["block", "@parcelpost.example"]);
+    assert!(said.starts_with("Mail from everybody at parcelpost.example is spam from now on"), "{said}");
+    assert_eq!(home.text(&waiting).lines().count(), 0);
+}
+
+#[test]
 fn an_agents_letter_waits_for_the_user() {
     let home = Home::new();
     let id = home.text(&["search", "from:leslie table manners", "--ids"]);

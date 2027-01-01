@@ -240,7 +240,8 @@ struct Unsubscribe {
 #[derive(Deserialize, JsonSchema)]
 struct DecideSender {
     /// An address, or a conversation: then it is whoever wrote last in it, other
-    /// than the user
+    /// than the user. To "welcome" or "block" everybody at a domain:
+    /// "@example.com"
     sender: String,
     /// "welcome" lets them in, "block" makes what they write spam, also what is
     /// not done yet, "prioritize" has it come before all other mail and

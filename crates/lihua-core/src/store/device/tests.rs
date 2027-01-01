@@ -764,8 +764,11 @@ fn whim(dice: &mut Dice, store: &Store, account: &str) -> Option<Command> {
             Command::Act { change: dice.pick(&changes).cloned()?, threads, reason: None }
         }
         7 => Command::Undo { id: store.last_batch(&Actor::User).unwrap()? },
-        8 => Command::Welcome { address: (*dice.pick(&PEOPLE)?).into() },
-        9 => Command::Block { address: (*dice.pick(&PEOPLE)?).into() },
+        8 | 9 => {
+            let all = [&PEOPLE[..], &["@pens.example"]].concat();
+            let address = (*dice.pick(&all)?).into();
+            if dice.one_in(2) { Command::Welcome { address } } else { Command::Block { address } }
+        }
         10 => {
             let kind = *dice.pick(&[What::Person, What::Notice, What::Newsletter])?;
             Command::Sort { address: (*dice.pick(&PEOPLE)?).into(), kind }

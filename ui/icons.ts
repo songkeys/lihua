@@ -72,6 +72,8 @@ import send from "../assets/icons/send.svg";
 import server from "../assets/icons/server.svg";
 import settings from "../assets/icons/settings.svg";
 import share from "../assets/icons/share.svg";
+import shieldBan from "../assets/icons/shield-ban.svg";
+import shieldCheck from "../assets/icons/shield-check.svg";
 import signature from "../assets/icons/signature.svg";
 import smartphone from "../assets/icons/smartphone.svg";
 import sofa from "../assets/icons/sofa.svg";
@@ -166,6 +168,8 @@ export const icons = {
   server,
   settings,
   share,
+  "shield-ban": shieldBan,
+  "shield-check": shieldCheck,
   signature,
   smartphone,
   sofa,

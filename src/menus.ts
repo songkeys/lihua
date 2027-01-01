@@ -156,6 +156,7 @@ export function threadItems(
           ]
         : []),
       ...(all(fromOthers) ? [{ label: t("act.block"), icon: "ban", onSelect: () => mail.block(them) } as const] : []),
+      ...(them.length === 1 ? blockAllItems(one) : []),
       ...(all(({ place }) => place === "spam")
         ? []
         : [{ label: t("act.spam"), icon: "octagon-alert", onSelect: () => mail.spam(them) } as const]),
@@ -180,6 +181,14 @@ function priorityItems(one: Thread): Item[] {
     return [{ label: t("act.deprioritize"), icon: "star-off", onSelect: () => mail.prioritize(priority, false) }];
   if (!mail.fromOthers(one)) return [];
   return [{ label: t("act.prioritize"), icon: "user-round-star", onSelect: () => mail.prioritize(address) }];
+}
+
+/** With whoever wrote it goes everybody else who writes from there, now and later. */
+function blockAllItems(one: Thread): Item[] {
+  const domain = mail.blockable(one);
+  if (!domain) return [];
+  const block = () => mail.block([one], `@${domain}`);
+  return [{ label: t("act.block.all", { domain }), icon: "shield-ban", onSelect: block }];
 }
 
 /** What only makes sense for the conversation that is open there. */

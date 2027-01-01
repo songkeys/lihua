@@ -43,6 +43,14 @@ pub struct Contact {
     pub kind: Option<Kind>,
 }
 
+/// The domain somebody writes from.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Company {
+    pub domain: String,
+    /// Whether everybody there is.
+    pub blocked: bool,
+}
+
 /// Whose letters somebody may look for.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Correspondent {
@@ -79,15 +87,18 @@ pub(super) fn is_user(db: &Connection, address: &str) -> Result<bool> {
     Ok(db.prepare_cached(sql)?.query_row([address], |r| r.get(0))?)
 }
 
-/// Someone wrote. Whoever did before Lihua was here is `known`.
+/// Someone wrote. Whoever did before Lihua was here is `known`, unless everybody
+/// where they are is blocked.
 pub(super) fn heard_from(db: &Connection, person: &Person, date: i64, known: bool) -> Result<()> {
     db.prepare_cached(
-        "INSERT INTO people (address, name, received, last_at, standing) VALUES (?1, ?2, 1, ?3, iif(?4, 'known', 'new'))
+        "INSERT INTO people (address, name, received, last_at, standing)
+           VALUES (?1, ?2, 1, ?3, CASE WHEN EXISTS (SELECT 1 FROM people WHERE address = '@' || ?5) THEN 'blocked'
+                                       WHEN ?4 THEN 'known' ELSE 'new' END)
          ON CONFLICT DO UPDATE SET received = received + 1, last_at = max(last_at, ?3),
            name = CASE WHEN ?2 <> '' AND ?3 >= last_at THEN ?2 ELSE name END,
            standing = iif(?4 AND standing = 'new', 'known', standing)",
     )?
-    .execute(params![person.address, person.name, date, known])?;
+    .execute(params![person.address, person.name, date, known, classify::company(&person.address)])?;
     Ok(())
 }
 
@@ -130,6 +141,11 @@ pub(super) fn is_unwanted(db: &Connection, thread_id: &str) -> Result<bool> {
 }
 
 pub(super) fn set(db: &Connection, address: &str, standing: Standing, kind: Option<Kind>) -> Result<()> {
+    // Nothing else is kept of a whole domain than that it is blocked.
+    if let Some(domain) = address.strip_prefix('@').filter(|_| standing != Standing::Blocked) {
+        db.execute("DELETE FROM people WHERE address = ?", [address])?;
+        return release(db, domain);
+    }
     db.execute(
         "INSERT INTO people (address, standing, kind) VALUES (?1, ?2, ?3)
          ON CONFLICT DO UPDATE SET standing = ?2, kind = ?3",
@@ -138,12 +154,30 @@ pub(super) fn set(db: &Connection, address: &str, standing: Standing, kind: Opti
     Ok(())
 }
 
-/// Whether `actor` may say what becomes of a sender's mail: it counts in every
-/// account they write to.
+/// Makes strangers again of those who were blocked for writing from a domain,
+/// and whom nobody has blocked by their own address.
+fn release(db: &Connection, domain: &str) -> Result<()> {
+    let sql = "SELECT address FROM people WHERE standing = 'blocked' AND address NOT IN (
+        SELECT address FROM activity WHERE verb = ? AND NOT undone AND address IS NOT NULL)";
+    let them: Vec<String> = all(db, sql, [Verb::Block], |r| r.get(0))?;
+    for one in them.iter().filter(|one| classify::company(one) == Some(domain)) {
+        db.execute("UPDATE people SET standing = 'new' WHERE address = ?", [one])?;
+    }
+    Ok(())
+}
+
+/// Whether `actor` may say what becomes of the mail from an address: it counts
+/// in every account they write to. Who writes from a whole domain later may do
+/// so to any.
 pub(super) fn check(db: &Connection, actor: &Actor, address: &str) -> Result<()> {
     agents::check(db, actor, Level::Triage, None)?;
-    let accounts: Vec<String> =
-        all(db, "SELECT DISTINCT account_id FROM messages WHERE from_address = ?", [address], |r| r.get(0))?;
+    // To look through all letters takes a while, and the user may say anything.
+    if *actor == Actor::User {
+        return Ok(());
+    }
+    let sql = "SELECT id FROM accounts
+        WHERE ?1 LIKE '@%' OR id IN (SELECT account_id FROM messages WHERE from_address = ?1)";
+    let accounts: Vec<String> = all(db, sql, [address], |r| r.get(0))?;
     accounts.iter().try_for_each(|account| agents::check(db, actor, Level::Triage, Some(account)))
 }
 
@@ -218,9 +252,23 @@ impl Store {
     }
 
     /// The senders the user stands like this with, the last one heard from first.
+    /// Before them are the domains where everybody is blocked, and nobody who is
+    /// there is named as well.
     pub fn senders(&self, standing: Standing) -> Result<Vec<Contact>> {
         let sql = "SELECT * FROM people WHERE standing = ? ORDER BY last_at DESC, address";
-        all(&self.db, sql, [standing.as_str()], read)
+        let them: Vec<Contact> = all(&self.db, sql, [standing.as_str()], read)?;
+        let (domains, mut others): (Vec<_>, Vec<_>) = them.into_iter().partition(|one| one.address.starts_with('@'));
+        others.retain(|one| !domains.iter().any(|all| classify::company(&one.address) == Some(&all.address[1..])));
+        Ok([domains, others].concat())
+    }
+
+    /// Where somebody writes from, if everybody there can be blocked at once. At
+    /// a mail service anybody may have an address, and at the user's own domain
+    /// are their colleagues.
+    pub fn company(&self, address: &str) -> Result<Option<Company>> {
+        let Some(domain) = company(&self.db, address)? else { return Ok(None) };
+        let blocked = find(&self.db, &format!("@{domain}"))?.is_some();
+        Ok(Some(Company { domain, blocked }))
     }
 
     /// Whether the user has let an address in, or has mail from it on the desk.
@@ -260,21 +308,38 @@ impl Store {
     }
 }
 
+/// Lets somebody in, or with `@example.com` all who are blocked at a domain.
+/// Whoever writes from there first later is a stranger like any other.
 pub(super) fn welcome(db: &Connection, by: &By, address: &str) -> Result<Outcome> {
-    let person = judged(db, by, address)?;
+    let them = match address.trim().strip_prefix('@') {
+        Some(domain) => {
+            let mut them = everybody(db, by, domain)?;
+            if them[0].standing != Standing::Blocked {
+                return Err(Error::Refused(format!("{domain} is not blocked")));
+            }
+            them.retain(|one| one.standing == Standing::Blocked);
+            them
+        }
+        None => vec![judged(db, by, address)?],
+    };
     // Whoever comes first was let in already.
-    let standing = if person.standing == Standing::Priority { person.standing } else { Standing::Known };
-    judge(db, by, &person, Verb::Welcome, standing, Place::Inbox, &[Place::Screener])
+    let standing = if them[0].standing == Standing::Priority { Standing::Priority } else { Standing::Known };
+    judge(db, by, &them, Verb::Welcome, standing, Place::Inbox, &[Place::Screener])
 }
 
+/// Turns somebody away, or with `@example.com` everybody at a domain: all who
+/// have written from there, and whoever does so first from now on.
 pub(super) fn block(db: &Connection, by: &By, address: &str) -> Result<Outcome> {
-    let from = [Place::Screener, Place::Inbox, Place::Later];
-    judge(db, by, &judged(db, by, address)?, Verb::Block, Standing::Blocked, Place::Spam, &from)
+    let them = match address.trim().strip_prefix('@') {
+        Some(domain) => everybody(db, by, domain)?,
+        None => vec![judged(db, by, address)?],
+    };
+    judge(db, by, &them, Verb::Block, Standing::Blocked, Place::Spam, &[Place::Screener, Place::Inbox, Place::Later])
 }
 
 pub(super) fn prioritize(db: &Connection, by: &By, address: &str) -> Result<Outcome> {
     let person = judged(db, by, address)?;
-    judge(db, by, &person, Verb::Prioritize, Standing::Priority, Place::Inbox, &[Place::Screener])
+    judge(db, by, &[person], Verb::Prioritize, Standing::Priority, Place::Inbox, &[Place::Screener])
 }
 
 pub(super) fn deprioritize(db: &Connection, by: &By, address: &str) -> Result<Outcome> {
@@ -282,7 +347,7 @@ pub(super) fn deprioritize(db: &Connection, by: &By, address: &str) -> Result<Ou
     if person.standing != Standing::Priority {
         return Err(Error::Refused(format!("{} is no priority sender", person.address)));
     }
-    judge(db, by, &person, Verb::Deprioritize, Standing::Known, Place::Inbox, &[])
+    judge(db, by, &[person], Verb::Deprioritize, Standing::Known, Place::Inbox, &[])
 }
 
 /// Whoever is a stranger is let in as a letter of theirs is taken out of Spam or
@@ -305,19 +370,24 @@ pub(super) fn pardon(db: &Connection, batch: &Batch, thread_id: &str) -> Result<
 fn judge(
     db: &Connection,
     by: &By,
-    person: &Contact,
+    them: &[Contact],
     verb: Verb,
     standing: Standing,
     to: Place,
     from: &[Place],
 ) -> Result<Outcome> {
     let batch = Batch::new(by, None);
-    set(db, &person.address, standing, person.kind)?;
-    batch.log_person(db, verb, person, &Contact { standing, ..person.clone() })?;
-    if (person.standing == Standing::Priority) != (standing == Standing::Priority) {
-        threads::rank(db, &person.address)?;
+    // All of them before any letter: what two of them wrote in goes along too.
+    for person in them {
+        set(db, &person.address, standing, person.kind)?;
+        batch.log_person(db, verb, person, &Contact { standing, ..person.clone() })?;
+        if (person.standing == Standing::Priority) != (standing == Standing::Priority) {
+            threads::rank(db, &person.address)?;
+        }
     }
-    take_along(db, &batch, verb, &person.address, to, from)?;
+    for person in them {
+        take_along(db, &batch, verb, &person.address, to, from)?;
+    }
     Ok(batch.outcome())
 }
 
@@ -356,8 +426,50 @@ pub(super) fn sort(db: &Connection, by: &By, address: &str, kind: Kind) -> Resul
 /// The sender somebody has something to say about, if they may.
 fn judged(db: &Connection, by: &By, address: &str) -> Result<Contact> {
     let address = address.trim().to_lowercase();
+    if address.starts_with('@') {
+        return Err(Error::Refused("this can only be said of one address, not of a whole domain".into()));
+    }
     check(db, &by.actor, &address)?;
     sender(db, &address)?.ok_or(Error::NotFound(address))
+}
+
+/// What stands for everybody at a domain, and then all who have written from
+/// there, if somebody may say what becomes of their mail.
+fn everybody(db: &Connection, by: &By, domain: &str) -> Result<Vec<Contact>> {
+    let domain = domain.to_lowercase();
+    let all_there = format!("@{domain}");
+    check(db, &by.actor, &all_there)?;
+    let mut there: Vec<String> =
+        all(db, "SELECT address FROM people UNION SELECT address FROM threads", [], |r| r.get(0))?;
+    there.retain(|one| !one.starts_with('@') && classify::company(one) == Some(&domain));
+    let blocked = find(db, &all_there)?;
+    match company(db, &all_there)? {
+        // Whoever got an address there since can still let them in.
+        _ if blocked.is_some() => {}
+        Some(whole) if whole != domain => {
+            return Err(Error::Refused(format!("this can only be said of all of @{whole}")));
+        }
+        None => {
+            let theirs = classify::company(&all_there).is_some();
+            let why = if theirs { "the user has an address there" } else { "anybody can have an address there" };
+            return Err(Error::Refused(format!("{domain} cannot be blocked as a whole: {why}. Name one sender")));
+        }
+        _ if there.is_empty() => return Err(Error::NotFound(all_there)),
+        _ => {}
+    }
+    let nothing =
+        |address| Contact { address, name: String::new(), received: 0, sent: 0, standing: Standing::New, kind: None };
+    let mut them = vec![blocked.unwrap_or_else(|| nothing(all_there))];
+    for address in &there {
+        them.extend(sender(db, address)?);
+    }
+    Ok(them)
+}
+
+fn company(db: &Connection, address: &str) -> Result<Option<String>> {
+    let own: Vec<String> = all(db, "SELECT address FROM own", [], |r| r.get(0))?;
+    let company = classify::company(address);
+    Ok(company.filter(|_| own.iter().all(|own| classify::company(own) != company)).map(str::to_owned))
 }
 
 /// Whoever has written from an address, but for the user, in whose name anybody
