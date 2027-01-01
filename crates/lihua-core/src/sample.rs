@@ -45,6 +45,8 @@ const INK: &[u8] = include_bytes!("../sample/ink.png");
 const BOARDS: &[u8] = include_bytes!("../sample/boards.pdf");
 const BLUE: &[u8] = include_bytes!("../sample/blue.png");
 const PIER: &[u8] = include_bytes!("../sample/pier.png");
+const INVOICE: &[u8] = include_bytes!("../sample/invoice.pdf");
+const ORDER: &[u8] = include_bytes!("../sample/order.pdf");
 
 /// Where the sample is, made if it is not there or cannot be read: another
 /// version of Lihua may have made it. `greeting` is the letter that the app
@@ -368,13 +370,16 @@ impl Sample<'_> {
                  sentences by **{by}**.\n\nWarmly,\nAmara Okafor"
             ) }))?;
         let invoice = self.say("118 号发票", "Invoice 118");
-        self.put(Letter::new("print-1", work, self.who(PRINTER), invoice, 6 * DAY, self.say(
+        let bill = &[(self.say("118 号发票.pdf", "Invoice 118.pdf"), INVOICE)];
+        self.put(Letter { files: bill, ..Letter::new("print-1", work, self.who(PRINTER), invoice, 6 * DAY, self.say(
             "韩师傅，\n\n渡口时刻牌的发票在这里。谢谢你们印得这么快。\n\n李华",
-            "Dear Jonas,\n\nHere is the invoice for the ferry timetable boards. Thank you for getting them printed so quickly.\n\nLi Hua")))?;
-        self.put(Letter { re: &["print-1"], ..Letter::new("print-2", self.who(PRINTER), work, &format!("Re: {invoice}"), 21 * HOUR, self.say(
-            "小李你好，\n\n会计说这张票入不了账，差两样：抬头要写全称“海迪印刷有限公司”，备注里要有订单号 WD-2291。麻烦补上重新开一张，这周就能一起付掉。\n\n韩立新",
+            "Dear Jonas,\n\nHere is the invoice for the ferry timetable boards. Thank you for getting them printed so quickly.\n\nLi Hua")) })?;
+        let order = &[(self.say("订单 WD-2291.pdf", "Order WD-2291.pdf"), ORDER)];
+        self.put(Letter { re: &["print-1"], files: order, ..Letter::new("print-2", self.who(PRINTER), work, &format!("Re: {invoice}"), 21 * HOUR, self.say(
+            "小李你好，\n\n会计说这张票入不了账，差两样：抬头要写全称“海迪印刷有限公司”，备注里要有订单号 WD-2291，订单我附上了。麻烦补上重新开一张，这周就能一起付掉。\n\n韩立新",
             "Hello Hua,\n\nour accounting cannot book it, because two things are missing: our VAT number (DE 118 204 774) and the \
-             order number (WD-2291). Could you send it once more with both? Then it goes out with this week’s payments.\n\nBest \
+             number of our order, which I attach (WD-2291). Could you send it once more with both? Then it goes out with this \
+             week’s payments.\n\nBest \
              regards\nJonas Weber")) })?;
 
         // A few people talking.

@@ -962,6 +962,36 @@ fn files_of_one_name_are_kept_apart() {
 }
 
 #[test]
+fn files_are_found_by_who_they_went_between() {
+    let mut mail = mail();
+    let (mei, ann, hua) = ("mei@pens.example", "ann@old.example", "hua@lihua.example");
+    for (role, from, to, file) in [
+        (Role::Inbox, mei, hua, "offer"),
+        (Role::Sent, hua, "ann@old.example, Mei <mei@pens.example>", "order"),
+        (Role::Inbox, ann, hua, "nibs"),
+        (Role::Trash, mei, hua, "leaflet"),
+    ] {
+        mail.clock += 60_000;
+        let raw = format!(
+            "From: {from}\r\nTo: {to}\r\nReply-To: office@old.example\r\nMessage-ID: <{file}>\r\nSubject: The {file}\r\n\
+             Content-Type: text/csv; name={file}.csv\r\nContent-Disposition: attachment\r\n\r\n1,2\r\n"
+        );
+        let letter = mime::read(raw.as_bytes(), mail.clock, Held::Whole).unwrap();
+        mail.store.arrive(&mail.account, &Letter::new(role, &letter)).unwrap();
+    }
+    let with = |address: &str| {
+        let files = mail.store.files_with(address).unwrap();
+        files.into_iter().map(|it| (it.file.name, it.subject, it.outgoing)).collect::<Vec<_>>()
+    };
+    let [offer, order, nibs] =
+        ["offer", "order", "nibs"].map(|it| (format!("{it}.csv"), format!("The {it}"), it == "order"));
+    assert_eq!(with(mei), [order.clone(), offer]);
+    assert_eq!(with(ann), [nibs, order]);
+    // Where an answer would go has got nothing.
+    assert_eq!(with("office@old.example"), []);
+}
+
+#[test]
 fn files_that_are_saved_at_once_are_all_there() {
     let dir = tempfile::tempdir().unwrap();
     let (file, folder) = (dir.path().join("Invoice.pdf"), dir.path().join("Taxes"));

@@ -9,8 +9,8 @@ use super::{
     json_or_none, one, people, server, to_json, words,
 };
 use crate::{
-    Answer, Attachment, DraftState, Error, Kind, Level, Look, Meeting, Message, Method, Note, Person, Place, Result,
-    Thread, Verb, now, subject,
+    Answer, Attachment, DraftState, Enclosure, Error, Kind, Level, Look, Meeting, Message, Method, Note, Person, Place,
+    Result, Thread, Verb, now, subject,
 };
 
 /// The most conversations an agent may change with one command.
@@ -769,6 +769,27 @@ impl Store {
     fn attachments(&self, message_id: &str) -> Result<Vec<Attachment>> {
         let sql = "SELECT * FROM attachments WHERE message_id = ? ORDER BY position";
         all(&self.db, sql, [message_id], |r| self.read_attachment(r))
+    }
+
+    /// The files that somebody sent the user, and that the user sent them, newest
+    /// first. What was thrown away is none of them.
+    pub fn files_with(&self, address: &str) -> Result<Vec<Enclosure>> {
+        let sql = "SELECT a.*, m.thread_id, m.from_name, m.from_address, m.outgoing, m.date, t.subject
+            FROM attachments a JOIN messages m ON m.id = a.message_id JOIN threads t ON t.id = m.thread_id
+            WHERE NOT a.inline AND t.place NOT IN ('spam', 'trash')
+              AND iif(m.outgoing, instr(json_remove(m.recipients, '$.replyTo'), '\"address\":\"' || ?1 || '\"'),
+                m.from_address = ?1)
+            ORDER BY m.date DESC, a.position";
+        all(&self.db, sql, [address], |r| {
+            Ok(Enclosure {
+                file: self.read_attachment(r)?,
+                thread_id: r.get("thread_id")?,
+                subject: r.get("subject")?,
+                from: Person::new(r.get::<_, String>("from_name")?, r.get::<_, String>("from_address")?),
+                outgoing: r.get("outgoing")?,
+                date: r.get("date")?,
+            })
+        })
     }
 
     fn read_attachment(&self, r: &Row) -> rusqlite::Result<Attachment> {

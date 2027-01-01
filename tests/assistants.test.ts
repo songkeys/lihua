@@ -67,6 +67,17 @@ test("the keys that send an answer do so only once it is looked at", async () =>
   expect(draftTo("Come to Beijing").state).toBe("queued");
 });
 
+test("the keys that send an answer rest while something lies over it", async () => {
+  const app = await start();
+  await takeOut(app, "Invoice 118");
+  await app.press("label:2 Files");
+  await app.keyboard.press("mod+shift+enter");
+  expect(draftTo("Invoice 118").state).toBe("waiting");
+  await app.keyboard.press("escape");
+  await app.keyboard.press("mod+shift+enter");
+  expect(draftTo("Invoice 118").state).toBe("queued");
+});
+
 test("nobody says yes to what was changed since they read it", async () => {
   const app = await start();
   await takeOut(app, "Invoice 118");

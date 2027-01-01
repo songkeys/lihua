@@ -257,6 +257,15 @@ export type Attachment = {
   path: string | null;
 };
 
+/** A file, and the letter that it came or went with. */
+export type Enclosure = Attachment & {
+  threadId: string;
+  subject: string;
+  from: Person;
+  outgoing: boolean;
+  date: number;
+};
+
 export type Unsubscribe = { url: string | null; mailto: string | null; oneClick: boolean };
 
 export type Message = {
@@ -589,6 +598,8 @@ export const engine = {
   contacts: (text: string) => call<Contact[]>("contacts", { text }),
   correspondents: (text: string, limit: number) => call<Correspondent[]>("correspondents", { text, limit }),
   contact: (address: string) => call<Contact | null>("contact", { address }),
+  /** The files that came from them and went to them, newest first. */
+  filesWith: (address: string) => call<Enclosure[]>("filesWith", { address }),
   /** Where they write from, if everybody there can be blocked: not at a mail service, nor at the user's own domain. */
   company: (address: string) => call<Company | null>("company", { address }),
   /** The senders the user has turned away, or wants to hear from first. */

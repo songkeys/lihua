@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 595 842" width="595" height="842" font-family="Avenir Next, Helvetica Neue, Helvetica, Arial, sans-serif">
+  <rect width="595" height="842" fill="#fff"/>
+  <rect x="56" y="64" width="34" height="34" rx="5" fill="#1f3f66"/>
+  <path d="M64 81h18M75 73l8 8-8 8" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="102" y="88" font-size="20" font-weight="600" fill="#1f3f66">Northlane</text>
+  <text x="539" y="88" font-size="13" fill="#6b665d" text-anchor="end">Signs for finding your way</text>
+  <text x="56" y="190" font-size="38" font-weight="600" fill="#23211d">Invoice 118</text>
+  <text x="56" y="220" font-size="17" fill="#6b665d">118 号发票</text>
+  <g font-size="14" fill="#6b665d"><text x="56" y="300">Artwork for timetable boards 1 to 4</text><text x="539" y="300" text-anchor="end">¥3,600.00</text><text x="56" y="340">Two rounds of proofs</text><text x="539" y="340" text-anchor="end">¥800.00</text><text x="56" y="380">A day on the pier, in the rain</text><text x="539" y="380" text-anchor="end">¥0.00</text></g>
+  <path d="M56 272h483M56 314h483M56 354h483M56 394h483" stroke="#e4e0d8" stroke-width="1"/>
+  <text x="56" y="432" font-size="18" font-weight="600" fill="#23211d">Total</text>
+  <text x="539" y="432" font-size="18" font-weight="600" fill="#23211d" text-anchor="end">¥4,400.00</text>
+  <text x="56" y="770" font-size="13" fill="#6b665d">Payable within 30 days. Thank you.</text>
+</svg>

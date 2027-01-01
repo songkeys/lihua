@@ -105,6 +105,8 @@ export function IconButton(props: {
   blue?: boolean;
   small?: boolean;
   disabled?: boolean;
+  /** Whether Tab stops at it. It need not in a row of a list, where a key does the same. */
+  focusable?: boolean;
   /** What it switches is on. */
   on?: boolean;
   class?: string;
@@ -114,6 +116,7 @@ export function IconButton(props: {
       ref={props.ref}
       accessibilityLabel={aloud(props.label, props.of)}
       disabled={props.disabled}
+      focusable={props.focusable}
       selected={props.on}
       onPress={props.onPress}
       hitSlop={near}

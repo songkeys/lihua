@@ -14,7 +14,7 @@ import type { IconName } from "../ui/icons";
 import { asking } from "../ui/Menu";
 import { touch } from "../ui/touch";
 
-function icon(file: Attachment): IconName {
+export function icon(file: Attachment): IconName {
   if (file.mime.startsWith("image/")) return "image";
   if (/zip|compressed|tar/.test(file.mime)) return "file-archive";
   return /pdf|text|word|document/.test(file.mime) ? "file-text" : "file";
@@ -31,7 +31,7 @@ const Save = (props: { file: Attachment; class?: string }) => (
   />
 );
 
-function SaveAll(props: { files: Attachment[] }) {
+export function SaveAll(props: { files: Attachment[]; class?: string }) {
   let button: ViewRef | undefined;
   const { saved, save } = savingAll(() => props.files);
   const label = savesAll ? (touch ? "file.saveAll.touch" : "file.saveAll") : "file.shareAll";
@@ -43,8 +43,9 @@ function SaveAll(props: { files: Attachment[] }) {
       icon={saved() ? "check" : savesAll ? "download" : "share"}
       iconClass={saved() ? "tint-done" : undefined}
       label={saved() || t(label)}
+      disabled={!props.files.length}
       onPress={() => void save(button)}
-      class="-mt-1 -ml-2.5 self-start"
+      class={`self-start ${props.class ?? ""}`}
     />
   );
 }
@@ -137,7 +138,7 @@ export function Attachments(props: { files: Attachment[] }) {
           </View>
         </If>
         <If when={files().length > 1}>
-          <SaveAll files={files()} />
+          <SaveAll files={files()} class="-mt-1 -ml-2.5" />
         </If>
       </View>
     </If>
