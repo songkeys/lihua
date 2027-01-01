@@ -3,17 +3,17 @@
 
 use std::{fs::File, path::Path, rc::Rc, time::Duration};
 
-use lihua_core::{Account, Error as Refusal, Event, Problem, ProblemKind, Store, store::Link};
+use lihua_core::{Account, Error as Refusal, Event, Level, Problem, ProblemKind, Store, store::Link};
 use reqwest::Method;
 use tracing::warn;
 
 use crate::{
     Error, Machine, Result, Shared, SignIn, block_on, flush,
-    follow::Follower,
+    follow::{Follower, with_server},
     keychain,
     names::device,
     outbox, own,
-    protocol::{About, Added, Code, Enter, Entered, Join, NewAgent, Token, Tokens, Who},
+    protocol::{About, Added, AgentToken, Code, Enter, Entered, Join, NewAgent, Token, Tokens, Who},
     remote::Remote,
 };
 
@@ -156,10 +156,15 @@ pub fn tokens(dir: &Path) -> Result<Vec<Token>> {
 }
 
 /// Gives an agent a token of its own: it works on the server then, and needs
-/// none of the devices.
-pub fn let_agent_in(dir: &Path, name: &str) -> Result<String> {
-    let agent = NewAgent { name: name.to_owned() };
-    ask(dir, async |server| Ok(server.post::<Entered>("v1/tokens", &agent).await?.token))
+/// none of the devices. It may go as far as `level`.
+pub fn let_agent_in(dir: &Path, name: &str, level: Level) -> Result<AgentToken> {
+    let agent = NewAgent { name: name.to_owned(), level };
+    let made = with_server(&Store::open(dir)?, async |follower| {
+        let made: AgentToken = follower.remote.post("v1/tokens", &agent).await?;
+        follower.reach(made.at).await;
+        Ok(made)
+    })?;
+    Ok(made.ok_or_else(unlinked)?)
 }
 
 /// Takes the token with this id away from a device or an agent.

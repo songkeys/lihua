@@ -5,15 +5,15 @@ import { t } from "nsh/i18n";
 import { confirm } from "../ui/confirm";
 import { meanwhile, trying } from "../ui/Toast";
 import { forget, tidy } from "./letters";
-import { closed, cutOff, following } from "./mail";
-import { type Code, engine, type Following, type Mailbox, type Token } from "./native";
+import { closed, cutOff, following, load, loads } from "./mail";
+import { type Code, engine, type Following, type Level, type Mailbox, type Token } from "./native";
 import { hostOf } from "./text";
 import { section, showMain } from "./windows";
 
-/** Those the server lets in, as long as it can be asked. */
+/** Those the server lets in, as long as it can be asked. It is when something has changed: one may have come meanwhile. */
 export function letIn() {
   const tokens = resource(
-    () => !cutOff(),
+    () => !cutOff() && loads(),
     () => engine.tokens(),
   );
   const only = (agent: boolean) => tokens()?.filter((token) => token.agent === agent) ?? [];
@@ -26,10 +26,12 @@ export function letIn() {
   }
 
   /** Gives an agent a token, which the server does not show again. By then it is among the others. */
-  async function add(name: string) {
-    const token = await trying(() => engine.letAgentIn(name));
-    if (token) await engine.tokens().then(tokens.mutate, () => {});
-    return token;
+  async function add(name: string, level: Level) {
+    const made = await trying(() => engine.letAgentIn(name, level));
+    if (!made) return;
+    load();
+    await engine.tokens().then(tokens.mutate, () => {});
+    return made;
   }
 
   return { devices: () => only(false), agents: () => only(true), refetch: tokens.refetch, add, remove };

@@ -90,10 +90,11 @@ agents.on: { en: Let AI assistants use Lihua, zh: 允许 AI 助手使用李华 }
 agents.on.note: { en: You can set a limit for each account under Accounts, zh: 每个邮箱可以在“邮箱”里单独限制 }
 agents.level: { en: What they may do, zh: 它们可以做什么 }
 agents.level.new: { en: What a new assistant may do, zh: 新来的助手可以做什么 }
-agents.known: { en: Assistants that have been here, zh: 来过的助手 }
+agents.known: { en: Your assistants, zh: 你的助手 }
 agents.known.sample: { en: "These belong to the sample. None has been in your own mail.", zh: 这些是示例里的，没有助手动过你自己的邮件。 }
 agents.seen: { en: "Last here %{ago}", zh: "%{ago}来过" }
 agents.seen.changes: { en: "Last here %{ago}. Changes this week: %{count}", zh: "%{ago}来过，这周改动 %{count} 次" }
+agents.unseen: { en: Has not been here yet, zh: 还没来过 }
 agents.forget: { en: Remove from This List, zh: 从列表里移除 }
 agents.connect: { en: Connect your assistant, zh: 接入你的 AI 助手 }
 agents.connect.note: { en: "Lihua has none of its own. You need one on this computer already.", zh: 李华自己不带 AI 助手，这台电脑上要先装好一个。 }
@@ -106,10 +107,12 @@ agents.copy: { en: Copy, zh: 复制 }
 agents.ask: { en: "Ask it: “What came in today?”", zh: 问它一句：“我今天收到了什么信？” }
 agents.ask.note: { en: Once it has been here it shows up on this page, zh: 它来过以后，会出现在这一页上 }
 agents.mcp: { en: "For an assistant that connects through MCP, the command is: %{command}", zh: "通过 MCP 接入的助手，命令填：%{command}" }
+agents.mcp.first: { en: "An assistant that connects through MCP needs the tool above as well", zh: 通过 MCP 接入的助手，也要先装好上面的工具 }
 agents.direct: { en: Straight to your server, zh: 直接连你的服务器 }
-agents.direct.note: { en: "With a token an assistant can work on %{host} from anywhere, even with all your devices off. What it may do is set above.", zh: "有了令牌，AI 助手在哪儿都能直接使用 %{host}，你的设备都关着也行。能做什么，同样按上面的设置。" }
+agents.direct.note: { en: "With a token an assistant can work on %{host} from anywhere, even with all your devices off", zh: "有了令牌，AI 助手在哪儿都能直接使用 %{host}，你的设备都关着也行" }
 agents.direct.new: { en: New token, zh: 新令牌 }
 agents.direct.name: { en: Name of the assistant, zh: 助手的名字 }
+agents.direct.may: { en: What it may do, zh: 它可以做什么 }
 agents.direct.make: { en: Make, zh: 生成 }
 agents.direct.address: { en: MCP address, zh: MCP 地址 }
 agents.direct.token: { en: Token, zh: 令牌 }

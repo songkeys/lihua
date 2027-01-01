@@ -16,7 +16,7 @@ use std::{
 };
 
 use lihua_core::{
-    Draft, DraftKind, DraftState, Event, Held, Hosts, Person, Place, ProblemKind, Server, Store, Thread,
+    Draft, DraftKind, DraftState, Event, Held, Hosts, Level, Person, Place, ProblemKind, Server, Store, Thread,
     store::{Actor, Change, Command, Filter, Outcome, Sending, View, Write},
 };
 use lihua_sync::{
@@ -641,8 +641,10 @@ fn a_computer_comes_and_goes() {
     lihua_sync::revoke(desk.dir(), token).unwrap();
     leave(tablet.path(), false).unwrap();
     // Whoever moves out is not let in any more, and neither are their agents.
-    lihua_sync::let_agent_in(desk.dir(), "Codex").unwrap();
+    lihua_sync::let_agent_in(desk.dir(), "Codex", Level::Read).unwrap();
     assert_eq!(desk.tokens()[1].0, "codex");
+    let agents = desk.store.agents().unwrap();
+    assert_eq!((agents[0].name.as_str(), agents[0].level, agents[0].last_seen), ("codex", Level::Read, None));
     lihua_sync::move_out(desk.dir()).unwrap();
     assert!(lihua_sync::tokens(desk.dir()).is_err());
     // A server that is no more keeps nobody.

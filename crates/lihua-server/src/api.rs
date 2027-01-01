@@ -19,13 +19,13 @@ use axum::{
 use lihua_core::{
     Held, Store,
     outside::is_public,
-    store::{Actor, Answer as Carried, Order, Page, Rows},
+    store::{Actor, Answer as Carried, Command, Order, Page, Rows},
 };
 use lihua_sync::{
     HEAD, SignIn, Unsubscribed as Asked,
     protocol::{
-        About, Added, Answers, Code, Enter, Entered, Got, Join, Letters, NewAgent, Orders, Tokens, Unsubscribe,
-        Unsubscribed, Wanted,
+        About, Added, AgentToken, Answers, Code, Enter, Entered, Got, Join, Letters, NewAgent, Orders, Tokens,
+        Unsubscribe, Unsubscribed, Wanted,
     },
 };
 use serde::Deserialize;
@@ -403,13 +403,19 @@ async fn tokens(State(house): Here, Device { home, token }: Device) -> Answer<To
 async fn let_agent_in(
     State(house): Here,
     Device { home, .. }: Device,
-    Json(NewAgent { name }): Json<NewAgent>,
-) -> Answer<Entered> {
+    Json(NewAgent { name, level }): Json<NewAgent>,
+) -> Answer<AgentToken> {
     let (person, name) = (home.id.clone(), name.trim().to_lowercase());
     if name.is_empty() {
         return Err(Failure::Refused("the agent needs a name".into()));
     }
-    Ok(Json(house.people.with(move |people| people.let_in(&person, true, &name)).await?))
+    // It can come the moment that it has the token.
+    let may = Command::AgentLevel { name: name.clone(), level };
+    let at =
+        home.store.with(move |store| store.order::<()>(&Actor::User, may).and_then(|()| store.last_change())).await?;
+    home.changed();
+    let (id, token) = house.people.with(move |people| people.new_token(&person, true, &name)).await?;
+    Ok(Json(AgentToken { id, token, at }))
 }
 
 /// Takes a token away: one of a device or an agent, or `this` that asks.

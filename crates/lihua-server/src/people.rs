@@ -219,13 +219,19 @@ impl People {
         Ok(!self.db.prepare(others)?.exists(params![person, account])?)
     }
 
-    /// Makes a token for a device or an agent. It is told now and never again.
-    pub fn let_in(&mut self, person: &str, agent: bool, name: &str) -> Result<Entered> {
-        let token = format!("{}_{}", if agent { "lha" } else { "lhd" }, random(40));
+    /// Makes a token for a device or an agent. Gives its id, and the token itself,
+    /// which is told now and never again.
+    pub fn new_token(&mut self, person: &str, agent: bool, name: &str) -> Result<(String, String)> {
+        let (id, token) = (ids::fresh("tok"), format!("{}_{}", if agent { "lha" } else { "lhd" }, random(40)));
         self.db.execute(
             "INSERT INTO tokens VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL)",
-            params![hash(&token), ids::fresh("tok"), person, agent, name.trim(), now()],
+            params![hash(&token), id, person, agent, name.trim(), now()],
         )?;
+        Ok((id, token))
+    }
+
+    pub fn let_in(&mut self, person: &str, device: &str) -> Result<Entered> {
+        let (_, token) = self.new_token(person, false, device)?;
         Ok(Entered { token, person: person.to_owned() })
     }
 
@@ -341,8 +347,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut people = People::open(dir.path()).unwrap();
         people.move_in("per_hua", &Invitation::default()).unwrap();
-        let phone = people.let_in("per_hua", false, "Phone").unwrap().token;
-        let codex = people.let_in("per_hua", true, "codex").unwrap().token;
+        let phone = people.let_in("per_hua", "Phone").unwrap().token;
+        let (_, codex) = people.new_token("per_hua", true, "codex").unwrap();
         assert!(phone.starts_with("lhd_") && codex.starts_with("lha_") && codex.len() == 44, "{codex}");
         let bearer = people.who(&phone).unwrap().unwrap();
         assert_eq!((&*bearer.person, bearer.agent, &*bearer.name), ("per_hua", false, "Phone"));
@@ -358,7 +364,7 @@ mod tests {
         people.revoke_agent("per_hua", "codex").unwrap();
         assert_eq!(people.who(&codex).unwrap(), None);
 
-        let phone = people.let_in("per_hua", false, "Phone").unwrap().token;
+        let phone = people.let_in("per_hua", "Phone").unwrap().token;
         people.move_out("per_hua").unwrap();
         assert_eq!((people.who(&phone).unwrap(), people.all().unwrap()), (None, vec![]));
     }

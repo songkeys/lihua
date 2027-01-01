@@ -120,7 +120,7 @@ fn id<'a>(kind: &str, said: &'a str) -> &'a str {
 #[test]
 fn an_agent_works_in_the_mail_of_a_server() {
     let mut server = Server::start();
-    let token = server.told("/v1/tokens", &json!({ "name": "claude" }));
+    let token = server.told("/v1/tokens", &json!({ "name": "claude", "level": "draft" }));
     let token = token["token"].as_str().unwrap();
     let mcp = |method: &str, params: Value| {
         let (status, answer) =

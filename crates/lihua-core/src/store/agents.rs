@@ -56,7 +56,7 @@ impl Store {
                 Ok(Agent {
                     name: r.get("name")?,
                     level: r.get("level")?,
-                    last_seen: r.get("last_seen")?,
+                    last_seen: Some(r.get("last_seen")?).filter(|at| *at > 0),
                     recent: r.get("recent")?,
                 })
             },
@@ -74,10 +74,13 @@ pub(super) fn meet(db: &Connection, name: &str) -> Result<()> {
     Ok(())
 }
 
+/// Says how far an agent may go, be it one that has never been here.
 pub(super) fn set_level(db: &Connection, name: &str, level: Level) -> Result<()> {
-    if db.execute("UPDATE agents SET level = ?2 WHERE name = ?1", params![name, level])? == 0 {
-        return Err(Error::NotFound(name.to_owned()));
-    }
+    db.execute(
+        "INSERT INTO agents (name, level, first_seen, last_seen) VALUES (?1, ?2, 0, 0)
+         ON CONFLICT DO UPDATE SET level = ?2",
+        params![name, level],
+    )?;
     Ok(())
 }
 

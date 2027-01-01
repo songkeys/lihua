@@ -6,8 +6,8 @@ use std::{
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use lihua_core::{
-    self as core, Attachment, DraftFile, Held, Look, Message, Person, Place, Problem, ProblemKind, Signature, Store,
-    Thread,
+    self as core, Attachment, DraftFile, Held, Level, Look, Message, Person, Place, Problem, ProblemKind, Signature,
+    Store, Thread,
     body::{self, Document},
     compose,
     notice::Phrases,
@@ -274,6 +274,7 @@ enum Request {
     Tokens,
     LetAgentIn {
         name: String,
+        level: Level,
     },
     Revoke {
         id: String,
@@ -416,7 +417,7 @@ pub fn request(request: &str) -> Result<String, String> {
         Request::BeginAnew { on } => begin_anew(on),
         Request::NewCode => told(lihua_sync::new_code(&here()?)),
         Request::Tokens => told(lihua_sync::tokens(&here()?)),
-        Request::LetAgentIn { name } => told(lihua_sync::let_agent_in(&here()?, &name)),
+        Request::LetAgentIn { name, level } => told(lihua_sync::let_agent_in(&here()?, &name, level)),
         Request::Revoke { id } => told(lihua_sync::revoke(&here()?, &id)),
         Request::FindFace { address, company } => told(lihua_sync::find_face(here()?, &address, company)),
         Request::FetchFiles { ids } => told(lihua_sync::fetch_files(here()?, me, &ids)),
