@@ -422,6 +422,37 @@ fn strangers_wait_and_blocked_senders_vanish() {
     assert!(mail.store.senders(Standing::Blocked).unwrap().is_empty());
 }
 
+#[test]
+fn only_a_letter_of_the_users_comes_back() {
+    let mut mail = mail();
+    let sent = |mail: &mut Mail, id: &str| {
+        let raw = format!("From: hua@lihua.example\r\nTo: mei@pens.example\r\nMessage-ID: <{id}>\r\n\r\nLunch?");
+        let letter = mime::read(raw.as_bytes(), mail.clock, Held::Whole).unwrap();
+        mail.store.arrive(&mail.account, &Letter::new(Role::Sent, &letter)).unwrap().thread_id
+    };
+    let lunch = sent(&mut mail, "lunch");
+    let comes_back = |mail: &mut Mail, id: &str, words: &str| {
+        mail.receive(id, &format!("MAILER-DAEMON@{id}.example"), "", &format!("Could not be delivered.\r\n\r\n{words}"))
+    };
+    let back = comes_back(&mut mail, "mx", "Message-ID: <lunch>\r\nTo: mei@pens.example");
+    assert_eq!(
+        (&back, mail.place(&back), mail.store.thread(&back).unwrap().kind),
+        (&lunch, Place::Inbox, Kind::Person)
+    );
+    assert_eq!(search(&mail.store, &Actor::User, "is:returned").len(), 1);
+
+    // Anybody can call themselves that. They wait like other strangers, and are a machine like others once let in.
+    let bait = comes_back(&mut mail, "bait", "Press here to get your letter back.");
+    let guess = comes_back(&mut mail, "guess", "Message-ID: <dinner>");
+    assert_eq!([mail.place(&bait), mail.place(&guess)], [Place::Screener; 2]);
+    mail.order::<Outcome>(&Actor::User, Command::Welcome { address: "mailer-daemon@bait.example".into() });
+    assert_eq!((mail.place(&bait), mail.store.thread(&bait).unwrap().kind), (Place::Inbox, Kind::Notice));
+
+    // It was sent with another program, and its copy only found now.
+    assert_eq!(sent(&mut mail, "dinner"), guess);
+    assert_eq!((mail.place(&guess), mail.store.thread(&guess).unwrap().kind), (Place::Inbox, Kind::Person));
+}
+
 /// Whom the user has blocked, as the settings name them.
 fn blocked(mail: &Mail) -> Vec<String> {
     mail.store.senders(Standing::Blocked).unwrap().into_iter().map(|one| one.address).collect()
@@ -634,7 +665,8 @@ fn each_account_says_what_the_user_is_told_of() {
                 ("mei", "mei@pens.example", ""),
                 ("her colleague answers", "ann@pens.example", "mine"),
                 ("code", "noreply@bank.example", ""),
-                ("returned", "MAILER-DAEMON@mx.example", ""),
+                ("returned", "MAILER-DAEMON@mx.example", "mine"),
+                ("only says so", "MAILER-DAEMON@pitch.example", ""),
                 ("tom was let in", "tom@pens.example", ""),
                 ("rex knocks", "rex@pitch.example", ""),
                 ("rex waits", "rex@pitch.example", ""),
@@ -644,11 +676,11 @@ fn each_account_says_what_the_user_is_told_of() {
             ],
         )
     };
-    assert_eq!(told("everything"), [true; 10]);
-    assert_eq!(told("people"), [true, true, true, true, true, true, false, false, true, false]);
-    assert_eq!(told("known"), [true, true, true, true, false, false, false, false, true, false]);
-    assert_eq!(told("priority"), [false, false, true, true, false, false, false, false, true, false]);
-    assert_eq!(told("nothing"), [false; 10]);
+    assert_eq!(told("everything"), [true; 11]);
+    assert_eq!(told("people"), [true, true, true, true, false, true, true, false, false, true, false]);
+    assert_eq!(told("known"), [true, true, true, true, false, false, false, false, false, true, false]);
+    assert_eq!(told("priority"), [false, false, true, true, false, false, false, false, false, true, false]);
+    assert_eq!(told("nothing"), [false; 11]);
 }
 
 #[test]

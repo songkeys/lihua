@@ -484,7 +484,12 @@ pub(super) fn refresh(db: &Connection, id: &str) -> Result<()> {
         senders.push(name);
     }
     let recipients = if received.is_some() { vec![] } else { last.recipients.names() };
-    let kind = if lines.iter().any(|l| l.kind == Kind::Person) { Kind::Person } else { received.unwrap_or(last).kind };
+    let kind = match received.unwrap_or(last).kind {
+        _ if lines.iter().any(|l| l.kind == Kind::Person) => Kind::Person,
+        // Anybody can say that a letter comes back. Here is none of the user's.
+        Kind::Returned if sent_at.is_none() => Kind::Notice,
+        kind => kind,
+    };
     let attachments: bool = db.query_row(
         // The calendar file of an invitation is nothing to open.
         "SELECT EXISTS (SELECT 1 FROM attachments a JOIN messages m ON m.id = a.message_id WHERE m.thread_id = ? AND NOT a.inline

@@ -102,11 +102,16 @@ impl Store {
                 match mail {
                     Some(mail) if held < mail.held || with_files => {
                         write_words(tx, row, id, mail, files)?;
-                        // Only now it is known to be about a meeting, and there may be more about that.
-                        let uid = mail.meeting.as_ref().map(uid);
-                        let tied = match uid {
-                            Some(uid) if only_thrown(tx, id)?.is_none() => tie(tx, &account_id, &[&rfc_id, &uid])?,
-                            _ => None,
+                        // Only now it is known which meeting it is about, or which letter it brings back, and there
+                        // may be more about that.
+                        let mut about: Vec<String> = mail.meeting.as_ref().map(uid).into_iter().collect();
+                        if mail.kind == Kind::Returned {
+                            about.extend_from_slice(&mail.references);
+                        }
+                        let tied = if about.is_empty() || only_thrown(tx, id)?.is_some() {
+                            None
+                        } else {
+                            tie(tx, &account_id, &about.iter().chain([&rfc_id]).collect::<Vec<_>>())?
                         };
                         changed.insert(tied.unwrap_or(thread_id));
                     }
@@ -229,7 +234,8 @@ fn file(
         Kind::Invitation => Kind::Invitation,
         kind => person.and_then(|person| person.kind).unwrap_or(kind),
     };
-    let sender = Sender { own, standing, written, kind };
+    let brings_back = kind == Kind::Returned && wrote_in(db, &thread_id)?;
+    let sender = Sender { own, standing, written, kind, brings_back };
     let place = place(db, account_id, &thread_id, &id, letter, &sender)?;
     if role == Role::Inbox && !is_open(place) {
         // Muted, blocked or put away: it leaves the server's inbox as well.
@@ -256,7 +262,7 @@ fn is_told(
 ) -> Result<bool> {
     let level = "SELECT notify FROM accounts WHERE id = ?";
     // A code is waited for, whoever sends it, and so is all that a priority sender writes.
-    let awaited = mail.kind == Kind::Code || sender.kind == Kind::Returned || sender.standing == Standing::Priority;
+    let awaited = mail.kind == Kind::Code || sender.brings_back || sender.standing == Standing::Priority;
     let theirs = matches!(sender.kind, Kind::Person | Kind::Invitation);
     Ok(match db.prepare_cached(level)?.query_row([account_id], |r| r.get(0))? {
         Notify::Everything => true,
@@ -485,6 +491,9 @@ struct Sender {
     written: bool,
     /// What the user says they are, or else what the message looks like.
     kind: Kind,
+    /// Whether they bring back a letter of the user's. Anybody can say so, but
+    /// only for a letter that they know the id of.
+    brings_back: bool,
 }
 
 /// Where a conversation goes now that a message is in it.
@@ -509,11 +518,10 @@ fn place(
         return Ok(place);
     }
     let blocked = sender.standing == Standing::Blocked;
-    // Codes and notices follow something the user did a moment ago; whoever
-    // sends the rest can be a stranger.
-    let stranger = !sender.own
-        && sender.standing == Standing::New
-        && matches!(sender.kind, Kind::Person | Kind::Newsletter | Kind::Invitation);
+    // Codes, notices and letters that come back follow something the user did a
+    // moment ago; whoever sends the rest can be a stranger.
+    let expected = matches!(sender.kind, Kind::Code | Kind::Notice) || sender.brings_back;
+    let stranger = !sender.own && sender.standing == Standing::New && !expected;
 
     let next = match role {
         // What others wrote in as well is not theirs to take along.

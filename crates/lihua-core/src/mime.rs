@@ -101,11 +101,11 @@ pub fn read(raw: &[u8], received: i64, held: Held) -> Option<Incoming> {
         ids::derived("none", &[&*from.address, &when, &subject].into_iter().chain(to).collect::<Vec<_>>())
     });
     let mut references: Vec<String> = vec![];
-    for list in [message.references(), message.in_reply_to()].into_iter().flatten() {
-        for id in list.iter().filter(|id| *id != rfc_id) {
-            if !references.iter().any(|known| known == id) {
-                references.push(id.to_owned());
-            }
+    let answers = [message.references(), message.in_reply_to()].into_iter().flatten().flat_map(|list| list.iter());
+    let returned = if kind == Kind::Returned { brought_back(raw) } else { vec![] };
+    for id in answers.chain(returned.iter().map(|id| &**id)).filter(|id| *id != rfc_id) {
+        if !references.iter().any(|known| known == id) {
+            references.push(id.to_owned());
         }
     }
 
@@ -199,6 +199,24 @@ fn author(message: &Parsed) -> Person {
 
 fn written(message: &Parsed) -> i64 {
     message.date().map_or(0, |d| d.to_timestamp() * 1000).max(0)
+}
+
+/// The ids of the letters that a message brings back. Few post offices answer by
+/// id. Most add the letter or its header, and some write that into their words.
+fn brought_back(raw: &[u8]) -> Vec<String> {
+    let raw = String::from_utf8_lossy(raw);
+    let mut lines = raw.lines();
+    let mut ids = vec![];
+    while let Some(line) = lines.next() {
+        if let Some((name, id)) = line.split_once(':')
+            && name.trim().eq_ignore_ascii_case("message-id")
+        {
+            // A long one is on the next line.
+            let id = if id.trim().is_empty() { lines.next().unwrap_or_default() } else { id };
+            ids.push(id.trim().trim_matches(['<', '>']).to_owned());
+        }
+    }
+    ids
 }
 
 /// The body as the sender's HTML, if they wrote any, and as a document.
@@ -385,6 +403,25 @@ mod tests {
         assert_eq!(mail.rfc_id, "2@letters.example");
         assert_eq!(mail.references, ["0@hua.example", "1@hua.example"]);
         assert_eq!((mail.kind, &*mail.text), (Kind::Person, "See you there."));
+    }
+
+    #[test]
+    fn what_comes_back_names_the_letter() {
+        let with = |from: &str, kind: &str, part: &str| {
+            read(&format!("From: {from}\nContent-Type: {kind}; boundary=x\n\n--x\n\nSee below.\n--x\n{part}\n--x--\n"))
+                .references
+        };
+        let report = "multipart/report; report-type=delivery-status";
+        let letter = "Content-Type: message/rfc822\n\nMessage-Id:\n <a-long-one@hua.example>\nSubject: Lunch\n\nHi";
+        let header = "Content-Type: text/rfc822-headers\n\nSubject: Lunch\nMessage-ID: <a-long-one@hua.example>";
+        for part in [letter, header] {
+            assert_eq!(with("Postmaster@163.example", report, part), ["a-long-one@hua.example"]);
+        }
+        let words =
+            "From: MAILER-DAEMON@mx.example\n\nThis is a copy of your message:\n\nMessage-ID: <1@hua.example>\n";
+        assert_eq!(read(words).references, ["1@hua.example"]);
+        // Whoever passes a letter on has not answered it.
+        assert!(with("mei@letters.example", "multipart/mixed", letter).is_empty());
     }
 
     #[test]

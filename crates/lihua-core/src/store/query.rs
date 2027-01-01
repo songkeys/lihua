@@ -339,7 +339,9 @@ impl Query {
             ("is", "priority") => self.thread.require(not, "t.priority IS NOT NULL", []),
             ("is", "muted") => self.thread.require(not, "t.muted", []),
             ("is", "unanswered") => self.thread.require(not, "t.sent_at IS NULL OR t.sent_at < t.date", []),
-            ("is", kind @ ("person" | "code" | "notice" | "newsletter" | "returned" | "invitation")) => {
+            // The conversation that one came back to is what it was.
+            ("is", "returned") => self.message.require(not, "m.kind = 'returned'", []),
+            ("is", kind @ ("person" | "code" | "notice" | "newsletter" | "invitation")) => {
                 self.thread.require(not, "t.kind = ?", [Value::Text(kind.into())]);
             }
             ("in" | "is", place @ ("inbox" | "later" | "done" | "screener" | "spam" | "trash")) => {
