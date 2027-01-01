@@ -57,6 +57,9 @@ use crate::{Account, Counts, Error, Level, Look, Result, Server, Settings, ids, 
 /// From 0.1.0 on, whoever changes this writes the step from the one before too.
 const SCHEMA: i64 = 22;
 
+/// How many colors the app's theme has for accounts.
+const COLORS: u32 = 6;
+
 /// Whose mail a store holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -235,9 +238,19 @@ impl Store {
                 [&email],
             )?;
             let position: u32 = tx.query_row("SELECT coalesce(max(position) + 1, 0) FROM accounts", [], |r| r.get(0))?;
+            let colors: Vec<u32> = all(tx, "SELECT color FROM accounts", [], |r| r.get(0))?;
+            let having = |color: &u32| colors.iter().filter(|one| *one == color).count();
             tx.execute(
-                "INSERT INTO accounts (id, position, email, name, label, color, server) VALUES (?1, ?2, ?3, ?4, ?5, ?2, ?6)",
-                params![id, position, email, name.trim(), label.trim(), server.map(|s| serde_json::to_string(&s)).transpose()?],
+                "INSERT INTO accounts (id, position, email, name, label, color, server) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    id,
+                    position,
+                    email,
+                    name.trim(),
+                    label.trim(),
+                    (0..COLORS).min_by_key(having),
+                    server.as_ref().map(to_json).transpose()?
+                ],
             )?;
             let_one_sign_in(tx)
         })?;
