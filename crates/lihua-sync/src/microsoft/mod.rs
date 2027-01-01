@@ -266,6 +266,8 @@ impl Service for Graph<'_> {
         Ok(self.each(uids, ask).await?.into_iter().map(|uid| (uid, uid)).collect())
     }
 
+    /// The user can have them back in Outlook for some weeks, as when they empty a folder
+    /// there.
     async fn remove(&mut self, uids: &[u32]) -> Result<()> {
         let ask = |name: &str| Ask { method: "DELETE", path: format!("/me/messages/{name}"), body: Value::Null };
         self.each(uids, ask).await.map(drop)

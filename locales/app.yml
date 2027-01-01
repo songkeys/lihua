@@ -275,6 +275,11 @@ folder.rename.yes: { en: Rename, zh: 重命名 }
 folder.delete.title: { en: "Delete “%{name}”?", zh: "删除“%{name}”？" }
 folder.delete.note: { en: The emails in it are not deleted. You find them in Done., zh: 里面的信不会删除，在“已处理”里能找到。 }
 folder.delete.yes: { en: Delete Folder, zh: 删除文件夹 }
+clear…: { en: Empty…, zh: 清空… }
+clear.page…: { en: "Empty “%{page}”…", zh: "清空“%{page}”…" }
+clear.title: { en: "Empty “%{page}”?", zh: "清空“%{page}”？" }
+clear.note: { en: "All emails in it are deleted from %{from} for good. You cannot get them back.", zh: "里面的信会从 %{from} 彻底删除，找不回来了。" }
+clear.yes: { en: Delete for Good, zh: 彻底删除 }
 
 later.title: { en: When should it come back?, zh: 什么时候提醒你？ }
 later.note: { en: "Until then it waits in Later", zh: 在那之前，它放在“稍后提醒”里 }

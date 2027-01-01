@@ -52,8 +52,8 @@ pub use words::Words;
 
 use crate::{Account, Counts, Error, Level, Look, Result, Server, Settings, ids, now};
 
-/// Lihua 0.1.0 went out with 20. Whoever changes this writes the step from the one before too.
-const SCHEMA: i64 = 20;
+/// From 0.1.0 on, whoever changes this writes the step from the one before too.
+const SCHEMA: i64 = 21;
 
 /// Whose mail a store holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -265,7 +265,8 @@ impl Store {
         let folders = all(
             &self.db,
             "SELECT f.value, count(*) FROM threads t, json_each(t.folders) f
-             WHERE t.unread AND t.folders <> '[]' AND t.account_id = ifnull(?, t.account_id) GROUP BY f.value",
+             WHERE t.unread AND t.folders <> '[]' AND NOT t.gone AND t.account_id = ifnull(?, t.account_id)
+             GROUP BY f.value",
             [account_id],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;

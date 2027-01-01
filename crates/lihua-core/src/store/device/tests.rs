@@ -452,10 +452,20 @@ fn a_device_knows_how_much_deleted_mail_only_the_mail_service_has() {
     let mut server = server();
     let trash = ListEntry { name: "Trash".into(), role: Role::Trash, folder: None };
     server.store.set_mailboxes(&server.account, &[trash], false).unwrap();
-    server.store.db.execute("UPDATE mailboxes SET older = 7", []).unwrap();
+    server.store.db.execute("UPDATE mailboxes SET older = 7, uid_next = 9", []).unwrap();
     server.store.synced(&server.account, None).unwrap();
-    let device = device_of(&server);
-    assert_eq!(device.store.accounts().unwrap()[0].older_trash, 7);
+    let mut device = device_of(&server);
+    let older = |device: &Device| device.store.accounts().unwrap()[0].older_trash;
+    assert_eq!(older(&device), 7);
+    device.same_as(&server);
+
+    // Emptied, none of that is there any more, before the server has heard of it and afterwards.
+    let all = Command::Empty { place: Place::Trash, account: None, threads: vec![] };
+    device.store.order::<()>(&Actor::User, all).unwrap();
+    assert_eq!(older(&device), 0);
+    device.hand_over(&mut server);
+    device.listen_to_all(&server);
+    assert_eq!(older(&device), 0);
     device.same_as(&server);
 }
 
@@ -694,7 +704,7 @@ fn whim(dice: &mut Dice, store: &Store, account: &str) -> Option<Command> {
     let drafts = store.drafts().unwrap();
     let draft = dice.pick(&drafts).cloned();
     let folder = |dice: &mut Dice| (*dice.pick(&["Bills", "Notes", "Notes/Old", "Taxes"]).unwrap()).to_owned();
-    Some(match dice.roll(19) {
+    Some(match dice.roll(20) {
         0..=6 => {
             let changes = [
                 Change::Done,
@@ -739,6 +749,10 @@ fn whim(dice: &mut Dice, store: &Store, account: &str) -> Option<Command> {
         17 => Command::RenameFolder { account: account.to_owned(), folder: folder(dice), name: folder(dice) },
         18 if dice.one_in(3) => Command::Deprioritize { address: (*dice.pick(&PEOPLE)?).into() },
         18 => Command::Prioritize { address: (*dice.pick(&PEOPLE)?).into() },
+        19 => {
+            let threads = store.thrown(Place::Trash, None).unwrap();
+            Command::Empty { place: Place::Trash, account: None, threads }
+        }
         _ => {
             let change = json!({ "signature": format!("Hua {}", dice.roll(9)) });
             Command::UpdateAccount { id: account.to_owned(), change: change.as_object()?.clone() }

@@ -8,7 +8,7 @@ use serde_json::{Map, Value};
 use super::{
     Actor, Change, Reading, Store, ThreadRef, Write, activity, agents, device, drafts, folders, people, threads,
 };
-use crate::{Error, Kind, Level, Result, ids, now};
+use crate::{Error, Kind, Level, Place, Result, ids, now};
 
 /// Something to do. A draft is named by its version, never by its id: what
 /// somebody had before them is what is changed, sent or thrown away.
@@ -27,6 +27,14 @@ pub enum Command {
         change: Change,
         threads: Vec<ThreadRef>,
         reason: Option<String>,
+    },
+    /// Empties Spam or Trash, in one account or in all of them. These
+    /// conversations are deleted for good, unless something was added to them
+    /// since, and so is what only the mail service has there.
+    Empty {
+        place: Place,
+        account: Option<String>,
+        threads: Vec<ThreadRef>,
     },
     /// Takes back one logged change (`act_…`), or all that a command did
     /// (`cmd_…`). What has changed again since is left alone and says so.
@@ -163,7 +171,8 @@ pub(super) fn carry_out(db: &Connection, by: &By, command: &Command) -> Result<V
     use Command as C;
     let for_the_user = matches!(
         command,
-        C::Decline { .. }
+        C::Empty { .. }
+            | C::Decline { .. }
             | C::Reconsider { .. }
             | C::AgentLevel { .. }
             | C::ForgetAgent { .. }
@@ -181,6 +190,7 @@ pub(super) fn carry_out(db: &Connection, by: &By, command: &Command) -> Result<V
         C::Meet => json(by.actor.agent().map_or(Ok(()), |name| agents::meet(db, name))?),
         C::Read { readings } => json(activity::read(db, by, readings)?),
         C::Act { change, threads, reason } => json(threads::act(db, by, change, threads, reason.as_deref())?),
+        C::Empty { place, account, threads } => json(threads::empty(db, *place, account.as_deref(), threads)?),
         C::Undo { id } => json(activity::undo(db, by, id)?),
         C::Welcome { address } => json(people::welcome(db, by, address)?),
         C::Block { address } => json(people::block(db, by, address)?),

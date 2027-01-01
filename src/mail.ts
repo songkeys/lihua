@@ -15,6 +15,7 @@ import {
 } from "nsh";
 import { Window } from "nsh/desktop";
 import { t } from "nsh/i18n";
+import { confirm } from "../ui/confirm";
 import { complain, meanwhile, toast } from "../ui/Toast";
 import { desk, deskIn, type Measures, small } from "./desk";
 import { around, type Match, matchesIn, saidIn } from "./find";
@@ -64,6 +65,7 @@ import {
 import { keysOf } from "./shortcuts";
 import {
   aloud,
+  and,
   asTyped,
   chinese,
   clock,
@@ -1467,6 +1469,24 @@ export function sweep(what: Sweep) {
   });
   const { batch: id, items } = made ?? {};
   if (done && id) offer(t("said.swept", { count: items!.length }), () => revert([id], was));
+}
+
+/** Spam or Deleted, if that is the page on show and there is anything in it. */
+export const clears = computed(() => {
+  const at = page();
+  return (at === "spam" || at === "trash") && query() === null && (threads().length || beyond()) ? at : null;
+});
+
+/** Deletes all of that for good, once the user has said that they mean it. What comes in meanwhile stays. */
+export async function clear() {
+  const at = clears();
+  if (!at) return;
+  const [of, there] = [account(), engine.thrown(at, account())];
+  const from = and(inView().map(({ label }) => label));
+  const sure = confirm(t("clear.title", { page: pageName() }), t("clear.note", { from }), t("clear.yes"));
+  if (!(await sure)) return;
+  glide(0);
+  attempt(() => engine.empty(at, of, there));
 }
 
 function decide(change: "welcome" | "block", them = inHand()) {

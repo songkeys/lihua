@@ -273,6 +273,68 @@ fn what_gmail_keeps_in_spam_and_trash_is_here_too() {
 }
 
 #[test]
+fn what_the_user_deletes_for_good_is_nowhere_at_gmail() {
+    let (mut desk, gmail) = desk("emptied", Service::Gmail);
+    gmail.put(&["INBOX"], &letter("1@pens.example", MEI, "Friday", "Hello"));
+    let own = reply("2@lihua.example", "1@pens.example", "hua@lihua.example", "Re: Friday", "Yes");
+    gmail.put(&["[Gmail]/Sent Mail"], &own);
+    gmail.put(&["INBOX"], &letter("3@pens.example", MEI, "Sunday", "Hello"));
+    gmail.put(&[TRASH], &letter("4@pens.example", MEI, "Old news", "Hi"));
+    gmail.put(&[SPAM], &letter("5@shop.example", "Shop <ad@shop.example>", "Sale", "Buy"));
+    desk.start_and_sync();
+    // They throw one away and do not wait until Gmail knows.
+    desk.act(Change::Trash, "Friday");
+    desk.empty(Place::Trash);
+    assert_eq!(["Friday", "Old news"].map(|it| desk.about(it)), [None, None]);
+    desk.until_told();
+    assert_eq!((gmail.subjects(TRASH), gmail.subjects(ALL_MAIL)), (vec![], vec!["Sunday".into()]));
+    assert_eq!(gmail.subjects(SPAM), ["Sale"]);
+
+    // What is thrown away later stays, and an answer to what is gone is a letter
+    // like any other.
+    desk.act(Change::Trash, "Sunday");
+    desk.empty(Place::Spam);
+    gmail.put(&["INBOX"], &reply("6@pens.example", "2@lihua.example", MEI, "Re: Friday", "Good"));
+    desk.refresh();
+    desk.until("it is here", |desk| desk.about("Re: Friday") == Some((Place::Inbox, true, 1)));
+    desk.until_told();
+    desk.look_again();
+    assert_eq!((gmail.subjects(TRASH), gmail.subjects(SPAM)), (vec!["Sunday".into()], vec![]));
+    assert_eq!((desk.threads().len(), desk.about("Sunday")), (2, Some((Place::Trash, false, 1))));
+}
+
+#[test]
+fn what_the_user_deletes_for_good_goes_once_the_service_lets_it() {
+    let (mut desk, yahoo) = desk("emptied-late", Service::Yahoo);
+    yahoo.put(&["INBOX"], &letter("1@pens.example", MEI, "Friday", "Hello"));
+    for mailbox in ["Trash", "Bulk"] {
+        yahoo.put(&[mailbox], &letter("2@shop.example", "Shop <ad@shop.example>", "Sale", "Buy"));
+    }
+    desk.start_and_sync();
+    // It does not even take the first one out of the inbox.
+    yahoo.is_down(true);
+    desk.act(Change::Trash, "Friday");
+    desk.empty(Place::Trash);
+    desk.empty(Place::Spam);
+    desk.until("it is refused", |_| !yahoo.commands("UID MOVE").is_empty() && !yahoo.commands("UID STORE").is_empty());
+    assert_eq!(desk.threads().len(), 0);
+    desk.stop();
+
+    // Then it does, and deletes one of the two copies of the other.
+    yahoo.is_down(false);
+    let service = yahoo.clone();
+    yahoo.meanwhile("UID EXPUNGE", move || service.refuse("UID STORE"));
+    desk.start();
+    desk.until("there is one left", |_| [yahoo.subjects("Trash"), yahoo.subjects("Bulk")].concat() == ["Sale"]);
+    desk.stop();
+    desk.start();
+    desk.until_told();
+    desk.look_again();
+    assert_eq!(["INBOX", "Trash", "Bulk"].map(|mailbox| yahoo.subjects(mailbox).len()), [0; 3]);
+    assert_eq!((desk.threads().len(), desk.account().error), (0, None));
+}
+
+#[test]
 fn a_message_gmail_cannot_hand_over_is_asked_for_again() {
     let (mut desk, gmail) = desk("damaged", Service::Gmail);
     gmail.put_broken("INBOX", &letter("1@pens.example", MEI, "Thursday", "Hello"));
@@ -392,6 +454,39 @@ fn qq_mail_gets_only_what_it_understands() {
     assert_eq!(qq.subjects("INBOX"), ["Two", "Four"]);
     assert_eq!(qq.subjects("&UXZO1mWHTvZZOQ-/Archive"), ["One", "Three"]);
     assert_eq!(qq.commands("IDLE"), Vec::<String>::new());
+}
+
+#[test]
+fn what_the_user_deletes_for_good_is_nowhere_at_qq_mail() {
+    let (mut desk, qq) = desk("emptied-qq", Service::QqMail);
+    for (i, subject) in ["One", "Two", "Three", "Four"].iter().enumerate() {
+        qq.put(&["Deleted Messages"], &letter(&format!("{i}@pens.example"), MEI, subject, "Hi"));
+        qq.skip_uid("Deleted Messages");
+    }
+    desk.start_and_sync();
+    // It has trouble at first, over another connection too.
+    qq.is_down(true);
+    desk.empty(Place::Trash);
+    desk.until("it is refused", |_| !qq.commands("UID STORE").is_empty());
+    desk.stop();
+    desk.start();
+    desk.until("the user is told", |desk| desk.trouble() == Some(ProblemKind::Refused));
+    assert_eq!((desk.threads().len(), qq.subjects("Deleted Messages").len()), (0, 4));
+    qq.leave_out(&["Two"]);
+    qq.is_down(false);
+    desk.refresh();
+    desk.until("the others are gone", |_| qq.subjects("Deleted Messages") == ["Two"]);
+    desk.until_told();
+    assert_eq!((desk.threads().len(), desk.account().error), (0, None));
+
+    // The one that it left out turns out to be there, and shows until it is
+    // deleted too.
+    qq.mend();
+    desk.refresh();
+    desk.until("it is here again", |desk| desk.about("Two").is_some());
+    desk.empty(Place::Trash);
+    desk.until_told();
+    assert_eq!((qq.subjects("Deleted Messages"), desk.threads().len()), (vec![], 0));
 }
 
 #[test]

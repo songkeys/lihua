@@ -15,6 +15,8 @@ import {
   account,
   accountOf,
   choosing,
+  clear,
+  clears,
   fetchMail,
   isTopmost,
   known,
@@ -197,8 +199,15 @@ function Head() {
             )}
           </If>
         </View>
+        <If when={!choosing() && clears()}>
+          <Word label={t("clear…")} onPress={() => void clear()} />
+        </If>
         <If when={rows().some(({ type }) => type === "thread")}>
-          <Pick />
+          {/* Picks letters by hand, and then all of them. */}
+          <Word
+            label={t(choosing() ? "act.pick.all" : "act.pick")}
+            onPress={() => (choosing() ? pickAll() : choosing.set(true))}
+          />
         </If>
       </View>
       <If when={query() !== null}>
@@ -213,16 +222,16 @@ function Head() {
   );
 }
 
-/** Picks letters by hand, and then all of them. */
-const Pick = () => (
+/** A button that is only its word, for what is done to the whole page. */
+const Word = (props: { label: string; onPress: () => void }) => (
   <View
     role="button"
-    accessibilityLabel={t(choosing() ? "act.pick.all" : "act.pick")}
-    onPress={() => (choosing() ? pickAll() : choosing.set(true))}
-    hitSlop={12}
+    accessibilityLabel={props.label}
+    onPress={props.onPress}
+    hitSlop={{ top: 12, bottom: 12, left: 6, right: 6 }}
     class="shrink-0 active:opacity-50"
   >
-    <Text class="text-base text-primary">{t(choosing() ? "act.pick.all" : "act.pick")}</Text>
+    <Text class="text-base text-primary">{props.label}</Text>
   </View>
 );
 

@@ -9,6 +9,8 @@ import { compose, onDesk } from "../src/letters";
 import {
   account,
   accountOf,
+  clear,
+  clears,
   endSearch,
   enter,
   find,
@@ -62,6 +64,9 @@ export function ListHead() {
             </View>
           )}
         </If>
+        <If when={clears()}>
+          <Clear />
+        </If>
       </View>
       <Field on={on()} />
       <Blank />
@@ -95,6 +100,19 @@ export function Folder() {
     </MenuButton>
   );
 }
+
+/** Deletes for good all that lies on this page, which it asks about first. */
+const Clear = () => (
+  <View
+    role="button"
+    accessibilityLabel={t("clear…")}
+    onPress={() => void clear()}
+    class={`ml-auto min-h-7 shrink-0 flex-row items-center gap-1 rounded-full px-2.5 transition-colors duration-120 hover:bg-glass-hover active:bg-glass ${focus}`}
+  >
+    <Icon name="trash-2" class="size-3" />
+    <Text class="text-small text-muted-foreground">{t("clear…")}</Text>
+  </View>
+);
 
 /** A glass to look through, which grows into a field where what is looked for is written. What is found lies under it. */
 function Field(props: { on: boolean }) {

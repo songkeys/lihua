@@ -210,6 +210,15 @@ impl Imap {
         self.with(|state| state.meanwhile = Some((like, Box::new(work))));
     }
 
+    /// Refuses the next command that begins like this.
+    pub fn refuse(&self, like: &'static str) {
+        let (now, then) = (self.clone(), self.clone());
+        self.meanwhile(like, move || {
+            now.is_down(true);
+            now.meanwhile("", move || then.is_down(false));
+        });
+    }
+
     /// Leaves a gap in the uids of a mailbox.
     pub fn skip_uid(&self, mailbox: &str) {
         self.with(|state| state.mailbox(mailbox).next += 1);
@@ -492,6 +501,9 @@ impl Connection {
                 let mut state = state.lock().unwrap();
                 let holds = self.holds(&mut state)?;
                 let mut named = state.named(&holds, set, by_uid);
+                if state.down && ["STORE", "EXPUNGE", "COPY", "MOVE"].contains(&what) {
+                    return Some("NO not now".into());
+                }
                 match what {
                     "FETCH" => {
                         // Lihua asks for a hundred texts at most, well below the real limit.

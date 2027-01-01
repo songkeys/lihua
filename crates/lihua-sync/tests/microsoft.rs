@@ -168,6 +168,53 @@ fn both_sides_have_the_same_mail() {
 }
 
 #[test]
+fn what_the_user_deletes_for_good_leaves_the_folder() {
+    let mut desk = Desk::at_microsoft("emptied");
+    let thrown = ["One", "Two", "Three"];
+    for (i, subject) in thrown.iter().enumerate() {
+        desk.other.put("deleteditems", lihua_core::now() - DAY, &letter(&format!("t{i}"), MEI, subject, "Hi"));
+    }
+    desk.other.put("junkemail", lihua_core::now() - DAY, &letter("s", MEI, "Sale", "Buy"));
+    desk.other.receive(&letter("a", MEI, "Lunch", "On Friday?"));
+    desk.start_and_sync();
+    // Somebody was faster with one of them.
+    desk.other.delete("Two");
+    desk.act(Change::Trash, "Lunch");
+    desk.empty(Place::Trash);
+    assert_eq!(desk.threads().iter().map(|thread| &*thread.subject).collect::<Vec<_>>(), ["Sale"]);
+    desk.until_told();
+    assert_eq!(["One", "Two", "Three", "Lunch"].map(|it| desk.other.has("deleteditems", it)), [false; 4]);
+    assert!(desk.other.has("junkemail", "Sale"));
+    desk.empty(Place::Spam);
+    desk.until_told();
+    desk.look_again();
+    assert_eq!((desk.other.has("junkemail", "Sale"), desk.threads().len(), desk.account().error), (false, 0, None));
+}
+
+#[test]
+fn what_is_too_old_to_be_listed_is_deleted_with_the_rest() {
+    let mut desk = Desk::at_microsoft("emptied-old");
+    let now = lihua_core::now();
+    for i in 0..600_i64 {
+        let raw = letter(&format!("t{i}"), MEI, &format!("Thrown away {i}"), "Hi");
+        desk.other.put("deleteditems", now - i * DAY / 10, &raw);
+    }
+    // It was there before any of them, and nobody had thrown it away until now.
+    desk.other.put("inbox", now - 90 * DAY, &letter("a", MEI, "Lunch", "On Friday?"));
+    desk.start_and_sync();
+    desk.act(Change::Trash, "Lunch");
+    desk.until_told();
+    let listed = desk.threads().len();
+    assert!(listed < 601 && desk.account().older_trash > 0);
+
+    desk.empty(Place::Trash);
+    assert_eq!((desk.threads().len(), desk.account().older_trash), (0, 0));
+    desk.until("nothing is left of it", |desk| desk.other.count("deleteditems") == 0);
+    desk.look_again();
+    assert_eq!((desk.threads().len(), desk.account().older_trash, desk.trouble()), (0, 0, None));
+}
+
+#[test]
 fn folders_are_the_same_too() {
     let mut desk = Desk::at_microsoft("folders");
     desk.other.receive(&letter("a", MEI, "Plan", "All of it."));

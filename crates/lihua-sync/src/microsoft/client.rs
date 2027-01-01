@@ -167,9 +167,9 @@ impl No {
         matches!(self.status, 500 | 502 | 504)
     }
 
-    /// What it was about is not there.
+    /// What it was about is not there, or was deleted before.
     pub fn is_gone(&self) -> bool {
-        self.status == 404
+        self.status == 404 || self.code == "ErrorCannotDeleteObject"
     }
 
     /// It is about this one thing, and would be the same the next time.

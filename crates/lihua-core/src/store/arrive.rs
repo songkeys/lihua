@@ -453,8 +453,9 @@ fn merge(db: &Connection, into: &str, from: &str) -> Result<()> {
     // Whichever is closer to the user's eyes wins.
     let place = if gone.place < kept.place { gone.place } else { kept.place };
     db.execute(
-        "UPDATE threads SET place = ?2, muted = ?3, note = ifnull(note, ?4) WHERE id = ?1",
-        params![into, place, kept.muted && gone.muted, gone.note.as_ref().map(to_json).transpose()?],
+        "UPDATE threads SET gone = gone AND (SELECT gone FROM threads WHERE id = ?5), place = ?2, muted = ?3,
+           note = ifnull(note, ?4) WHERE id = ?1",
+        params![into, place, kept.muted && gone.muted, gone.note.as_ref().map(to_json).transpose()?, from],
     )?;
     db.execute("DELETE FROM threads WHERE id = ?", [from])?;
     Ok(())
@@ -539,7 +540,7 @@ fn place(
         people::admit(db, &mail.from.address)?;
     }
     db.execute(
-        "UPDATE threads SET place = ?2, later_until = NULL, woken_at = NULL WHERE id = ?1",
+        "UPDATE threads SET gone = gone AND place = ?2, place = ?2, later_until = NULL, woken_at = NULL WHERE id = ?1",
         params![thread_id, next],
     )?;
     Ok(next)

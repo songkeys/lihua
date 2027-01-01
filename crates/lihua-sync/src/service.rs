@@ -96,6 +96,11 @@ pub trait Service {
     /// Deletes messages for good.
     async fn remove(&mut self, uids: &[u32]) -> Result<()>;
 
+    /// The same, for what was thrown away: the mailbox that is open is Spam or Trash.
+    async fn delete_thrown(&mut self, uids: &[u32]) -> Result<()> {
+        self.remove(uids).await
+    }
+
     /// Puts a letter into a mailbox, or a draft of one, that the user has read. Gives
     /// which uid it has got, if the service tells.
     async fn append(&mut self, mailbox: &str, is_draft: bool, raw: &[u8]) -> Result<Option<u32>>;
