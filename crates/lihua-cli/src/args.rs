@@ -392,7 +392,8 @@ pub struct Letter {
     /// The letter itself, in Markdown. "-" reads it from standard input
     #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
     pub body: Option<String>,
-    /// A file to add; may be given more than once
+    /// A file to add; may be given more than once. One that the letter shows, as
+    /// ![the harbour](harbour.png) does, stands there
     #[arg(long, value_name = "FILE")]
     pub attach: Vec<PathBuf>,
     /// If nobody has answered by then, bring it back to the inbox: "fri 9:00", 3d. "never" takes that back

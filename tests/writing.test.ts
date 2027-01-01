@@ -280,13 +280,15 @@ test("a letter that leaves later still does after somebody looked at it again", 
   expect(engine.opening(planned())).toBe("The candle is 10 * 20 * 30 mm.");
 });
 
+const sample = (name: string) => new URL(`../crates/lihua-core/sample/${name}`, import.meta.url).href;
+
 // The headless runner has no picture to show, which is also what comes of one that is lost.
 test("a picture that goes along is looked at, and put away again whether it is there or not", async () => {
   const app = await start();
   await app.keyboard.press("mod+n");
   await app.type("label:To", "mei@paperboat.example,");
   await app.type("label:Subject", "The cat");
-  await app.dropFiles("label:Write…", [new URL("../crates/lihua-core/sample/cat.png", import.meta.url).href]);
+  await app.dropFiles("label:Attach Files…", [sample("cat.png")]);
   await app.waitFor("text:cat.png");
   await app.press("label:Send Later");
   await app.press("text:Tomorrow");
@@ -296,6 +298,54 @@ test("a picture that goes along is looked at, and put away again whether it is t
   await app.waitFor("text:This picture cannot be had right now.");
   await app.keyboard.press("escape");
   await app.waitUntil(() => !app.shows("role:dialog[Picture]"));
+});
+
+test("a picture stands in the text where it was let go, and whatever else came with it goes along beside that", async () => {
+  const app = await start();
+  const words = "就是它：又走了。";
+  /** What its draft says, with the picture by its name, and the files of that. */
+  const keeps = (...what: string[]) =>
+    app.waitUntil(() => {
+      const { body, files } = engine.drafts().find((draft) => draft.subject === "The cat")!;
+      const text = files.reduce((text, { id, name }) => text.replace(id, name), body);
+      return [text, ...files.map(({ name }) => name)].join("\n") === what.join("\n");
+    }, patience);
+  await app.keyboard.press("mod+n");
+  await app.type("label:Subject", "The cat");
+  await app.type("label:Write…", words);
+  for (const _ of "又走了。") await app.keyboard.press("left");
+  await app.dropFiles("label:Write…", [sample("cat.png"), sample("cat.svg")]);
+  await app.waitFor("label:cat.png");
+  expect(app.shows("text:cat.svg")).toBe(true);
+  expect(app.shows("text:cat.png")).toBe(false);
+  const all = ["就是它：\n\n![cat.png](cat.png?width=560)\n\n又走了。", "cat.svg", "cat.png"];
+  await keeps(...all);
+  await app.keyboard.press("mod+z");
+  await keeps(words, "cat.svg");
+  await app.keyboard.press("mod+shift+z");
+  await keeps(...all);
+
+  // A press on it is for what can be done with it.
+  const width = () => app.layout("label:cat.png")!.width;
+  await app.press("label:cat.png");
+  await app.press("label:Medium");
+  expect(width()).toBe(373);
+  await app.drag("label:Width", { x: -73, y: 0 });
+  expect(width()).toBe(300);
+  // The keys are still for the letter.
+  await app.keyboard.press("mod+z");
+  expect(width()).toBe(373);
+  await app.press("label:Attach Instead");
+  await keeps("就是它：\n\n又走了。", "cat.svg", "cat.png");
+  expect(app.shows("label:cat.png")).toBe(false);
+  await app.press("label:Put cat.png into the text");
+  await app.press("label:cat.png");
+  await app.press("label:Attach Instead");
+  await keeps("就是它：\n\n又走了。", "cat.svg", "cat.png");
+  await app.press("label:Put cat.png into the text");
+  await app.press("label:cat.png");
+  await app.press("label:Remove Picture");
+  await keeps("就是它：\n\n又走了。", "cat.svg");
 });
 
 /** Writes a letter as another mail program would. */

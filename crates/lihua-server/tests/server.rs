@@ -250,7 +250,7 @@ async fn a_device_hears_of_mail_and_answers_it() {
     assert!(later.is_empty() && coming.is_empty(), "there are no others to be had");
 
     // An answer goes out once its file is there, and only once.
-    let file = DraftFile { id: "fil_drawing".into(), name: "drawing.txt".into(), size: Some(7) };
+    let file = DraftFile { id: "fil_drawing".into(), name: "drawing.txt".into(), size: Some(7), picture: None };
     let write = Write {
         account_id: account.clone(),
         from: hua.email.into(),

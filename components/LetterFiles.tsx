@@ -1,8 +1,8 @@
-import { Image, signal, Text, untracked, View, type ViewRef } from "nsh";
+import { effect, Image, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { pathToFileURL } from "url";
 import { openFile } from "../src/files";
-import type { Letter } from "../src/letters";
+import { along, type Letter, place, taking } from "../src/letters";
 import { glide } from "../src/mail";
 import { type DraftFile, engine } from "../src/native";
 import { isPicture, look, placeOf } from "../src/pictures";
@@ -42,17 +42,41 @@ const Name = (props: { of: DraftFile }) => (
   </>
 );
 
-/** The files that leave with a letter, while it is written. */
+/** The files that leave with a letter beside its text, while it is written. */
 export function LetterFiles(props: { letter: Letter; class?: string }) {
-  const { files, coming } = props.letter;
-  const all = () => files().reduce((sum, file) => sum + (file.size ?? 0), 0);
+  const { letter } = props;
+  const { files, coming, editor } = letter;
+  const all = () => taking(letter).reduce((sum, file) => sum + (file.size ?? 0), 0);
+  // Most are there before one could read that they are coming.
+  const waits = signal(false);
+  effect(() => {
+    if (!coming()) return;
+    const timer = setTimeout(() => waits.set(true), 300);
+    return () => {
+      clearTimeout(timer);
+      waits.set(false);
+    };
+  });
   return (
-    <If when={files().length || coming()}>
+    <If when={along(letter).length || waits() || all() > MOST}>
       <View class={`${scraps} ${props.class ?? ""}`}>
-        <Each of={files()} key={(file) => file.id}>
+        <Each of={along(letter)} key={(file) => file.id}>
           {(file) => (
             <View class={`${scrap} pr-0.5`}>
               <Name of={file()} />
+              <If when={file().picture}>
+                <IconButton
+                  blue
+                  small
+                  icon="image-up"
+                  label={t("file.place", { name: file().name })}
+                  onPress={() => {
+                    glide();
+                    place(letter, [file()]);
+                    editor.focus();
+                  }}
+                />
+              </If>
               <IconButton
                 blue
                 small
@@ -66,7 +90,7 @@ export function LetterFiles(props: { letter: Letter; class?: string }) {
             </View>
           )}
         </Each>
-        <If when={coming()}>
+        <If when={waits()}>
           <View class={`${scrap} pr-3`}>
             <Icon name="paperclip" class="size-3.5 tint-blue-ink" />
             <Text class="text-sm text-blue-ink/85">{t("file.coming")}</Text>

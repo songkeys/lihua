@@ -16,8 +16,10 @@ cssparser = "0.38"
 directories = "6"
 dom_query = "0.30"
 html5ever = "0.40"
+imagesize = { version = "0.15.0", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 ipnet = "2.12.3"
 jiff = "1.1.1"
+kamadak-exif = "0.6.2"
 linkify = "0.12.0"
 mail-builder = "2"
 mail-parser = { version = "1", features = ["full_encoding"] }

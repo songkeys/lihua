@@ -30,7 +30,7 @@ One SQLite database on the user's machine holds the mail. The app, the `lihua` c
 
 **A draft has versions.** Every change gives it a new one, and whoever changes, sends or discards a draft names the version they had before them. If that is no longer the latest, they are refused and can look again. What the user writes is never lost that way: it becomes a draft of its own.
 
-**Files go by id.** What is attached to a draft is copied into the store first, so what was attached is what is sent.
+**Files go by id.** What is attached to a draft is copied into the store first, so what was attached is what is sent. That is also how a picture stands in the text: the Markdown has the id of its file and how wide it is drawn, `![harbour.png](fil_…?width=320)`. So one rule holds everywhere: a file that the text names stands there, and every other one goes along beside it.
 
 **Search is meant for years of mail.** [FTS5](https://www.sqlite.org/fts5.html) keeps an index of what one sees of a letter: its subject, who is on it, its words and the names of its files. Where its links lead is left out. In a real mailbox of 56,000 letters that was three quarters of all text, and it brought up letters in which nobody could see why. The first two letters of every word are indexed as well, because the search runs while the user is still typing.
 

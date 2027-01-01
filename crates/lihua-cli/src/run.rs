@@ -12,7 +12,7 @@ use std::{
 
 use lihua_core::{
     Answer, Attachment, Counts, Draft, DraftKind, DraftState, Held, Kind, Level, Message, Method, Person, Results,
-    Store, now,
+    Store, compose, now,
     store::{self, Actor, Change, Command as Order, Filter, Outcome, Part, Reading, Sending, View, Whose, Write},
     when,
 };
@@ -570,6 +570,9 @@ fn write(session: &mut Session, over: Option<String>, mut write: Write, letter: 
         write.subject = subject;
     }
     if let Some(body) = letter.body {
+        // A picture that stood in the text goes with it.
+        let stood = compose::markdown(&write.body).pictures();
+        write.files.retain(|file| !stood.contains(&file.id) || body.contains(&file.id));
         write.body = body;
     }
     if let Some(remind) = letter.remind {
@@ -580,7 +583,22 @@ fn write(session: &mut Session, over: Option<String>, mut write: Write, letter: 
         return refuse("Lihua runs on another computer here, which cannot see your files");
     }
     for path in &letter.attach {
-        write.files.push(session.store.attach(path)?);
+        let file = session.store.attach(path)?;
+        if let Some((width, _)) = file.picture {
+            let (path, placed) = (path.to_string_lossy(), format!("]({}?width={width}", file.id));
+            let ways = [(format!("](<{path}>"), ""), (format!("]({path})"), ")"), (format!("]({path} "), " ")];
+            let named = |body: String, (way, end): &(String, &str)| body.replace(way, &format!("{placed}{end}"));
+            let body = ways.iter().fold(write.body.clone(), named);
+            // A link to it does not show it.
+            if compose::markdown(&body).pictures().contains(&file.id) {
+                write.body = body;
+            }
+        }
+        write.files.push(file);
+    }
+    let shown = compose::markdown(&write.body).pictures();
+    if let Some(picture) = shown.iter().find(|id| !write.files.iter().any(|file| file.id == **id)) {
+        return refuse(format!("the letter shows {picture}, which does not go along: attach it as well"));
     }
     let draft: Draft = session.order(Order::Write { over, write })?;
     if letter.send || letter.leaving.at.is_some() {

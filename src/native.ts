@@ -315,7 +315,13 @@ export type Leaf = {
 };
 
 /** A file that goes out with a draft: a copy of the user's, or one that came with a letter. */
-export type DraftFile = { id: string; name: string; size: number | null };
+export type DraftFile = {
+  id: string;
+  name: string;
+  size: number | null;
+  /** How large it is at first where the text shows it. Only a picture that mail programs show has this. */
+  picture?: [width: number, height: number];
+};
 
 export type Write = {
   accountId: string;

@@ -146,7 +146,7 @@ impl Store {
     /// show go along by themselves.
     pub fn forward(&self, message: &Message) -> Result<Write> {
         let files = message.attachments.iter().filter(|a| !a.inline || a.content_id.is_none());
-        let files = files.map(|a| DraftFile { id: a.id.clone(), name: a.name.clone(), size: a.size });
+        let files = files.map(|a| DraftFile { id: a.id.clone(), name: a.name.clone(), size: a.size, picture: None });
         Ok(Write {
             account_id: message.account_id.clone(),
             kind: DraftKind::Forward,

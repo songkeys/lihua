@@ -1,63 +1,113 @@
 import { keymap, signal, View } from "nsh";
-import { chain, command, extendMarkRange, Input, type RichCommand, RichEditor, type RichEditorSession } from "nsh/base";
+import {
+  chain,
+  command,
+  extendMarkRange,
+  Input,
+  type RichCommand,
+  RichEditor,
+  type RichEditorSession,
+  setTextSelection,
+} from "nsh/base";
 import { t } from "nsh/i18n";
-import { attachPasted } from "../src/files";
-import type { Letter } from "../src/letters";
+import { attachDropped, attachPasted, insertPictures } from "../src/files";
+import { follow, type Letter } from "../src/letters";
 import { IconButton } from "../ui/Button";
 import type { IconName } from "../ui/icons";
 import { typing } from "../ui/typing";
 import { serif } from "./Paper";
+import { Resize } from "./Placed";
 
 /** What is being written, set the way it will arrive. */
 export function Writing(props: { letter: Letter; autoFocus?: boolean; class?: string }) {
   const { editor, body } = props.letter;
-  const selected = signal(false);
+  const words = signal(false);
+  const picture = signal(false);
+  const size = signal({ width: 0 });
+  /** Where the picture stands that is selected. */
+  const box = () => (size(), picture() ? (editor.selectionRect() as { y: number; height: number } | null) : null);
   return (
-    <RichEditor
-      editor={editor}
-      autoFocus={props.autoFocus}
-      autoCorrect
-      autoCapitalize="sentences"
-      accessibilityLabel={t("compose.body")}
-      placeholder={t("compose.body")}
-      {...typing}
-      onChange={() => body.set(editor.getMarkdown().trimEnd())}
-      onSelectionChange={({ selection }) => selected.set(!selection.empty)}
-      onPasteFiles={({ paste }) => {
-        // Some programs put a picture of the text they copy next to it, and the Finder the name of a file.
-        if (paste.text && !paste.uris.length) editor.pasteHTML(paste.html) || editor.pasteText(paste.text);
-        else void attachPasted(props.letter, paste);
-      }}
-      bubbleMenu={selected() ? <Formats editor={editor} /> : undefined}
-      // As it is set once it is written, to the line.
-      class={`${serif} text-lg text-blue-ink ${props.class ?? ""}`}
-      classes={{
-        content: "gap-[14px]",
-        placeholder: "text-blue-ink/75",
-        caret: "bg-primary",
-        bulletMarker: "text-blue-ink/75",
-        orderedMarker: "text-blue-ink/75",
-        taskCheckbox: "size-4 rounded-[5px] border border-blue-ink/65 checked:border-primary checked:bg-primary",
-        taskCheckmark: "text-[10px] text-primary-foreground",
-        nodes: {
-          "heading[level=1]": "text-2xl font-semibold",
-          "heading[level=2]": "text-xl font-semibold",
-          heading: "font-semibold",
-          bulletList: "gap-1 pl-5",
-          orderedList: "gap-1 pl-5",
-          blockquote: "gap-2.5 border-l-2 border-blue-ink/30 pl-3.5 text-blue-ink/85",
-          codeBlock: "rounded-[10px] bg-blue-line p-3 font-mono text-sm",
-          horizontalRule: "my-1 h-px bg-blue-ink/30",
-          tableHeader: "bg-blue-line px-3 py-2 text-sm font-semibold",
-          tableCell: "px-3 py-2 text-sm",
-        },
-        marks: {
-          bold: "font-semibold",
-          link: "text-primary underline",
-          code: "rounded-[4px] bg-blue-line font-mono text-sm",
-        },
-      }}
-    />
+    <View class={props.class}>
+      <RichEditor
+        editor={editor}
+        autoFocus={props.autoFocus}
+        autoCorrect
+        autoCapitalize="sentences"
+        accessibilityLabel={t("compose.body")}
+        placeholder={t("compose.body")}
+        {...typing}
+        onChange={() => body.set(editor.getMarkdown().trimEnd())}
+        onSelectionChange={({ selection: { kind, empty, from } }) => {
+          picture.set(kind === "node" && editor.nodeAt(from)?.type === "image");
+          words.set(!picture() && !empty);
+        }}
+        onContentSizeChange={({ contentSize }) => {
+          size.set(contentSize);
+          follow(editor);
+        }}
+        onPasteFiles={({ paste }) => {
+          // Some programs put a picture of the text they copy next to it, and the Finder the name of a file.
+          if (paste.text && !paste.uris.length) editor.pasteHTML(paste.html) || editor.pasteText(paste.text);
+          else void attachPasted(props.letter, paste);
+        }}
+        onFileDrop={(drop) => {
+          const at = drop.pagePosition && editor.posAtPageCoords(drop.pagePosition);
+          if (typeof at === "number") editor.run(setTextSelection(at));
+          if (drop.links.length) editor.pasteText(drop.links.join("\n"));
+          void attachDropped(props.letter, drop, true);
+        }}
+        bubbleMenu={
+          words() ? (
+            <View class={over}>
+              <Formats letter={props.letter} />
+            </View>
+          ) : undefined
+        }
+        // As it is set once it is written, to the line.
+        class={`-m-2.5 ${serif} text-lg text-blue-ink`}
+        classes={{
+          // What is round a picture that is selected has room there.
+          content: "gap-[14px] p-2.5",
+          placeholder: "text-blue-ink/75",
+          caret: "bg-primary",
+          dropCursor: "bg-primary",
+          bulletMarker: "text-blue-ink/75",
+          orderedMarker: "text-blue-ink/75",
+          taskCheckbox: "size-4 rounded-[5px] border border-blue-ink/65 checked:border-primary checked:bg-primary",
+          taskCheckmark: "text-[10px] text-primary-foreground",
+          nodes: {
+            "heading[level=1]": "text-2xl font-semibold",
+            "heading[level=2]": "text-xl font-semibold",
+            heading: "font-semibold",
+            bulletList: "gap-1 pl-5",
+            orderedList: "gap-1 pl-5",
+            blockquote: "gap-2.5 border-l-2 border-blue-ink/30 pl-3.5 text-blue-ink/85",
+            codeBlock: "rounded-[10px] bg-blue-line p-3 font-mono text-sm",
+            horizontalRule: "my-1 h-px bg-blue-ink/30",
+            tableHeader: "bg-blue-line px-3 py-2 text-sm font-semibold",
+            tableCell: "px-3 py-2 text-sm",
+          },
+          marks: {
+            bold: "font-semibold",
+            link: "text-primary underline",
+            code: "rounded-[4px] bg-blue-line font-mono text-sm",
+          },
+        }}
+      />
+      <If when={box()}>
+        {(box) => (
+          <View
+            class="pointer-events-box-none absolute inset-x-0 items-start"
+            style={{ top: box().y - 10, height: box().height }}
+          >
+            {/* Over the picture, and while that begins above what is in view, on it. */}
+            <View class={`sticky top-3 -mt-[52px] ${over}`}>
+              <Resize letter={props.letter} lines={size().width} />
+            </View>
+          </View>
+        )}
+      </If>
+    </View>
   );
 }
 
@@ -72,17 +122,18 @@ const formats: { name: Format; icon: IconName; run: RichCommand; shortcut: strin
   { name: "blockquote", icon: "text-quote", run: command("toggleBlockquote"), shortcut: "mod+shift+b" },
 ];
 
-/** What can be done to the selected words: over them, or in a line of its own on the `blue` sheet. */
-export function Formats(props: { editor: RichEditorSession; blue?: boolean }) {
-  const { editor } = props;
+/** What lies over the words that it is for. */
+const over = "flex-row items-center gap-0.5 rounded-[11px] bg-popover-solid p-1 shadow-lg ring-1 ring-border";
+
+/** What can be done to the selected words: over them, or in a line of its own on the `blue` sheet, which has pictures as well. */
+export function Formats(props: { letter: Letter; blue?: boolean }) {
+  const { editor } = props.letter;
   const revision = signal(editor.revision);
   editor.on("revision", (now) => revision.set(now.revision));
   const active = (name: string) => (revision(), editor.isActive(name));
   const linking = signal(false);
   return (
-    <View
-      class={`flex-row items-center gap-0.5 ${props.blue ? "" : "rounded-[11px] bg-popover-solid p-1 shadow-lg ring-1 ring-border"}`}
-    >
+    <View class="flex-row items-center gap-0.5">
       <If when={!linking()} else={<LinkField editor={editor} onClose={() => linking.set(false)} />}>
         <Each of={formats} key={(format) => format.name}>
           {(format) => (
@@ -106,6 +157,9 @@ export function Formats(props: { editor: RichEditorSession; blue?: boolean }) {
           on={active("link")}
           onPress={() => linking.set(true)}
         />
+        <If when={props.blue}>
+          <IconButton blue icon="image" label={t("format.picture")} onPress={() => void insertPictures(props.letter)} />
+        </If>
       </If>
     </View>
   );
