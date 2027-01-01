@@ -43,15 +43,20 @@ export function ThreadList() {
   const last = signal(Infinity);
   /** The one that is lit. Its row is another one after every change, and then the list has to stay where it is. */
   const lit = computed(() => rows().find(isLit)?.id);
-  // The keys walk past the edge of what is in full view, and the list follows. Under the pointer it lies still.
+  // The keys walk past the edge of what is in full view, and the list follows. It always shows the row they come to next
+  // as well, either way. Under the pointer it lies still.
   effect(() => {
     const id = lit();
     untracked(() => {
       const index = rows().findIndex((row) => row.id === id);
       if (index < 0 || still) return;
-      if (isTopmost(index)) list?.scrollToOffset({ offset: 0, animated: true });
-      else if (index < first) list?.scrollToIndex({ index, viewOffset: FADE.start, animated: true });
-      else if (index > last()) list?.scrollToIndex({ index, viewPosition: 1, viewOffset: -FADE.end, animated: true });
+      const stops = rows().flatMap(({ type }, at) => (type === "label" ? [] : [at]));
+      const above = stops.findLast((at) => at < index) ?? 0;
+      const below = stops.find((at) => at > index) ?? index;
+      const animated = true;
+      if (above < first && isTopmost(above)) list?.scrollToOffset({ offset: 0, animated });
+      else if (above < first) list?.scrollToIndex({ index: above, viewOffset: FADE.start, animated });
+      else if (below > last()) list?.scrollToIndex({ index: below, viewPosition: 1, viewOffset: -FADE.end, animated });
     });
   });
   /** What was looked for, as long as it is shown, and how much there is. */

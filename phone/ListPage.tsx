@@ -28,6 +28,7 @@ import {
   picks,
   query,
   rows,
+  still,
 } from "../src/mail";
 import { folderItems } from "../src/menus";
 import { Icon } from "../ui/Icon";
@@ -120,11 +121,13 @@ function Letters(props: { sides: ReturnType<typeof sides> }) {
       list: { top, foot },
       height,
     } = desk();
+    const size = at?.bounds.size.height ?? 0;
     const first = at?.pagePosition.y ?? NaN;
-    const last = first + (at?.bounds.size.height ?? 0);
-    if (first >= top && last <= height - foot) return;
+    // Whoever goes by the keys sees the one they come to next as well.
+    const room = still ? 0 : size;
+    if (first - room >= top && first + size + room <= height - foot) return;
     if (isTopmost(index)) return list.scrollToOffset({ offset: 0, animated: true });
-    const goal = first < top ? { viewOffset: top } : { viewPosition: 1, viewOffset: -foot };
+    const goal = first - room < top ? { viewOffset: top + room } : { viewPosition: 1, viewOffset: -foot - room };
     list.scrollToIndex({ index, animated: true, ...(at ? goal : { viewPosition: 0.5 }) });
   };
   effect(() => {
