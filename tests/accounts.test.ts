@@ -84,18 +84,19 @@ test("only those who know its servers fill them in for an address that nobody kn
   expect([imap.host, smtp.host]).toEqual(["imap", "smtp"]);
 });
 
+const at = (domain: string): Hosts => ({
+  username: "",
+  imap: { host: `imap.${domain}`, port: 993, security: "tls" },
+  smtp: { host: `smtp.${domain}`, port: 465, security: "tls" },
+  keepsSent: false,
+});
+
 test("a password goes to the service it was typed for, and to no other", async () => {
-  const at = (domain: string): Hosts => ({
-    username: "",
-    imap: { host: `imap.${domain}`, port: 993, security: "tls" },
-    smtp: { host: `smtp.${domain}`, port: 465, security: "tls" },
-    keepsSent: false,
-  });
   const tried: { email: string; server: Hosts }[] = [];
   const app = await greet((request) => {
     if (request.do === "findServer") {
       const name = String(request.email).split("@")[1];
-      return { answer: { name, hosts: at(name), passwordPage: null, words: null, approval: null } };
+      return { answer: { name, hosts: at(name), passwordPage: null, words: null, company: false, approval: null } };
     }
     tried.push(request.account as (typeof tried)[0]);
     return { problem: { kind: "password", host: "imap.paperboat.example", said: "LOGIN failed", text: "" } };
@@ -224,7 +225,7 @@ test("whoever has been at Microsoft does not go there again only because a serve
 test("where a company may want to be asked, there is a link for whoever decides that", async () => {
   const approval = "https://microsoft.example/approval";
   const { asked, answer } = outlook(() => ({
-    answer: { name: "Microsoft 365", hosts: null, passwordPage: null, words: null, approval },
+    answer: { name: "Microsoft 365", hosts: null, passwordPage: null, words: null, company: true, approval },
   }));
   const app = await greet(answer);
   await add(app);
@@ -234,6 +235,31 @@ test("where a company may want to be asked, there is a link for whoever decides 
   expect(app.clipboard()).toBe(approval);
   // They were not sent anywhere without having read that.
   expect([asked.map((request) => request.do), app.openedUrls()]).toEqual([["findServer"], []]);
+});
+
+test("whoever gets no app password from Google is told why, and whom to ask at a company", async () => {
+  const approval = "https://google.example/imap";
+  const workspace = { name: "Google Workspace", hosts: at("gmail.com"), words: "google", company: true, approval };
+  const app = await greet((request) =>
+    request.do === "findServer"
+      ? { answer: { ...workspace, passwordPage: "https://google.example/apppasswords" } }
+      : { problem: { kind: "password", host: "imap.gmail.com", said: "IMAP access is disabled", text: "" } },
+  );
+  await add(app);
+  await app.type("label:My email is", "hua@gmail.com");
+  await app.press("label:Can’t get one?");
+  expect([app.shows("text:/^With Advanced Protection/"), app.shows("label:Copy Link")]).toEqual([true, false]);
+
+  await app.clear("label:My email is");
+  await app.type("label:My email is", "hua@paperboat.example");
+  await app.press("label:Continue");
+  await app.press("label:Can’t get one?");
+  await app.press("label:Copy Link");
+  expect([app.clipboard(), app.shows("text:/^With Advanced Protection/")]).toEqual([approval, false]);
+  // It may be no fault of theirs that it does not work.
+  await app.type("label:app password", "abcdefghijklmnop");
+  await app.press("label:Add Account");
+  await app.waitFor("text:/an administrator may also keep mail apps out/");
 });
 
 const paperboat = "https://mail.paperboat.example/";

@@ -2,12 +2,12 @@ _version: 2
 
 place.recommended: { en: Recommended, zh: 推荐 }
 place.official: { en: Lihua’s server, zh: 李华的服务器 }
-place.official.note: { en: "Works even when your devices are off, and they all show the same. It keeps your password encrypted.", zh: 设备都关着也照样收发，每一台上看到的都一样。你的邮箱密码会加密保存。 }
+place.official.note: { en: "Works even when your devices are off, and they all show the same. Your password is encrypted. As with most mail services, whoever runs it could read your mail.", zh: 设备都关着也照样收发，每一台上看到的都一样。密码加密保存；和多数邮箱一样，管服务器的人能看到信。 }
 place.here: { en: This device, zh: 这台设备 }
-place.here.note: { en: The copy is on this device only. Mail comes and goes only while Lihua is open., zh: 只在这台设备上存一份，开着李华时才收发。 }
-place.here.note.touch: { en: "The copy is on this device only. While Lihua is closed, mail comes and goes only now and then.", zh: 只在这台设备上存一份。李华没打开时，隔一阵才收发一次。 }
+place.here.note: { en: "The copy is on this device only, and nobody else sees it. Mail comes and goes only while Lihua is open.", zh: 只在这台设备上存一份，别人看不到。开着李华时才收发。 }
+place.here.note.touch: { en: "The copy is on this device only, and nobody else sees it. While Lihua is closed, mail comes and goes only now and then.", zh: 只在这台设备上存一份，别人看不到。李华没打开时，隔一阵才收发一次。 }
 place.own: { en: Your own server, zh: 自己的服务器 }
-place.own.note: { en: "Like Lihua’s, but you run it yourself.", zh: 和李华的一样，不过要自己搭、自己照看。 }
+place.own.note: { en: "Like Lihua’s, but run by you or by somebody you trust.", zh: 和李华的一样，不过是你自己或者信得过的人搭的。 }
 
 signin.title: { en: Add your email, zh: 添加邮箱 }
 signin.hail: { en: "Dear Lihua,", zh: 李华： }
@@ -65,6 +65,7 @@ signin.silent: { en: "%{service} does not answer. Wait a moment, then press %{go
 signin.instead: { en: " You can also choose “This device” for now, and move your mail to a server later.", zh: 也可以先选“这台设备”，以后再把邮件搬到服务器上。 }
 signin.refused: { en: "%{service} did not take this %{code}. Check that the address above is right, and that it is the account you were signed in to when you made it. If so, make a new one.", zh: "%{service} 没有接受这个%{code}。看看上面的地址对不对，拿它的时候登录的是不是这个邮箱。都没错的话，重新拿一个。" }
 signin.refused.name: { en: " If you sign in to %{service} with another name, enter it under Server settings.", zh: "要是你平时用别的名字登录 %{service}，就填到“服务器设置”里。" }
+signin.refused.company: { en: " At a company or school, an administrator may also keep mail apps out.", zh: 公司或学校的邮箱，也可能是管理员不允许邮件应用登录。 }
 signin.refused.length: { en: "%{service} did not take it. What goes here is the %{code} with its %{all} characters, not your usual password.", zh: "%{service} 没有接受它。这里要填的是 %{all} 位的%{code}，不是平时的登录密码。" }
 signin.refused.plain: { en: "%{service} did not take this password. Look for a typo. If you sign in there with another name, enter it under Server settings. Some services want a separate password for apps, which is made in the settings on their website.", zh: "%{service} 没有接受这个密码。看看有没有打错；要是登录名不是邮箱地址，就填到“服务器设置”里。有的邮箱还要给应用单独设一个密码，在它网页版的设置里。" }
 signin.noServer: { en: Fill in the addresses of both servers first., zh: 先把收信和寄信的服务器都填上。 }
@@ -234,8 +235,11 @@ how.alibaba.steps:
 how.google: { en: "Google lets a mail app in with an app password, a code it makes for Lihua alone. You can take it back in your Google Account at any time, and Lihua never learns your own password.", zh: 登录要用“应用专用密码”。它是 Google 专门发给李华的一把钥匙，随时能在 Google 账号里收回。你自己的 Google 密码，李华不会知道。 }
 how.google.open: { en: Get an App Password, zh: 去 Google 拿一个 }
 how.google.steps: { en: "Sign in as usual, name it Lihua and press Create. Then copy the 16 letters and paste them below.", zh: 像平时一样登录，名字写“李华”，点“创建”。再复制那 16 个字母，粘贴到下面。 }
-how.google.more: { en: "If Google says you cannot have one, turn on 2-Step Verification first.", zh: 要是 Google 说不能用，先开启“两步验证”。 }
-how.google.more.open: { en: Turn It On, zh: 去开启 }
+how.google.stuck: { en: "Can’t get one?", zh: 拿不到？ }
+how.google.stuck.first: { en: "Google gives one out only after 2-Step Verification is on.", zh: 要先开启“两步验证”，Google 才会给。 }
+how.google.stuck.first.open: { en: Turn It On, zh: 去开启 }
+how.google.stuck.own: { en: "With Advanced Protection, or with security keys as the only second step, there is none. Add another mailbox then.", zh: 开了“高级保护”，或者两步验证只用安全密钥的账号，Google 不给，只能换一个邮箱。 }
+how.google.stuck.company: { en: "If it is on already, an administrator has to let mail apps in. Send yours this link.", zh: 已经开了还是拿不到，就要管理员允许邮件应用登录。把这个链接发给你们的管理员。 }
 how.apple: { en: "An app-specific password is a code that Apple makes for Lihua alone. You can take it back in your Apple Account at any time, and Lihua never learns your own password.", zh: App 专用密码是 Apple 专门发给李华的一把钥匙，随时能在 Apple 账户里收回。你自己的 Apple 账户密码，李华不会知道。 }
 how.apple.open: { en: Open Apple Account, zh: 打开 Apple 账户 }
 how.apple.steps:

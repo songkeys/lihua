@@ -430,7 +430,8 @@ function signInForm(account: Account | null, moves: boolean) {
     if (all && lengthOf(password()) !== all)
       return spaced(t("signin.refused.length", { service, code: codeOf(of), all }));
     const refused = t("signin.refused", { service, code: codeOf(of) });
-    return spaced(sure() ? refused : refused + t("signin.refused.name", { service }));
+    const name = sure() ? "" : t("signin.refused.name", { service });
+    return spaced(refused + name + (of.company ? t("signin.refused.company") : ""));
   }
 
   /** Shows the mail, and sends the sheet off to it once its stamp was seen. */

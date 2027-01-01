@@ -21,8 +21,10 @@ pub struct Provider {
     /// Which words the app has for how that is done: they are those of the
     /// service's own pages. `None` where the usual ones do.
     pub words: Option<&'static str>,
-    /// Where an administrator allows Lihua for a whole company or school, if theirs
-    /// may want to be asked first.
+    /// Whether the address is from a company or school, whose administrator has a
+    /// say in which apps get to the mail.
+    pub company: bool,
+    /// Where that administrator lets Lihua in, or reads how to.
     pub approval: Option<&'static str>,
 }
 
@@ -281,6 +283,8 @@ const SERVICES: &[Service] = &[
     },
 ];
 
+/// "Turn POP & IMAP on or off for users"
+const IMAP_AT_GOOGLE: &str = "https://support.google.com/a/answer/105694";
 const NETEASE: &str = "https://email.163.com/";
 /// It makes one at once for whoever has signed in.
 const QIYE: &str = "https://mail.qiye.163.com/static/commonweb/authcode.html?p=qiye-authcode";
@@ -301,8 +305,13 @@ impl Service {
         });
         let Service { name, password_page, words, .. } = *self;
         // Whoever has an address of the service's own is nobody's employee.
-        let approval = (hosts.is_none() && self.domains.is_empty()).then(|| &**APPROVAL);
-        Provider { name: name.to_owned(), hosts, password_page, words, approval }
+        let company = self.domains.is_empty();
+        let approval = match name {
+            "Microsoft 365" => Some(&**APPROVAL),
+            "Google Workspace" => Some(IMAP_AT_GOOGLE),
+            _ => None,
+        };
+        Provider { name: name.to_owned(), hosts, password_page, words, company, approval }
     }
 }
 
@@ -342,7 +351,8 @@ pub fn guess(email: &str) -> Result<Option<Provider>> {
             return answer.map(|_| None);
         };
         let hosts = Hosts { username: email.to_owned(), imap, smtp, keeps_sent: false };
-        Ok(Some(Provider { name: domain, hosts: Some(hosts), password_page: None, words: None, approval: None }))
+        let (password_page, words, company, approval) = (None, None, false, None);
+        Ok(Some(Provider { name: domain, hosts: Some(hosts), password_page, words, company, approval }))
     })
 }
 
@@ -406,7 +416,10 @@ mod tests {
         // A company may have its say, and nobody has one for those who came to Outlook.com by themselves.
         let company = at("pens-example.mail.protection.outlook.com").unwrap();
         assert_eq!((&*company.name, company.hosts, company.approval.is_some()), ("Microsoft 365", None, true));
-        assert_eq!(for_email("mei@hotmail.com").unwrap().approval, None);
+        assert!(at("aspmx.l.google.com").unwrap().approval.is_some());
+        for own in ["mei@hotmail.com", "mei@gmail.com"].map(|email| for_email(email).unwrap()) {
+            assert_eq!((own.company, own.approval), (false, None));
+        }
         // The Microsoft in China is another one, which does not know Lihua.
         assert_eq!(at("pens-example.mail.protection.partner.outlook.cn"), None);
     }

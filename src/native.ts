@@ -57,7 +57,9 @@ export type Provider = {
   passwordPage: string | null;
   /** Which words tell how that is done; `null` where the usual ones do. */
   words: "google" | "apple" | "qq" | "exmail" | "netease" | "qiye" | "feishu" | "lark" | "alibaba" | null;
-  /** Where an administrator allows Lihua for a company or school, if theirs may want to be asked first. */
+  /** Whether the address is from a company or school, whose administrator has a say in which apps get to the mail. */
+  company: boolean;
+  /** Where that administrator lets Lihua in, or reads how to. */
   approval: string | null;
 };
 export type SignIn = { id: string | null; email: string; name: string; password: string; server: Server };

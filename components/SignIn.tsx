@@ -10,6 +10,7 @@ import {
   lifecycle,
   openUrl,
   Scroll,
+  type Signal,
   signal,
   Text,
   untracked,
@@ -361,6 +362,21 @@ const Link = (props: { label: string; onPress: () => void }) => (
   </View>
 );
 
+/** A line that shows what is under it, or puts that away again. */
+const Unfold = (props: { label: string; open: Signal<boolean> }) => (
+  <View
+    role="button"
+    accessibilityLabel={props.label}
+    accessibilityState={{ expanded: props.open() }}
+    onPress={() => props.open.update((on) => !on)}
+    hitSlop={4}
+    class={`flex-row items-center gap-1 self-start rounded-[4px] ${focus}`}
+  >
+    <Icon name={props.open() ? "chevron-down" : "chevron-right"} class="size-3.5 tint-blue-ink" />
+    <Text class="text-sm text-blue-ink">{props.label}</Text>
+  </View>
+);
+
 function Mailbox(props: { form: SignInForm }) {
   const { form } = props;
   const invited = () => form.keeper()?.open === false && !form.returning();
@@ -491,18 +507,24 @@ function AtMicrosoft(props: { form: SignInForm }) {
     <View class="mb-3 gap-3 rounded-[12px] bg-paper/50 px-4 pt-3.5 pb-4 ring-1 ring-blue-line">
       <Text class="text-sm text-blue-ink">{t(touch ? "how.microsoft.touch" : "how.microsoft")}</Text>
       <If when={props.form.provider()?.approval}>
-        {(link) => {
-          const { copied, copy } = copying(link);
-          return (
-            <View class="flex-row flex-wrap gap-x-2">
-              <Text class="min-w-0 shrink text-sm text-blue-ink">{t("how.microsoft.approval")}</Text>
-              <Link label={t(copied() ? "said.copied.quietly" : "act.copyLink")} onPress={copy} />
-            </View>
-          );
-        }}
+        {(link) => <Approval says={t("how.microsoft.approval")} link={link()} />}
       </If>
     </View>
   );
+}
+
+/** What to do if it does not go that way, and what leads there. */
+const Otherwise = (props: { says: string; leads: string; onPress: () => void }) => (
+  <View class="flex-row flex-wrap gap-x-2">
+    <Text class="min-w-0 shrink text-sm text-blue-ink">{props.says}</Text>
+    <Link label={props.leads} onPress={props.onPress} />
+  </View>
+);
+
+/** What a company's administrator needs to let Lihua in. */
+function Approval(props: { says: string; link: string }) {
+  const { copied, copy } = copying(() => props.link);
+  return <Otherwise says={props.says} leads={t(copied() ? "said.copied.quietly" : "act.copyLink")} onPress={copy} />;
 }
 
 /** The password, before it where one is had that a service makes for one app, and after it the name. */
@@ -582,6 +604,8 @@ function Steps(props: { form: SignInForm; of: Provider; onOpen: () => void }) {
   const words = () => props.of.words ?? "other";
   const service = () => ({ service: serviceOf(props.of) });
   const steps = () => t(`how.${words()}.steps`).split("\n");
+  /** Google has none for everybody, and those who get none want to know why. */
+  const stuck = signal(false);
   return (
     <View class="mb-3 gap-3 rounded-[12px] bg-paper/50 px-4 pt-3.5 pb-4 ring-1 ring-blue-line">
       <Text class="text-sm text-blue-ink">{spaced(t(`how.${words()}`, service()))}</Text>
@@ -612,10 +636,17 @@ function Steps(props: { form: SignInForm; of: Provider; onOpen: () => void }) {
         )}
       </Each>
       <If when={words() === "google"}>
-        <View class="flex-row flex-wrap gap-x-2">
-          <Text class="min-w-0 shrink text-sm text-blue-ink">{t("how.google.more")}</Text>
-          <Link label={t("how.google.more.open")} onPress={() => void openUrl("https://g.co/2sv")} />
-        </View>
+        <Unfold label={t("how.google.stuck")} open={stuck} />
+        <If when={stuck()}>
+          <Otherwise
+            says={t("how.google.stuck.first")}
+            leads={t("how.google.stuck.first.open")}
+            onPress={() => void openUrl("https://g.co/2sv")}
+          />
+          <If when={props.of.approval} else={<Text class="text-sm text-blue-ink">{t("how.google.stuck.own")}</Text>}>
+            {(link) => <Approval says={t("how.google.stuck.company")} link={link()} />}
+          </If>
+        </If>
       </If>
     </View>
   );
@@ -868,17 +899,7 @@ function ServerFields(props: { form: SignInForm }) {
   return (
     <View class="mb-3 gap-3">
       <If when={!form.lost()}>
-        <View
-          role="button"
-          accessibilityLabel={t("signin.server")}
-          accessibilityState={{ expanded: open() }}
-          onPress={() => form.serverOpen.update((on) => !on)}
-          hitSlop={4}
-          class={`flex-row items-center gap-1 self-start rounded-[4px] ${focus}`}
-        >
-          <Icon name={open() ? "chevron-down" : "chevron-right"} class="size-3.5 tint-blue-ink" />
-          <Text class="text-sm text-blue-ink">{t("signin.server")}</Text>
-        </View>
+        <Unfold label={t("signin.server")} open={form.serverOpen} />
       </If>
       <If when={open() && form.server()}>
         <View class="gap-3 rounded-[12px] bg-paper/50 px-4 pt-3.5 pb-4 ring-1 ring-blue-line">
