@@ -4,6 +4,7 @@ use std::{
     collections::BTreeSet,
     fs,
     io::{IsTerminal, Read, Write as _, stdin},
+    iter,
     path::{Path, PathBuf},
     slice,
     thread::sleep,
@@ -11,8 +12,8 @@ use std::{
 };
 
 use lihua_core::{
-    Answer, Attachment, Counts, Draft, DraftKind, DraftState, Held, Kind, Level, Message, Method, Person, Results,
-    compose, now,
+    Account, Answer, Attachment, Counts, Draft, DraftKind, DraftState, Held, Kind, Level, Message, Method, Person,
+    Results, compose, now,
     store::{self, Actor, Change, Command as Order, Filter, Outcome, Part, Reading, View, Whose, Write},
     when,
 };
@@ -617,8 +618,28 @@ fn write(session: &mut Session, over: Option<String>, mut write: Write, letter: 
         return send(session, &draft.id, &letter.leaving);
     }
     let shown = print::draft(&draft, &session.accounts()?, &session.zone);
-    let text = format!("{shown}{}", print::dim(format!("`lihua send {}` sends it", draft.id)));
-    reply(text, json!(draft))
+    let how = print::dim(format!("`lihua send {}` sends it", draft.id));
+    reply(format!("{shown}{}{how}", caution(session, &draft)?), json!(draft))
+}
+
+/// What to know before an answer leaves that also goes to others, if nothing on
+/// the letter tells them that the user got it: it names no address of theirs,
+/// as with a blind copy, and came over no list.
+fn caution(session: &Session, draft: &Draft) -> Result<String> {
+    let answers = draft.message_id.as_ref().filter(|_| draft.kind == DraftKind::Reply);
+    // It may be gone by now.
+    let Some(Ok(message)) = answers.map(|id| session.store.message(id)) else { return Ok(String::new()) };
+    let accounts = session.store.accounts()?;
+    let is = |one: &Person, other: &Person| one.address == other.address;
+    let on = || message.to.iter().chain(&message.cc);
+    let wrote = |who: &&Person| iter::once(&message.from).chain(&message.reply_to).any(|author| is(author, who));
+    let named = on().any(|who| accounts.iter().flat_map(Account::addresses).any(|own| *own == who.address));
+    let mut others = draft.to.iter().chain(&draft.cc).chain(&draft.bcc).filter(|who| !wrote(who));
+    if message.outgoing || message.unsubscribe.is_some() || named || !others.any(|who| on().any(|one| is(one, who))) {
+        return Ok(String::new());
+    }
+    let text = "The mail this answers does not name the user, who may have been Bcc’d. Everyone it goes to will see that they got it.";
+    Ok(format!("{}\n", print::amber(text)))
 }
 
 /// `Name <address>`, or an address alone.
@@ -638,9 +659,10 @@ fn discard(session: &mut Session, id: &str) -> Result {
 pub fn send(session: &mut Session, id: &str, leaving: &Leaving) -> Result {
     let at = time(session, leaving.at.as_deref())?;
     let draft = session.store.draft(id)?;
+    let caution = caution(session, &draft)?;
     if session.actor == Actor::User && stdin().is_terminal() {
         let letter = print::draft(&draft, &session.accounts()?, &session.zone);
-        if !sure(&format!("{letter}Send it?")) {
+        if !sure(&format!("{letter}{caution}Send it?")) {
             return refuse("not sent");
         }
     }
@@ -660,7 +682,8 @@ pub fn send(session: &mut Session, id: &str, leaving: &Leaving) -> Result {
     // A server is always there.
     let who = if session.sends()? { " Lihua sends it if it is open then, or `lihua sync` does." } else { "" };
     let leaves = print::date(at, &session.zone);
-    reply(format!("{id} leaves {leaves}; {back}.{who}"), json!({ "id": id, "state": draft.state, "at": at }))
+    let text = format!("{id} leaves {leaves}; {back}.{who}\n{caution}");
+    reply(text, json!({ "id": id, "state": draft.state, "at": at }))
 }
 
 /// Asks whoever runs the command.

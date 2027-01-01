@@ -128,6 +128,8 @@ struct Letter<'a> {
     list: Option<&'a str>,
     /// Where an answer goes, if not to whom it is from.
     reply_to: Option<&'a str>,
+    /// The user's address it came to where it does not say so, as a blind copy.
+    blind: Option<&'a str>,
     /// From someone who never wrote before.
     stranger: bool,
     read: bool,
@@ -148,6 +150,7 @@ impl<'a> Letter<'a> {
             files: &[],
             list: None,
             reply_to: None,
+            blind: None,
             stranger: false,
             read: false,
             done: false,
@@ -217,7 +220,7 @@ impl Sample<'_> {
             .ok_or_else(|| Error::Refused("a sample letter is no mail".into()))?;
         let (account, role) = match letter.from.1 {
             mine @ (HOME | WORK | SIDE) => (mine, Role::Sent),
-            _ => (letter.to[0].1, if letter.done { Role::Archive } else { Role::Inbox }),
+            _ => (letter.blind.unwrap_or(letter.to[0].1), if letter.done { Role::Archive } else { Role::Inbox }),
         };
         let account = self.store.account(account)?.id;
         let flags = Flags { seen: letter.read, flagged: false };
@@ -775,6 +778,21 @@ impl Sample<'_> {
             let letter = Letter::new(id, *from, self.me(to), subject, ago, body);
             self.put(Letter { read: true, done: true, ..letter })?;
         }
+        // Who brought two people together is spared what those go on to write.
+        self.put(Letter {
+            blind: Some(HOME),
+            read: true,
+            done: true,
+            ..Letter::new(
+                "old-leslie-2",
+                self.who(LESLIE),
+                self.who(PETER),
+                "The yellow tram",
+                16 * DAY,
+                "Thank you for the introduction, Li Hua. I am moving you to Bcc, to spare your inbox.\n\nPeter, may I come and \
+                 see it on Saturday?\n\nLeslie",
+            )
+        })?;
         let kept: [(_, &[&str]); 4] = [
             (
                 self.say("笔友", "Pen pals"),
@@ -954,7 +972,7 @@ mod tests {
             assert_eq!((counts.people, counts.invitations, counts.notices, counts.newsletters), (8, 2, 6, 3));
             assert_eq!(list(View::Inbox, Some(Part::People)).len(), 8);
             let done = list(View::Done, None);
-            assert_eq!((done.len(), &*done[0].subject), (25, "Hello"));
+            assert_eq!((done.len(), &*done[0].subject), (26, "Hello"));
             assert_eq!(list(View::Pinned, None).len(), 4);
             assert_eq!(list(View::Folder(if zh { "出行" } else { "Travel" }.into()), None).len(), 2);
             let codes = list(View::Inbox, Some(Part::Codes));

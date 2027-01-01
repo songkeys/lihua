@@ -40,14 +40,16 @@ import {
   save,
   send,
   stray,
+  takeOff,
   toEnd,
+  unaware,
   writing,
 } from "../src/letters";
 import { accountOf, accounts, filed, glide, Here, type Leaving, leaving, signatures } from "../src/mail";
 import { setSettles, settles } from "../src/prefs";
 import { keyOf } from "../src/shortcuts";
 import { signatureOf, signs, titleOf } from "../src/signatures";
-import { aloud, assistant, chinese, listed, moment, nameOf, to } from "../src/text";
+import { aloud, assistant, chinese, listed, moment, nameOf, spaced, to } from "../src/text";
 import { openSettings, paletteOpen, windowHere } from "../src/windows";
 import { Button, IconButton } from "../ui/Button";
 import { focus } from "../ui/focus";
@@ -336,6 +338,7 @@ export function Composer(props: {
             short={letter.kind() === "new" && !low() ? besideStamp(margin()) : 0}
           />
         </If>
+        <Unaware letter={letter} />
         <Writing on={letter} autoFocus={!blank} class={people() ? "mt-4" : props.crown ? "mt-2.5" : "mt-1"} />
         <Signature letter={letter} onPress={goOn} />
         <If when={letter.kind() === "forward"}>
@@ -371,6 +374,38 @@ function Whom(props: { letter: Letter; onPress: () => void; class?: string }) {
       </If>
       <From letter={letter} />
     </View>
+  );
+}
+
+/** Says that an answer tells others too that the user got the letter, where nobody knows that, and takes them off it. */
+function Unaware(props: { letter: Letter }) {
+  const { letter } = props;
+  const original = untracked(() => answered(letter));
+  const them = () => unaware(letter, original);
+  const only = () => [...letter.to(), ...letter.cc(), ...letter.bcc()].filter((who) => !them().includes(who));
+  const spare = () => {
+    glide();
+    takeOff(letter, them());
+  };
+  return (
+    <If when={them().length}>
+      <View class="mt-2 mb-1.5 max-w-full flex-row flex-wrap items-center gap-x-3 gap-y-1.5 self-start rounded-[6px] bg-blue-ink/[0.08] px-2.5 py-1.5">
+        <View class="min-w-0 shrink flex-row gap-2">
+          <Lead class="text-small">
+            <Icon name="eye" class="size-3.5 tint-blue-ink" />
+          </Lead>
+          <Text class="min-w-0 shrink text-pretty text-small text-blue-ink">{t("compose.unaware")}</Text>
+        </View>
+        <If when={only().length}>
+          <Button
+            small
+            kind="blue"
+            label={spaced(t("compose.unaware.only", { name: listed(only().map(nameOf)) }))}
+            onPress={spare}
+          />
+        </If>
+      </View>
+    </If>
   );
 }
 
