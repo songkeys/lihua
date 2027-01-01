@@ -56,6 +56,9 @@ pub enum Error {
     Certificate(String, String),
     #[error("no secure connection to {0}: {1}")]
     Insecure(String, String),
+    /// A Linux with little on it has none.
+    #[error("this machine has no certificates to check servers with; install the package ca-certificates")]
+    NoCertificates,
     #[error(
         "{host} refused the user name or password. Many services want an app password, made in the account's settings, instead of the account's own. The server said: {said}"
     )]
@@ -135,7 +138,9 @@ impl From<&Error> for Problem {
             Error::Gone => (ProblemKind::Gone, None, None),
             Error::NotLihua(host) => (ProblemKind::NotLihua, Some(host), None),
             Error::Told(problem) => return problem.clone(),
-            Error::Blind(_) | Error::Renumbered(_) | Error::Store(_) => (ProblemKind::Other, None, None),
+            Error::NoCertificates | Error::Blind(_) | Error::Renumbered(_) | Error::Store(_) => {
+                (ProblemKind::Other, None, None)
+            }
         };
         Problem { kind, host: host.cloned(), said: said.cloned(), text: error.to_string() }
     }
@@ -193,21 +198,22 @@ pub fn crypto() -> Arc<CryptoProvider> {
 }
 
 /// How. A certificate counts when the system trusts it.
-fn encryption() -> Result<Arc<ClientConfig>, rustls::Error> {
-    static CONFIG: LazyLock<Result<Arc<ClientConfig>, rustls::Error>> = LazyLock::new(|| {
+fn encryption() -> Result<Arc<ClientConfig>> {
+    static CONFIG: LazyLock<Option<Arc<ClientConfig>>> = LazyLock::new(|| {
         let config = ClientConfig::builder_with_provider(crypto())
-            .with_safe_default_protocol_versions()?
-            .with_platform_verifier()?
-            .with_no_client_auth();
-        Ok(Arc::new(config))
+            .with_safe_default_protocol_versions()
+            .expect("it has all that they need")
+            // Without a single one that the system trusts there is none.
+            .with_platform_verifier()
+            .ok()?;
+        Some(Arc::new(config.with_no_client_auth()))
     });
-    CONFIG.clone()
+    CONFIG.clone().ok_or(Error::NoCertificates)
 }
 
 /// A client for HTTP, to be told where it may go.
 pub fn http() -> Result<reqwest::ClientBuilder> {
-    let config = encryption().map_err(|e| Error::Insecure("this machine".into(), e.to_string()))?;
-    Ok(reqwest::Client::builder().tls_backend_preconfigured((*config).clone()).connect_timeout(CONNECT))
+    Ok(reqwest::Client::builder().tls_backend_preconfigured((*encryption()?).clone()).connect_timeout(CONNECT))
 }
 
 /// A client that asks what a stranger's letter leads to, on the user's own
@@ -238,10 +244,8 @@ impl Resolve for Outside {
 }
 
 pub async fn secure(stream: impl Transport + 'static, at: &Endpoint) -> Result<Stream> {
-    let insecure = |why: String| Error::Insecure(at.host.clone(), why);
-    let config = encryption().map_err(|e| insecure(e.to_string()))?;
-    let name = ServerName::try_from(at.host.clone()).map_err(|e| insecure(e.to_string()))?;
-    match greeting(at, TlsConnector::from(config).connect(name, stream)).await? {
+    let name = ServerName::try_from(at.host.clone()).map_err(|e| Error::Insecure(at.host.clone(), e.to_string()))?;
+    match greeting(at, TlsConnector::from(encryption()?).connect(name, stream)).await? {
         Ok(stream) => Ok(Box::new(stream)),
         Err(error) => Err(tls(at, &error).unwrap_or_else(|| Error::Lost(at.host.clone(), error.to_string()))),
     }
