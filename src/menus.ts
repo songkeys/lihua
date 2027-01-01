@@ -16,7 +16,7 @@ import type { Message, Thread } from "./native";
 import { type Picture, pictureItems, taken } from "./pictures";
 import { resizeText } from "./prefs";
 import { askPrint, print, printItems } from "./print";
-import { laidOut, leavable, openLink, turn, unsubscribe } from "./reader";
+import { copyLink, laidOut, leavable, openLink, turn, unsubscribe } from "./reader";
 import { choosing, keyOf, keysOf, type Shortcut } from "./shortcuts";
 import { many } from "./text";
 import { offer, renews, SOURCE } from "./updates";
@@ -251,7 +251,7 @@ export function itemsAt(at: Spot, message: Message, link?: string, picture?: Pic
     link
       ? [
           { label: t("link.open"), icon: "external-link", onSelect: () => openLink(link, message) },
-          { label: t("link.copy"), icon: "link", onSelect: () => Clipboard.writeText(link.replace(/^mailto:/, "")) },
+          { label: t("link.copy"), icon: "link", onSelect: () => copyLink(link) },
         ]
       : [],
     ...(picture ? pictureItems(picture, link ? undefined : closer) : []),
