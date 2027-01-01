@@ -5,12 +5,17 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// The skill. On Windows the command has no link in the user's folder, so there it says where the command itself is.
-pub fn text() -> String {
-    let text = include_str!("skill.md");
+/// All that they have to know.
+pub const GUIDE: &str = include_str!("guide.md");
+
+/// What lies in their folders for skills. It only says when to use the command and has them ask it for the guide, so
+/// that they never read one that is older than the command. On Windows that has no link in the user's folder, so there
+/// it says where the command itself is.
+fn skill() -> String {
+    let skill = include_str!("skill.md");
     match env::current_exe() {
-        Ok(command) if cfg!(windows) => text.replace("~/.local/bin/lihua", &command.display().to_string()),
-        _ => text.to_owned(),
+        Ok(command) if cfg!(windows) => skill.replace("~/.local/bin/lihua", &command.display().to_string()),
+        _ => skill.to_owned(),
     }
 }
 
@@ -24,7 +29,7 @@ pub fn install(folder: Option<&Path>) -> io::Result<Vec<PathBuf>> {
     let write = |folder: PathBuf| {
         let file = folder.join("lihua").join("SKILL.md");
         fs::create_dir_all(folder.join("lihua"))?;
-        fs::write(&file, text())?;
+        fs::write(&file, skill())?;
         Ok(file)
     };
     folders.into_iter().map(write).collect()
