@@ -6,7 +6,7 @@ import {
   type JSX,
   LayoutAnimation,
   linkedSignal,
-  type Signal,
+  signal,
   Text,
   untracked,
   View,
@@ -18,6 +18,7 @@ import { small } from "../src/desk";
 import { sizeHere, windowHere } from "../src/windows";
 import { card } from "./below";
 import { IconButton } from "./Button";
+import { menuOpen } from "./Menu";
 import { touch } from "./touch";
 
 /** Round as the menus are, where what is in it is round and large, for fingers. */
@@ -26,9 +27,27 @@ const round = touch ? "rounded-[24px]" : "rounded-[18px]";
 /** What a question hangs from, or stands beside. Without that it is in the middle of its window. */
 export type Asked = { window: string; by?: ViewRef; side: "top" | "right" | "bottom" | "left" };
 
+const panels: { (): Asked | null; set(ask: null): void }[] = [];
+/** The panel that asks something in a window, which has the keys then. */
+export const askedIn = (window: string) => panels.find((panel) => panel()?.window === window);
+
+/** What a panel hung from that was closed by a press beside it, for as long as that press may last. */
+let closed: ViewRef | undefined;
+
+/** What a panel asks. The press that closes it may be on the button that it hangs from, which does not ask again then. */
+export function panelFor<T extends Asked>() {
+  const asked = signal<T | null>(null);
+  const set = (ask: T | null) => {
+    if (!ask?.by || ask.by !== closed) asked.set(ask);
+  };
+  const panel = Object.assign(() => asked(), { set });
+  panels.push(panel);
+  return panel;
+}
+
 /** Asks something next to what it is about, if that is in this window. There is one question at a time in all of them. */
 export function Panel<T extends Asked>(props: {
-  asked: Signal<T | null>;
+  asked: ReturnType<typeof panelFor<T>>;
   width: number;
   onClose?: () => void;
   children: (ask: T, close: () => void) => JSX.Element;
@@ -73,7 +92,16 @@ export function Panel<T extends Asked>(props: {
       class="absolute top-[24%] left-1/2"
       style={{ marginLeft: -width() / 2 }}
       open={asked() !== null}
-      onOpenChange={(e) => !e.open && close()}
+      onOpenChange={(e) => {
+        if (e.open) return;
+        if (e.reason === "pressOutside") {
+          closed = by();
+          setTimeout(() => (closed = undefined), 400);
+        }
+        close();
+      }}
+      // What is chosen from a menu over it is none of its business.
+      closeOnPressOutside={!menuOpen()}
       onClose={() => props.onClose?.()}
       onPosition={({ bounds }) => keepIn(bounds)}
       anchor={by()}
