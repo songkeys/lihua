@@ -462,3 +462,35 @@ test("without its last account the app greets as on the first day, and asks anew
   await app.press("Add Email Account… >> nth=0");
   expect(app.shows("text:Where to keep mail")).toBe(true);
 });
+
+const order = () => engine.accounts().map(({ label }) => label);
+const [home, work, side] = ["lihua@letters", "hua@northlane", "lihua@paperboat"].map((name) => `text:${name}.example`);
+
+test("the user puts their mailboxes into order, and a new letter leaves from the first", async () => {
+  const app = await start();
+  await app.keyboard.press("mod+,");
+  await app.press("role:tab[Accounts]");
+  await app.drag(side, home);
+  expect(order()).toEqual(["Side project", "Personal", "Work"]);
+  await app.drag(side, work);
+  expect(order()).toEqual(["Personal", "Work", "Side project"]);
+  // The same without dragging.
+  await app.press(work);
+  await app.press("label:Move Up, Work");
+  expect(order()).toEqual(["Work", "Personal", "Side project"]);
+  expect(app.accessibility("label:Move Up, Work")?.disabled).toBe(true);
+  await app.keyboard.press("mod+n");
+  expect(app.accessibility("label:Address it is sent from")?.value).toContain("hua@northlane.example");
+});
+
+test("on a phone a finger that has rested on a mailbox takes it along", async () => {
+  const app = await start(undefined, "iphone");
+  await app.press("label:More");
+  await app.press("text:Settings");
+  await app.press("text:Accounts");
+  // One that moves at once moves the page.
+  await app.drag(side, home);
+  expect(order()).toEqual(["Personal", "Work", "Side project"]);
+  await app.drag(side, home, { hold: 600 });
+  expect(order()).toEqual(["Side project", "Personal", "Work"]);
+});

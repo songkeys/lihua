@@ -1,6 +1,8 @@
 // The app's icons: Lucide, drawn a little lighter.
 import alarmClock from "../assets/icons/alarm-clock.svg";
 import appWindow from "../assets/icons/app-window.svg";
+import arrowDown from "../assets/icons/arrow-down.svg";
+import arrowUp from "../assets/icons/arrow-up.svg";
 import atSign from "../assets/icons/at-sign.svg";
 import ban from "../assets/icons/ban.svg";
 import bell from "../assets/icons/bell.svg";
@@ -93,6 +95,8 @@ import x from "../assets/icons/x.svg";
 export const icons = {
   "alarm-clock": alarmClock,
   "app-window": appWindow,
+  "arrow-down": arrowDown,
+  "arrow-up": arrowUp,
   "at-sign": atSign,
   ban,
   bell,

@@ -2797,6 +2797,27 @@ fn a_removed_account_leaves_nothing_behind() {
 }
 
 #[test]
+fn accounts_stand_in_the_order_the_user_likes() {
+    let mut mail = mail();
+    let add = |mail: &mut Mail, name: &str| {
+        mail.store.add_account(&format!("hua@{name}.example"), "Li Hua", name, None).unwrap().id
+    };
+    let [work, boats] = ["work", "boats"].map(|name| add(&mut mail, name));
+    let home = mail.account.clone();
+    let order = |mail: &Mail| -> Vec<_> { mail.store.accounts().unwrap().into_iter().map(|it| it.id).collect() };
+    let arrange = |ids: &[&String]| Command::ArrangeAccounts { ids: ids.iter().copied().cloned().collect() };
+    assert!(mail.refused(&agent(), arrange(&[&boats])).contains("only the user"));
+    mail.order::<()>(&Actor::User, arrange(&[&boats, &home, &work]));
+    assert_eq!(order(&mail), [&boats, &home, &work].map(String::as_str));
+
+    // On another device one was removed meanwhile, and one came.
+    mail.order::<()>(&Actor::User, Command::RemoveAccount { id: home.clone() });
+    let pens = add(&mut mail, "pens");
+    mail.order::<()>(&Actor::User, arrange(&[&work, &home, &boats]));
+    assert_eq!(order(&mail), [&work, &boats, &pens].map(String::as_str));
+}
+
+#[test]
 fn a_new_account_has_a_color_that_no_other_has() {
     let mut mail = mail();
     for n in 1..6 {

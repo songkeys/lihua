@@ -243,6 +243,22 @@ fn problem() -> Problem {
 }
 
 #[test]
+fn accounts_are_in_the_same_order_on_all_devices() {
+    let mut server = server();
+    let work = server.store.add_account("hua@work.example", "Li Hua", "Work", None).unwrap().id;
+    let [mut laptop, mut phone] = [device_of(&server), device_of(&server)];
+    let first = |store: &Store| store.accounts().unwrap().remove(0).id;
+    laptop.order::<()>(Command::ArrangeAccounts { ids: vec![work.clone(), server.account.clone()] });
+    assert_eq!([first(&laptop.store), first(&phone.store)], [&work, &server.account].map(String::clone));
+    laptop.hand_over(&mut server);
+    for device in [&mut laptop, &mut phone] {
+        device.listen_to_all(&server);
+        device.same_as(&server);
+        assert_eq!(first(&device.store), work);
+    }
+}
+
+#[test]
 fn a_column_is_mirrored_or_known_to_stay_where_it_is() {
     let stays = [
         ("accounts", "sealed"),
