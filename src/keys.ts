@@ -28,6 +28,7 @@ import * as mail from "./mail";
 import { MAIN, type Spot } from "./mail";
 import { putBack, taken } from "./pictures";
 import { letterKeys, setLetterKeys } from "./prefs";
+import { askPrint } from "./print";
 import { keysOf, type Shortcut } from "./shortcuts";
 import { signingIn } from "./signin";
 import { closeSettings, inSettings, openSettings, paletteOpen, showMain } from "./windows";
@@ -48,6 +49,7 @@ const deeds = (at: Spot) => {
     forward: () => forward(at),
     compose: () => compose(),
     window: () => intoWindow(at)?.(),
+    print: () => askPrint(at),
     // Yes and no, to whatever is asked under the letter.
     welcome: () => (them().every(mail.strange) ? mail.welcome(them()) : respond(at, "accepted")),
     block: () => (them().every(mail.strange) ? mail.block(them()) : respond(at, "declined")),

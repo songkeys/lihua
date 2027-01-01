@@ -43,6 +43,7 @@
       }
     },
     "infoPlist": {
+      "MinimumOSVersion": "16.4",
       "NSPhotoLibraryAddUsageDescription": "Lihua puts the pictures there that you choose to save."
     },
     "infoPlistStrings": {

@@ -202,6 +202,18 @@ act.copyText: { en: Copy Text, zh: 复制正文 }
 act.copyAddress: { en: Copy Address, zh: 复制地址 }
 act.copyLink: { en: Copy Link, zh: 复制链接 }
 
+print: { en: Print or Save as PDF, zh: 打印或存成 PDF }
+print…: { en: Print or Save as PDF…, zh: 打印或存成 PDF… }
+print.one: { en: Only This Email, zh: 只打这一封 }
+print.all: { en: "All %{count} Emails", zh: "全部 %{count} 封" }
+print.coming: { en: Getting it ready to print…, zh: 正在准备打印… }
+print.to: { en: "To: %{names}", zh: "收件人：%{names}" }
+print.cc: { en: "Cc: %{names}", zh: "抄送：%{names}" }
+print.bcc: { en: "Bcc: %{names}", zh: "密送：%{names}" }
+print.when: { en: "When: %{time}", zh: "时间：%{time}" }
+print.where: { en: "Where: %{place}", zh: "地点：%{place}" }
+print.files: { en: "Attachments: %{files}", zh: "附件：%{files}" }
+
 ask: { en: Ask an AI Assistant, zh: 交给 AI 助手 }
 ask.one: { en: "Ask %{name}", zh: "交给 %{name}" }
 ask.paste: { en: then paste, zh: 再粘贴 }

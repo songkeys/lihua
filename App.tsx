@@ -16,6 +16,7 @@ import { Awake } from "./components/Original";
 import { Palette } from "./components/Palette";
 import { Picked } from "./components/Picked";
 import { tall } from "./components/pile";
+import { Printer, PrintWindow } from "./components/Printer";
 import { Rail } from "./components/Rail";
 import { Flying, lit, Reader } from "./components/Reader";
 import { SigningIn } from "./components/SignIn";
@@ -162,6 +163,7 @@ function Wide() {
       <FolderPanel />
       <PointerMenu />
       <Viewer />
+      <Printer />
       <Palette />
       <Hold />
       {/* At the foot of the list, where the eye and the pointer are, unless those are in another window that has one. */}
@@ -212,6 +214,7 @@ mount(() => {
         <ThreadWindows />
         <LetterWindows />
         <SettingsWindow />
+        <PrintWindow />
       </If>
     </>
   );

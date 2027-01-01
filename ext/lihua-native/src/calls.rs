@@ -10,6 +10,7 @@ use lihua_core::{
     body::{self, Document},
     compose,
     notice::Phrases,
+    paper::{self, Paper},
     sample,
     store::{self, Actor, Change, Command, Filter, Part, Standing, Sweep, View, Whose},
     subject, when,
@@ -58,6 +59,8 @@ enum Call {
         message: String,
         images: bool,
     },
+    /// Letters as a page that can be printed.
+    Paper(Paper),
     /// Changes something.
     Order {
         command: Command,
@@ -605,6 +608,7 @@ fn answer(store: &mut Store, call: Call) -> Answer {
         Call::Thread { id } => thread(store, &id),
         Call::Head { id } => json(store.thread(&id)),
         Call::Original { message, images } => original(store, &message, images),
+        Call::Paper(paper) => printed(store, &paper),
         Call::Order { command } => json(store.order::<Value>(me, command)),
         Call::Sweep { what, account, look } => {
             let threads = store.sweep(what, account.as_deref(), look).map_err(text)?;
@@ -711,12 +715,21 @@ fn original(store: &Store, id: &str, images: bool) -> Answer {
     let laid_out = Document::of(&message).laid_out;
     let html = message.html.unwrap_or_default();
     let attachments = message.attachments;
-    Ok(json!(body::original(&html, laid_out, images, move |cid| {
-        let file = attachments.iter().find(|a| a.content_id.as_deref() == Some(cid))?;
-        let data = STANDARD.encode(std::fs::read(file.path.as_ref()?).ok()?);
-        // With its id, for the page to say which one the user presses.
-        Some(format!("data:{};file={};base64,{data}", file.mime, file.id))
-    })))
+    Ok(json!(body::original(&html, laid_out, images, move |cid| picture(&attachments, cid))))
+}
+
+/// The address that a page has a picture from which its letter carries.
+fn picture(attachments: &[Attachment], cid: &str) -> Option<String> {
+    let file = attachments.iter().find(|a| a.content_id.as_deref() == Some(cid))?;
+    let data = STANDARD.encode(std::fs::read(file.path.as_ref()?).ok()?);
+    // With its id, for the page to say which one the user presses.
+    Some(format!("data:{};file={};base64,{data}", file.mime, file.id))
+}
+
+fn printed(store: &Store, paper: &Paper) -> Answer {
+    let messages = paper.letters.iter().map(|letter| store.message(&letter.message));
+    let messages = messages.collect::<lihua_core::Result<Vec<_>>>().map_err(text)?;
+    Ok(json!(paper::printed(paper, &messages, picture)))
 }
 
 fn json<T: Serialize>(result: lihua_core::Result<T>) -> Answer {

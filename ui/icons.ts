@@ -46,6 +46,7 @@ import listOrdered from "../assets/icons/list-ordered.svg";
 import mail from "../assets/icons/mail.svg";
 import mailOpen from "../assets/icons/mail-open.svg";
 import mailX from "../assets/icons/mail-x.svg";
+import mails from "../assets/icons/mails.svg";
 import mapPin from "../assets/icons/map-pin.svg";
 import monitorSmartphone from "../assets/icons/monitor-smartphone.svg";
 import moon from "../assets/icons/moon.svg";
@@ -57,6 +58,7 @@ import pin from "../assets/icons/pin.svg";
 import pinOff from "../assets/icons/pin-off.svg";
 import pinned from "../assets/icons/pinned.svg";
 import plus from "../assets/icons/plus.svg";
+import printer from "../assets/icons/printer.svg";
 import refreshCw from "../assets/icons/refresh-cw.svg";
 import repeat from "../assets/icons/repeat.svg";
 import reply from "../assets/icons/reply.svg";
@@ -133,6 +135,7 @@ export const icons = {
   mail,
   "mail-open": mailOpen,
   "mail-x": mailX,
+  mails,
   "map-pin": mapPin,
   "monitor-smartphone": monitorSmartphone,
   moon,
@@ -144,6 +147,7 @@ export const icons = {
   "pin-off": pinOff,
   pinned,
   plus,
+  printer,
   "refresh-cw": refreshCw,
   repeat,
   reply,

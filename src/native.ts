@@ -295,6 +295,25 @@ export type Message = {
   doubtful: boolean;
 };
 
+/** Letters that are printed together, and the language of what is said around them. */
+export type Paper = { lang: string; title: string; letters: Leaf[] };
+
+/** One of them: who wrote it when, what else there is to know, and how it is shown. */
+export type Leaf = {
+  message: string;
+  name: string;
+  address: string;
+  date: string;
+  /** What it is about, if the title does not say that. */
+  about: string | null;
+  facts: string[];
+  files: string | null;
+  /** As its sender drew it, by its words, by `all` of them with those that it quotes, or by what a calendar says. */
+  shows: "page" | "words" | "all" | "notes";
+  typed: boolean;
+  pictures: boolean;
+};
+
 /** A file that goes out with a draft: a copy of the user's, or one that came with a letter. */
 export type DraftFile = { id: string; name: string; size: number | null };
 
@@ -483,6 +502,10 @@ type Page = { view: View; account?: string | null; part?: Part; priority?: boole
 
 const call = <T>(name: string, args: object = {}) => JSON.parse(Mail.call(JSON.stringify({ do: name, ...args }))) as T;
 
+/** Where something lies in the window. */
+type Box = { x: number; y: number; width: number; height: number };
+const sides = (box?: Box) => (box ? [box.x, box.y, box.width, box.height] : []);
+
 /** Has something changed. */
 const order = <T>(name: string, args: object) => call<T>("order", { command: { do: name, ...args } });
 
@@ -615,14 +638,13 @@ export const engine = {
    * them by the arrows. `place` is where it lies in the window. Says which one they have come to that is not here yet, or
    * `null` once they are done. Where they are at that already, it only ends it.
    */
-  look: (
-    names: string[],
-    first: number,
-    path: string,
-    place?: { x: number; y: number; width: number; height: number },
-  ) => Apps.look(names, first, path, place ? [place.x, place.y, place.width, place.height] : []),
+  look: (names: string[], first: number, path: string, place?: Box) => Apps.look(names, first, path, sides(place)),
   /** Brings them that one, or `null` if it could not be had, and says the same. */
   lookOn: (at: number, path: string | null) => Apps.lookOn(at, path),
+  /** Letters as a page that can be printed. */
+  paper: (paper: Paper) => call<string>("paper", { ...paper }),
+  /** Has the system print such a page, or make a PDF of it. On an iPad that comes up beside a `place` in the window. */
+  print: (page: string, title: string, place?: Box) => Apps.print(page, title, sides(place)),
   /** Lets the user of a phone say where a copy of a file is to lie. */
   keep: (path: string) => Apps.keep(path),
 

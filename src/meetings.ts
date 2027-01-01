@@ -23,13 +23,13 @@ export const over = (meeting: Meeting) => next(meeting).to + (meeting.allDay ? D
 /** The day of a meeting. “Friday” is one to come, so last Friday goes by its date. */
 const on = (at: number) => (daysAgo(at) > 1 ? date(at) : day(at));
 
-/** When that is, in words: with its end, or `short`. */
-export function time(meeting: Meeting, short = false) {
+/** When that is, in words: with its end, or `short`. A day is called what it is today, or what `day` says. */
+export function time(meeting: Meeting, short = false, day = on) {
   const { from, to } = next(meeting);
   const same = daysAgo(from) === daysAgo(to);
-  if (meeting.allDay) return same ? on(from) : `${on(from)} – ${on(to)}`;
-  const end = same ? clock(to) : timed(on(to), to);
-  return timed(on(from), from) + (short || from === to ? "" : ` – ${end}`);
+  if (meeting.allDay) return same ? day(from) : `${day(from)} – ${day(to)}`;
+  const end = same ? clock(to) : timed(day(to), to);
+  return timed(day(from), from) + (short || from === to ? "" : ` – ${end}`);
 }
 
 /** The day it begins on, which is enough to tell one that was called off. */

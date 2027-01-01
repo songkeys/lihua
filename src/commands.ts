@@ -8,6 +8,7 @@ import { askLater, laterName } from "./later";
 import { answer, asked, compose, forward, intoWindow, respond, takeOut, written } from "./letters";
 import * as mail from "./mail";
 import type { Answer } from "./native";
+import { askPrint, printItems } from "./print";
 import { laidOut, turn, unsubscribe } from "./reader";
 import { keyOf, type Shortcut } from "./shortcuts";
 import { signIn } from "./signin";
@@ -56,6 +57,7 @@ const also: Record<string, string> = {
   unread: "read 已读 未读",
   original: "html 网页",
   window: "pop out detach 弹出 独立窗口",
+  print: "pdf save export paper 打印 导出 存成",
   unsubscribe: "取消订阅",
   prioritize: "vip important favorite star 星标 特别关注 优先",
   deprioritize: "vip important favorite star 星标 特别关注 优先",
@@ -156,6 +158,8 @@ export function commands(them = mail.inHand()): Command[] {
       const way = laidOut(message) ? "act.words" : "act.original";
       rarely("original", t(way), "newspaper", () => turn(message));
     }
+    if (printItems(mail.MAIN).length)
+      rarely("print", t("print…"), "printer", () => askPrint(mail.MAIN), keyOf("print"));
     if (message?.unsubscribe && !message.outgoing)
       often("unsubscribe", t("act.unsubscribe"), "mail-x", () => unsubscribe(message));
     if (readable(them))

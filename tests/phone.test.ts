@@ -78,12 +78,16 @@ test("the way back from a letter that was found leads to what was found, where i
 });
 
 test("a tablet with a keyboard goes by its keys as a computer does", async () => {
-  const app = await start(undefined, "pixel");
+  const printed: string[] = [];
+  const native = { "Apps.print": async (_: string, title: string) => void printed.push(title) };
+  const app = await start(undefined, "pixel", { "lihua-native": native });
   await app.setViewport(1280, 800);
   await app.keyboard.press("mod+3");
   expect(app.accessibility("role:tab[Done]")?.selected).toBe(true);
   await app.keyboard.press("mod+1");
   await app.press(row(LETTER));
+  await app.keyboard.press("mod+p");
+  expect(printed).toEqual([LETTER]);
   // They are for what lies on top.
   await app.keyboard.press("mod+,");
   await app.keyboard.press("backspace");

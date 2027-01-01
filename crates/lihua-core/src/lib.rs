@@ -15,6 +15,7 @@ pub mod model;
 pub mod notice;
 pub mod outside;
 pub mod page;
+pub mod paper;
 pub mod sample;
 pub mod store;
 pub mod subject;

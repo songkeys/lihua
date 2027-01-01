@@ -22,7 +22,7 @@ import { inShort } from "../src/meetings";
 import { itemsAt, messageItems } from "../src/menus";
 import { engine, type Message, type Thread } from "../src/native";
 import { fileAt, look, type Picture, placeOf } from "../src/pictures";
-import { fetchRest, laidOut, openLink, passBy, showPictures, turn } from "../src/reader";
+import { fetchRest, laidOut, openLink, passBy, showPictures, turn, unfolded } from "../src/reader";
 import { aloud, coming, fullDate, human, moment, senderOf } from "../src/text";
 import { Button, IconButton } from "../ui/Button";
 import { focus } from "../ui/focus";
@@ -157,6 +157,12 @@ export function MessageBody(props: { message: Message; inset?: boolean }) {
   // It unfolds for whoever goes to what was found there.
   const asked = came(at, ({ message, quoted }) => quoted && message === props.message.id);
   const history = linkedSignal(() => asked() > 0);
+  effect(() => {
+    const one = at.window + message().id;
+    if (!history()) return;
+    unfolded.add(one);
+    return () => unfolded.delete(one);
+  });
   // A server sends pictures when somebody looks at the letter, and each shows once it is here.
   const bare = computed(() => (!cutOff() && missingPictures(message()).length ? message().id : null));
   effect(() => {

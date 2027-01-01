@@ -18,6 +18,9 @@ export function turn({ id }: Message) {
   turned.set(all);
 }
 
+/** Letters of which one sees now what they quote, each by the window and its id. */
+export const unfolded = new Set<string>();
+
 /** Letters whose pictures the user asked for. */
 const asked = signal<ReadonlySet<string>>(new Set());
 /** Whether the pictures of a letter may come from their sender's server, who then knows that it was opened. */
