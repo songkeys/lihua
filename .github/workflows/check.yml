@@ -61,6 +61,7 @@ jobs:
         run: echo "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin" >> "$GITHUB_PATH"
       # nsh builds it with the crates of the nightly that it is of, and Cargo would take those of the last release.
       - run: |
+          mkdir -p ~/.cargo
           cat >> ~/.cargo/config.toml <<'EOF'
           [patch.crates-io]
           nsh-core = { git = "https://github.com/longbridge/nsh", tag = "nightly" }
