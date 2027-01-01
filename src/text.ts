@@ -98,9 +98,13 @@ export const marked = (name: string) => `\u2068${name}\u2069`;
 export const spaced = (text: string) =>
   text.replace(/(?<=[\p{Script=Han}”]\u2069?) (?=\u2068?[\p{Script=Han}“])/gu, "");
 
-export const nameOf = (person: Person) => person.name || person.address;
-
 export const domainOf = (address: string) => address.slice(address.lastIndexOf("@") + 1);
+
+/** Whether an address stands for everybody at a domain, as "@example.com" does. */
+export const isEverybody = (address: string) => address.startsWith("@");
+
+export const nameOf = ({ name, address }: Person) =>
+  name || (isEverybody(address) ? t("who.everybody", { domain: domainOf(address) }) : address);
 
 /** Whether somebody is behind a letter, for them to have a stamp on it: they wrote it, or ask the user to a meeting. */
 export const human = (kind: Kind) => kind === "person" || kind === "invitation";

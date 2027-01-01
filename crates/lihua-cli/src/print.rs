@@ -433,7 +433,9 @@ pub fn log(items: &[Activity], zone: &TimeZone) -> String {
         }
         for item in batch {
             let id = item.thread_id.as_deref().or(item.draft_id.as_deref()).unwrap_or(&item.id);
-            let _ = writeln!(out, "  {:<12} {}  {}", item.verb, line(&item.who, 40), dim(line(&item.subject, 80)));
+            // Of somebody without a name there is only the address.
+            let about = if item.subject == item.who { "" } else { &item.subject };
+            let _ = writeln!(out, "  {:<12} {}  {}", item.verb, line(&item.who, 40), dim(line(about, 80)));
             let _ = writeln!(out, "  {:<12} {}", "", dim(id));
         }
     }

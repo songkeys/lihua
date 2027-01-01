@@ -257,6 +257,8 @@ CREATE TABLE attachments (
 CREATE INDEX attachments_by_message ON attachments (message_id);
 
 CREATE TABLE people (
+  -- or only `@` and a domain: that is there as long as everybody at it is
+  -- blocked, and so is whoever writes from there for the first time
   address TEXT PRIMARY KEY,
   name TEXT NOT NULL DEFAULT '',
   received INTEGER NOT NULL DEFAULT 0,

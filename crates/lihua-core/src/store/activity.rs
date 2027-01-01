@@ -263,11 +263,13 @@ pub(super) fn read(db: &Connection, by: &By, readings: &[Reading]) -> Result<()>
 }
 
 /// Whether an entry `a` of the log is about accounts that are open to agents,
-/// and no other. What cannot be told to belong to any is not for them either.
+/// and no other. A whole domain is about all of them. What cannot be told to
+/// belong to any is not for agents either.
 const OPEN_TO_AGENTS: &str = "(SELECT ifnull(min(agent_level <> 'off'), FALSE) FROM accounts WHERE id IN (
     SELECT account_id FROM threads WHERE id = a.thread_id
     UNION ALL SELECT account_id FROM drafts WHERE id = a.draft_id
-    UNION ALL SELECT account_id FROM threads WHERE ifnull(a.thread_id, a.draft_id) IS NULL AND address = a.address))";
+    UNION ALL SELECT account_id FROM threads WHERE ifnull(a.thread_id, a.draft_id) IS NULL AND address = a.address
+    UNION ALL SELECT id FROM accounts WHERE a.address LIKE '@%'))";
 
 /// Whether what an entry `a` of the log says can be taken back at all. The
 /// conversation may be gone.
@@ -432,8 +434,13 @@ fn take_back(db: &Connection, actor: &Actor, row: &Logged) -> Result<()> {
     } else {
         let person: people::Contact = from_json(before)?;
         people::check(db, actor, &person.address)?;
+        let now = people::find(db, &person.address)?;
         people::set(db, &person.address, person.standing, person.kind)?;
-        threads::refresh_from(db, &person.address)?;
+        // To look for their letters takes a while, and no more than this shows on those.
+        let shows = |one: &people::Contact| (one.kind, one.standing == people::Standing::Priority);
+        if now.as_ref().map(shows) != Some(shows(&person)) {
+            threads::refresh_from(db, &person.address)?;
+        }
     }
     db.prepare_cached("UPDATE activity SET undone = 1 WHERE id = ?")?.execute([&row.id])?;
     Ok(())

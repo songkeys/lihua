@@ -310,7 +310,8 @@ fn people(list: Option<AddressList>) -> Vec<Person> {
     let Some(list) = list else { return vec![] };
     list.mailboxes()
         .filter_map(|mailbox| {
-            let address = mailbox.address()?.trim().to_lowercase();
+            // `@example.com` stands for everybody there, and no letter can be from that.
+            let address = mailbox.address()?.trim().trim_start_matches('@').to_lowercase();
             let name = mailbox.name().map(|name| name_of(name, &address)).unwrap_or_default();
             Some(Person::new(name, address))
         })
@@ -393,6 +394,13 @@ mod tests {
         assert_eq!([from("Mei @ Harbour"), from("@mei")], ["Mei @ Harbour", "@mei"]);
         // Outlook writes everybody's own behind their name.
         assert_eq!([from("Mei Lin (A@evil.example)"), from("林梅(a@evil.example)")], ["Mei Lin", "林梅"]);
+    }
+
+    #[test]
+    fn nobody_writes_as_everybody_at_a_domain() {
+        for from in ["<@bank.example>", "@bank.example", "Bank <@bank.example>"] {
+            assert_eq!(read(&format!("From: {from}\n\nhi")).from.address, "bank.example");
+        }
     }
 
     #[test]

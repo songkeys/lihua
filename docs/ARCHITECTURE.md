@@ -22,6 +22,8 @@ One SQLite database on the user's machine holds the mail. The app, the `lihua` c
 
 **Priority senders are Lihua's own.** Whose mail comes first is a standing of the sender, as being let in or blocked is, and no mail service hears of it. Each conversation has the address of the one who wrote last in it, so that to list or count them nobody has to ask about everyone who did.
 
+**A whole domain can be blocked.** Who has written from there, or from a subdomain, is blocked one by one, so each of them can be let in again, and the domain is kept as a sender of its own, `@example.com`, for as long as that holds. Only whoever writes from there for the first time is looked up by it, and is a stranger again once it goes. They may do so to any account, so an agent has to be allowed to sort the mail of all accounts for it. It cannot be done to a mail service, where anybody has an address, nor to the domain of one of the user's own addresses.
+
 **An account has addresses.** One to sign in with, and others its mail comes to. The first sync finds those in the mail the user has sent, and the settings can change them. An answer goes out from the address its letter came to, and nobody, agents included, can write from an address that is not on the list.
 
 **What the mail server still has to hear.** The store compares where each message should be and which flags it should have with what the server had last, and keeps the difference in `wants`. Changing something twice leaves one row, and undoing it in time leaves none. What the user did here wins over what the server says until the server has heard of it.

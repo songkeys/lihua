@@ -440,6 +440,9 @@ export type Contact = {
   kind: Kind | null;
 };
 
+/** Where somebody writes from, and whether everybody there is blocked. */
+export type Company = { domain: string; blocked: boolean };
+
 /** Whose letters one may look for. With a `domain` it is everybody who writes from that, and this is who does so most. */
 export type Correspondent = Contact & { domain: string | null };
 
@@ -571,6 +574,7 @@ export const engine = {
   empty: (place: "spam" | "trash", account: string | null, threads: string[]) =>
     order<null>("empty", { place, account, threads }),
   undo: (id: string) => order<Outcome>("undo", { id }),
+  /** These two are also about everybody at a domain, as "@example.com". */
   welcome: (address: string) => order<Outcome>("welcome", { address }),
   block: (address: string) => order<Outcome>("block", { address }),
   /** Has what a sender writes come before all other mail, or lie among it again. */
@@ -586,6 +590,8 @@ export const engine = {
   contacts: (text: string) => call<Contact[]>("contacts", { text }),
   correspondents: (text: string, limit: number) => call<Correspondent[]>("correspondents", { text, limit }),
   contact: (address: string) => call<Contact | null>("contact", { address }),
+  /** Where they write from, if everybody there can be blocked: not at a mail service, nor at the user's own domain. */
+  company: (address: string) => call<Company | null>("company", { address }),
   /** The senders the user has turned away, or wants to hear from first. */
   senders: (standing: "blocked" | "priority") => call<Contact[]>("senders", { standing }),
   /** The picture of whoever writes from an address, or the logo of a `company`, and whether `findFace` may know more. */

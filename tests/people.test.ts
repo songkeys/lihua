@@ -52,6 +52,29 @@ test("after a sender is blocked, the next letter to open is not another of their
   expect(app.shows("label:/^Write back to/")).toBe(true);
 });
 
+test("everybody at a company is blocked at once, and let in again in the settings", async () => {
+  const app = await start();
+  const letters = ["Your sign-in code", "Out for delivery today"];
+  // Not at the user's own, where their colleagues are.
+  await app.rightClick(row("The pier, with the paper signs"));
+  expect(app.shows("label:/^Block Everyone at/")).toBe(false);
+  await app.keyboard.press("escape");
+  await app.press(row(letters[0]));
+  await app.press("label:Parcel Post, noreply@parcelpost.example");
+  await app.press("Block Everyone at parcelpost.example");
+  expect(letters.map(placeOf)).toEqual([undefined, undefined]);
+  await app.press("label:Undo");
+  expect(letters.map(placeOf)).toEqual(["inbox", "inbox"]);
+
+  await app.rightClick(row(letters[0]));
+  await app.press("label:Block Everyone at parcelpost.example");
+  await app.keyboard.press("mod+,");
+  // They go by one name there, and not one by one as well.
+  expect(app.shows("text:/@parcelpost.example/")).toBe(false);
+  await app.press("label:Unblock, Everyone at parcelpost.example");
+  expect(engine.senders("blocked")).toEqual([]);
+});
+
 test("whoever a letter names is a press away, with their address and what can be done about them", async () => {
   const app = await start();
   await app.press(row("Reading group: what next?"));

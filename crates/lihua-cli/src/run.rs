@@ -433,13 +433,18 @@ fn sender(session: &Session, text: &str) -> Result<String> {
 pub fn welcome(session: &mut Session, who: &str) -> Result {
     let address = sender(session, who)?;
     let outcome = session.order(Order::Welcome { address: address.clone() })?;
-    self::outcome(&format!("Let {address} in"), &outcome)
+    self::outcome(&format!("Let {} in", whom(&address)), &outcome)
 }
 
 pub fn block(session: &mut Session, who: &str) -> Result {
     let address = sender(session, who)?;
     let outcome = session.order(Order::Block { address: address.clone() })?;
-    self::outcome(&format!("Mail from {address} is spam from now on"), &outcome)
+    self::outcome(&format!("Mail from {} is spam from now on", whom(&address)), &outcome)
+}
+
+/// Somebody, or with `@example.com` everybody there.
+fn whom(address: &str) -> String {
+    address.strip_prefix('@').map_or_else(|| address.to_owned(), |domain| format!("everybody at {domain}"))
 }
 
 pub fn prioritize(session: &mut Session, who: &str) -> Result {

@@ -44,7 +44,7 @@ pub use feed::{Answer, Changed, Order, Page};
 pub use files::LARGEST_FILE;
 pub use folders::FolderChange;
 pub use moving::{Moving, Rows};
-pub use people::{Contact, Correspondent, Standing};
+pub use people::{Company, Contact, Correspondent, Standing};
 pub use query::Says;
 pub use search::{Named, Question, Search};
 pub use server::{Flag, Flags, ListEntry, Location, Mailbox, ServerChange, Want};

@@ -129,16 +129,16 @@ pub enum Command {
         limit: u32,
     },
 
-    /// Let a new sender in
+    /// Let a new sender in, or one who was blocked
     Welcome {
-        /// An address, or a conversation for whoever wrote last in it
-        #[arg(value_name = "ADDRESS|THREAD")]
+        /// An address, a conversation for whoever wrote last in it, or `@example.com` for everybody there
+        #[arg(value_name = "ADDRESS|THREAD|@DOMAIN")]
         address: String,
     },
     /// Turn a sender away: their mail is spam from now on, and so is what is not done yet
     Block {
-        /// An address, or a conversation for whoever wrote last in it
-        #[arg(value_name = "ADDRESS|THREAD")]
+        /// An address, a conversation for whoever wrote last in it, or `@example.com` for everybody there
+        #[arg(value_name = "ADDRESS|THREAD|@DOMAIN")]
         address: String,
     },
     /// Have what a sender writes come before all other mail, be it a person or not

@@ -71,6 +71,8 @@ who.nothing: { en: No emails between you yet, zh: 还没有往来 }
 who.picture…: { en: Choose Picture…, zh: 换头像… }
 who.picture.none: { en: Remove Picture, zh: 去掉头像 }
 who.blocked: { en: You blocked them, zh: 你不收 TA 的信 }
+who.blocked.all: { en: "You blocked everyone at %{domain}", zh: "你不收整个 %{domain} 的信" }
+who.everybody: { en: "Everyone at %{domain}", zh: "整个 %{domain}" }
 who.own: { en: That is you, zh: 这是你自己 }
 
 alert.code: { en: "Your code is %{code}", zh: "验证码 %{code}" }
@@ -183,9 +185,11 @@ act.window: { en: Open in New Window, zh: 在新窗口打开 }
 act.mute: { en: Mute Conversation, zh: 这个对话不再提醒 }
 act.unmute: { en: Unmute Conversation, zh: 恢复提醒 }
 act.welcome: { en: Accept Sender, zh: 收下 TA 的信 }
+act.welcome.all: { en: "Accept Everyone at %{domain}", zh: "整个 %{domain} 都收" }
 act.prioritize: { en: Prioritize Sender, zh: 设为重要发件人 }
 act.deprioritize: { en: Remove from Priority, zh: 不再设为重要 }
 act.block: { en: Block Sender, zh: 不收 TA 的信 }
+act.block.all: { en: "Block Everyone at %{domain}", zh: "整个 %{domain} 都不收" }
 act.spam: { en: Report Spam, zh: 标为垃圾邮件 }
 act.trash: { en: Delete, zh: 删除 }
 act.reply: { en: Reply, zh: 回复 }
@@ -519,6 +523,7 @@ activity.notice.one: { en: this update, zh: 这封通知 }
 activity.newsletter: { en: "%{count} newsletters", zh: "%{count} 封订阅邮件" }
 activity.newsletter.one: { en: this newsletter, zh: 这封订阅邮件 }
 activity.senders: { en: "%{count} senders", zh: "%{count} 位发件人" }
+activity.everybody: { en: "everyone at %{domain}", zh: "整个 %{domain}" }
 activity.place: { en: "%{name}", zh: "“%{name}”" }
 activity.more: { en: "%{count} more", zh: "另外 %{count} 个" }
 activity.gone: { en: No longer here, zh: 已经不在了 }

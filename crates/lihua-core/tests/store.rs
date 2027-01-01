@@ -422,6 +422,106 @@ fn strangers_wait_and_blocked_senders_vanish() {
     assert!(mail.store.senders(Standing::Blocked).unwrap().is_empty());
 }
 
+/// Whom the user has blocked, as the settings name them.
+fn blocked(mail: &Mail) -> Vec<String> {
+    mail.store.senders(Standing::Blocked).unwrap().into_iter().map(|one| one.address).collect()
+}
+
+#[test]
+fn everybody_at_a_domain_is_blocked_at_once() {
+    let mut mail = mail();
+    mail.know("ann@pitch.example");
+    let rex = mail.receive("1", "Rex <rex@pitch.example>", "", "Quick call?");
+    let ann = mail.receive("2", "ann@pitch.example", "", "Has Rex called?");
+    mail.receive("3", "bob@pitch.example", "2", "Me he has");
+    let machine = mail.receive("4", "noreply@mail.pitch.example", "", "Your verification code is 482913");
+    let other = mail.receive("5", "mei@notpitch.example", "", "Lunch?");
+    mail.receive_in(Role::Spam, None, "6", "max@pitch.example", "", "An offer");
+    let places = |mail: &Mail| [&rex, &ann, &machine, &other].map(|id| mail.place(id));
+    let before = [Place::Screener, Place::Inbox, Place::Inbox, Place::Screener];
+    assert_eq!(places(&mail), before);
+
+    let all = |address: &str| Command::Block { address: address.into() };
+    mail.receive("ned", "ned@pitch.example", "", "Cheap pens");
+    mail.order::<Outcome>(&Actor::User, all("ned@pitch.example"));
+    let batch = mail.order::<Outcome>(&Actor::User, all("@Pitch.example")).batch.unwrap();
+    assert_eq!(places(&mail), [Place::Spam, Place::Spam, Place::Spam, Place::Screener]);
+    // So is whoever writes from there later, until the user lets them in.
+    let sam = mail.receive("7", "sam@pitch.example", "", "Did Rex call?");
+    assert_eq!((mail.place(&sam), blocked(&mail)), (Place::Spam, vec!["@pitch.example".into()]));
+    mail.order::<Outcome>(&Actor::User, Command::Welcome { address: "sam@pitch.example".into() });
+    let again = mail.receive("8", "sam@pitch.example", "", "Thank you");
+    assert_eq!((mail.place(&again), blocked(&mail)), (Place::Inbox, vec!["@pitch.example".into()]));
+    let kim = mail.receive("kim", "kim@pitch.example", "", "Or I?");
+    assert_eq!(mail.place(&kim), Place::Spam);
+
+    // Undone, it has blocked nobody. Only who was before still is.
+    mail.undo(&batch);
+    assert_eq!((places(&mail), blocked(&mail)), (before, vec!["ned@pitch.example".into()]));
+    let kim = mail.receive("kim-2", "kim@pitch.example", "", "So?");
+    let tim = mail.receive("9", "tim@pitch.example", "", "Shall I call?");
+    assert_eq!((mail.place(&kim), mail.place(&tim)), (Place::Screener, Place::Screener));
+
+    // The settings let all of them in again, and strangers are asked for from then on.
+    mail.order::<Outcome>(&Actor::User, all("@pitch.example"));
+    mail.order::<Outcome>(&Actor::User, Command::Welcome { address: "@pitch.example".into() });
+    assert_eq!((places(&mail)[0], blocked(&mail)), (Place::Spam, vec![]));
+    let back = mail.receive("10", "rex@pitch.example", "", "Now?");
+    let new = mail.receive("11", "ben@pitch.example", "", "Or me?");
+    assert_eq!((mail.place(&back), mail.place(&new)), (Place::Inbox, Place::Screener));
+
+    // So they do once the user is one of them.
+    mail.order::<Outcome>(&Actor::User, all("@pitch.example"));
+    mail.store.add_account("hua@pitch.example", "Hua", "Pitch", None).unwrap();
+    mail.order::<Outcome>(&Actor::User, Command::Welcome { address: "@pitch.example".into() });
+    assert!(blocked(&mail).is_empty());
+}
+
+#[test]
+fn neither_a_mail_service_nor_the_users_own_domain_is_blocked_as_a_whole() {
+    let mut mail = mail();
+    let senders = ["rex@gmail.com", "lin@lihua.example", "ann@mail.pitch.example"];
+    for from in senders {
+        mail.receive(from, from, "", "Hello");
+    }
+    let company = |from| mail.store.company(from).unwrap().map(|it| it.domain);
+    assert_eq!(senders.map(company), [None, None, Some("pitch.example".into())]);
+    for (domain, why) in [
+        ("@gmail.com", "anybody can have an address there"),
+        ("@lihua.example", "the user has an address there"),
+        ("@mail.pitch.example", "all of @pitch.example"),
+        ("@nobody.example", "@nobody.example"),
+    ] {
+        let said = mail.refused(&Actor::User, Command::Block { address: domain.into() });
+        assert!(said.contains(why), "{said}");
+    }
+    let unheard = mail.refused(&Actor::User, Command::Welcome { address: "@pitch.example".into() });
+    assert_eq!(unheard, "pitch.example is not blocked");
+    let first = mail.refused(&Actor::User, Command::Prioritize { address: "@pitch.example".into() });
+    assert!(first.contains("one address"), "{first}");
+}
+
+#[test]
+fn an_agent_blocks_a_domain_if_it_may_sort_all_mail() {
+    let mut mail = mail();
+    mail.allow(Level::Triage);
+    let rex = mail.receive("1", "rex@pitch.example", "", "Quick call?");
+    let block = Command::Block { address: "@pitch.example".into() };
+    let batch = mail.order::<Outcome>(&agent(), block.clone()).batch.unwrap();
+    assert!(mail.store.activity(&agent(), true, 9).unwrap().iter().any(|did| did.who == "@pitch.example"));
+    mail.order::<Outcome>(&agent(), Command::Undo { id: batch });
+    assert_eq!((mail.place(&rex), blocked(&mail)), (Place::Screener, vec![]));
+
+    // Whoever writes from there later may do so to another account.
+    let batch = mail.order::<Outcome>(&agent(), block.clone()).batch.unwrap();
+    let work = mail.store.add_account("hua@work.example", "Hua", "Work", None).unwrap().id;
+    let change = Map::from_iter([("agentLevel".to_owned(), json!("read"))]);
+    mail.order::<()>(&Actor::User, Command::UpdateAccount { id: work, change });
+    assert!(mail.refused(&agent(), block).contains("in Work"));
+    let undone = mail.order::<Outcome>(&agent(), Command::Undo { id: batch });
+    assert_eq!((undone.failed(), blocked(&mail)), (1, vec!["@pitch.example".into()]));
+}
+
 #[test]
 fn nothing_waits_from_whom_the_user_knows() {
     let mut mail = mail();

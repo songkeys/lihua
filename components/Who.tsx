@@ -7,7 +7,7 @@ import { choosePicture, OWN, onStamp, removePicture } from "../src/faces";
 import { copying } from "../src/files";
 import { writeTo } from "../src/letters";
 import { attempt, block, caught, Here, isUser, prioritize, take, welcome } from "../src/mail";
-import { engine, type Message, type Person } from "../src/native";
+import { type Company, engine, type Message, type Person } from "../src/native";
 import { lettersOf } from "../src/search";
 import { aloud, human, nameOf, people, spaced } from "../src/text";
 import { showMain } from "../src/windows";
@@ -87,10 +87,20 @@ function Card(props: { of: Person; onDone: () => void }) {
   const doubtful = thread && caught(thread);
   const waits = received > 0 && standing === "new";
   const first = standing === "priority";
-  const decide = (to: "welcome" | "block") => () => {
-    if (thread) return { welcome, block }[to]([thread]);
-    attempt(() => engine[to](address), spaced(t(`said.${to}`, { name: nameOf(props.of) })));
-  };
+  const company = engine.company(address);
+  const decide =
+    (to: "welcome" | "block", everybody = "") =>
+    () => {
+      if (thread) return { welcome, block }[to]([thread], everybody);
+      const name = nameOf(everybody ? { name: "", address: everybody } : props.of);
+      attempt(() => engine[to](everybody || address), spaced(t(`said.${to}`, { name })));
+    };
+  /** The same for all who write from there. */
+  const decideAll = (to: "welcome" | "block", { domain }: Company): Deed => ({
+    label: t(`act.${to}.all`, { domain }),
+    icon: to === "block" ? "shield-ban" : "shield-check",
+    run: decide(to, `@${domain}`),
+  });
   const face = own ? OWN : address;
   const picture = (): Deed[] => [
     { label: t("who.picture…"), icon: "image", run: () => void choosePicture(face) },
@@ -115,6 +125,7 @@ function Card(props: { of: Person; onDone: () => void }) {
     ...(waits || standing === "blocked"
       ? [{ label: t("act.welcome"), icon: "user-round-check", run: decide("welcome") } as const]
       : []),
+    ...(company?.blocked ? [decideAll("welcome", company)] : []),
     ...((received || sent) && !waits && standing !== "blocked"
       ? [
           {
@@ -127,11 +138,12 @@ function Card(props: { of: Person; onDone: () => void }) {
     ...(received && standing !== "blocked"
       ? [{ label: t("act.block"), icon: "ban", run: decide("block") } as const]
       : []),
+    ...(company && !company.blocked && (received || standing === "blocked") ? [decideAll("block", company)] : []),
     ...(person && !doubtful ? picture() : []),
   ];
   const said = () => {
     if (own) return t("who.own");
-    if (standing === "blocked") return t("who.blocked");
+    if (standing === "blocked") return company?.blocked ? t("who.blocked.all", company) : t("who.blocked");
     const [came, went] = [received && t("who.received", { count: received }), sent && t("who.sent", { count: sent })];
     return aloud(came, went) || t("who.nothing");
   };
@@ -178,10 +190,10 @@ function Card(props: { of: Person; onDone: () => void }) {
                 props.onDone();
                 deed().run();
               }}
-              class={`flex-row items-center hover:bg-selected active:bg-press ${focus} ${touch ? "min-h-[46px] gap-3.5 rounded-[18px] px-3.5" : "h-8 gap-2.5 rounded-[7px] px-2.5"}`}
+              class={`flex-row items-center hover:bg-selected active:bg-press ${focus} ${touch ? "min-h-[46px] gap-3.5 rounded-[18px] px-3.5 py-2" : "min-h-8 gap-2.5 rounded-[7px] px-2.5 py-1"}`}
             >
               <Icon name={deed().icon} class={`tint-popover-foreground ${touch ? "size-5" : "size-4"}`} />
-              <Text class={`${rowText} text-popover-foreground`}>{deed().label}</Text>
+              <Text class={`min-w-0 shrink ${rowText} text-popover-foreground`}>{deed().label}</Text>
             </View>
           )}
         </Each>
