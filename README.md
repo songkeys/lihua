@@ -48,6 +48,7 @@ What is missing:
 - **Mac**, macOS 14 or later, with Apple silicon or Intel: open [Lihua.dmg](https://github.com/songkeys/lihua/releases/latest/download/Lihua.dmg) and drag the app to Applications.
 - **Windows** 10 or later, 64-bit, or 11 on Arm: run [Lihua-setup.exe](https://github.com/songkeys/lihua/releases/latest/download/Lihua-setup.exe). Windows does not know Lihua yet and warns you: choose “More info”, then “Run anyway”. Where Smart App Control is on, it does not let Lihua in at all.
 - **Linux**, such as Ubuntu 24.04, Debian 13, Fedora 43 or later: install the `.deb` or `.rpm` for your processor from the [latest release](https://github.com/songkeys/lihua/releases/latest), or unpack the `.tar.gz` where GTK 4.14 or later and WebKitGTK 6.0 are installed. If your mail is kept on that computer alone, its password goes to GNOME Keyring or KWallet, one of which most desktops have.
+- **A Linux without a desktop**, such as a server: [the `lihua` command](#the-command-alone) works there alone.
 
 New versions come by themselves, except on Linux from a `.deb` or `.rpm`: there Lihua tells you, and you install the next one.
 
@@ -98,20 +99,19 @@ These levels keep an honest agent within what you allowed. As long as it may not
 `lihua` needs neither the app nor a desktop. So it also works on a Linux server, for you and for the agents that live there:
 
 ```sh
-cargo install --locked --git https://github.com/songkeys/lihua lihua-cli
+curl -fsSL https://github.com/songkeys/lihua/releases/latest/download/lihua-cli-linux-$(uname -m).tar.gz | sudo tar -xz -C /usr/local/bin
 lihua sign-in you@gmail.com    # at lihua.app, or at your own server with --server
 lihua list
 lihua skill install            # shows the agents on that machine how to use it
 ```
 
-`lihua devices add` makes a link that lets another device in, and `lihua agents token hermes --level read` a token with which an agent works at the server from anywhere. Only you can do that, at a terminal of your own. `lihua --help` has the rest.
+`lihua devices add` makes a link that lets another device in, and `lihua agents token hermes --level read` a token with which an agent works at the server from anywhere. Only you can do that, at a terminal of your own. `lihua --help` has the rest. The first line gets you a newer version later, too.
 
 ## With a server
 
-Before you add your first mailbox, Lihua asks where your mail is to be kept. It suggests our server, lihua.app: that gets and sends your mail with your computer off, keeps all your devices the same, and lets agents work there directly. On one device alone, Lihua does so only while it is open. You can close its window: it stays in the Dock on macOS, and in the tray on Windows and Linux. Or run a server of your own, which can do all that lihua.app does and comes with the `lihua` command:
+Before you add your first mailbox, Lihua asks where your mail is to be kept. It suggests our server, lihua.app: that gets and sends your mail with your computer off, keeps all your devices the same, and lets agents work there directly. On one device alone, Lihua does so only while it is open. You can close its window: it stays in the Dock on macOS, and in the tray on Windows and Linux. Or run a server of your own, which can do all that lihua.app does and is part of [the `lihua` command](#the-command-alone):
 
 ```sh
-cargo install --locked --git https://github.com/songkeys/lihua lihua-cli
 lihua server run    # at 127.0.0.1:8420; the first time it prints an invitation
 ```
 

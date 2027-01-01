@@ -48,6 +48,7 @@ Agent 通过 `lihua` 命令使用同一份邮件。Claude Code、Codex，以及�
 - **Mac**（macOS 14 或更新，Apple 芯片和 Intel 都可以）：打开 [Lihua.dmg](https://github.com/songkeys/lihua/releases/latest/download/Lihua.dmg)，把 App 拖进“应用程序”。
 - **Windows**（10 或更新，64 位；Arm 电脑要 11）：运行 [Lihua-setup.exe](https://github.com/songkeys/lihua/releases/latest/download/Lihua-setup.exe)。Windows 还不认识 Lihua，会拦一下：点“更多信息”，再点“仍要运行”。如果开着“智能应用控制”，就装不了。
 - **Linux**（Ubuntu 24.04、Debian 13、Fedora 43 或更新）：到[最新版本](https://github.com/songkeys/lihua/releases/latest)里按处理器选 `.deb` 或 `.rpm` 安装，也可以直接解压 `.tar.gz`，那样要自己先装好 GTK 4.14（或更新）和 WebKitGTK 6.0。邮件只存在这台电脑上的话，邮箱密码放在 GNOME Keyring 或 KWallet 里，大多数桌面都自带其中一个。
+- **没有桌面的 Linux**，比如服务器：[只装 `lihua` 命令](#只用命令行)就行。
 
 以后会自动更新。只有用 `.deb` 和 `.rpm` 装的例外：有新版本时 Lihua 会告诉你，由你自己装。
 
@@ -98,20 +99,19 @@ claude mcp add lihua -- ~/.local/bin/lihua mcp    # Windows 上写 lihua mcp
 `lihua` 命令不需要 App，也不需要桌面，在 Linux 服务器上一样能用，你自己用、给跑在上面的 Agent 用都行：
 
 ```sh
-cargo install --locked --git https://github.com/songkeys/lihua lihua-cli
+curl -fsSL https://github.com/songkeys/lihua/releases/latest/download/lihua-cli-linux-$(uname -m).tar.gz | sudo tar -xz -C /usr/local/bin
 lihua sign-in you@gmail.com    # 登录到 lihua.app；自己的服务器用 --server 指定
 lihua list
 lihua skill install            # 教那台机器上的 Agent 怎么用它
 ```
 
-`lihua devices add` 生成一个链接，另一台设备打开它就能用上同一份邮件；`lihua agents token hermes --level read` 生成一个令牌，Agent 拿着它，在哪儿都能到服务器上工作。这些只有你本人在终端里才能做。其他命令见 `lihua --help`。
+`lihua devices add` 生成一个链接，另一台设备打开它就能用上同一份邮件；`lihua agents token hermes --level read` 生成一个令牌，Agent 拿着它，在哪儿都能到服务器上工作。这些只有你本人在终端里才能做。其他命令见 `lihua --help`。以后要更新，再运行一次第一行就行。
 
 ## 用服务器
 
-添加第一个邮箱之前，Lihua 会先问邮件存在哪儿。推荐用官方的服务器 lihua.app：电脑关着也照样收发，几台设备看到的都一样，Agent 也可以直接连上去工作。只存在一台设备上的话，Lihua 开着才收信、寄信。窗口可以关掉：在 macOS 上它留在程序坞里，在 Windows 和 Linux 上留在托盘里。也可以自己搭一台服务器，和 lihua.app 本领一样，它就在 `lihua` 命令里：
+添加第一个邮箱之前，Lihua 会先问邮件存在哪儿。推荐用官方的服务器 lihua.app：电脑关着也照样收发，几台设备看到的都一样，Agent 也可以直接连上去工作。只存在一台设备上的话，Lihua 开着才收信、寄信。窗口可以关掉：在 macOS 上它留在程序坞里，在 Windows 和 Linux 上留在托盘里。也可以自己搭一台服务器，和 lihua.app 本领一样，它就在 [`lihua` 命令](#只用命令行)里：
 
 ```sh
-cargo install --locked --git https://github.com/songkeys/lihua lihua-cli
 lihua server run    # 监听 127.0.0.1:8420，第一次运行会打印一个邀请码
 ```
 
