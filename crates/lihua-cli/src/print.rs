@@ -60,10 +60,6 @@ fn size(bytes: u64) -> String {
     }
 }
 
-fn count(n: usize, one: &str, many: &str) -> String {
-    if n == 1 { format!("1 {one}") } else { format!("{n} {many}") }
-}
-
 fn label<'a>(accounts: &'a [Account], id: &str) -> &'a str {
     accounts.iter().find(|a| a.id == id).map_or("", |a| &a.label)
 }
@@ -393,7 +389,9 @@ pub fn outcome(done: &str, outcome: &Outcome) -> String {
         let what = match worked[..] {
             [] => String::new(),
             [item] => format!(": {}", line(&item.subject, 100)),
-            _ => format!(": {}", count(worked.len(), "conversation", "conversations")),
+            _ if worked.iter().all(|item| item.id.starts_with("thr_")) => format!(": {} conversations", worked.len()),
+            // What is taken back may also be what was decided about a sender.
+            _ => format!(": {} changes", worked.len()),
         };
         let back = outcome.batch.as_ref().map(|id| dim(format!("  `lihua undo {id}` takes it back")));
         let _ = writeln!(out, "{done}{what}{}", back.unwrap_or_default());
