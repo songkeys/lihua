@@ -445,6 +445,7 @@ fn a_draft_is_the_same_everywhere() {
     let letter = Command::Write {
         over: None,
         write: letter_of(&desk.account(), "mei@pens.example", "Sunday", "Then Sunday", vec![]),
+        reason: None,
     };
     order::<Draft>(&mut desk.store, letter);
     desk.stop();

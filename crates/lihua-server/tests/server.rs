@@ -268,7 +268,7 @@ async fn a_device_hears_of_mail_and_answers_it() {
         signature: None,
         remind_at: None,
     };
-    let write = || Command::Write { over: None, write: write.clone() };
+    let write = || Command::Write { over: None, write: write.clone(), reason: None };
     let (answers, _) = phone.order("cmd_write", write()).await;
     assert_eq!(answers, [Answer::Needs(vec!["fil_drawing".into()])]);
     let put = async |id: &str, name: &str, from: u64, part: &'static str| {

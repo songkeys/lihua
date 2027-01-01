@@ -24,13 +24,14 @@ use crate::{
 
 /// How long a letter waits before it looks for a connection again.
 const RETRY: i64 = 60_000;
-/// How long an agent's mail waits before it leaves, so the user can stop it.
+/// How long a letter that an agent sends counts down before it leaves. The user
+/// is shown it meanwhile, and can stop it.
 const AGENT_DELAY: i64 = 60_000;
 
-/// Of a draft `d`, whether it is a letter that an agent asked to send and the
-/// user does without: they said no and nothing else, have answered by
-/// themselves since, or put the letter it answers away. It stays with its
-/// conversation, and nobody is waiting for them.
+/// Of a draft `d`, whether it is a letter that an agent left to the user and
+/// they do without: they said no and nothing else, have answered by themselves
+/// since, or put the letter it answers away. It stays with its conversation, and
+/// nobody is waiting for them.
 macro_rules! passed_over {
     () => {
         "(d.state = 'declined' AND d.feedback IS NULL
@@ -186,15 +187,6 @@ fn prefixed(prefix: &str, says: Prefix, subject: &str) -> String {
     if subject::read(subject).0 == Some(says) { subject.to_owned() } else { format!("{prefix}{subject}") }
 }
 
-/// What asking to send a draft led to.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Sending {
-    /// Queued until it leaves, or waiting for the user.
-    pub draft: Draft,
-    /// Why the user has to say yes first, if they do.
-    pub why: Option<String>,
-}
-
 pub(super) fn read(row: &Row) -> rusqlite::Result<Draft> {
     let recipients: Recipients = json(row, "recipients")?;
     Ok(Draft {
@@ -277,7 +269,7 @@ fn note_answer(db: &Connection, draft: &Draft) -> Result<()> {
 fn owned(actor: &Actor, draft: &Draft) -> Result<()> {
     match actor.agent() {
         Some(name) if draft.agent.as_deref() != Some(name) => {
-            Err(Error::Refused(format!("{} was not written by {name}", draft.id)))
+            Err(Error::Refused(format!("{} does not belong to {name}", draft.id)))
         }
         _ => Ok(()),
     }
@@ -318,12 +310,14 @@ impl Store {
         all(&self.db, due, [now], read)
     }
 
-    /// Has what leaves within the time to take a letter back leave now.
+    /// Has what the user sends within the time to take it back leave now. An
+    /// agent's letter is shown them for as long as it says.
     pub fn hurry_drafts(&mut self) -> Result<()> {
         let now = crate::now();
         let soon = now + i64::from(self.settings()?.undo_send_seconds) * 1000;
         self.db.execute(
-            "UPDATE drafts SET send_at = ?1 WHERE state = 'queued' AND error IS NULL AND send_at BETWEEN ?1 AND ?2",
+            "UPDATE drafts SET send_at = ?1
+             WHERE state = 'queued' AND agent IS NULL AND error IS NULL AND send_at BETWEEN ?1 AND ?2",
             [now, soon],
         )?;
         Ok(())
@@ -455,8 +449,15 @@ impl Store {
 
 /// Writes a new draft, or one over the version `over`. What the user wrote is
 /// never lost: if that version is gone by now, it becomes a draft of its own.
-pub(super) fn write(db: &Connection, by: &By, over: Option<&str>, write: &Write) -> Result<Draft> {
-    check(db, &by.actor, Level::Draft, Some(&write.account_id))?;
+/// What an agent writes lies there for the user until somebody sends it.
+pub(super) fn write(
+    db: &Connection,
+    by: &By,
+    over: Option<&str>,
+    write: &Write,
+    reason: Option<&str>,
+) -> Result<Draft> {
+    check(db, &by.actor, Level::Send, Some(&write.account_id))?;
     let account = find_account(db, &write.account_id)?;
     if !account.addresses().any(|address| *address == write.from) {
         return Err(Error::Refused(format!("{} is no address of {}", write.from, account.email)));
@@ -486,12 +487,13 @@ pub(super) fn write(db: &Connection, by: &By, over: Option<&str>, write: &Write)
     let id = written_over.map_or_else(|| ids::derived("drf", &[&by.id]), |draft| draft.id);
     db.execute(
         "INSERT INTO drafts (id, version, account_id, kind, thread_id, message_id, from_address, recipients, subject, body,
-           files, state, agent, updated_at, answer, remind_at, signature)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'editing', ?12, ?13, ?14, ?15, ?16)
+           files, state, agent, updated_at, answer, remind_at, signature, reason)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, iif(?12 IS NULL, 'editing', 'waiting'), ?12, ?13, ?14, ?15,
+           ?16, ?17)
          ON CONFLICT (id) DO UPDATE SET version = ?2, account_id = ?3, from_address = ?7, recipients = ?8, subject = ?9,
-           body = ?10, files = ?11, updated_at = ?13, answer = ?14, remind_at = ?15, signature = ?16, error = NULL,
-           send_at = CASE state WHEN 'waiting' THEN send_at END,
-           state = CASE state WHEN 'waiting' THEN 'waiting' ELSE 'editing' END",
+           body = ?10, files = ?11, updated_at = ?13, answer = ?14, remind_at = ?15, signature = ?16,
+           reason = ifnull(?17, reason), feedback = NULL, error = NULL, send_at = NULL,
+           state = iif(agent IS NULL, 'editing', 'waiting')",
         params![
             id,
             by.id,
@@ -509,11 +511,12 @@ pub(super) fn write(db: &Connection, by: &By, over: Option<&str>, write: &Write)
             write.answer,
             write.remind_at,
             write.signature,
+            reason,
         ],
     )?;
     let draft = find(db, &id)?;
     if by.actor.agent().is_some() {
-        Batch::new(by, None).log_draft(db, Verb::Draft, &draft)?;
+        Batch::new(by, reason).log_draft(db, Verb::Draft, &draft)?;
     }
     Ok(draft)
 }
@@ -528,13 +531,12 @@ fn changeable(db: &Connection, actor: &Actor, version: &str) -> Result<Draft> {
     Ok(draft)
 }
 
-/// Sends a draft, now or at `at`. It waits out the time the user has to take
-/// it back. An agent's draft goes to the user for approval, unless the agent
-/// may send by itself and the user has written to everyone it goes to from the
-/// same account.
-pub(super) fn send(db: &Connection, by: &By, version: &str, at: Option<i64>, reason: Option<&str>) -> Result<Sending> {
+/// Sends a draft, now or at `at`. It waits out the time in which it can be taken
+/// back, unless it is in the queue already: then the user has seen it there and
+/// lets it go. What they send is theirs from then on.
+pub(super) fn send(db: &Connection, by: &By, version: &str, at: Option<i64>, reason: Option<&str>) -> Result<Draft> {
     let draft = seen(db, version)?;
-    check(db, &by.actor, Level::Draft, Some(&draft.account_id))?;
+    check(db, &by.actor, Level::Send, Some(&draft.account_id))?;
     owned(&by.actor, &draft)?;
     if draft.state == DraftState::Unsure && by.actor != Actor::User {
         return Err(Error::Refused("this letter may have gone out; only the user can send it again".into()));
@@ -547,41 +549,28 @@ pub(super) fn send(db: &Connection, by: &By, version: &str, at: Option<i64>, rea
     if draft.body.trim().is_empty() && draft.files.is_empty() && draft.kind != DraftKind::Forward {
         return Err(Error::Refused("this draft is empty".into()));
     }
-    let delay = match &by.actor {
-        Actor::User => i64::from(settings(db)?.undo_send_seconds) * 1000,
-        Actor::Agent(_) => AGENT_DELAY,
+    use DraftState::{Declined, Editing, Failed, Queued, Unsure, Waiting};
+    let (from, delay): (&[DraftState], _) = match &by.actor {
+        Actor::User if draft.state == Queued => (&[Queued], 0),
+        Actor::User => {
+            (&[Editing, Waiting, Failed, Declined, Unsure], i64::from(settings(db)?.undo_send_seconds) * 1000)
+        }
+        // What the user said no to has to be another letter first.
+        Actor::Agent(_) => (&[Waiting, Failed], AGENT_DELAY),
     };
-    let leaves = at.or(draft.send_at).unwrap_or(by.at).max(by.at + delay);
+    let leaves = at.unwrap_or(by.at).max(by.at + delay);
     // One that has passed by the time the user says yes reminds of nothing any more.
     if draft.remind_at.is_some_and(|remind| remind > by.at && remind <= leaves) {
         return Err(Error::Refused("the reminder would come before the letter has left".into()));
     }
-    let why = match &by.actor {
-        Actor::User => None,
-        Actor::Agent(name) if !arrive::may_send(db, &by.actor, &draft.account_id)? => {
-            Some(format!("{name} asks before it sends"))
-        }
-        Actor::Agent(_) => arrive::stranger(db, &draft.account_id, recipients.iter().copied())?
-            .map(|p| format!("the user has never written to {} from this account", p.address)),
-    };
-    let from = [DraftState::Editing, DraftState::Waiting, DraftState::Failed, DraftState::Declined, DraftState::Unsure];
-    let batch = Batch::new(by, reason);
-    if why.is_some() {
-        step(db, by, &draft, &from, DraftState::Waiting)?;
-        db.execute(
-            "UPDATE drafts SET reason = ?2, send_at = ?3, feedback = NULL, error = NULL WHERE id = ?1",
-            params![draft.id, reason, at],
-        )?;
-        batch.log_draft(db, Verb::Ask, &draft)?;
-    } else {
-        step(db, by, &draft, &from, DraftState::Queued)?;
-        db.execute(
-            "UPDATE drafts SET send_at = ?2, reason = ifnull(?3, reason), feedback = NULL, error = NULL WHERE id = ?1",
-            params![draft.id, leaves, reason],
-        )?;
-        batch.log_draft(db, Verb::Send, &draft)?;
-    }
-    Ok(Sending { draft: find(db, &draft.id)?, why })
+    step(db, by, &draft, from, Queued)?;
+    db.execute(
+        "UPDATE drafts SET send_at = ?2, reason = ifnull(?3, reason), agent = ?4, feedback = NULL, error = NULL,
+           try_at = NULL WHERE id = ?1",
+        params![draft.id, leaves, reason, by.actor.agent()],
+    )?;
+    Batch::new(by, reason).log_draft(db, Verb::Send, &draft)?;
+    find(db, &draft.id)
 }
 
 pub(super) fn decline(db: &Connection, by: &By, version: &str, feedback: &str) -> Result<Draft> {
@@ -601,10 +590,12 @@ pub(super) fn reconsider(db: &Connection, by: &By, version: &str) -> Result<Draf
     find(db, &draft.id)
 }
 
+/// Stops a letter that has not left yet.
 pub(super) fn unsend(db: &Connection, by: &By, version: &str) -> Result<Draft> {
     let draft = seen(db, version)?;
     owned(&by.actor, &draft)?;
-    step(db, by, &draft, &[DraftState::Queued], DraftState::Editing)?;
+    let back = if draft.agent.is_some() { DraftState::Waiting } else { DraftState::Editing };
+    step(db, by, &draft, &[DraftState::Queued], back)?;
     db.execute("UPDATE drafts SET send_at = NULL, try_at = NULL, error = NULL WHERE id = ?", [&draft.id])?;
     never_left(db, &draft)?;
     find(db, &draft.id)

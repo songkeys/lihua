@@ -39,7 +39,7 @@ pub use arrive::{Arrived, Letter};
 pub use command::{By, Command};
 pub use copies::DraftCopy;
 pub use device::{Following, Link};
-pub use drafts::{Sending, Write};
+pub use drafts::Write;
 pub use feed::{Answer, Changed, Order, Page};
 pub use files::LARGEST_FILE;
 pub use folders::FolderChange;
@@ -55,7 +55,7 @@ pub use words::Words;
 use crate::{Account, Counts, Error, Level, Look, Result, Server, Settings, ids, now};
 
 /// From 0.1.0 on, whoever changes this writes the step from the one before too.
-const SCHEMA: i64 = 22;
+const SCHEMA: i64 = 23;
 
 /// How many colors the app's theme has for accounts.
 const COLORS: u32 = 6;

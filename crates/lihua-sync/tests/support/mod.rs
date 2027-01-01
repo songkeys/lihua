@@ -20,7 +20,7 @@ use std::{
 use lihua_core::{
     Account, Draft, DraftFile, DraftKind, DraftState, Endpoint, Event, Hosts, Person, Place, Problem, ProblemKind,
     Security, Server, Store, Thread,
-    store::{Actor, By, Change, Command, Filter, Outcome, Sending, View, Write as Letter},
+    store::{Actor, By, Change, Command, Filter, Outcome, View, Write as Letter},
 };
 use lihua_sync::{Engine, Key, Machine, SignIn, check};
 use serde::de::DeserializeOwned;
@@ -304,7 +304,7 @@ impl<Other> Desk<Other> {
         };
         let over = over.map(|draft| draft.version.clone());
         let by = By { at: lihua_core::now() - 60_000, ..By::now(&Actor::User) };
-        let draft = self.store.order_as(&by, Command::Write { over, write }).unwrap();
+        let draft = self.store.order_as(&by, Command::Write { over, write, reason: None }).unwrap();
         self.poke();
         draft
     }
@@ -342,8 +342,8 @@ pub fn undo_send(store: &mut Store, seconds: u32) {
 /// Sends a draft as it is now.
 pub fn post(store: &mut Store, draft: &str, at: Option<i64>) {
     let draft = store.draft(draft).unwrap().version;
-    let sending: Sending = order(store, Command::Send { draft, at, reason: None });
-    assert_eq!(sending.draft.state, DraftState::Queued);
+    let sending: Draft = order(store, Command::Send { draft, at, reason: None });
+    assert_eq!(sending.state, DraftState::Queued);
 }
 
 pub fn unsend(store: &mut Store, draft: &str) {
@@ -354,7 +354,7 @@ pub fn unsend(store: &mut Store, draft: &str) {
 /// Sends a letter from an account, without the time to think again.
 pub fn send(store: &mut Store, account_id: &str, to: &str, subject: &str, body: &str, files: Vec<DraftFile>) -> String {
     let write = letter_of(&store.account(account_id).unwrap(), to, subject, body, files);
-    let draft = order::<Draft>(store, Command::Write { over: None, write }).id;
+    let draft = order::<Draft>(store, Command::Write { over: None, write, reason: None }).id;
     undo_send(store, 0);
     post(store, &draft, None);
     draft

@@ -5,7 +5,7 @@ use lihua_core::{
     Answer, Draft, DraftState, Every, Held, Kind, Level, Method, Person, Place, Problem, ProblemKind, Repeats, Role,
     Store, Thread,
     mime::{self, Incoming},
-    store::{Actor, Change, Command, Filter, Letter, ListEntry, Outcome, Part, Sending, ThreadRef, View, Write},
+    store::{Actor, Change, Command, Filter, Letter, ListEntry, Outcome, Part, ThreadRef, View, Write},
 };
 
 const ME: &str = "hua@lihua.example";
@@ -79,8 +79,9 @@ impl Mail {
     fn answer(&mut self, actor: &Actor, thread: &str, answer: Answer) -> Draft {
         let message = self.store.messages(thread).unwrap().pop().unwrap();
         let write = self.store.answer(&message, answer).unwrap();
-        let draft = self.store.order::<Draft>(actor, Command::Write { over: None, write }).unwrap().version;
-        self.store.order::<Sending>(actor, Command::Send { draft, at: None, reason: None }).unwrap().draft
+        let draft =
+            self.store.order::<Draft>(actor, Command::Write { over: None, write, reason: None }).unwrap().version;
+        self.store.order(actor, Command::Send { draft, at: None, reason: None }).unwrap()
     }
 }
 
@@ -291,13 +292,13 @@ fn an_agent_answers_as_it_may_write() {
     let agent = Actor::Agent("claude-code".into());
     mail.store.order::<()>(&agent, Command::Meet).unwrap();
     let thread = mail.arrive(Role::Inbox, &letter("1", "mei@pens.example", ME, NOW, &event("REQUEST", WEEKLY))).id;
-    assert_eq!(mail.answer(&agent, &thread, Answer::Declined).state, DraftState::Waiting);
+    assert_eq!(mail.answer(&agent, &thread, Answer::Declined).state, DraftState::Queued);
     mail.store
         .order::<()>(&Actor::User, Command::AgentLevel { name: "claude-code".into(), level: Level::Read })
         .unwrap();
     let message = mail.store.messages(&thread).unwrap().pop().unwrap();
     let write: Write = mail.store.answer(&message, Answer::Accepted).unwrap();
-    assert!(mail.store.order::<Draft>(&agent, Command::Write { over: None, write }).is_err());
+    assert!(mail.store.order::<Draft>(&agent, Command::Write { over: None, write, reason: None }).is_err());
 }
 
 #[test]

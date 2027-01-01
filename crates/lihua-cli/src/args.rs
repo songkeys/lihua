@@ -198,8 +198,7 @@ pub enum Command {
     },
     /// Say to the organizer whether the user comes to a meeting they are invited to
     ///
-    /// This sends the answer, after the same time and by the same rules as
-    /// `send` does.
+    /// This sends the answer, as `send` does a letter.
     Answer {
         #[arg(value_name = "THREAD|MESSAGE")]
         message: String,
@@ -220,13 +219,13 @@ pub enum Command {
     },
     /// Throw a draft away
     Discard { draft: String },
-    /// Send a draft. An agent's goes to the user first, unless they let it send by itself
+    /// Send a draft. What an agent sends leaves after a minute, in which the user can read and stop it
     Send {
         draft: String,
         #[command(flatten)]
         leaving: Leaving,
     },
-    /// Take back a letter that is about to leave. One that waits for the user can be edited or discarded
+    /// Take back a letter that is about to leave. It is a draft again
     Unsend { draft: String },
 
     /// Fetch new mail, send what is due, and go on for a moment with old mail that is not here yet. The app does this
@@ -276,9 +275,8 @@ pub enum Command {
     },
     /// List the agents that use Lihua, say how far they may go, or let one in at the server
     ///
-    /// There are five levels, and each takes in those before it: off, read,
-    /// triage (sort mail), draft (write it, and the user sends), and send (by
-    /// itself, to people the user has written to).
+    /// There are four levels, and each takes in those before it: off, read,
+    /// triage (sort mail), and send (write and send it).
     Agents {
         #[command(subcommand)]
         action: Option<AgentAction>,
@@ -348,12 +346,12 @@ pub enum AgentAction {
     Token {
         /// What the agent is called
         name: String,
-        /// How far it may go: read, triage, draft or send. Without this it may what it could
+        /// How far it may go: read, triage or send. Without this it may what it could
         /// before, or what a new one may
         #[arg(long)]
         level: Option<Level>,
     },
-    /// Say how far an agent may go: off, read, triage, draft or send
+    /// Say how far an agent may go: off, read, triage or send
     Level { name: String, level: Level },
     /// Say how far a new agent may go
     Default { level: Level },
@@ -495,7 +493,7 @@ pub struct Letter {
     /// If nobody has answered by then, bring it back to the inbox: "fri 9:00", 3d. "never" takes that back
     #[arg(long, value_name = "TIME")]
     pub remind: Option<String>,
-    /// Send it too
+    /// Send it too. Otherwise it is a draft, for the user to send
     #[arg(long)]
     pub send: bool,
     #[command(flatten)]
@@ -507,8 +505,7 @@ pub struct Leaving {
     /// Send it at this time: "mon 9:00", 2h, 2026-03-04 14:30
     #[arg(long, value_name = "TIME")]
     pub at: Option<String>,
-    /// Why, for the user who decides about it. Say it when you send: a draft does
-    /// not keep it
+    /// Why, for the user who reads it beside the letter
     #[arg(long, value_name = "WHY")]
     pub reason: Option<String>,
 }

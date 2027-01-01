@@ -70,6 +70,9 @@ pub enum Command {
     Write {
         over: Option<String>,
         write: Write,
+        /// What an agent says about it to the user.
+        #[serde(default)]
+        reason: Option<String>,
     },
     /// Sends a draft, now or at a time.
     Send {
@@ -77,8 +80,8 @@ pub enum Command {
         at: Option<i64>,
         reason: Option<String>,
     },
-    /// Says no to a draft an agent asked to send. The agent reads why, and
-    /// without a word there is nothing more to do.
+    /// Says no to a draft that an agent left to the user. The agent reads why,
+    /// and without a word there is nothing more to do.
     Decline {
         draft: String,
         feedback: String,
@@ -218,7 +221,7 @@ pub(super) fn carry_out(db: &Connection, by: &By, command: &Command) -> Result<V
         C::Prioritize { address } => json(people::prioritize(db, by, address)?),
         C::Deprioritize { address } => json(people::deprioritize(db, by, address)?),
         C::Sort { address, kind } => json(people::sort(db, by, address, *kind)?),
-        C::Write { over, write } => json(drafts::write(db, by, over.as_deref(), write)?),
+        C::Write { over, write, reason } => json(drafts::write(db, by, over.as_deref(), write, reason.as_deref())?),
         C::Send { draft, at, reason } => json(drafts::send(db, by, draft, *at, reason.as_deref())?),
         C::Decline { draft, feedback } => json(drafts::decline(db, by, draft, feedback)?),
         C::Reconsider { draft } => json(drafts::reconsider(db, by, draft)?),

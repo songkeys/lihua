@@ -17,7 +17,7 @@ use std::{
 
 use lihua_core::{
     Draft, DraftKind, DraftState, Event, Held, Hosts, Level, Person, Place, ProblemKind, Server, Store, Thread,
-    store::{Actor, Change, Command, Filter, Outcome, Sending, View, Write},
+    store::{Actor, Change, Command, Filter, Outcome, View, Write},
 };
 use lihua_sync::{
     Engine, Error, Machine, SignIn, Unsubscribed,
@@ -289,7 +289,7 @@ fn what_is_done_without_the_server_reaches_it_later() {
     laptop.until("the mail is here", |it| it.says("Friday").is_some());
     let mut desk = world.another(&laptop);
     desk.open();
-    let write = Command::Write { over: None, write: draft(&laptop, "At four?") };
+    let write = Command::Write { over: None, write: draft(&laptop, "At four?"), reason: None };
     let tea: Draft = laptop.order(write);
     desk.until("the draft is there", |it| it.store.draft(&tea.id).is_ok());
 
@@ -302,12 +302,12 @@ fn what_is_done_without_the_server_reaches_it_later() {
     let file = laptop.store.attach(&plan).unwrap();
     let account = laptop.account();
     let sent = send(&mut laptop.store, &account, "tom@pens.example", "The plan", "Here it is.", vec![file]);
-    let too_late: Sending = laptop.order(Command::Send { draft: tea.version.clone(), at: None, reason: None });
-    assert_eq!((laptop.place("Friday"), too_late.draft.state), (Some(Place::Done), DraftState::Queued));
+    let too_late: Draft = laptop.order(Command::Send { draft: tea.version.clone(), at: None, reason: None });
+    assert_eq!((laptop.place("Friday"), too_late.state), (Some(Place::Done), DraftState::Queued));
 
     // Meanwhile that letter becomes another one.
     let write = draft(&desk, "At five?");
-    let tea: Draft = desk.order(Command::Write { over: Some(tea.version), write });
+    let tea: Draft = desk.order(Command::Write { over: Some(tea.version), write, reason: None });
     desk.until("the server knows", |it| it.store.queued().unwrap().is_empty());
 
     // Nobody waits for a server that is not there.
@@ -371,11 +371,12 @@ fn commands_do_without_the_app() {
     let noted = act(&laptop, note("Or not"), "Friday");
     let why = laptop.command::<Outcome>(claude, noted).unwrap_err().to_string();
     assert!(why.contains("this takes \"triage\""), "{why}");
-    let tea: Draft = laptop.command(user, Command::Write { over: None, write: draft(&laptop, "At four?") }).unwrap();
+    let tea: Draft =
+        laptop.command(user, Command::Write { over: None, write: draft(&laptop, "At four?"), reason: None }).unwrap();
     desk.catch_up();
     let write = draft(&desk, "At five?");
-    desk.command::<Draft>(user, Command::Write { over: Some(tea.version.clone()), write }).unwrap();
-    let sending = laptop.command::<Sending>(user, Command::Send { draft: tea.version, at: None, reason: None });
+    desk.command::<Draft>(user, Command::Write { over: Some(tea.version.clone()), write, reason: None }).unwrap();
+    let sending = laptop.command::<Draft>(user, Command::Send { draft: tea.version, at: None, reason: None });
     assert!(matches!(sending, Err(Error::Store(lihua_core::Error::Refused(_)))), "{sending:?}");
     assert_eq!(laptop.store.draft(&tea.id).unwrap().body, "At five?");
 
@@ -484,7 +485,7 @@ fn a_computer_moves_its_mail_to_a_server() {
     let (plan, walls) = (laptop.dir().join("plan.txt"), "First the walls\r\n".repeat(150_000));
     fs::write(&plan, &walls).unwrap();
     let write = Write { files: vec![laptop.store.attach(&plan).unwrap()], ..draft(&laptop, "At four?") };
-    let tea: Draft = laptop.order(Command::Write { over: None, write });
+    let tea: Draft = laptop.order(Command::Write { over: None, write, reason: None });
 
     let Code { code, .. } = lihua_server::invite(world.dir.path()).unwrap();
     let come = |from: &Path, code: &str, who, tell: &dyn Fn(Event)| {
@@ -559,7 +560,7 @@ fn a_computer_moves_its_mail_to_a_server() {
     assert_eq!(drafts.iter().map(|draft| &*draft.subject).collect::<BTreeSet<_>>(), ["Cake", "Tea"].into());
 
     desk.order::<()>(Command::SetSettings { change: [("undoSendSeconds".to_owned(), json!(0))].into_iter().collect() });
-    desk.order::<Sending>(Command::Send { draft: tea.version, at: None, reason: None });
+    desk.order::<Draft>(Command::Send { draft: tea.version, at: None, reason: None });
     desk.until("the letter has left", |it| it.store.draft(&tea.id).unwrap().state == DraftState::Sent);
     let taken = world.hua.smtp.taken();
     assert!(taken.len() == 1 && taken[0].contains(&walls), "{} letters", taken.len());

@@ -13,13 +13,12 @@ use super::{Link, SCHEMA, Store, all, device, files::stays_inside, index, mirror
 use crate::{Error, Result, ids};
 
 /// What goes along, each table after those that it points at.
-pub(super) const TABLES: [&str; 17] = [
+pub(super) const TABLES: [&str; 16] = [
     "settings",
     "signatures",
     "agents",
     "people",
     "accounts",
-    "written_to",
     "mailboxes",
     "threads",
     "messages",
@@ -184,7 +183,7 @@ impl Moving {
         let Moving { mut store, .. } = self;
         // Only who talks to the mail services has these. The mailboxes take
         // along what is known of where each message is.
-        for table in ["wants", "refs", "written_to", "copies", "mailboxes", "numbers"] {
+        for table in ["wants", "refs", "copies", "mailboxes", "numbers"] {
             store.db.execute(&format!("DELETE FROM {table}"), [])?;
         }
         device::begin(&store.db, link)?;

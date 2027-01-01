@@ -13,7 +13,7 @@ use std::{
 use lihua_core::{
     Answer, Attachment, Counts, Draft, DraftKind, DraftState, Held, Kind, Level, Message, Method, Person, Results,
     compose, now,
-    store::{self, Actor, Change, Command as Order, Filter, Outcome, Part, Reading, Sending, View, Whose, Write},
+    store::{self, Actor, Change, Command as Order, Filter, Outcome, Part, Reading, View, Whose, Write},
     when,
 };
 use lihua_sync::{Engine, Machine, Unsubscribed};
@@ -185,9 +185,8 @@ fn may(level: Level) -> &'static str {
         Level::Triage => {
             "You may read and sort mail: done, later, folders, pin, mute, note, unsubscribe. You may not write any."
         }
-        Level::Draft => "You may read, sort and write mail. What you want to send goes to the user, who decides.",
         Level::Send => {
-            "You may read, sort, write and send mail. Letters to people the user has never written to from the same account go to the user first."
+            "You may read, sort, write and send mail. What you send leaves after a minute, in which the user can read and stop it."
         }
     }
 }
@@ -200,7 +199,7 @@ fn tally(counts: &Counts) -> String {
         ("later", counts.later),
         ("screener", counts.screener),
         ("drafts", counts.drafts),
-        ("waiting for the user's yes", counts.waiting),
+        ("drafts by agents", counts.waiting),
         ("outbox", counts.outbox),
     ];
     let parts = parts.iter().enumerate().filter(|(i, (_, n))| *i == 0 || *n > 0);
@@ -611,8 +610,10 @@ fn write(session: &mut Session, over: Option<String>, mut write: Write, letter: 
     if let Some(picture) = shown.iter().find(|id| !write.files.iter().any(|file| file.id == **id)) {
         return refuse(format!("the letter shows {picture}, which does not go along: attach it as well"));
     }
-    let draft: Draft = session.order(Order::Write { over, write })?;
-    if letter.send || letter.leaving.at.is_some() {
+    let sends = letter.send || letter.leaving.at.is_some();
+    let reason = letter.leaving.reason.clone().filter(|_| !sends);
+    let draft: Draft = session.order(Order::Write { over, write, reason })?;
+    if sends {
         return send(session, &draft.id, &letter.leaving);
     }
     let shown = print::draft(&draft, &session.accounts()?, &session.zone);
@@ -645,15 +646,12 @@ pub fn send(session: &mut Session, id: &str, leaving: &Leaving) -> Result {
     }
     // The yes is to what was shown.
     let order = Order::Send { draft: draft.version, at, reason: leaving.reason.clone() };
-    let Sending { draft, why } = session.order(order)?;
-    if let Some(why) = why {
-        return reply(
-            format!("{id} waits for the user in Lihua, because {why}. `lihua status` tells you what they decide."),
-            json!({ "id": id, "state": draft.state, "why": why }),
-        );
-    }
+    let draft: Draft = session.order(order)?;
     let at = draft.send_at.unwrap_or_else(now);
-    let back = format!("`lihua unsend {id}` takes it back until then");
+    let back = match session.actor {
+        Actor::User => format!("`lihua unsend {id}` takes it back until then"),
+        Actor::Agent(_) => format!("until then the user can stop it, and `lihua unsend {id}` takes it back"),
+    };
     // Someone who has just pressed return stays to see it go.
     if session.sends()? && session.actor == Actor::User && at - now() <= 60_000 {
         let _ = writeln!(anstream::stderr(), "It leaves at {}. {back}.", print::clock(at, &session.zone));

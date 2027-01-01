@@ -179,7 +179,7 @@ fn a_letter_takes_along_what_is_not_here() {
     undo_send(&mut desk.store, 0);
     let send = |desk: &mut Desk, write: Write| {
         let write = Write { to: vec![Person::new("", "tom@pens.example")], body: "Look".into(), ..write };
-        let draft = order::<Draft>(&mut desk.store, Command::Write { over: None, write }).id;
+        let draft = order::<Draft>(&mut desk.store, Command::Write { over: None, write, reason: None }).id;
         post(&mut desk.store, &draft, None);
         flush(desk.dir(), &Machine::Own, Duration::ZERO).unwrap();
         assert_eq!(desk.store.draft(&draft).unwrap().state, DraftState::Sent);

@@ -16,8 +16,7 @@ use crate::{
     Counts, Draft, DraftKind, DraftState, Held, Kind as What, Look, Person, Place, Problem, ProblemKind, Role, Verb,
     mime,
     store::{
-        Change, Filter, LARGEST_FILE, Letter, ListEntry, Outcome, Reading, Rows, Search, Sending, ThreadRef, View,
-        Words, Write,
+        Change, Filter, LARGEST_FILE, Letter, ListEntry, Outcome, Reading, Rows, Search, ThreadRef, View, Words, Write,
         moving::{TABLES as GO_ALONG, every_row},
     },
 };
@@ -231,7 +230,7 @@ fn letter(account: &str, body: &str) -> Write {
 }
 
 fn write(account: &str, body: &str) -> Command {
-    Command::Write { over: None, write: letter(account, body) }
+    Command::Write { over: None, write: letter(account, body), reason: None }
 }
 
 fn send(draft: &Draft) -> Command {
@@ -289,11 +288,11 @@ fn a_letter_taken_back_before_the_server_hears_of_it_never_leaves() {
     let mut server = server();
     let mut device = device_of(&server);
     let draft: Draft = device.order(write(&server.account, "Tomorrow?"));
-    let sending: Sending = device.order(send(&draft));
-    assert_eq!(sending.draft.state, DraftState::Queued);
+    let sending: Draft = device.order(send(&draft));
+    assert_eq!(sending.state, DraftState::Queued);
     // The time to take it back is over, but nobody has sent it yet.
     device.store.db.execute("UPDATE queue SET at = at - 60000", []).unwrap();
-    device.order::<Draft>(Command::Unsend { draft: sending.draft.version });
+    device.order::<Draft>(Command::Unsend { draft: sending.version });
 
     device.hand_over(&mut server);
     assert_eq!(server.send(), None);
@@ -325,7 +324,7 @@ fn what_the_server_refuses_is_taken_back() {
     let draft: Draft = device.order(write(&server.account, "Tea?"));
     device.hand_over(&mut server);
     device.listen_to_all(&server);
-    server.store.order::<Sending>(&Actor::User, send(&draft)).unwrap();
+    server.store.order::<Draft>(&Actor::User, send(&draft)).unwrap();
     device.order::<()>(Command::Discard { draft: draft.version });
     assert!(device.store.drafts().unwrap().is_empty());
     assert!(matches!(&device.hand_over(&mut server)[..], [Answer::Refused(why)] if why.contains("has changed")));
@@ -362,8 +361,8 @@ fn the_server_asks_for_the_files_it_lacks() {
     let file = device.store.attach(&path).unwrap();
     let write = Write { files: vec![file.clone()], ..letter(&server.account, "The menu") };
     device.order::<Outcome>(Command::Act { change: Change::Done, threads: vec![], reason: None });
-    let draft: Draft = device.order(Command::Write { over: None, write });
-    device.order::<Sending>(send(&draft));
+    let draft: Draft = device.order(Command::Write { over: None, write, reason: None });
+    device.order::<Draft>(send(&draft));
 
     let answers = device.hand_over(&mut server);
     assert_eq!(answers[1..], [Answer::Needs(vec![file.id.clone()])]);
@@ -387,7 +386,7 @@ fn a_file_stays_until_the_server_has_no_more_use_for_it() {
     fs::write(&path, "tea, cake").unwrap();
     let file = device.store.attach(&path).unwrap();
     let write = Write { files: vec![file.clone()], ..letter(&server.account, "The menu") };
-    let draft: Draft = device.order(Command::Write { over: None, write });
+    let draft: Draft = device.order(Command::Write { over: None, write, reason: None });
     device.order::<()>(Command::Discard { draft: draft.version });
 
     // No draft here has it any more, but the server hears of one that had.
@@ -568,7 +567,7 @@ fn a_server_that_was_put_back_to_an_earlier_day_is_followed_from_there() {
     device.hand_over(&mut server);
     device.listen_to_all(&server);
     let change = letter(&server.account, "Tea at five?");
-    device.order::<Draft>(Command::Write { over: Some(tea.version), write: change });
+    device.order::<Draft>(Command::Write { over: Some(tea.version), write: change, reason: None });
     server.store.carry(&device.store.queued().unwrap(), &[]).unwrap();
     device.listen_to_all(&server);
     device.order::<()>(Command::Discard { draft: menu.version });
@@ -612,7 +611,7 @@ fn a_device_tells_the_user_what_is_new() {
 
     let [sent, stuck] = ["Sent", "Stuck"].map(|body| {
         let draft: Draft = device.order(write(&server.account, body));
-        device.order::<Sending>(send(&draft)).draft.id
+        device.order::<Draft>(send(&draft)).id
     });
     device.hand_over(&mut server);
     assert_eq!(server.send().unwrap().id, sent);
@@ -776,6 +775,7 @@ fn whim(dice: &mut Dice, store: &Store, account: &str) -> Option<Command> {
         11 | 12 => Command::Write {
             over: draft.filter(|_| dice.one_in(2)).map(|draft| draft.version),
             write: letter(account, &format!("draft {}", dice.roll(1000))),
+            reason: None,
         },
         13 => send(&draft?),
         14 if dice.one_in(2) => Command::Unsend { draft: draft?.version },
@@ -858,9 +858,9 @@ fn happen(dice: &mut Dice, server: &mut Server) {
             server.store.order::<()>(&agent, Command::Meet).unwrap();
             let over = server.store.drafts().unwrap().into_iter().find(|draft| draft.agent.is_some());
             let write = letter(&server.account, &format!("by an agent {}", dice.roll(1000)));
-            let write = Command::Write { over: over.map(|draft| draft.version), write };
+            let write = Command::Write { over: over.map(|draft| draft.version), write, reason: None };
             if let Ok(draft) = server.store.order(&agent, write) {
-                let _ = server.store.order::<Sending>(&agent, send(&draft));
+                let _ = server.store.order::<Draft>(&agent, send(&draft));
             }
         }
         5 if dice.one_in(2) => _ = server.send(),

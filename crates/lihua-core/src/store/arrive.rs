@@ -14,7 +14,7 @@ use super::{
     settings, threads, to_json,
     words::{self, Words},
 };
-use crate::{Attachment, Held, Kind, Level, Meeting, Notify, Person, Place, Result, Role, ids, mime::Incoming};
+use crate::{Attachment, Held, Kind, Meeting, Notify, Place, Result, Role, ids, mime::Incoming};
 
 /// A message as a mailbox has it.
 #[derive(Clone, Copy, Debug)]
@@ -214,7 +214,7 @@ fn file(
     }
     if role == Role::Sent {
         let recipients = mail.to.iter().chain(&mail.cc).chain(&mail.bcc);
-        people::wrote_to(db, account_id, recipients, mail.date)?;
+        people::wrote_to(db, recipients, mail.date)?;
     } else if !own && !role.is_thrown() {
         people::heard_from(db, &mail.from, mail.date, old)?;
     }
@@ -467,15 +467,12 @@ fn sent(db: &Connection, message_id: &str) -> Result<bool> {
     let sent = one(
         db,
         "UPDATE messages SET outgoing = 1, unread = 0 WHERE id = ? AND NOT outgoing
-         RETURNING account_id, recipients, date",
+         RETURNING recipients, date",
         [message_id],
-        |r| {
-            let recipients: threads::Recipients = json(r, "recipients")?;
-            Ok((r.get::<_, String>("account_id")?, recipients, r.get("date")?))
-        },
+        |r| Ok((json::<threads::Recipients>(r, "recipients")?, r.get("date")?)),
     )?;
-    let Some((account_id, people, date)) = sent else { return Ok(false) };
-    people::wrote_to(db, &account_id, people.to.iter().chain(&people.cc).chain(&people.bcc), date)?;
+    let Some((people, date)) = sent else { return Ok(false) };
+    people::wrote_to(db, people.to.iter().chain(&people.cc).chain(&people.bcc), date)?;
     Ok(true)
 }
 
@@ -564,26 +561,4 @@ fn screens(db: &Connection, account_id: &str) -> Result<bool> {
     let unlisted = "SELECT 1 FROM mailboxes WHERE account_id = ? AND older > 0 AND role NOT IN ('spam', 'trash')";
     let mut unlisted = db.prepare_cached(unlisted)?;
     Ok(settings(db)?.screener && !unlisted.exists([account_id])?)
-}
-
-/// The first of `recipients` the user has never written to from this account.
-/// Having written to them from another one does not count: that one may be
-/// closed to the agent.
-pub(super) fn stranger<'a>(
-    db: &Connection,
-    account_id: &str,
-    recipients: impl Iterator<Item = &'a Person>,
-) -> Result<Option<&'a Person>> {
-    let mut written = db.prepare_cached("SELECT 1 FROM written_to WHERE account_id = ? AND address = ?")?;
-    for person in recipients {
-        if !written.exists([account_id, &person.address])? && !people::is_user(db, &person.address)? {
-            return Ok(Some(person));
-        }
-    }
-    Ok(None)
-}
-
-/// The level an agent has in an account, for what it may do without asking.
-pub(super) fn may_send(db: &Connection, actor: &super::Actor, account_id: &str) -> Result<bool> {
-    Ok(super::agents::check(db, actor, Level::Send, Some(account_id)).is_ok())
 }

@@ -37,7 +37,8 @@ The user's mail, as Lihua keeps it for them. Start with `status`: it says what y
 - Ids look like thr_x.4, where 4 is how many messages you have seen. Pass them as you got them: then mail that came in meanwhile is not put away unread.
 - When you tell the user about a letter, link it, and they can open it with a press: [the two signs](https://lihua.app/open#thr_x). A draft has a link too: https://lihua.app/open#drf_z.
 - Say why in `reason` when you file things. The user reads it, and can take back what you do, all but `unsubscribe`. Spam and trash are there until the mail service clears them, often after 30 days.
-- Letters you write are drafts. `send_draft` hands one to the user unless they let you send by yourself. If they send it back, `status` shows what they want changed. One that it no longer names was sent, or they did without it: write no other in its place.
+- Letters you write are drafts, for the user to send. `send_draft` sends one: it leaves after a minute, in which they can read and stop it. Leave it a draft if they asked for one, or if you are not sure that they want it sent.
+- `status` names your drafts. One that waits for the user is theirs to send: if you had sent it, they stopped it, so do not send it again unless they say so. One that they sent back says what to change. One that is no longer there was sent, or they did without it: write no other in its place.
 - Answers name shell commands: `lihua send drf_x` is `send_draft` here, `lihua undo cmd_x` is `undo`.";
 
 /// And what a server adds.
@@ -187,6 +188,9 @@ struct WriteDraft {
     /// When it comes back to the inbox if nobody has answered by then: "fri 9:00", "3d".
     /// "never" takes that back
     remind: Option<String>,
+    /// What the user cannot see from the letter, and reads beside it: what you
+    /// decided for them, and where a fact comes from
+    reason: Option<String>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -194,7 +198,8 @@ struct SendDraft {
     draft: String,
     /// When it should leave, if not now: "mon 9:00", "2h", "2026-03-04 14:30"
     at: Option<String>,
-    /// Why, for the user who decides about it
+    /// Why, for the user who reads it beside the letter, if the draft does not
+    /// say so yet
     reason: Option<String>,
 }
 
@@ -207,7 +212,7 @@ struct AnswerInvitation {
     answer: String,
     /// What to write to the organizer with it, if anything
     body: Option<String>,
-    /// Why, for the user who decides about it
+    /// Why, for the user who reads it beside the letter
     reason: Option<String>,
 }
 
@@ -370,6 +375,7 @@ impl Lihua {
             body: p.body,
             attach: p.attach,
             remind: p.remind,
+            leaving: Leaving { at: None, reason: p.reason },
             ..Letter::default()
         };
         self.run(context, move |session| match (&p.draft, &p.reply_to, &p.forward) {
@@ -383,7 +389,7 @@ impl Lihua {
     }
 
     #[tool(
-        description = "Send a draft of yours. It goes to the user, who sends it or says why not, unless they let you send by yourself",
+        description = "Send a draft of yours. It leaves after a minute, in which the user can read and stop it",
         annotations(title = "Send a draft", destructive_hint = true, open_world_hint = true)
     )]
     async fn send_draft(
@@ -396,7 +402,7 @@ impl Lihua {
     }
 
     #[tool(
-        description = "Say to the organizer whether the user comes to a meeting they are invited to. It is sent as `send_draft` sends a letter, by the same rules",
+        description = "Say to the organizer whether the user comes to a meeting they are invited to. It is sent as `send_draft` sends a letter",
         annotations(title = "Answer an invitation", destructive_hint = true, open_world_hint = true)
     )]
     async fn answer_invitation(
@@ -411,7 +417,7 @@ impl Lihua {
     }
 
     #[tool(
-        description = "Take back a letter of yours that is about to leave. It becomes a draft again. One that waits for the user you can only change",
+        description = "Take back a letter of yours that is about to leave. It is a draft again",
         annotations(title = "Take back a letter", destructive_hint = false, idempotent_hint = true)
     )]
     async fn unsend_draft(
