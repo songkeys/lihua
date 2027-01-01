@@ -4,14 +4,14 @@
 mod outlook;
 mod support;
 
-use std::{io::Read as _, net::TcpStream, thread, time::Duration};
+use std::{thread, time::Duration};
 
 use lihua_core::{
     DraftFile, DraftState, Event, Place, ProblemKind, Server,
     store::{Actor, Change, Search},
 };
 use lihua_sync::{Machine, MicrosoftPage, SignIn, check, flush, search, sign_in};
-use outlook::{Outlook, PEOPLE};
+use outlook::{Outlook, PEOPLE, browse, way_back};
 use serde_json::json;
 use support::{Desk, MEI, aged, letter, post, reply, send};
 
@@ -29,29 +29,13 @@ fn with(token: String) -> SignIn {
     }
 }
 
-/// Asks for something as a browser does. Gives all of the answer.
-fn browse(address: &str) -> String {
-    let (host, path) = address.strip_prefix("http://").unwrap().split_once('/').unwrap();
-    let mut stream = TcpStream::connect(host).unwrap();
-    std::io::Write::write_all(&mut stream, format!("GET /{path} HTTP/1.1\r\nHost: {host}\r\n\r\n").as_bytes()).unwrap();
-    let mut answer = vec![0; 64 << 10];
-    let length = stream.read(&mut answer).unwrap();
-    String::from_utf8(answer[..length].to_vec()).unwrap()
-}
-
-/// Signs in on the page. Gives the address that Microsoft sends the browser to then.
-fn way_back(page: &MicrosoftPage) -> String {
-    let answer = browse(&page.address);
-    answer.split("Location: ").nth(1).unwrap().split("\r\n").next().unwrap().to_owned()
-}
-
 #[test]
 fn somebody_signs_in_in_their_browser() {
     let hua = Outlook::of("browser@outlook.example");
     let page = MicrosoftPage::of("browser@outlook.example", None).unwrap();
     let signed_in = thread::scope(|scope| {
         let waiting = scope.spawn(|| page.wait());
-        let back = way_back(&page);
+        let back = way_back(&page.address);
         // Whoever else on this computer finds the door does not have the word.
         let forged = format!("{}?code=theirs&state=guessed", back.split('?').next().unwrap());
         assert!(browse(&forged).starts_with("HTTP/1.1 404"));
@@ -73,14 +57,14 @@ fn somebody_signs_in_in_their_browser() {
     assert!(ends_with_nobody(&MicrosoftPage::leave));
     // They are back, but it is still being asked who they are.
     assert!(ends_with_nobody(&|page| {
-        let back = way_back(page);
+        let back = way_back(&page.address);
         hua.is_slow(|| {
             browse(&back);
             page.leave();
         });
     }));
     // They press Cancel there.
-    let no = |page: &MicrosoftPage| drop(browse(&way_back(page).replace("code=", "error=access_denied&not=")));
+    let no = |page: &MicrosoftPage| drop(browse(&way_back(&page.address).replace("code=", "error=access_denied&not=")));
     assert!(ends_with_nobody(&no));
 }
 
@@ -88,7 +72,7 @@ fn somebody_signs_in_in_their_browser() {
 fn on_a_phone_they_come_back_by_a_link_into_the_app() {
     let hua = Outlook::of("phone@outlook.example");
     let page = MicrosoftPage::of("phone@outlook.example", Some("lihua://approved".into())).unwrap();
-    let back = way_back(&page);
+    let back = way_back(&page.address);
     assert!(back.starts_with("lihua://approved?"));
     // Any app and any page can open such a link.
     assert!(page.came("lihua://approved?code=theirs&state=guessed").unwrap().is_none());

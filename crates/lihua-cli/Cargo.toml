@@ -23,6 +23,7 @@ lihua-server = { path = "../lihua-server" }
 lihua-sync = { path = "../lihua-sync" }
 rlimit = "0.12.0"
 rmcp = { version = "3.17.0", default-features = false, features = ["base64", "macros", "server", "transport-io", "transport-streamable-http-server"] }
+rpassword = "8.0.0"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 tokio = { version = "1.55.0", features = ["net", "rt-multi-thread", "signal", "time"] }
@@ -35,3 +36,9 @@ workspace = true
 [dev-dependencies]
 keyring-core = "1.1.0"
 tempfile = "3.27.0"
+
+[target.'cfg(unix)'.dev-dependencies]
+percent-encoding = "2.3"
+reqwest = { version = "0.13.5", default-features = false }
+rexpect = "0.7.2"
+sha2 = "0.10"

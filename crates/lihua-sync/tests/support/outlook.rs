@@ -117,6 +117,22 @@ type No = (u16, &'static str);
 /// Somebody's mailbox, as they see it in Outlook.
 pub struct Outlook(usize);
 
+/// Asks for something as a browser does. Gives all of the answer.
+pub fn browse(address: &str) -> String {
+    let (host, path) = address.strip_prefix("http://").unwrap().split_once('/').unwrap();
+    let mut stream = TcpStream::connect(host).unwrap();
+    stream.write_all(format!("GET /{path} HTTP/1.1\r\nHost: {host}\r\n\r\n").as_bytes()).unwrap();
+    let mut answer = vec![0; 64 << 10];
+    let length = stream.read(&mut answer).unwrap();
+    String::from_utf8(answer[..length].to_vec()).unwrap()
+}
+
+/// Signs in on a page of Microsoft's. Gives the address that it sends the browser to then.
+pub fn way_back(page: &str) -> String {
+    let answer = browse(page);
+    answer.split("Location: ").nth(1).unwrap().split("\r\n").next().unwrap().to_owned()
+}
+
 impl Desk<Outlook> {
     /// Somebody who has their mail at Microsoft.
     pub fn at_microsoft(test: &str) -> Desk<Outlook> {

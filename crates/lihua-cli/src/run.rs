@@ -3,7 +3,7 @@
 use std::{
     collections::BTreeSet,
     fs,
-    io::{IsTerminal, Read, Write as _},
+    io::{IsTerminal, Read, Write as _, stdin},
     path::{Path, PathBuf},
     slice,
     thread::sleep,
@@ -12,7 +12,7 @@ use std::{
 
 use lihua_core::{
     Answer, Attachment, Counts, Draft, DraftKind, DraftState, Held, Kind, Level, Message, Method, Person, Results,
-    Store, compose, now,
+    compose, now,
     store::{self, Actor, Change, Command as Order, Filter, Outcome, Part, Reading, Sending, View, Whose, Write},
     when,
 };
@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 
 use crate::{
     args::{Command, Folder, Leaving, Letter, List, Listing, Search, Threads},
-    print,
+    door, print,
     session::Session,
 };
 
@@ -37,7 +37,7 @@ pub struct Reply {
 
 pub type Result<T = Reply> = lihua_sync::Result<T>;
 
-fn reply(text: impl Into<String>, json: Value) -> Result {
+pub fn reply(text: impl Into<String>, json: Value) -> Result {
     Ok(Reply { text: text.into(), json, done: true })
 }
 
@@ -92,8 +92,12 @@ pub fn run(session: &mut Session, command: Command) -> Result {
         Command::Unsend { draft } => unsend(session, &draft),
 
         Command::Sync => sync(session),
+        Command::SignOut { account } => door::sign_out(session, &account),
+        Command::Devices { action } => door::devices(session, action),
+        Command::Agents { action } => door::agents(session, action),
         Command::Watch
         | Command::Mcp
+        | Command::SignIn(_)
         | Command::Join { .. }
         | Command::Leave { .. }
         | Command::Server(_)
@@ -481,7 +485,7 @@ fn drafts(session: &Session) -> Result {
 fn typed(mut letter: Letter) -> Result<Letter> {
     if letter.body.as_deref() == Some("-") {
         let mut body = String::new();
-        std::io::stdin().read_to_string(&mut body).map_err(lihua_core::Error::from)?;
+        stdin().read_to_string(&mut body).map_err(lihua_core::Error::from)?;
         letter.body = Some(body);
     }
     Ok(letter)
@@ -628,8 +632,11 @@ fn discard(session: &mut Session, id: &str) -> Result {
 pub fn send(session: &mut Session, id: &str, leaving: &Leaving) -> Result {
     let at = time(session, leaving.at.as_deref())?;
     let draft = session.store.draft(id)?;
-    if session.actor == Actor::User && !sure(&print::draft(&draft, &session.accounts()?, &session.zone)) {
-        return refuse("not sent");
+    if session.actor == Actor::User && stdin().is_terminal() {
+        let letter = print::draft(&draft, &session.accounts()?, &session.zone);
+        if !sure(&format!("{letter}Send it?")) {
+            return refuse("not sent");
+        }
     }
     // The yes is to what was shown.
     let order = Order::Send { draft: draft.version, at, reason: leaving.reason.clone() };
@@ -653,15 +660,16 @@ pub fn send(session: &mut Session, id: &str, leaving: &Leaving) -> Result {
     reply(format!("{id} leaves {leaves}; {back}.{who}"), json!({ "id": id, "state": draft.state, "at": at }))
 }
 
-/// Shows somebody at the terminal what is about to leave, and asks.
-fn sure(letter: &str) -> bool {
-    let input = std::io::stdin();
-    if !input.is_terminal() {
-        return true;
-    }
-    let _ = write!(anstream::stderr(), "{letter}Send it? [y/N] ");
+/// Asks whoever runs the command.
+pub fn ask(question: &str) -> String {
+    let _ = write!(anstream::stderr(), "{question}");
     let mut answer = String::new();
-    input.read_line(&mut answer).is_ok() && matches!(answer.trim(), "y" | "Y" | "yes")
+    let _ = stdin().read_line(&mut answer);
+    answer.trim().to_owned()
+}
+
+pub fn sure(question: &str) -> bool {
+    matches!(&*ask(&format!("{question} [y/N] ")), "y" | "Y" | "yes")
 }
 
 /// Waits until a letter has gone out, or did not.
@@ -720,29 +728,6 @@ fn sync(session: &Session) -> Result {
     text.push(if arrived.is_empty() { "Nothing new.".into() } else { format!("{} new.", arrived.len()) });
     text.extend(print::reach(&session.accounts()?, &session.zone, session.machine.keeps_since()));
     reply(text.join("\n"), json!({ "arrived": arrived }))
-}
-
-/// Links this computer to a server, and fetches what that has.
-pub fn join(server: &str, code: &str) -> Result {
-    let dir = store::data_dir()?;
-    lihua_sync::join(&dir, server, code)?;
-    let _ = writeln!(anstream::stderr(), "This computer is linked. Fetching your mail…");
-    lihua_sync::flush(&dir, &Machine::Own, Duration::ZERO)?;
-    let accounts: Vec<_> = Store::open(&dir)?.accounts()?.into_iter().map(|account| account.email).collect();
-    reply(format!("Your mail is here: {}", accounts.join(", ")), json!({ "accounts": accounts }))
-}
-
-pub fn leave(actor: &Actor, anyway: bool) -> Result {
-    if *actor != Actor::User {
-        return refuse("only the user can do this");
-    }
-    lihua_sync::leave(&store::data_dir()?, anyway, || {}).or_else(|error| match error {
-        lihua_sync::Error::Store(_) => Err(error),
-        _ => {
-            refuse(format!("{error}. With --anyway it goes without the server, and what that has not heard of is lost"))
-        }
-    })?;
-    reply("This computer is not linked any more. Your mail is still on the server.", json!({ "left": true }))
 }
 
 /// Says every new letter as it comes, until nobody listens any more.

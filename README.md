@@ -87,6 +87,19 @@ Read, sort and draft is where it starts. Each account can have a lower level of 
 
 These levels keep an honest agent within what you allowed. As long as it may not send by itself, they also keep a letter that talks it into something from doing lasting harm through Lihua. They are not a sandbox: a program that runs as you could read the mail on your disk directly.
 
+## The command alone
+
+`lihua` needs neither the app nor a desktop. So it also works on a Linux server, for you and for the agents that live there:
+
+```sh
+cargo install --locked --git https://github.com/songkeys/lihua lihua-cli
+lihua sign-in you@gmail.com    # at lihua.app, or at your own server with --server
+lihua list
+lihua skill install            # shows the agents on that machine how to use it
+```
+
+`lihua devices add` makes a link that lets another device in, and `lihua agents token hermes --level read` a token with which an agent works at the server from anywhere. Only you can do that, at a terminal of your own. `lihua --help` has the rest.
+
 ## With a server
 
 Before you add your first mailbox, Lihua asks where your mail is to be kept. It suggests our server, lihua.app: that gets and sends your mail with your computer off, keeps all your devices the same, and lets agents work there directly. On one device alone, Lihua does so only while it is open. You can close its window: it stays in the Dock on macOS, and in the tray on Windows and Linux. Or run a server of your own, which can do all that lihua.app does and comes with the `lihua` command:

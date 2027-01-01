@@ -4,7 +4,7 @@ use std::{env, io::IsTerminal};
 
 use jiff::tz::TimeZone;
 use lihua_core::{
-    Account, Draft, Error, Level, Message, Result, Store, Thread, now, sample,
+    Account, Draft, Error, Level, Message, ProblemKind, Result, Store, Thread, now, sample,
     store::{self, Actor, Command, Following, ThreadRef, Whose},
 };
 use lihua_server::Caller;
@@ -58,7 +58,8 @@ impl Session {
             (Whose::Sample, sample::open(chinese, None)?)
         } else {
             store::find()?.ok_or_else(|| {
-                Error::Refused("there is no mail here yet; add an account in Lihua, or look around with --demo".into())
+                let how = "sign in with `lihua sign-in ADDRESS`, or look around with --demo";
+                Error::Refused(format!("there is no mail here yet: {how}"))
             })?
         };
         let store = Store::open(&dir)?;
@@ -109,8 +110,9 @@ impl Session {
             return Ok(None);
         };
         let since = heard_at.map(|at| format!(" since {}", print::date(at, &self.zone))).unwrap_or_default();
+        let how = if trouble.kind == ProblemKind::SignedOut { ", with `lihua sign-in ADDRESS`" } else { "" };
         let later = if waiting == 0 { "" } else { " What was done here is handed over later." };
-        Ok(Some(format!("The mail here is not up to date{since}: {}.{later}", trouble.text)))
+        Ok(Some(format!("The mail here is not up to date{since}: {}{how}.{later}", trouble.text)))
     }
 
     /// The accounts this command can see.
