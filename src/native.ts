@@ -674,6 +674,8 @@ export const engine = {
   print: (page: string, title: string, place?: Box) => Apps.print(page, title, sides(place)),
   /** Lets the user of a phone say where a copy of a file is to lie. */
   keep: (path: string) => Apps.keep(path),
+  /** Puts copies of files among the downloads of an Android phone. */
+  keepAll: (paths: string[]) => Apps.keepAll(paths),
 
   /** What the user of this computer is called. */
   user: () => call<string>("user"),
@@ -724,6 +726,8 @@ export const engine = {
   fetchPicture: (address: string) => request<DraftFile>("fetchPicture", { address }),
   /** Copies such a file to somewhere else. */
   saveFile: (id: string, to: string) => request<null>("saveFile", { id, to }),
+  /** Copies several into a folder, where none takes the place of another. */
+  saveFiles: (ids: string[], to: string) => request<null>("saveFiles", { ids, to }),
   /** Leaves a mailing list; the page or the `mailto:` address when it takes the user to do it. */
   unsubscribe: (message: string) => request<{ page: string | null }>("unsubscribe", { message }),
   /** Sends what the user could still take back, and stops looking after the mail. */

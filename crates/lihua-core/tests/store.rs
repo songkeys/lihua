@@ -1,5 +1,7 @@
 //! What the store promises, tried the way the app, an agent and sync use it.
 
+use std::collections::HashSet;
+
 use lihua_core::{
     Draft, DraftKind, DraftState, Held, Kind, Level, Person, Place, Problem, ProblemKind, Role, Signature, Store,
     Thread, Verb,
@@ -7,7 +9,7 @@ use lihua_core::{
     mime,
     store::{
         Actor, Arrived, Change, Command, DraftCopy, Filter, Flag, Flags, Letter, ListEntry, Mailbox, Named, Outcome,
-        Part, Reading, Search, ServerChange, Standing, Sweep, ThreadRef, View, Want, Write,
+        Part, Reading, Search, ServerChange, Standing, Sweep, ThreadRef, View, Want, Write, copy_into,
     },
 };
 use serde::de::DeserializeOwned;
@@ -957,6 +959,20 @@ fn files_of_one_name_are_kept_apart() {
     let kept: Vec<_> =
         files.iter().map(|f| (&*f.name, std::fs::read_to_string(f.path.as_ref().unwrap()).unwrap())).collect();
     assert_eq!(kept, [("quote.txt", "first".into()), ("Quote.txt", "second".into()), ("2-quote.txt", "third".into())]);
+}
+
+#[test]
+fn files_that_are_saved_at_once_are_all_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let (file, folder) = (dir.path().join("Invoice.pdf"), dir.path().join("Taxes"));
+    std::fs::write(&file, "46.00").unwrap();
+    let save = || copy_into(&folder, &file).unwrap();
+    let saved = std::thread::scope(|scope| {
+        let saves = [(); 8].map(|()| scope.spawn(save));
+        HashSet::from(saves.map(|one| one.join().unwrap()))
+    });
+    assert_eq!(saved.len(), 8);
+    assert!(saved.iter().all(|path| std::fs::read(path).unwrap() == b"46.00"));
 }
 
 #[test]

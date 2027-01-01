@@ -306,6 +306,11 @@ enum Request {
         id: String,
         to: PathBuf,
     },
+    /// Copies all of these into a folder, where none takes the place of another.
+    SaveFiles {
+        ids: Vec<String>,
+        to: PathBuf,
+    },
     /// Copies a file into the store, for a draft to take along.
     Attach {
         path: PathBuf,
@@ -428,6 +433,7 @@ pub fn request(request: &str) -> Result<String, String> {
         Request::File { id } => told(lihua_sync::file(here()?, me, &id)),
         Request::FetchPicture { address } => told(lihua_sync::fetch_picture(here()?, &address)),
         Request::SaveFile { id, to } => told(save_file(here()?, &id, &to)),
+        Request::SaveFiles { ids, to } => told(save_files(&here()?, &ids, &to)),
         Request::Attach { path } => told(Store::open(here()?).and_then(|store| store.attach(&path))),
         Request::Download { messages } => told(lihua_sync::download(here()?, me, &messages)),
         Request::Unsubscribe { message } => told(unsubscribe(here()?, &message)),
@@ -572,6 +578,15 @@ fn save_file(dir: PathBuf, id: &str, to: &Path) -> lihua_sync::Result<()> {
         std::fs::create_dir_all(folder).map_err(lihua_core::Error::from)?;
     }
     std::fs::copy(from, to).map_err(lihua_core::Error::from)?;
+    Ok(())
+}
+
+/// Copies several once all of them are here, so that it is all or nothing.
+fn save_files(dir: &Path, ids: &[String], to: &Path) -> lihua_sync::Result<()> {
+    let files = ids.iter().map(|id| lihua_sync::file(dir, &Machine::Own, id));
+    for file in files.collect::<lihua_sync::Result<Vec<_>>>()? {
+        store::copy_into(to, &file)?;
+    }
     Ok(())
 }
 

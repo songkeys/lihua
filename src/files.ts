@@ -1,5 +1,5 @@
 // What leaves the app for the rest of the machine: codes and files.
-import { announce, Clipboard, type PickedFile, type PickedImage, Picker, platform, signal } from "nsh";
+import { announce, Clipboard, type PickedFile, type PickedImage, Picker, platform, signal, type ViewRef } from "nsh";
 import { type RichEditorPastedFiles, setTextSelection } from "nsh/base";
 import { FileDialog, openPath, revealPath } from "nsh/desktop";
 import { t } from "nsh/i18n";
@@ -14,17 +14,26 @@ import type { Letter, Pad } from "./letters";
 import { following } from "./mail";
 import { type Attachment, type DraftFile, engine, type Message } from "./native";
 
-/** For a button that copies something and says so itself, since that is where the user looks: for a moment it is `copied`. */
-export function copying(text: () => string) {
-  // Not only that, but what: a row of the list may stand for another letter by then.
-  const last = signal<string | null>(null);
+/** For a button that says itself what it did, since that is where the user looks: for a moment that is the `last`. */
+function doing<T>() {
+  const last = signal<T | null>(null);
   let over: ReturnType<typeof setTimeout> | undefined;
-  const copy = () => {
-    last.set(text());
-    void Clipboard.writeText(text());
-    announce(t("said.copied.quietly"));
+  const did = (what: T, said: string) => {
+    last.set(what);
+    announce(said);
     clearTimeout(over);
     over = setTimeout(() => last.set(null), 2000);
+  };
+  return { last, did };
+}
+
+/** For one that copies something. */
+export function copying(text: () => string) {
+  // Not only that it did, but what: a row of the list may stand for another letter by then.
+  const { last, did } = doing<string>();
+  const copy = () => {
+    void Clipboard.writeText(text());
+    did(text(), t("said.copied.quietly"));
   };
   return { copied: () => last() === text(), copy };
 }
@@ -54,16 +63,44 @@ export const saveFile = (file: File) =>
     if (to) await fetching(file, engine.saveFile(file.id, to));
   });
 
-/** Lets the user of a phone hand a file on. On a tablet that comes up at `from`, or where the last menu was asked for. */
-export const shareFile = (file: File, from = spot) =>
+async function copiesOf(files: File[]) {
+  const copies = [];
+  for (const file of files) copies.push(await copyOf(file));
+  return copies;
+}
+
+/** Lets the user of a phone hand files on. On a tablet that comes up at `from`, or where the last menu was asked for. */
+export const share = (files: File[], from = spot) =>
   trying(async () => {
-    const copy = await copyOf(file);
+    const copies = await copiesOf(files);
     const { Share } = await import("nsh-extra");
-    await Share.show({ files: [copy], anchor: from });
+    await Share.show({ files: copies, anchor: from });
   });
 
 /** An iPhone asks where a file is to be kept in the same sheet that also sends it on. */
 export const saves = platform.os !== "ios";
+/** So do Android 8 and 9 (API 26 to 28) for several at once: only later ones let an app add to the downloads. */
+export const savesAll = saves && !(platform.os === "android" && /^2[678]$/.test(platform.version));
+
+/** For one that saves all of these at once, in a folder or among the downloads of a phone. */
+export function savingAll(files: () => File[]) {
+  const { last, did } = doing<true>();
+  const save = (from?: ViewRef) =>
+    trying(async () => {
+      const all = files();
+      if (!savesAll) return share(all, from);
+      if (touch) await engine.keepAll(await copiesOf(all));
+      else {
+        const to = await FileDialog.openFolder({ buttonLabel: t("file.saveAll.here") });
+        if (!to) return;
+        const ids = all.map(({ id }) => id);
+        await meanwhile(t("file.fetching.all", { count: all.length }), engine.saveFiles(ids, to));
+      }
+      did(true, said());
+    });
+  const said = () => t(touch ? "said.saved.touch" : "said.saved");
+  return { saved: () => last() && said(), save };
+}
 
 /** Shows a file where this computer has it. */
 export const revealItem = (file: File): Item => ({
@@ -178,7 +215,7 @@ export const attachmentItems = (file: Attachment, peek: () => void): Items => [
     { label: t("file.open"), icon: touch ? "file" : "external-link", onSelect: () => void openFile(file) },
     ...(saves ? [{ label: t("file.save"), icon: "download", onSelect: () => void saveFile(file) } as const] : []),
     ...(touch
-      ? [{ label: t("file.share"), icon: "share", onSelect: () => void shareFile(file) } as const]
+      ? [{ label: t("file.share"), icon: "share", onSelect: () => void share([file]) } as const]
       : [revealItem(file)]),
   ],
 ];

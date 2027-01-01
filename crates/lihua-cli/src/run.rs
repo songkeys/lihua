@@ -2,7 +2,6 @@
 
 use std::{
     collections::BTreeSet,
-    fs,
     io::{IsTerminal, Read, Write as _, stdin},
     iter,
     path::{Path, PathBuf},
@@ -14,7 +13,7 @@ use std::{
 use lihua_core::{
     Account, Answer, Attachment, Counts, Draft, DraftKind, DraftState, Held, Kind, Level, Message, Method, Person,
     Results, compose, now,
-    store::{self, Actor, Change, Command as Order, Filter, Outcome, Part, Reading, View, Whose, Write},
+    store::{self, Actor, Change, Command as Order, Filter, Outcome, Part, Reading, View, Whose, Write, copy_into},
     when,
 };
 use lihua_sync::{Engine, Machine, Unsubscribed};
@@ -333,9 +332,7 @@ pub fn attachments(session: &mut Session, ids: &[String], to: Option<&Path>) -> 
     for id in ids {
         let (mut file, mut path) = attachment(session, id)?;
         if let Some(folder) = to {
-            let there = free(folder, &file.name)?;
-            fs::copy(&path, &there).map_err(lihua_core::Error::from)?;
-            path = there;
+            path = copy_into(folder, &path)?;
         }
         file.path = Some(path.display().to_string());
         files.push(file);
@@ -352,18 +349,6 @@ pub fn attachment(session: &mut Session, id: &str) -> Result<(Attachment, PathBu
     let path = lihua_sync::file(session.store.dir(), &session.machine, id)?;
     session.store.note_readings(&session.actor, vec![Reading::Fetch(id.to_owned())])?;
     Ok((file, path))
-}
-
-/// Where `name` can go in `folder` without taking the place of another file.
-fn free(folder: &Path, name: &str) -> Result<PathBuf> {
-    fs::create_dir_all(folder).map_err(lihua_core::Error::from)?;
-    let folder = fs::canonicalize(folder).map_err(lihua_core::Error::from)?;
-    let name = Path::new(Path::new(name).file_name().unwrap_or("attachment".as_ref()));
-    let (stem, end) = (name.file_stem().unwrap_or_default().display(), name.extension());
-    let end = end.map(|end| format!(".{}", end.display())).unwrap_or_default();
-    let names = (2..).map(|n| format!("{stem} {n}{end}"));
-    let paths = std::iter::once(name.display().to_string()).chain(names).map(|name| folder.join(name));
-    Ok(paths.into_iter().find(|path| !path.exists()).expect("numbers do not run out"))
 }
 
 pub fn file(session: &mut Session, Folder { to, from }: Folder, new: bool, threads: Threads) -> Result {

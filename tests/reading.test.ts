@@ -1,5 +1,6 @@
 // Looking for a letter, and what one that lies open shows.
 import { expect, test } from "nsh/test";
+import { readdir } from "fs/promises";
 import { engine } from "../src/native";
 import { isOpen, placeOf, type Request, row, start, statement } from "./start";
 
@@ -70,6 +71,36 @@ test("a file that takes its time comes into no other preview than its own", asyn
     await app.wait(50);
     expect(shown).toBe(late);
   }
+});
+
+test("all files of a letter are saved at once: into a folder, or among the downloads of a phone", async () => {
+  const proofs = row("Proofs for the timetable boards");
+  let folder = "";
+  const mac = await start(undefined, "macos", { "nsh/desktop": { "FileDialog.openFolder": async () => folder } });
+  await mac.press("role:tab[Done]");
+  await mac.press(row("Ferry timetable boards are up"));
+  expect(mac.shows("text:Save All…")).toBe(false);
+  await mac.press(proofs);
+  const done = engine.threads({ view: "done", account: null, limit: 100 });
+  const [{ attachments }] = engine.thread(done.find(({ address }) => address.startsWith("jonas"))!.id).messages;
+  // It lies in the sample mailbox, and goes with that.
+  folder = attachments[0].path!.replace(/files.*/, "saved");
+  await mac.press("text:Save All…");
+  const files = await readdir(folder);
+  expect(files.sort()).toEqual(attachments.map(({ name }) => name).sort());
+  expect(mac.shows("text:Saved")).toBe(true);
+  await mac.clock!.fastForward(2000);
+  expect(mac.shows("text:Save All…")).toBe(true);
+
+  const kept: string[] = [];
+  const keepAll = async (paths: string[]) => void kept.push(...paths.map((path) => path.split("/").at(-1)!));
+  const phone = await start(async () => ({}), "pixel", { "lihua-native": { "Apps.keepAll": keepAll } });
+  await phone.setViewport(411, 1600);
+  await phone.press("role:tab[Done]");
+  await phone.press(proofs);
+  await phone.press("text:Save All");
+  expect(kept.sort()).toEqual(files);
+  expect(phone.shows("text:Saved to Downloads")).toBe(true);
 });
 
 test("the letter that one reads is printed, or all of its conversation", async () => {

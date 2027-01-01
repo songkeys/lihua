@@ -41,7 +41,7 @@ pub use copies::DraftCopy;
 pub use device::{Following, Link};
 pub use drafts::Write;
 pub use feed::{Answer, Changed, Order, Page};
-pub use files::LARGEST_FILE;
+pub use files::{LARGEST_FILE, copy_into};
 pub use folders::FolderChange;
 pub use moving::{Moving, Rows};
 pub use people::{Company, Contact, Correspondent, Standing};

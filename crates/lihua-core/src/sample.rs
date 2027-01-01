@@ -42,6 +42,9 @@ const DESK: &[u8] = include_bytes!("../sample/desk.png");
 const SHEETS: &[u8] = include_bytes!("../sample/sheets.png");
 const ENVELOPES: &[u8] = include_bytes!("../sample/envelopes.png");
 const INK: &[u8] = include_bytes!("../sample/ink.png");
+const BOARDS: &[u8] = include_bytes!("../sample/boards.pdf");
+const BLUE: &[u8] = include_bytes!("../sample/blue.png");
+const PIER: &[u8] = include_bytes!("../sample/pier.png");
 
 /// Where the sample is, made if it is not there or cannot be read: another
 /// version of Lihua may have made it. `greeting` is the letter that the app
@@ -726,8 +729,8 @@ impl Sample<'_> {
             ("old-amy-1", self.who(AMY), HOME, 8, "Thank you for the tea",
                 "It arrived in one piece and the whole office smells of it. My turn next."),
             ("old-print-1", self.who(PRINTER), WORK, 10, self.say("时刻牌的样张", "Proofs for the timetable boards"), self.say(
-                "样张跟包裹一起寄出去了。4 号牌的蓝色请拿到太阳底下看一眼。\n\n韩立新",
-                "The proofs are in the parcel. Please check the blue on board 4 in daylight.\n\nJonas")),
+                "样张跟包裹一起寄出去了，附件里也有一份。4 号牌的蓝色请拿到太阳底下看一眼。\n\n韩立新",
+                "The proofs are in the parcel, and here as files. Please check the blue on board 4 in daylight.\n\nJonas")),
             ("old-gym-1", (self.say("湖畔游泳馆", "Lakeside Pool"), "booking@lakesidepool.example"), HOME, 11,
                 self.say("泳道订好了：周二 7:00", "Your lane is booked: Tuesday 7:00"), self.say("3 号泳道，周二 7:00 到 7:45。", "Lane 3, Tuesday, 7:00 to 7:45.")),
             ("old-yang-1", self.who(YANG), HOME, 12, self.say("周六羽毛球", "Badminton on Saturday"), self.say(
@@ -772,11 +775,19 @@ impl Sample<'_> {
             ("old-peter-2", self.who(PETER), HOME, 48, "Happy birthday from the tram",
                 "The whole carriage signed a card. I will bring it when I come."),
         ];
+        let signs = (self.say("时刻牌样张.pdf", "Timetable boards, proofs.pdf"), BOARDS);
+        let blue = (self.say("4 号牌的蓝色.png", "The blue on board 4.png"), BLUE);
+        let pier = (self.say("今早的渡口.png", "The pier this morning.png"), PIER);
         for (id, from, to, days, subject, body) in old {
             // Not all at the same hour of the day.
             let ago = days * DAY + (days * 7 % 11) * HOUR + (days * 13 % 60) * MINUTE;
             let letter = Letter::new(id, *from, self.me(to), subject, ago, body);
-            self.put(Letter { read: true, done: true, ..letter })?;
+            let files: &[_] = match *id {
+                "old-print-1" => &[signs, blue],
+                "old-mei-1" => &[pier],
+                _ => &[],
+            };
+            self.put(Letter { files, read: true, done: true, ..letter })?;
         }
         // Who brought two people together is spared what those go on to write.
         self.put(Letter {
