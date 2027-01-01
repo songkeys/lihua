@@ -48,6 +48,15 @@ jobs:
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
           scripts/package.sh --arch universal --build "$GITHUB_RUN_NUMBER"
           tar -czf .nsh/out/Lihua.app.tar.gz -C .nsh/out Lihua.app
+      # The installer speaks the languages that its compiler knows. The one that GitHub's Windows has knows no Chinese.
+      - name: Get Inno Setup 7
+        if: runner.os == 'Windows'
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSLO https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe
+          echo "8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0  innosetup-7.1.1-x64.exe" | sha256sum -c
+          ./innosetup-7.1.1-x64.exe //VERYSILENT //SUPPRESSMSGBOXES //CURRENTUSER
+          cygpath -w "$LOCALAPPDATA/Programs/Inno Setup 7" >> "$GITHUB_PATH"
       - name: Build it for Windows
         if: runner.os == 'Windows'
         run: scripts/package.sh --build "$GITHUB_RUN_NUMBER"
