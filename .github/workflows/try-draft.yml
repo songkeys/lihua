@@ -1,0 +1,287 @@
+# Gets the draft of a release and installs it as somebody does who has never seen Lihua. For a throwaway branch called
+# try-draft: `put.sh <checkout>` puts this and its scripts into it. Push, look, and delete the branch after.
+# `put.sh <checkout> <run>` tries what a run of Package made instead, for example with a new nightly of Native Shell.
+# The version stands in it as v0.1.0 and 0.1.0.
+name: Try the draft
+
+on:
+  push:
+    branches: [try-draft]
+
+# Only who may write sees a draft.
+permissions:
+  contents: write
+  actions: read
+
+env:
+  RUN: "53119307239"
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  JAR: https://repo1.maven.org/maven2/com/icegreen/greenmail-standalone/2.1.18/greenmail-standalone-2.1.18.jar
+  PYTHONUTF8: 1
+
+jobs:
+  # What lihua.app does with somebody who tries again and again, whatever they say about where they come from. From here,
+  # so that nobody who shares an address with us has to wait.
+  limits:
+    if: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: |
+          knock() { curl -s -o /dev/null -w '%{http_code}\n' https://lihua.app/v1/pair -H 'content-type: application/json' "$@" -d '{"code":"aaaaa-aaaaa","device":"Phone"}'; }
+          curl -s https://lihua.app/v1; echo
+          for _ in $(seq 50); do knock; done | sort | uniq -c
+          echo "one more: $(knock)"
+          echo "with other addresses written into the header: $(knock -H 'X-Forwarded-For: 2606:4700:4700::51') $(knock -H 'X-Forwarded-For: 9.9.9.9, 10.0.0.2')"
+
+  mac:
+    if: false
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26, macos-15-intel, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Get it, marked as a browser marks it
+        run: |
+          mkdir -p ~/Downloads
+          sw_vers -productVersion; uname -m
+          gh release download v0.1.0 --pattern Lihua.dmg --dir ~/Downloads
+          gh release download --repo rxhanson/Rectangle --pattern '*.dmg' --dir "$RUNNER_TEMP/other"
+      # There the service for icons often does not answer. Whoever asks a starting app for its menus (VoiceOver's way, as
+      # mac.sh does) then waits for ever and the app with them, so calm.sh asks nothing and uses the mouse alone.
+      - run: .github/try/${{ matrix.os == 'macos-26-intel' && 'calm' || 'mac' }}.sh
+        timeout-minutes: 10
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: seen-${{ matrix.os }}
+          path: ${{ runner.temp }}/out
+
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [look, apart, pages, fonts, words, drop, chinese, name, scale, files, write, restart]
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: .github/try/get.sh windows-x86_64 Lihua-setup.exe
+        shell: bash
+      - run: curl.exe -sfLo got/greenmail.jar $env:JAR; (Get-AuthenticodeSignature got/Lihua-setup.exe).Status
+        shell: pwsh
+      - run: |
+          switch ('${{ matrix.part }}') {
+            'look' { .github/try/windows.ps1 got }
+            { $_ -in 'files', 'write', 'restart' } { .github/try/signin.ps1 got $_ }
+            default { & ".github/try/$_.ps1" got }
+          }
+        shell: pwsh
+        continue-on-error: true
+        timeout-minutes: 14
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: windows-${{ matrix.part }}
+          path: ${{ runner.temp }}/seen
+
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [files, write, restart]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          .github/try/get.sh linux-x86_64 '*amd64.deb'
+          curl -sfLo got/greenmail.jar "$JAR"
+      - run: .github/try/linux.sh got
+        continue-on-error: true
+      - run: .github/try/signin.sh got ${{ matrix.part }}
+        continue-on-error: true
+        timeout-minutes: 6
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: linux-${{ matrix.part }}
+          path: seen
+
+  others:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: "debian:13", file: "*amd64.deb", name: debian-13 }
+          - { image: "fedora:43", file: "*x86_64.rpm", name: fedora-43 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: .github/try/get.sh linux-x86_64 '${{ matrix.file }}'
+      - run: docker run --rm -v "$PWD:/work" -w /work ${{ matrix.image }} .github/try/linux.sh got
+        continue-on-error: true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ${{ matrix.name }}
+          path: seen
+
+  arm:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: "ubuntu:24.04", file: "*arm64.deb", name: ubuntu-arm }
+          - { image: "fedora:43", file: "*aarch64.rpm", name: fedora-arm }
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: .github/try/get.sh linux-aarch64 '${{ matrix.file }}'
+      - run: docker run --rm -v "$PWD:/work" -w /work ${{ matrix.image }} .github/try/linux.sh got
+        continue-on-error: true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ${{ matrix.name }}
+          path: seen
+
+  archive:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, arch: x86_64 }
+          - { os: ubuntu-24.04-arm, arch: aarch64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          .github/try/get.sh linux-${{ matrix.arch }} 'Lihua-0.1.0-linux-${{ matrix.arch }}.tar.gz'
+          mkdir here seen; tar -xzf got/*.tar.gz -C here; find here -maxdepth 3 | head -20
+          sudo apt-get update -q >/dev/null
+          sudo apt-get install -yq libgtk-4-1 libwebkitgtk-6.0-4 xvfb dbus-x11 xdotool wmctrl imagemagick openbox adwaita-icon-theme >/dev/null 2>&1
+          cat >look.sh <<'X'
+          openbox >/dev/null 2>&1 &
+          sleep 1
+          app=$(find here -type f -name Lihua -perm -u+x | head -1); echo "opens $app"
+          "$app" >seen/log.txt 2>&1 & pid=$!
+          for _ in $(seq 40); do xdotool search --name '^Lihua' >/dev/null 2>&1 && break; sleep 0.5; done
+          sleep 8; wmctrl -l; import -window root seen/1-greeting.png
+          kill -0 $pid && echo "it is open"
+          X
+          xvfb-run -a -s "-screen 0 1600x1000x24" dbus-run-session -- bash look.sh
+          "$(find here -type f -name lihua -perm -u+x | head -1)" --version; tail -5 seen/log.txt
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: archive-${{ matrix.arch }}
+          path: seen
+
+  windows-arm:
+    strategy:
+      fail-fast: false
+      matrix:
+        # The last two install the Chinese of Windows itself, which takes a quarter of an hour and more than twice as
+        # long on Windows Server.
+        part: [windows, pages, chinese, scale, system, ime]
+    runs-on: windows-11-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - run: .github/try/get.sh windows-x86_64 Lihua-setup.exe
+        shell: bash
+      - run: Start-Process pwsh -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "$PWD/.github/try/quiet.ps1"
+        shell: pwsh
+      - run: .github/try/${{ matrix.part }}.ps1 got
+        shell: pwsh
+        continue-on-error: true
+        timeout-minutes: ${{ contains('system ime', matrix.part) && 38 || 14 }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: windows-arm-${{ matrix.part }}
+          path: ${{ runner.temp }}/seen
+
+  # Chinese and Korean, written and sent in the middle of a word, with the systems' own input methods. Windows Server gets
+  # the keyboard of a language in a quarter of an hour.
+  writing:
+    strategy:
+      fail-fast: false
+      matrix:
+        writes: [zh-CN, ko-KR]
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      WRITES: ${{ matrix.writes }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: .github/try/get.sh windows-x86_64 Lihua-setup.exe
+        shell: bash
+      - run: .github/try/send.ps1 got
+        shell: pwsh
+        continue-on-error: true
+        timeout-minutes: 38
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: windows-send-${{ matrix.writes }}
+          path: ${{ runner.temp }}/seen
+
+  mac-writing:
+    if: false
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+        part: [ime, send]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          .github/try/get.sh macos Lihua.dmg; mkdir disk app
+          if [ "$RUN" ]; then tar -xzf got/Lihua.app.tar.gz -C app; exit; fi
+          hdiutil attach -quiet -nobrowse -mountpoint "$PWD/disk" got/Lihua.dmg; cp -R disk/Lihua.app app/; hdiutil detach -quiet "$PWD/disk"
+      - run: .github/try/${{ matrix.part }}.sh "$PWD/app/Lihua.app"
+        continue-on-error: true
+        timeout-minutes: 12
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: mac-${{ matrix.part }}-${{ matrix.os }}
+          path: seen
+
+  # What the app does while its window is closed, and what a press on a notification does.
+  tray:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm]
+        part: [tray, press]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: .github/try/get.sh windows-x86_64 Lihua-setup.exe
+        shell: bash
+      - run: curl.exe -sfLo got/greenmail.jar $env:JAR
+        shell: pwsh
+      - run: Start-Process pwsh -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "$PWD/.github/try/quiet.ps1"
+        shell: pwsh
+      - run: .github/tray/${{ matrix.part }}.ps1 got
+        shell: pwsh
+        continue-on-error: true
+        timeout-minutes: 10
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ${{ matrix.part }}-${{ matrix.os }}
+          path: ${{ runner.temp }}/seen
