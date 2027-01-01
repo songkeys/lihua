@@ -24,6 +24,7 @@ import { Pictures } from "../components/Placed";
 import { complain, meanwhile, toast } from "../ui/Toast";
 import type { IconName } from "../ui/icons";
 import { touch } from "../ui/touch";
+import { left } from "./counting";
 import {
   type Answer,
   type Conversation,
@@ -584,10 +585,12 @@ export function discard(letter: Letter) {
 
 const discardDraft = (draft: Draft) =>
   attempt(() => {
+    // What an assistant was sending comes back as a draft only: whoever threw it away did not want it to leave.
+    const counted = left(draft) !== null;
     const planned = draft.state === "queued" ? engine.unsend(draft) : null;
     const open = selected();
     throwAway(planned ?? draft, { draft }, () => {
-      if (planned) engine.send(planned, draft.sendAt);
+      if (planned && !counted) engine.send(planned, draft.sendAt);
       load();
       if (open === under(draft) && inList(open)) select(open);
     });
@@ -684,13 +687,15 @@ export const goesTo = (draft: Draft) => people([...draft.to, ...draft.cc, ...dra
 
 /** How a letter stands that is not there yet, over its words. */
 export function standing(draft: Draft): { icon: IconName; text: string; bad?: boolean } {
-  const { state, kind, agent, error, sendAt, updatedAt } = draft;
+  const { state, agent, error, sendAt, updatedAt } = draft;
   const by = { agent: assistant(agent) };
-  if (state === "waiting") return { icon: "bot", text: t(`draft.by.${kind}`, by) };
+  if (state === "waiting") return { icon: "bot", text: t("draft.waits", by) };
   if (state === "declined") return { icon: "refresh-cw", text: t("draft.declined", by) };
   if (stuck(draft)) return { icon: "circle-alert", text: t(`draft.${state as "failed" | "unsure"}`), bad: true };
   if (state === "editing") return { icon: "file-pen", text: `${t("draft")}　${moment(updatedAt)}` };
   if (sending(draft)) return { icon: "send", text: t("draft.sending") };
+  const time = left(draft);
+  if (time) return { icon: "bot", text: t("draft.counts", { ...by, time }) };
   return { icon: "clock", text: error ? t("draft.offline") : t("draft.queued", { time: moment(sendAt!, true) }) };
 }
 
@@ -730,7 +735,7 @@ const scheduled = (draft: Draft) =>
 export function post(draft: Draft, { at, was, done, letter }: Sending = {}) {
   let sent: Draft;
   try {
-    sent = engine.send(draft, at ?? null).draft;
+    sent = engine.send(draft, at ?? null);
   } catch (error) {
     load();
     const same = drafts().some(({ version }) => version === draft.version);
@@ -829,13 +834,15 @@ export function closeApart(at: Spot) {
 }
 
 const due = (draft: Draft) => draft.state === "queued" && draft.sendAt! - Date.now() < 60_000;
+/** The time at which one is to leave that is not about to. */
+const plannedAt = (draft: Draft) => (due(draft) ? null : draft.sendAt);
 
 /** Whether it would leave if there were a connection: to the mail server, or first to the one that sends it. */
 const held = (draft: Draft) =>
   draft.state === "queued" && (draft.error !== null || (due(draft) && cutOff() && following()!.waiting > 0));
 
-/** Whether it is on its way, or about to be. */
-export const sending = (draft: Draft) => draft.state === "sending" || (due(draft) && !held(draft));
+/** Whether it is on its way, or about to be. What an assistant sends is so once its minute is over. */
+export const sending = (draft: Draft) => draft.state === "sending" || (due(draft) && !held(draft) && !left(draft));
 
 /** Whether it is out of the user's hands. */
 export const sentOff = (draft: Draft) => draft.state === "queued" || draft.state === "sending" || stuck(draft);
@@ -865,7 +872,7 @@ export async function leave() {
 }
 
 /** Sends what was to leave later. */
-export const sendNow = (draft: Draft) => attempt(() => post(engine.unsend(draft), { was: draft.sendAt }));
+export const sendNow = (draft: Draft) => attempt(() => post(engine.unsend(draft), { was: plannedAt(draft) }));
 
 /** The letter that is written on, if a draft is. */
 const writtenOn = (draft: Draft) => begun().find(({ kept }) => kept()?.id === draft.id);
@@ -1013,9 +1020,10 @@ export const settleFor = (draft: Draft) => attempt(() => engine.reconsider(draft
 
 /** Takes a draft into the user's hands, wherever it stood. */
 export const edit = (draft: Draft) =>
-  attempt(() =>
-    draft.state === "queued" ? write(engine.unsend(draft), due(draft) ? null : draft.sendAt) : write(draft),
-  );
+  attempt(() => (draft.state === "queued" ? write(engine.unsend(draft), plannedAt(draft)) : write(draft)));
+
+/** The same in a window of its own, for whoever is in another app. */
+export const editApart = (draft: Draft) => popOut(again(draft, draft.threadId));
 
 /** Lays a letter beside the one it goes with, in the place of another that may lie there. */
 function add(made: Letter) {

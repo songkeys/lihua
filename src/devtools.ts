@@ -6,8 +6,18 @@ import process from "process";
 import { complain, trying } from "../ui/Toast";
 import { front, tell } from "./alerts";
 import { forget, tidy } from "./letters";
-import { closed } from "./mail";
-import { engine, type Mailbox, type Message, type Problem, Refusal, type SignIn, type Thread } from "./native";
+import { accounts, closed, happen, load, settings } from "./mail";
+import {
+  type Draft,
+  engine,
+  type Mailbox,
+  type Message,
+  type Problem,
+  Refusal,
+  type Seen,
+  type SignIn,
+  type Thread,
+} from "./native";
 import { loadPrefs, onlyTry, setHeardOfDone, setHeardOfTray } from "./prefs";
 import { discard } from "./signin";
 import { chinese, hostOf } from "./text";
@@ -86,9 +96,41 @@ const withMailbox = ({ server }: SignIn) =>
 /** Mail that `preview` made up, by its id. The notices ask whether it still waits, and for the code in it. */
 const made = new Map<string, Thread>();
 
+/** Letters that `assist` has an assistant send, by their ids. Only the app believes in them, and they go nowhere. */
+const pretended = new Map<string, Draft>();
+
+/** Does that to such a letter, which the engine has never heard of, or has the engine do it to one of its own. */
+const either =
+  <A extends unknown[], T>(
+    real: (draft: Seen, ...how: A) => T,
+    becomes: (its: Draft, ...how: A) => Partial<Draft> | null,
+  ) =>
+  (draft: Seen, ...how: A) => {
+    const its = pretended.get(draft.id);
+    if (!its) return real(draft, ...how);
+    const now = becomes(its, ...how);
+    if (now) pretended.set(its.id, { ...its, ...now, version: crypto.randomUUID(), updatedAt: Date.now() });
+    else pretended.delete(its.id);
+    return pretended.get(its.id) as T;
+  };
+
 if (developing) {
-  const { head, fromMicrosoft } = engine;
+  const { head, fromMicrosoft, drafts, write } = engine;
   Object.assign(engine, {
+    drafts: () => [...pretended.values(), ...drafts()],
+    write: (over, words) => {
+      const its = [...pretended.values()].find(({ version }) => version === over);
+      return its ? either(engine.unsend, () => ({ ...words, state: "editing" }))(its) : write(over, words);
+    },
+    send: either(engine.send, ({ state }, at) => {
+      // The user has their time to take it back, unless it was about to leave already.
+      const lasts = state === "queued" ? 0 : settings().undoSendSeconds * 1000;
+      return { state: "queued", agent: null, sendAt: at ?? Date.now() + lasts };
+    }),
+    unsend: either(engine.unsend, () => ({ state: "waiting", sendAt: null })),
+    decline: either(engine.decline, (_, feedback) => ({ state: "declined", feedback })),
+    reconsider: either(engine.reconsider, () => ({ state: "waiting", feedback: null })),
+    discard: either(engine.discard, () => null),
     head: (id) => made.get(id) ?? head(id),
     about: pretending(engine.about, (typed) => {
       const server = typed.includes("://") ? typed : `https://${typed}`;
@@ -125,4 +167,45 @@ export async function preview(kind: (typeof kinds)[number], bySystem: boolean) {
   const meeting = { method: "request", uid: thread.id, one: null, start, end: start + 3_600_000, allDay: false };
   const message = { id: thread.id, outgoing: false, meeting: kind === "invitation" ? meeting : null } as Message;
   tell(thread, [message], kind === "due", bySystem ? undefined : front());
+}
+
+/** Has an assistant send a made-up letter, which counts down as a real one does. */
+export function assist() {
+  const id = `drf_made_${crypto.randomUUID()}`;
+  const [by] = accounts();
+  const now = Date.now();
+  pretended.set(id, {
+    id,
+    version: id,
+    accountId: by.id,
+    kind: "new",
+    threadId: null,
+    messageId: null,
+    from: by.email,
+    to: [{ name: t("devtools.letter.from"), address: "letter@example.com" }],
+    cc: [],
+    bcc: [],
+    subject: t("devtools.letter.subject"),
+    body: t("devtools.letter.text"),
+    files: [],
+    signature: null,
+    answer: null,
+    remindAt: null,
+    state: "queued",
+    sendAt: now + 60_000,
+    agent: "claude-code",
+    reason: t("devtools.sends.why"),
+    feedback: null,
+    error: null,
+    updatedAt: now,
+  });
+  load();
+  const timer = setInterval(() => {
+    const draft = pretended.get(id);
+    if (draft && (draft.state !== "queued" || draft.sendAt! > Date.now())) return;
+    clearInterval(timer);
+    if (!pretended.delete(id)) return;
+    happen({ type: "sent", draftId: id, threadId: null });
+    load();
+  }, 500);
 }

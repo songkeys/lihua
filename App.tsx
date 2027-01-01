@@ -20,6 +20,7 @@ import { Printer, PrintWindow } from "./components/Printer";
 import { Rail } from "./components/Rail";
 import { Flying, lit, Reader } from "./components/Reader";
 import { SigningIn } from "./components/SignIn";
+import { SlipsHere } from "./components/Slips";
 import { ThreadList } from "./components/ThreadList";
 import { Viewer } from "./components/Viewer";
 import { greeted, Welcome } from "./components/Welcome";
@@ -32,6 +33,7 @@ import { alerts } from "./src/alerts";
 import { followAssistants } from "./src/assistants";
 import { desk, small } from "./src/desk";
 import { bindBack, bindKeys } from "./src/keys";
+import { followCounting } from "./src/counting";
 import { alone, followDrafts, onDesk } from "./src/letters";
 import { followLinks } from "./src/links";
 import { facing, greeting, MAIN, mailbox, page, picks, query, start } from "./src/mail";
@@ -44,6 +46,7 @@ import { inSettings, mainOpen, showMain, topBar } from "./src/windows";
 import { PointerMenu } from "./ui/Menu";
 import { Toaster } from "./ui/Toast";
 import { touch } from "./ui/touch";
+import { Float } from "./windows/Float";
 import { LetterWindows } from "./windows/LetterWindow";
 import { SettingsCard, SettingsWindow } from "./windows/SettingsWindow";
 import { ThreadWindows } from "./windows/ThreadWindow";
@@ -151,6 +154,10 @@ function Main() {
 
 /** Where there is room for the list and a letter beside it. */
 function Wide() {
+  const foot = () =>
+    touch
+      ? { left: 12, width: desk().list.width - 16, bottom: desk().list.foot }
+      : { left: desk().list.left, width: desk().list.width - 8, bottom: 14 };
   return (
     <Daylight at={lit()} clear={mailbox() !== null && nothing() && !onDesk() && !signingIn()}>
       <If when={mailbox()}>
@@ -168,14 +175,9 @@ function Wide() {
       <Hold />
       {/* At the foot of the list, where the eye and the pointer are, unless those are in another window that has one. */}
       <If when={!inSettings() && (facing() ?? MAIN) === MAIN}>
-        <Toaster
-          style={
-            touch
-              ? { left: 12, width: desk().list.width - 16, bottom: desk().list.foot }
-              : { left: desk().list.left, width: desk().list.width - 8, bottom: 14 }
-          }
-        />
+        <Toaster style={foot()} />
       </If>
+      <SlipsHere style={foot()} />
       <Notices />
       <If when={touch}>
         <SettingsCard />
@@ -192,6 +194,7 @@ mount(() => {
   alerts();
   tray();
   followDrafts();
+  followCounting();
   followAssistants();
   followLinks();
   keepUp();
@@ -215,6 +218,7 @@ mount(() => {
         <LetterWindows />
         <SettingsWindow />
         <PrintWindow />
+        <Float />
       </If>
     </>
   );

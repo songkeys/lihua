@@ -10,7 +10,7 @@ export type View = Place | "pinned" | "sent" | { folder: string };
 export type Kind = "person" | "invitation" | "code" | "notice" | "newsletter" | "returned";
 /** What of the inbox is cleared at once: one part of it, or what nothing was added to for two weeks. */
 export type Sweep = "invitations" | "notices" | "newsletters" | "old";
-export type Level = "off" | "read" | "triage" | "draft" | "send";
+export type Level = "off" | "read" | "triage" | "send";
 /** What of the mail that comes to an account the user is told of at once. Each has less than the one before it. */
 export type Notify = "everything" | "people" | "known" | "priority" | "nothing";
 export type DraftState = "editing" | "waiting" | "queued" | "sending" | "sent" | "failed" | "unsure" | "declined";
@@ -30,7 +30,6 @@ export type Verb =
   | "unmute"
   | "note"
   | "draft"
-  | "ask"
   | "send"
   | "decline"
   | "welcome"
@@ -464,8 +463,6 @@ export type Results = {
 
 export type Conversation = { thread: Thread; messages: Message[]; drafts: Draft[]; activity: Activity[] };
 export type Outcome = { batch: string | null; items: { id: string; subject: string; error?: string }[] };
-/** What sending a draft led to. `why` says what it waits for, if the user has to say yes first. */
-export type Sending = { draft: Draft; why: string | null };
 export type Mailbox = { mailbox: "own" | "sample" | null };
 
 /** What puts letters somewhere else. Those that are muted go to Done. */
@@ -625,7 +622,7 @@ export const engine = {
   /** Writes a new draft, or one over the version `over`. If that one is gone, what was written is a draft of its own. */
   write: (over: string | null, write: Write) => order<Draft>("write", { over, write }),
   // These are for a draft as it was seen: one that says something else since is left alone.
-  send: ({ version }: Seen, at: number | null) => order<Sending>("send", { draft: version, at }),
+  send: ({ version }: Seen, at: number | null) => order<Draft>("send", { draft: version, at }),
   decline: ({ version }: Seen, feedback: string) => order<Draft>("decline", { draft: version, feedback }),
   /** Takes back a "no" to what an assistant wrote. */
   reconsider: ({ version }: Seen) => order<Draft>("reconsider", { draft: version }),

@@ -1,14 +1,16 @@
 // How Lihua tells the user of mail they want to hear about: in its window while they are in one, or else by a
 // notification of the system. And the number on its icon.
-import { Clipboard, effect, lifecycle, localeSettings, Notifications, signal, Storage } from "nsh";
+import { Clipboard, effect, lifecycle, localeSettings, Notifications, platform, signal, Storage, untracked } from "nsh";
 import { focusedWindow } from "nsh/desktop";
 import { t } from "nsh/i18n";
-import { failure } from "./letters";
+import { cards, left, stop } from "./counting";
+import { failure, goesTo } from "./letters";
 import { turnTo } from "./links";
 import { awaits, drafts, loads, mailbox, onHappened, spots, strange, stuck, unread } from "./mail";
 import { deed, time } from "./meetings";
-import { engine, type Message, type Phrases, type Thread } from "./native";
-import { face, spaced, written } from "./text";
+import { type Draft, engine, type Message, type Phrases, type Thread } from "./native";
+import { assistant, face, spaced, written } from "./text";
+import { floats } from "./windows";
 import { passing, toast } from "../ui/Toast";
 import { touch } from "../ui/touch";
 
@@ -51,7 +53,7 @@ export const silenced = signal(false);
 
 /** Whether it still tells of something that waits for the user. */
 function holds({ id, back }: Told) {
-  if (id.startsWith("drf_")) return drafts().some((draft) => draft.id === id && stuck(draft));
+  if (id.startsWith("drf_")) return drafts().some((draft) => draft.id === id && (stuck(draft) || left(draft)));
   try {
     const { place, unread } = engine.head(id);
     const seen = back ? watched() === id : !unread;
@@ -68,10 +70,10 @@ function show(notice: Notice) {
   notices.show(notice, 8000);
 }
 
-/** Has the system tell of it. */
-function notify({ id, back }: Told, { title, subject, text }: News) {
+/** Has the system tell of it, and maybe offer to do something about it. */
+function notify({ id, back }: Told, { title, subject, text }: News, actions?: { id: string; label: string }[]) {
   keep([...lying.filter((one) => one.id !== id), { id, back }]);
-  void Notifications.show({ id, title, subtitle: subject, body: text });
+  void Notifications.show({ id, title, subtitle: subject, body: text, actions });
 }
 
 /** Takes away what is no news any more, since it was read or dealt with here or on another device. */
@@ -126,6 +128,26 @@ const phrases = (): Phrases => ({
   unsure: t("said.unsure", { name: "%{name}" }),
 });
 
+/**
+ * Has the system tell of what assistants send, with a way to stop it, where that cannot lie over other apps. It lies in the
+ * main window there, for whoever is in that.
+ */
+function tellOfSending() {
+  const told = new Set<string>();
+  const notifyOf = (draft: Draft) => {
+    const title = spaced(t("float.who", { agent: assistant(draft.agent), names: goesTo(draft) }));
+    const news = { title, subject: draft.subject || t("draft.untitled"), text: t("float.soon") };
+    notify({ id: draft.id, back: false }, news, [{ id: "stop", label: t("draft.stop") }]);
+  };
+  effect(() => {
+    for (const { draft } of cards()) {
+      if (front() === "main" || told.has(draft.version) || !left(draft)) continue;
+      told.add(draft.version);
+      untracked(() => notifyOf(draft));
+    }
+  });
+}
+
 export function alerts() {
   /** When the user turned to Lihua on a phone, or 0 while they are away. */
   let since = 0;
@@ -151,6 +173,7 @@ export function alerts() {
     watched();
     queueMicrotask(sweep);
   });
+  if (platform.desktop && !floats) tellOfSending();
   onHappened((event) => {
     if (event.type === "notSent") {
       const draft = drafts().find(({ id }) => id === event.draftId);
@@ -171,7 +194,9 @@ export function alerts() {
     tell(thread, messages, back, front());
   });
 
-  Notifications.on("press", ({ id }) => {
+  Notifications.on("press", ({ id, action }) => {
+    const sends = drafts().find((draft) => draft.id === id && left(draft));
+    if (action === "stop" && sends) stop(sends);
     // A phone turns to Lihua anyway, and there the letter has the code to copy.
     const code = !touch && id.startsWith("thr_") && engine.head(id).code;
     if (code) {

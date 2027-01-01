@@ -20,7 +20,7 @@ import { touch } from "../../ui/touch";
 
 /** How far an assistant may go. Each step takes in those before it. */
 export const levels = (): { value: Level; title: string }[] =>
-  (["off", "read", "triage", "draft", "send"] as const).map((level) => ({ value: level, title: t(`level.${level}`) }));
+  (["off", "read", "triage", "send"] as const).map((level) => ({ value: level, title: t(`level.${level}`) }));
 
 export const Assistants = () => (
   <If
@@ -75,7 +75,7 @@ function InReach() {
 function Levels(props: { label: string; value: Level; onChange: (level: Level) => void }) {
   return (
     <RadioGroup axis="vertical" accessibilityLabel={props.label} class="-mx-3">
-      <Each of={["read", "triage", "draft", "send"] as const}>
+      <Each of={["read", "triage", "send"] as const}>
         {(level) => (
           <Radio
             checked={props.value === level()}

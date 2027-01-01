@@ -1,6 +1,7 @@
 import { fpsEnabled, setFpsEnabled, Text } from "nsh";
 import { t } from "nsh/i18n";
-import { anew, beginAnew, busy, kinds, preview, running, saying, sayings } from "../../src/devtools";
+import { anew, assist, beginAnew, busy, kinds, preview, running, saying, sayings } from "../../src/devtools";
+import { accounts } from "../../src/mail";
 import { step } from "../../src/updates";
 import { Button } from "../../ui/Button";
 import { Group, Setting } from "../../ui/Form";
@@ -43,6 +44,15 @@ export function Devtools() {
             );
           }}
         </Each>
+        <Setting label={t("devtools.sends")}>
+          <Button
+            small
+            label={t("devtools.sends.now")}
+            of={t("devtools.sends")}
+            disabled={!accounts().length}
+            onPress={assist}
+          />
+        </Setting>
       </Group>
       <Group title={t("devtools.rest")}>
         <Setting label={t("devtools.toast")}>

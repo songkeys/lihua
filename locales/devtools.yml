@@ -41,6 +41,10 @@ devtools.due.from: { en: Tom Whitfield, zh: 王建国 }
 devtools.due.subject: { en: The lease for next year, zh: 明年的租约 }
 devtools.due.text: { en: "", zh: "" }
 
+devtools.sends: { en: Email from an assistant, zh: AI 助手要发信 }
+devtools.sends.now: { en: Count Down, zh: 开始倒数 }
+devtools.sends.why: { en: You asked me to settle where we meet, zh: 你让我把见面的时间地点定下来 }
+
 devtools.rest: { en: Everything else, zh: 其他 }
 devtools.toast: { en: Message at the foot, zh: 底部提示 }
 devtools.toast.undo: { en: With Undo, zh: 带撤销 }

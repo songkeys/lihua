@@ -77,15 +77,13 @@ settings.senders.more: { en: "Show %{count} More", zh: "再显示 %{count} 位" 
 level.off: { en: Nothing, zh: 不允许 }
 level.read: { en: Only read, zh: 只能看信 }
 level.triage: { en: Read and sort, zh: 看信、整理 }
-level.draft: { en: "Read, sort and draft", zh: 看信、整理、写草稿 }
-level.send: { en: "Read, sort, draft and send", zh: 看信、整理、写草稿、发送 }
+level.send: { en: "Read, sort and send", zh: 看信、整理、发信 }
 level.read.note: { en: "Find and read emails, and change nothing", zh: 能找信、看信，不能改动 }
 level.triage.note: { en: "Also mark emails done, put them off, delete them or report spam, and accept, prioritize or block senders. You can undo all of that, until your mail service clears its spam and trash. They can also unsubscribe from lists, which cannot be undone", zh: 还能替你把信处理完、放进稍后提醒、删除、标为垃圾邮件，收下、不收某个人的信，或者把 TA 设为重要发件人，这些都能撤销，垃圾邮件和删除的信要赶在邮箱清掉之前；也能替你退订，退订不能撤销 }
-level.draft.note: { en: "Also write emails, which leave only once you have read them and press Send", zh: 还能写好信等你看，你点了发送才会寄出 }
-level.send.note: { en: "Also send without asking you, but only to people you have written to from the same account", zh: 还能不问你就把信发出去，但只能发给你用同一个邮箱写过信的人 }
+level.send.note: { en: "Also write and send emails. Each one counts down a minute before it leaves, for you to read it or to stop it", zh: 还能替你写信、发信。每封信发出前都会倒数一分钟，你可以点开看，也可以拦下 }
 
-agents.about: { en: "Assistants such as Claude Code and Codex do things on your computer when you ask them to. Let one use Lihua, and it finds emails for you, sorts your mail and has replies ready to read. Nothing it writes goes out until you press Send, unless you allow that.", zh: Claude Code、Codex 这样的 AI 助手，能听你的话在电脑上做事。允许它们使用李华，它们就能帮你找信、整理邮件，把回信写好等你过目。除非你另外允许，它们写的信都要你点了发送才会寄出。 }
-agents.away: { en: "Assistants such as Claude Code and Codex work on a computer, and your mail is on this device only, where they cannot read it. Once you move it to a Lihua server, they can find emails for you, sort your mail and have replies ready to read.", zh: Claude Code、Codex 这样的 AI 助手在电脑上做事，而你的邮件只放在这台设备上，它们读不到。搬到李华服务器以后，它们就能帮你找信、整理邮件，把回信写好等你过目。 }
+agents.about: { en: "Assistants such as Claude Code and Codex do things on your computer when you ask them to. Let one use Lihua, and it finds emails for you, sorts your mail, and writes and sends replies. Every email it sends counts down a minute first, for you to read it or to stop it.", zh: Claude Code、Codex 这样的 AI 助手，能听你的话在电脑上做事。允许它们使用李华，它们就能帮你找信、整理邮件、写信和回信。它们要发的每封信都会先倒数一分钟，你可以点开看，也可以拦下。 }
+agents.away: { en: "Assistants such as Claude Code and Codex work on a computer, and your mail is on this device only, where they cannot read it. Once you move it to a Lihua server, they can find emails for you, sort your mail, and write and send replies.", zh: Claude Code、Codex 这样的 AI 助手在电脑上做事，而你的邮件只放在这台设备上，它们读不到。搬到李华服务器以后，它们就能帮你找信、整理邮件、写信和回信。 }
 agents.on: { en: Let AI assistants use Lihua, zh: 允许 AI 助手使用李华 }
 agents.on.note: { en: You can set a limit for each account under Accounts, zh: 每个邮箱可以在“邮箱”里单独限制 }
 agents.level: { en: What they may do, zh: 它们可以做什么 }

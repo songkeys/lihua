@@ -309,10 +309,9 @@ function whatWasDone(items: Activity[], name: Name) {
       return t(`activity.did.${verb}`, { name: domain ? t("activity.everybody", { domain }) : one() });
     }
     case "draft":
-    case "ask":
     case "send": {
-      const back = verb === "ask" ? draftOf(first)?.state !== "waiting" : first.undone;
-      const now = back ? "draft" : verb;
+      const leaves = verb === "send" && draftOf(first) ? "sending" : verb;
+      const now = first.undone ? "draft" : leaves;
       const what = t(first.draftKind === "reply" ? "activity.reply" : "activity.new");
       return t(`activity.did.${now}`, { what, name: name(first.who, personOf(first)) });
     }

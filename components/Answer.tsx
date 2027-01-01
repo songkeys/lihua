@@ -12,6 +12,7 @@ import {
   View,
 } from "nsh";
 import { t } from "nsh/i18n";
+import { stop } from "../src/counting";
 import { desk, small } from "../src/desk";
 import {
   advised,
@@ -66,7 +67,7 @@ import { attached } from "../src/placed";
 import { letterKeys } from "../src/prefs";
 import { keyOf } from "../src/shortcuts";
 import { signatureOf, signs } from "../src/signatures";
-import { assistant, face, listed, moment, nameOf, senderOf, spaced, to } from "../src/text";
+import { assistant, face, listed, nameOf, senderOf, spaced, to } from "../src/text";
 import { Button, IconButton } from "../ui/Button";
 import { focus } from "../ui/focus";
 import { Field } from "../ui/Form";
@@ -618,7 +619,8 @@ function Version(props: Reads) {
   /** What the agent remarked, or what it was told about it. By itself, the first line says who wrote it. */
   const remark = () => {
     if (draft().state === "declined") return feedback && t("draft.asked", { words: feedback });
-    if (!waits()) return null;
+    // What the user sends is theirs, and has no agent any more.
+    if (!agent || !(waits() || draft().state === "queued")) return null;
     return reason ? t("draft.says", { agent: by, reason }) : props.beside && t("draft.by", { agent: by });
   };
   /** What the user only began goes on where they press on it. */
@@ -665,7 +667,7 @@ function Version(props: Reads) {
         when={props.beside && usual.people}
         else={
           <>
-            <Everyone draft={draft()} />
+            <Everyone draft={draft()} class="pr-20" />
             <Sender accountId={draft().accountId} from={draft().from} />
           </>
         }
@@ -702,7 +704,7 @@ function Version(props: Reads) {
 }
 
 /** What an assistant and the user say to each other about a letter. It lies apart, for nobody to take it for the letter's. */
-const Remark = (props: { children: JSX.Element }) => (
+export const Remark = (props: { children: JSX.Element }) => (
   <View class="mt-2 max-w-full flex-row gap-2 self-start rounded-[6px] bg-blue-ink/[0.08] px-2.5 py-1.5">
     <Lead class="text-small">
       <Icon name="bot" class="size-3.5 tint-blue-ink" />
@@ -712,10 +714,10 @@ const Remark = (props: { children: JSX.Element }) => (
 );
 
 /** Everyone it goes to, by name and address. */
-function Everyone(props: { draft: Draft }) {
+export function Everyone(props: { draft: Draft; class?: string }) {
   const rows = () => (["to", "cc", "bcc"] as const).filter((how) => props.draft[how].length > 0);
   return (
-    <View class="mt-1 gap-0.5 pr-20">
+    <View class={`mt-1 gap-0.5 ${props.class ?? ""}`}>
       <Each of={rows()} key={(how) => how}>
         {(how) => (
           <Text class="text-sm text-blue-ink/85 select-text">
@@ -771,14 +773,10 @@ function Ready(props: { draft: Draft; gone: boolean }) {
   const draft = () => props.draft;
   const again = signal(untracked(() => wishes.has(draft().id)));
   const since = Date.now();
-  /** The agent may have asked for a time that is still to come. */
-  const later = () => ahead(draft().sendAt);
   return (
     <If when={!again()} else={<Again draft={draft()} onClose={() => again.set(false)} />}>
       <SendRow
         answers={draft().kind === "reply" ? draft().threadId : null}
-        icon={later() ? "calendar-clock" : undefined}
-        label={later() ? t("later.send.take", { time: moment(later()!, true) }) : undefined}
         idle={writing(at) !== null}
         remindAt={ahead(draft().remindAt)}
         onSend={(done) => post(draft(), { done })}
@@ -840,8 +838,16 @@ function Own(props: { draft: Draft }) {
       <If when={stuck(draft())}>
         <Button kind="primary" icon="send" label={t("draft.again")} onPress={() => post(draft())} />
       </If>
+      <If when={is("queued") && draft().agent}>
+        <Button kind="primary" label={t("draft.stop")} onPress={() => stop(draft())} />
+      </If>
       <If when={is("queued")}>
-        <Button kind="primary" icon="send" label={t("draft.now")} onPress={() => sendNow(draft())} />
+        <Button
+          kind={draft().agent ? "clear" : "primary"}
+          icon="send"
+          label={t("draft.now")}
+          onPress={() => sendNow(draft())}
+        />
       </If>
       <If when={is("declined")}>
         <Button kind="primary" icon="check" label={t("draft.settle")} onPress={() => settleFor(draft())} />
