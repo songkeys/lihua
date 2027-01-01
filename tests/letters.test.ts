@@ -129,6 +129,45 @@ test("what machines sent is done in one go, and nothing else with it", async () 
   expect(inbox()).toMatchObject({ people, notices, newsletters });
 });
 
+test("what was deleted goes for good once the user has said so again, and is not to be had back", async () => {
+  const app = await start();
+  const letters = ["Come to Beijing", "The tabby downstairs"];
+  await app.press(row(letters[0]));
+  for (const _ of letters) await app.keyboard.press("backspace");
+  await app.press("role:tab[Deleted]");
+  expect(letters.map((subject) => app.shows(row(subject)))).toEqual([true, true]);
+
+  const asked: string[] = [];
+  let answer = "Cancel";
+  let meanwhile = () => {};
+  app.onDialog(({ title, message }) => {
+    asked.push(`${title} ${message}`);
+    meanwhile();
+    return answer;
+  });
+  await app.press("label:Empty…");
+  await app.waitUntil(() => asked.length === 1);
+  expect(letters.map(placeOf)).toEqual(["trash", "trash"]);
+
+  // Another one comes there while they are asked, and stays.
+  const late = engine.threads({ view: "inbox", account: null, limit: 1 })[0];
+  meanwhile = () => void engine.act({ to: "trash" }, [late]);
+  answer = "Delete for Good";
+  await app.press("label:Empty…");
+  await app.waitUntil(() => letters.every((subject) => !placeOf(subject)));
+  expect(asked[1]).toContain("deleted from Personal, Work, and Side project for good");
+  expect(placeOf(late.subject)).toBe("trash");
+
+  meanwhile = () => {};
+  await app.press("label:Empty…");
+  await app.waitFor("text:Nothing deleted");
+  expect(app.shows("label:Empty…")).toBe(false);
+  await app.keyboard.press("mod+z");
+  expect(letters.map(placeOf)).toEqual([undefined, undefined]);
+  await app.press("role:tab[/^Inbox/]");
+  expect(app.shows(row("Table manners (urgent)"))).toBe(true);
+});
+
 test("a letter that was put off comes back early when it is asked to", async () => {
   const app = await start();
   await app.keyboard.press("2");

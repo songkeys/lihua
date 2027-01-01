@@ -121,6 +121,19 @@ fn of_what_was_thrown_away_only_the_newest_come() {
     desk.other.run("UID MOVE 1 \"INBOX\"");
     sync(&mut desk);
     assert_eq!((desk.about("Letter 510"), desk.threads().len()), (Some((Place::Inbox, true, 1)), 501));
+
+    // The user deletes all of it for good, which takes what was never listed too, if only the second time it is asked.
+    gmail.refuse("UID STORE 2:10 ");
+    desk.empty(Place::Trash);
+    assert_eq!((desk.threads().len(), desk.account().older_trash), (1, 0));
+    desk.start();
+    desk.until("it is refused", |_| !gmail.commands("UID STORE 2:10 ").is_empty());
+    gmail.put(&[TRASH], &letter("later@pens.example", MEI, "Thrown away later", "Hi"));
+    desk.look_again();
+    desk.stop();
+    sync(&mut desk);
+    assert_eq!(gmail.subjects(TRASH), ["Thrown away later"]);
+    assert_eq!((desk.threads().len(), desk.account().older_trash), (2, 0));
 }
 
 #[test]

@@ -526,6 +526,11 @@ export const engine = {
   act: (change: Change, threads: Thread[]) =>
     order<Outcome>("act", { change, threads: threads.map((thread) => `${thread.id}.${thread.count}`) }),
   sweep: (what: Sweep, account: string | null, look: Look) => call<Outcome>("sweep", { what, account, look }),
+  /** What lies there now. */
+  thrown: (place: "spam" | "trash", account: string | null) => call<string[]>("thrown", { place, account }),
+  /** Deletes that for good, and what only the mail service has there. */
+  empty: (place: "spam" | "trash", account: string | null, threads: string[]) =>
+    order<null>("empty", { place, account, threads }),
   undo: (id: string) => order<Outcome>("undo", { id }),
   welcome: (address: string) => order<Outcome>("welcome", { address }),
   block: (address: string) => order<Outcome>("block", { address }),

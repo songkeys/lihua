@@ -67,6 +67,7 @@ const also: Record<string, string> = {
   search: "find 查找 找信",
   findHere: "search 查找 搜索",
   sweep: "归档 清理",
+  empty: "erase purge delete all forever 清空 全部删除 彻底删除",
   newFolder: "create label 标签 建文件夹",
   renameFolder: "label 改名 标签",
   deleteFolder: "remove label 标签",
@@ -197,6 +198,7 @@ export function commands(them = mail.inHand()): Command[] {
   }
   if (mail.agents().length)
     rarely("go activity", t("command.activity"), "bot", () => mail.go("activity"), keyOf("activity"));
+  if (mail.clears()) rarely("empty", t("clear.page…", { page: mail.pageName() }), "trash-2", () => void mail.clear());
   if (mail.counts().old) rarely("sweep", t("command.old"), "check-check", () => mail.sweep("old"));
   rarely("addAccount", t("account.add…"), "plus", () => signIn());
   if (renews) rarely("update", offer().label, "download", offer().run);

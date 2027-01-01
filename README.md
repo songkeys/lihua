@@ -10,7 +10,7 @@
 
 All your mailboxes come together in one inbox, and a letter you keep is in one of three places: Inbox, Later or Done. Deal with it and it is out of sight.
 
-Agents work on the same mail through the `lihua` command. Claude Code, Codex or anything else that runs commands or speaks MCP can read, sort and draft for you. You decide how far they may go, what they move can be put back (spam and deleted mail until your mail service clears it), and nothing is sent in your name until you say so.
+Agents work on the same mail through the `lihua` command. Claude Code, Codex or anything else that runs commands or speaks MCP can read, sort and draft for you. You decide how far they may go, what they move can be put back (spam and deleted mail until you or your mail service clears it), and nothing is sent in your name until you say so.
 
 The name: for decades every Chinese student has written letters for a boy called Li Hua, because the English exam always begins "Suppose you are Li Hua". Now Lihua writes the letters, and you approve them. It is also how you say 狸花, the tabby cat.
 

@@ -88,6 +88,7 @@ impl Which {
             (false, false) => (Some(OTHER), Some(DELETED)),
         };
         let mut which = Which { thread: query.thread.clone(), message: query.message.clone(), few: false, here, there };
+        which.thread.require("", "NOT t.gone", []);
         if let Some(id) = search.account_id {
             which.thread.require("", "t.account_id = ?", [Value::Text(id.into())]);
         }

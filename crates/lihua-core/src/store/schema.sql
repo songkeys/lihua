@@ -56,6 +56,8 @@ CREATE TABLE mailboxes (
   mod_seq INTEGER,
   -- how many of the oldest messages in it were never listed
   older INTEGER NOT NULL DEFAULT 0,
+  -- the user has emptied it: the server is to delete those of them below this uid
+  emptied INTEGER,
   -- how many there were at the last look, if that accounts for all of them, and
   -- when that was a look at the whole list
   count INTEGER,
@@ -74,6 +76,9 @@ CREATE TABLE threads (
   woken_at INTEGER,
   -- something in it was moved on the server and it has not been placed since
   unsettled INTEGER NOT NULL DEFAULT 0,
+  -- it was in Spam or Trash when the user emptied that. Nobody sees it any more,
+  -- and it goes once the server has deleted it
+  gone INTEGER NOT NULL DEFAULT 0,
   muted INTEGER NOT NULL DEFAULT 0,
   note TEXT,
   -- worked out from its messages, for lists
@@ -104,7 +109,7 @@ CREATE INDEX threads_by_date ON threads (date DESC);
 CREATE INDEX threads_sent ON threads (sent_at DESC) WHERE sent_at IS NOT NULL;
 CREATE INDEX threads_pinned ON threads (date DESC) WHERE pinned;
 CREATE INDEX threads_in_folders ON threads (date DESC) WHERE folders <> '[]';
-CREATE INDEX threads_unread_in_folders ON threads (folders, account_id) WHERE unread AND folders <> '[]';
+CREATE INDEX threads_unread_in_folders ON threads (folders, account_id, gone) WHERE unread AND folders <> '[]';
 CREATE INDEX threads_by_address ON threads (address);
 CREATE INDEX threads_to_settle ON threads (account_id) WHERE unsettled;
 
@@ -217,10 +222,10 @@ CREATE VIEW accounts_now AS
         WHERE l.mailbox_id = b.id ORDER BY l.uid LIMIT 1)
       FROM mailboxes b WHERE b.account_id = accounts.id AND b.older > 0 AND b.role NOT IN ('spam', 'trash')
     )) AS reaches,
-    coalesce((SELECT sum(older) FROM mailboxes WHERE account_id = accounts.id AND role = 'spam'), older_spam)
-      AS older_spam,
-    coalesce((SELECT sum(older) FROM mailboxes WHERE account_id = accounts.id AND role = 'trash'), older_trash)
-      AS older_trash,
+    coalesce((SELECT sum(older) FROM mailboxes WHERE account_id = accounts.id AND role = 'spam' AND emptied IS NULL),
+      older_spam) AS older_spam,
+    coalesce((SELECT sum(older) FROM mailboxes WHERE account_id = accounts.id AND role = 'trash' AND emptied IS NULL),
+      older_trash) AS older_trash,
     folders, labels, refused
   FROM accounts;
 

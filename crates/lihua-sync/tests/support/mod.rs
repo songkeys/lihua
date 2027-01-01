@@ -251,6 +251,13 @@ impl<Other> Desk<Other> {
         }
     }
 
+    /// The user deletes for good what is in Spam or Trash.
+    pub fn empty(&mut self, place: Place) {
+        let threads = self.store.thrown(place, None).unwrap();
+        order::<()>(&mut self.store, Command::Empty { place, account: None, threads });
+        self.poke();
+    }
+
     /// The user makes a folder.
     pub fn make(&mut self, name: &str) {
         let (account, name) = (self.account.id.clone(), name.into());

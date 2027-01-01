@@ -324,7 +324,8 @@ pub(super) fn set_state(db: &Connection, id: &str, was: &State, state: &State) -
            sort_at = CASE WHEN place = ?2 THEN sort_at ELSE date END,
            unread = EXISTS (SELECT 1 FROM messages WHERE thread_id = ?1 AND unread),
            pinned = EXISTS (SELECT 1 FROM messages WHERE thread_id = ?1 AND pinned),
-           folders = {FOLDERS}, place = ?2, later_until = ?3, muted = ?4, note = ?5 WHERE id = ?1"
+           folders = {FOLDERS}, gone = gone AND place = ?2, place = ?2, later_until = ?3, muted = ?4, note = ?5
+         WHERE id = ?1"
     ))?
     .execute(params![
         id,
@@ -645,7 +646,7 @@ impl Store {
             &self.db,
             &format!(
                 "SELECT {COLUMNS}{own} FROM threads t {letter}
-                 WHERE {condition} AND {part} AND t.account_id = ifnull(?1, t.account_id)
+                 WHERE {condition} AND {part} AND NOT t.gone AND t.account_id = ifnull(?1, t.account_id)
                    AND (NOT ?2 OR t.unread) AND (NOT ?5 OR {OPEN_TO_AGENTS})
                    AND (?6 IS NULL OR EXISTS (SELECT 1 FROM json_each(t.folders) WHERE value = ?6))
                    AND (?7 IS NULL OR {PRIORITY} = ?7)
@@ -678,7 +679,7 @@ impl Store {
 
     pub fn thread(&self, id: &str) -> Result<Thread> {
         let zone = self.zone()?;
-        one(&self.db, &format!("SELECT {COLUMNS} FROM threads t WHERE id = ?"), [id], |r| read(r, &zone))?
+        one(&self.db, &format!("SELECT {COLUMNS} FROM threads t WHERE id = ? AND NOT gone"), [id], |r| read(r, &zone))?
             .ok_or_else(|| Error::NotFound(id.to_owned()))
     }
 
@@ -795,6 +796,20 @@ impl Store {
         )
     }
 
+    /// The conversations in Spam or Trash, for [`Command::Empty`] to name what the
+    /// user has before them. What comes in later stays, whenever the server hears
+    /// of it.
+    ///
+    /// [`Command::Empty`]: super::Command::Empty
+    pub fn thrown(&self, place: Place, account_id: Option<&str>) -> Result<Vec<ThreadRef>> {
+        all(
+            &self.db,
+            "SELECT id, count FROM threads WHERE place = ?1 AND account_id = ifnull(?2, account_id) AND NOT gone",
+            params![place, account_id],
+            |r| Ok(ThreadRef { id: r.get(0)?, seen: Some(r.get(1)?) }),
+        )
+    }
+
     /// Brings back what was put off until now. On a device the server does that,
     /// and tells of it.
     pub fn wake(&mut self, now: i64) -> Result<Vec<String>> {
@@ -833,7 +848,10 @@ pub(super) fn act(
     for wanted in threads {
         let subject = one(
             db,
-            &format!("SELECT subject, count, account_id FROM threads t WHERE id = ?1 AND (NOT ?2 OR {OPEN_TO_AGENTS})"),
+            &format!(
+                "SELECT subject, count, account_id FROM threads t
+                 WHERE id = ?1 AND NOT gone AND (NOT ?2 OR {OPEN_TO_AGENTS})"
+            ),
             params![wanted.id, by.actor.agent().is_some()],
             |r| Ok((r.get::<_, String>(0)?, r.get::<_, u32>(1)?, r.get::<_, String>(2)?)),
         )?;
@@ -872,6 +890,27 @@ pub(super) fn act(
         batch.items.push(Item { id: wanted.id.clone(), subject: subject.map(|s| s.0).unwrap_or_default(), error });
     }
     Ok(batch.outcome())
+}
+
+/// Deletes conversations in Spam or Trash for good. They are out of sight at
+/// once, and go when the server has deleted them. One that the user is still
+/// writing in stays.
+pub(super) fn empty(db: &Connection, place: Place, account_id: Option<&str>, threads: &[ThreadRef]) -> Result<()> {
+    if !place.is_thrown() {
+        return Err(Error::Refused("only Spam and Trash can be emptied".into()));
+    }
+    let sql = format!(
+        "UPDATE threads AS t SET gone = 1, unsettled = 1
+         WHERE id = ?1 AND place = ?2 AND account_id = ifnull(?3, account_id) AND count <= ifnull(?4, count)
+           AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.thread_id = t.id AND d.state <> 'sent' AND NOT {})",
+        passed_over!()
+    );
+    for ThreadRef { id, seen } in threads {
+        if db.prepare_cached(&sql)?.execute(params![id, place, account_id, seen])? > 0 {
+            server::want_deleted(db, id)?;
+        }
+    }
+    server::empty(db, place, account_id)
 }
 
 fn apply(change: &Change, state: &mut State, by: &By) {

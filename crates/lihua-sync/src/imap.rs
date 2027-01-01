@@ -687,6 +687,12 @@ impl Service for Imap {
         Ok(())
     }
 
+    async fn delete_thrown(&mut self, uids: &[u32]) -> Result<()> {
+        self.remove(uids).await?;
+        // There, what others have marked was to go as well.
+        if self.has("UIDPLUS") { Ok(()) } else { self.run("EXPUNGE", |_| {}).await }
+    }
+
     async fn append(&mut self, mailbox: &str, is_draft: bool, raw: &[u8]) -> Result<Option<u32>> {
         let flags = if is_draft { "\\Draft \\Seen" } else { "\\Seen" };
         let id = self.send(&format!("APPEND {} ({flags}) {{{}}}", quoted(mailbox), raw.len())).await?;

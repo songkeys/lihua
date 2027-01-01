@@ -31,6 +31,8 @@ const PAGE: usize = 512;
 const FOUND: usize = 275;
 /// The most it takes at once.
 const LARGE: usize = 4 << 20;
+/// Where it keeps what was deleted for a while.
+const DELETED: &str = "F-recoverableitemsdeletions=";
 
 static AT: LazyLock<String> = LazyLock::new(|| {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -87,7 +89,6 @@ struct Folder {
 #[derive(Clone)]
 pub struct Message {
     id: String,
-    /// Empty once it is deleted for good.
     folder: String,
     raw: Vec<u8>,
     received: i64,
@@ -256,6 +257,13 @@ impl Outlook {
         })
     }
 
+    pub fn count(&self, folder: &str) -> usize {
+        self.on(|person| {
+            let folder = person.folder(folder).unwrap();
+            person.messages.iter().filter(|message| message.folder == folder).count()
+        })
+    }
+
     pub fn has(&self, folder: &str, subject: &str) -> bool {
         self.about(folder, subject).len() == 1
     }
@@ -263,7 +271,7 @@ impl Outlook {
     /// Does something to what is about this.
     fn change(&self, subject: &str, with: impl FnOnce(&mut Person, &str) -> Result<Vec<u8>, No>) {
         self.on(|person| {
-            let is_it = |message: &&Message| !message.folder.is_empty() && message.mail().subject == subject;
+            let is_it = |message: &&Message| message.folder != DELETED && message.mail().subject == subject;
             let id = person.messages.iter().find(is_it).unwrap().id.clone();
             with(person, &id).unwrap();
         });
@@ -404,8 +412,7 @@ impl Person {
     }
 
     fn message(&mut self, id: &str) -> Result<&mut Message, No> {
-        let found = self.messages.iter_mut().find(|message| message.id == id && !message.folder.is_empty());
-        found.ok_or((404, "ErrorItemNotFound"))
+        self.messages.iter_mut().find(|message| message.id == id).ok_or((404, "ErrorItemNotFound"))
     }
 
     /// A letter leaves: a copy is in Sent Items, and whoever it goes to gets one, with
@@ -512,7 +519,7 @@ impl Person {
                     all.all(|words| text.contains(&words.trim_end_matches('*').to_lowercase()))
                 };
                 let is_in =
-                    |message: &&Message| !message.folder.is_empty() && (since..until).contains(&message.received);
+                    |message: &&Message| message.folder != DELETED && (since..until).contains(&message.received);
                 let mut found: Vec<_> = self.messages.iter().filter(is_in).filter(has).collect();
                 found.sort_by_key(|message| std::cmp::Reverse(message.received));
                 let mut said: Vec<_> = found.iter().take(FOUND).map(|it| it.said(with("$select"))).collect();
@@ -548,7 +555,10 @@ impl Person {
                 self.message(id)?.said("lastModifiedDateTime")
             }
             ("DELETE", ["messages", id]) => {
-                self.shift(id, String::new())?;
+                if self.message(id)?.folder == DELETED {
+                    return Err((403, "ErrorCannotDeleteObject"));
+                }
+                self.shift(id, DELETED.into())?;
                 Value::Null
             }
             ("POST", ["messages", id, "attachments"]) => {

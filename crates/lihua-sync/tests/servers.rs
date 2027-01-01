@@ -218,6 +218,27 @@ fn mail_goes_to_trash_and_spam_and_comes_back() {
 }
 
 #[test]
+fn what_the_user_deletes_for_good_is_nowhere() {
+    let Some(mut desk) = desk_with("emptied", "Friday") else { return };
+    let trash = desk.other.mailbox("Deleted").unwrap_or_else(|| desk.other.mailbox_or_new("Trash"));
+    desk.other.append(&trash, "\\Seen", &aged(40, &letter("old@pens.example", MEI, "Old news", "Hi")));
+    let own = reply("own@lihua.example", "first@pens.example", "hua@lihua.example", "Re: Friday", "Yes");
+    let sent = desk.other.mailbox_or_new("Sent");
+    desk.other.append(&sent, "\\Seen", &own);
+    desk.start_and_sync();
+    desk.act(Change::Trash, "Friday");
+    desk.empty(Place::Trash);
+    assert_eq!(["Friday", "Old news"].map(|it| desk.about(it)), [None, None]);
+    // What the user wrote stays among what they sent.
+    desk.until("the server has deleted the others", |desk| desk.other.uids(&trash, "ALL").is_empty());
+    desk.until("what is left shows", |desk| desk.about("Re: Friday") == Some((Place::Done, false, 1)));
+    desk.until_told();
+    desk.look_again();
+    assert_eq!((desk.other.uids(&sent, "ALL").len(), desk.other.uids("INBOX", "ALL").len()), (1, 0));
+    assert_eq!((desk.threads().len(), desk.account().error), (1, None));
+}
+
+#[test]
 fn another_client_archives_and_brings_back() {
     let Some(mut desk) = desk_with("elsewhere", "Friday") else { return };
     let archive = desk.other.mailbox_or_new("Archive");

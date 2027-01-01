@@ -271,7 +271,8 @@ const OPEN_TO_AGENTS: &str = "(SELECT ifnull(min(agent_level <> 'off'), FALSE) F
 
 /// Whether what an entry `a` of the log says can be taken back at all. The
 /// conversation may be gone.
-const UNDOABLE: &str = "(before IS NOT NULL AND (a.thread_id IS NULL OR a.thread_id IN (SELECT id FROM threads)))";
+const UNDOABLE: &str =
+    "(before IS NOT NULL AND (a.thread_id IS NULL OR a.thread_id IN (SELECT id FROM threads WHERE NOT gone)))";
 
 impl Store {
     /// What was done, newest first and as `actor` may read it: by everyone, or
@@ -416,7 +417,8 @@ fn take_back(db: &Connection, actor: &Actor, row: &Logged) -> Result<()> {
         return refuse("this cannot be undone");
     };
     if let Some(thread) = &row.thread_id {
-        let account: Option<String> = one(db, "SELECT account_id FROM threads WHERE id = ?", [thread], |r| r.get(0))?;
+        let account: Option<String> =
+            one(db, "SELECT account_id FROM threads WHERE id = ? AND NOT gone", [thread], |r| r.get(0))?;
         let Some(account) = account else { return refuse("the conversation is gone") };
         agents::check(db, actor, Level::Triage, Some(&account))?;
         let now = threads::state(db, thread)?;

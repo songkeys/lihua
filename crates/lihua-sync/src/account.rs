@@ -234,6 +234,15 @@ impl Folder {
         }
     }
 
+    /// So many messages were taken out of it. That they are missing is no news then.
+    fn lost(&mut self, n: usize) {
+        let Folder { mailbox, last, .. } = self;
+        mailbox.count = mailbox.count.map(|count| count.saturating_sub(n as u32));
+        if let Some(last) = last {
+            last.exists = last.exists.saturating_sub(n as u32);
+        }
+    }
+
     pub fn leaves_out(&self, uid: u32) -> bool {
         self.left_out.binary_search(&uid).is_ok()
     }
@@ -484,7 +493,8 @@ impl<'a, S: Service> Session<'a, S> {
             folder.left_out.retain(|uid| !gone.contains(uid));
         }
         let wants = self.shared.store().wants(&self.account.id)?;
-        for want in wants.iter().filter(|w| w.locations.is_empty()) {
+        // What was to be deleted is, then, and goes as its conversation is settled.
+        for want in wants.iter().filter(|w| w.locations.is_empty() && w.change != ServerChange::Delete) {
             self.shared.store().drop_want(want)?;
         }
         while self.shared.store().settle(&self.account.id)? {
@@ -571,25 +581,41 @@ impl<'a, S: Service> Session<'a, S> {
 
     /// Whether all of a mailbox is listed that is wanted here. Of Spam and Trash
     /// that is only the newest: what is older there is about to go, and stays on
-    /// the server until then.
-    fn is_listed(&self, mailbox: &Mailbox) -> Result<bool> {
-        if mailbox.older == 0 || !mailbox.role.is_thrown() {
+    /// the server until then, or until the user empties them.
+    fn is_listed(&self, mailbox: &Mailbox, emptied: &[(i64, u32)]) -> Result<bool> {
+        let is_emptied = emptied.iter().any(|(id, _)| *id == mailbox.id);
+        if mailbox.older == 0 || !mailbox.role.is_thrown() || is_emptied {
             return Ok(mailbox.older == 0);
         }
         Ok(self.shared.store().uids(mailbox.id)?.len() >= PAGE as usize)
     }
 
-    /// Lists the next messages of a mailbox, from the newest to the oldest.
-    /// False when all are listed.
+    /// Lists the next messages of a mailbox, from the newest to the oldest, or
+    /// has them deleted there. False when all are listed.
     async fn list_on(&mut self) -> Result<bool> {
-        let listed: Vec<bool> = self.folders.iter().map(|f| self.is_listed(&f.mailbox)).collect::<Result<_>>()?;
+        let emptied = self.shared.store().emptied(&self.account.id)?;
+        let listed = self.folders.iter().map(|f| self.is_listed(&f.mailbox, &emptied));
+        let listed: Vec<bool> = listed.collect::<Result<_>>()?;
         let Some(i) = listed.iter().position(|listed| !listed) else { return Ok(false) };
         let opened = self.open(i).await?;
+        let before = self.folders[i].mailbox.clone();
         let mut page = self.service.older(&mut self.folders[i], opened).await?;
         let known = self.shared.store().uids(self.folders[i].mailbox.id)?;
         let folder = &mut self.folders[i];
         page.retain(|uid| known.binary_search_by_key(uid, |(uid, _)| *uid).is_err() && !folder.queue.contains(uid));
-        folder.queue.splice(0..0, page);
+        match emptied.iter().find(|(id, _)| *id == folder.mailbox.id) {
+            Some((_, below)) => {
+                page.retain(|uid| uid < below);
+                for uids in page.chunks(BATCH) {
+                    if let Err(error) = self.service.delete_thrown(uids).await {
+                        // The next time begins with this page again.
+                        self.folders[i].mailbox = before;
+                        return Err(error);
+                    }
+                }
+            }
+            None => drop(folder.queue.splice(0..0, page)),
+        }
         self.note_progress(i)?;
         Ok(true)
     }
@@ -850,14 +876,20 @@ impl<'a, S: Service> Session<'a, S> {
             ServerChange::Folder(_, true) if !labels => 1,
             ServerChange::Move(_) => 2,
             ServerChange::Folder(..) => 3,
+            // Once it is in Trash. Whatever else is deleted, some services keep.
+            ServerChange::Delete => 4,
         };
-        for now in 0..=3 {
+        for now in 0..=4 {
             let mut work: Vec<Batch> = vec![];
             let wants = self.shared.store().wants(&self.account.id)?;
+            let moves = wants.iter().filter(|want| matches!(want.change, ServerChange::Move(_)));
+            let moving: HashSet<_> = moves.map(|want| want.message_id.clone()).collect();
             for mut want in wants {
+                // What was not let into Trash yet is to be deleted there all the same.
                 let its_turn = turn(want.change) == now
                     && (want.tries == 0 || retry)
-                    && wanted.contains(&(want.message_id.clone(), want.change));
+                    && wanted.contains(&(want.message_id.clone(), want.change))
+                    && !(want.change == ServerChange::Delete && moving.contains(&want.message_id));
                 // Without a place, it was moved on another device. Where to is
                 // known after a full round.
                 want.locations.retain(|at| shows(&self.folders, at));
@@ -881,6 +913,7 @@ impl<'a, S: Service> Session<'a, S> {
                 for wants in wants.chunks(BATCH) {
                     let told = match change {
                         ServerChange::Flag(flag, on) => self.mark(at, flag, on, wants).await,
+                        ServerChange::Delete => self.delete_thrown(at, wants).await,
                         _ => self.relocate(at, change, wants).await,
                     };
                     let error = match told {
@@ -937,6 +970,7 @@ impl<'a, S: Service> Session<'a, S> {
                 one
             }
             ServerChange::Folder(at, false) => copies(&|l| l.mailbox_id == at),
+            ServerChange::Delete => copies(&thrown),
         };
         if self.service.ways().gmail {
             // There they are labels on one message.
@@ -997,14 +1031,22 @@ impl<'a, S: Service> Session<'a, S> {
             self.folders[to].due = Instant::now();
         }
         if !stays {
-            // That they are missing there now is no news.
-            let (Folder { mailbox, last, .. }, left) = (&mut self.folders[from], wants.len() as u32);
-            mailbox.count = mailbox.count.map(|count| count.saturating_sub(left));
-            if let Some(last) = last {
-                last.exists = last.exists.saturating_sub(left);
-            }
+            self.folders[from].lost(wants.len());
         }
         self.shared.tell(Event::Changed);
+        Ok(())
+    }
+
+    /// Deletes messages in Spam or Trash for good. That they are to be stands until they are nowhere, for there may
+    /// be copies of one in both.
+    async fn delete_thrown(&mut self, at: i64, wants: &[(Want, Location)]) -> Result<()> {
+        let Some(i) = self.folders.iter().position(|f| f.mailbox.id == at) else { return Ok(()) };
+        if !self.enter(i).await? {
+            return Ok(());
+        }
+        self.service.delete_thrown(&uids(wants)).await?;
+        self.shared.store().server_gone(at, &uids(wants))?;
+        self.folders[i].lost(wants.len());
         Ok(())
     }
 
@@ -1067,8 +1109,8 @@ fn shows(folders: &[Folder], at: &Location) -> bool {
 }
 
 /// Ends when there is something for the server to hear, when the user asks for
-/// new mail or leaves, or when somebody waits for old mail and there `may` be some
-/// now.
+/// new mail or leaves, or when somebody waits for old mail, or has emptied what
+/// there is of it in Trash, and there `may` be some now.
 async fn called(
     shared: &Shared,
     account: &Account,
@@ -1077,7 +1119,10 @@ async fn called(
     tried: &Tried,
     may_read: bool,
 ) {
-    let waited_for = || unread(shared, account, folders, i64::MIN, true).is_ok_and(|unread| unread.is_some());
+    let waited_for = || {
+        unread(shared, account, folders, i64::MIN, true).is_ok_and(|unread| unread.is_some())
+            || shared.store().emptied(&account.id).is_ok_and(|emptied| !emptied.is_empty())
+    };
     loop {
         let wants = shared.store().wants(&account.id).unwrap_or_default();
         let changes = shared.store().folder_changes(&account.id).unwrap_or_default();

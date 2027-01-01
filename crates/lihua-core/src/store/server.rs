@@ -104,6 +104,8 @@ pub enum ServerChange {
     Flag(Flag, bool),
     /// Into the folder of the user's that is this mailbox, or out of it.
     Folder(i64, bool),
+    /// Out of Spam or Trash, for good.
+    Delete,
 }
 
 impl ServerChange {
@@ -113,6 +115,7 @@ impl ServerChange {
             ServerChange::Move(role) => ("place".into(), role.as_str()),
             ServerChange::Flag(flag, on) => (flag.as_str().into(), yes_or_no(on)),
             ServerChange::Folder(mailbox, on) => (format!("folder {mailbox}").into(), yes_or_no(on)),
+            ServerChange::Delete => ("gone".into(), yes_or_no(true)),
         }
     }
 
@@ -122,6 +125,7 @@ impl ServerChange {
             (_, Some(mailbox)) => ServerChange::Folder(mailbox, on),
             ("seen", _) => ServerChange::Flag(Flag::Seen, on),
             ("flagged", _) => ServerChange::Flag(Flag::Flagged, on),
+            ("gone", _) => ServerChange::Delete,
             _ => ServerChange::Move(value.parse()?),
         })
     }
@@ -210,6 +214,10 @@ pub(super) fn want(db: &Connection, thread_id: &str, was: Place, place: Place, i
     if role == role_of(was) {
         return Ok(());
     }
+    if was.is_thrown() {
+        // It was to be deleted, perhaps. Whoever takes it out of there has thought again.
+        lines.iter().try_for_each(|line| note(db, &line.id, ServerChange::Delete, true))?;
+    }
     let thrown = |line: &Line| line.at.iter().any(|role| role.is_thrown());
     // One message in the server's inbox is enough to show the conversation
     // there. The others were put away long before, and stay so.
@@ -237,6 +245,31 @@ pub(super) fn want(db: &Connection, thread_id: &str, was: Place, place: Place, i
         };
         note(db, &line.id, ServerChange::Move(role), settled)?;
     }
+    Ok(())
+}
+
+/// Notes that the server has to delete a conversation that was thrown away. What
+/// the user sent stays among what they sent, unless it went to Trash as well.
+pub(super) fn want_deleted(db: &Connection, thread_id: &str) -> Result<()> {
+    let sql = "SELECT id, EXISTS (SELECT 1 FROM wants w WHERE w.message_id = m.id AND w.what = 'place'
+            AND w.value IN ('spam', 'trash')) FROM messages m WHERE thread_id = ?";
+    for (message, moving) in all(db, sql, [thread_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?)))? {
+        let thrown = moving || locations(db, &message)?.iter().any(|at| at.role.is_thrown());
+        note(db, &message, ServerChange::Delete, !thrown)?;
+    }
+    Ok(())
+}
+
+/// Notes that the server has to delete what is in Spam or Trash there and was
+/// never listed. What comes from now on has a higher uid. At Microsoft it need
+/// not, and mailboxes have no next one: there it is told by being listed.
+pub(super) fn empty(db: &Connection, place: Place, account_id: Option<&str>) -> Result<()> {
+    db.execute(
+        "UPDATE mailboxes SET emptied = ifnull(uid_next, ?3)
+         WHERE role = ?1 AND account_id = ifnull(?2, account_id) AND older > 0",
+        params![role_of(place), account_id, u32::MAX],
+    )?;
+    db.execute(&format!("UPDATE accounts SET older_{place} = 0 WHERE id = ifnull(?, id)"), [account_id])?;
     Ok(())
 }
 
@@ -412,7 +445,7 @@ fn mailboxes(db: &Connection, account_id: &str) -> Result<Vec<Mailbox>> {
 /// about to move it away.
 fn back_in_inbox(db: &Connection, message_id: &str) -> Result<()> {
     db.execute(
-        "UPDATE threads SET place = 'inbox' WHERE place IN ('done', 'spam', 'trash')
+        "UPDATE threads SET place = 'inbox', gone = 0 WHERE place IN ('done', 'spam', 'trash')
            AND id = (SELECT thread_id FROM messages WHERE id = ?1)
            AND NOT EXISTS (SELECT 1 FROM wants WHERE message_id = ?1 AND what = 'place')",
         [message_id],
@@ -492,7 +525,7 @@ impl Store {
         let Mailbox { id, uid_validity, uid_next, mod_seq, older, count, listed_at, cursor, .. } = mailbox;
         self.db.execute(
             "UPDATE mailboxes SET uid_validity = ?2, uid_next = ?3, mod_seq = ?4, older = ?5, count = ?6, listed_at = ?7,
-               cursor = ?8 WHERE id = ?1",
+               cursor = ?8, emptied = CASE WHEN ?5 > 0 THEN emptied END WHERE id = ?1",
             params![id, uid_validity, uid_next, mod_seq, older, count, listed_at, cursor],
         )?;
         Ok(())
@@ -505,10 +538,17 @@ impl Store {
             clear(tx, id)?.iter().try_for_each(|message| refile(tx, message))?;
             tx.execute("UPDATE copies SET mailbox_id = NULL WHERE mailbox_id = ?", [id])?;
             let sql =
-                "UPDATE mailboxes SET uid_validity = NULL, uid_next = NULL, mod_seq = NULL, older = 0, count = NULL,
-                listed_at = NULL, cursor = NULL WHERE id = ? RETURNING *";
+                "UPDATE mailboxes SET uid_validity = NULL, uid_next = NULL, mod_seq = NULL, older = 0, emptied = NULL,
+                count = NULL, listed_at = NULL, cursor = NULL WHERE id = ? RETURNING *";
             Ok(tx.query_row(sql, [id], mailbox)?)
         })
+    }
+
+    /// The mailboxes of an account that the user has emptied, each with a uid: what
+    /// was never listed in it below that is still to be deleted.
+    pub fn emptied(&self, account_id: &str) -> Result<Vec<(i64, u32)>> {
+        let sql = "SELECT id, emptied FROM mailboxes WHERE account_id = ? AND emptied IS NOT NULL";
+        all(&self.db, sql, [account_id], |r| Ok((r.get(0)?, r.get(1)?)))
     }
 
     /// The newest message that a mailbox has handed over before: its header, or
@@ -770,7 +810,14 @@ fn settle_some(db: &Connection, account_id: &str) -> Result<usize> {
         passed_over!()
     );
     let ids: Vec<String> = all(db, &settled, params![account_id, since.unwrap_or(i64::MIN), SOME], |r| r.get(0))?;
+    let deleted = format!(
+        "DELETE FROM wants WHERE what = 'gone' AND message_id IN (SELECT id FROM messages m WHERE {NOWHERE})
+         RETURNING message_id"
+    );
     for id in &ids {
+        // What the user deleted for good goes once it is nowhere, whatever has come in since.
+        let deleted: Vec<String> = all(db, &deleted, [id], |r| r.get(0))?;
+        deleted.iter().try_for_each(|message| threads::forget(db, "m.id = ?", message))?;
         // What is nowhere on the server has no words to be had.
         db.prepare_cached(&format!("UPDATE messages AS m SET lacking = 0 WHERE lacking AND {NOWHERE}"))?
             .execute([id])?;
@@ -792,9 +839,14 @@ fn settle_some(db: &Connection, account_id: &str) -> Result<usize> {
             || db.prepare_cached(leaving)?.exists([id])?
             || !is_in(Role::Trash) && db.prepare_cached(unanswered)?.exists([id])?
         {
+            if !deleted.is_empty() {
+                threads::refresh(db, id)?;
+            }
             continue;
         }
-        let was = threads::state(db, id)?.place;
+        let (was, gone): (Place, bool) = db
+            .prepare_cached("SELECT place, gone FROM threads WHERE id = ?")?
+            .query_row([id], |r| Ok((r.get(0)?, r.get(1)?)))?;
         // The user's own letters may have stayed there when the rest was thrown
         // away.
         let put_away =
@@ -817,7 +869,19 @@ fn settle_some(db: &Connection, account_id: &str) -> Result<usize> {
             _ if out_of_sight(db, id)? => continue,
             _ => Place::Done,
         };
-        db.execute("UPDATE threads SET place = ?2, later_until = NULL WHERE id = ?1", params![id, place])?;
+        if gone {
+            threads::forget(db, NOWHERE, id)?;
+        }
+        if gone || !deleted.is_empty() {
+            threads::refresh(db, id)?;
+        }
+        // Once the server has deleted what it was to delete, what has come in since shows.
+        let deleting = "EXISTS (SELECT 1 FROM wants w JOIN messages m ON m.id = w.message_id
+            WHERE m.thread_id = ?1 AND w.what = 'gone')";
+        let sql = format!(
+            "UPDATE threads SET gone = gone AND place = ?2 AND {deleting}, place = ?2, later_until = NULL WHERE id = ?1"
+        );
+        db.prepare_cached(&sql)?.execute(params![id, place])?;
     }
     Ok(ids.len())
 }

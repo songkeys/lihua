@@ -155,15 +155,18 @@ impl Store {
             tx.execute_batch(TABLES)?;
             tx.execute("INSERT INTO feed (epoch) VALUES (?)", [epoch])?;
             KINDS.iter().try_for_each(|kind| tx.execute_batch(&triggers(kind)))?;
-            // What a mail server refuses shows on the account.
+            // What a mail server refuses shows on the account, and so does what is left there of old mail.
             let its = |row: &str| {
                 number("account", &format!("(SELECT account_id FROM messages WHERE id = {row}.message_id)"))
             };
             tx.execute_batch(&format!(
                 "CREATE TRIGGER trouble_changed AFTER UPDATE ON wants WHEN old.tries > 1 OR new.tries > 1 BEGIN {} END;
-                 CREATE TRIGGER trouble_gone AFTER DELETE ON wants WHEN old.tries > 1 BEGIN {} END;",
+                 CREATE TRIGGER trouble_gone AFTER DELETE ON wants WHEN old.tries > 1 BEGIN {} END;
+                 CREATE TRIGGER room_made AFTER UPDATE OF emptied ON mailboxes WHEN old.emptied IS NOT new.emptied
+                   BEGIN {} END;",
                 its("new"),
                 its("old"),
+                number("account", "new.account_id"),
             ))?;
             Ok(())
         })

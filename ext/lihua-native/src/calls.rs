@@ -68,6 +68,11 @@ enum Call {
         account: Option<String>,
         look: Look,
     },
+    /// What is in Spam or Trash now, for an order to empty it.
+    Thrown {
+        place: Place,
+        account: Option<String>,
+    },
     Contacts {
         text: String,
     },
@@ -605,6 +610,7 @@ fn answer(store: &mut Store, call: Call) -> Answer {
             let threads = store.sweep(what, account.as_deref(), look).map_err(text)?;
             json(store.order::<Value>(me, Command::Act { change: Change::Done, threads, reason: None }))
         }
+        Call::Thrown { place, account } => json(store.thrown(place, account.as_deref())),
         Call::Contacts { text } => json(store.contacts(&text, 6)),
         Call::Correspondents { text, limit } => json(store.correspondents(&text, limit)),
         Call::Contact { address } => json(store.contact(&address)),

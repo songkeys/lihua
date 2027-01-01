@@ -25,6 +25,21 @@ test("a phone has a button to leave a list as well, under the subject", async ()
   await app.waitFor("text:Unsubscribed");
 });
 
+test("a phone has the word to empty a page beside the one to pick letters there", async () => {
+  const app = await start(undefined, "iphone");
+  await app.press(row(LETTER));
+  await app.press("role:toolbar >> label:Delete");
+  // The next letter is open now.
+  await app.press("label:Back");
+  await app.press("role:tab[More]");
+  await app.press("label:Deleted");
+  app.onDialog(() => "Delete for Good");
+  await app.press("label:Empty…");
+  await app.waitFor("text:Nothing deleted");
+  expect(placeOf(LETTER)).toBe(undefined);
+  expect(app.shows("label:Empty…")).toBe(false);
+});
+
 test("Android's button for going back leaves what is open, then the page, and only then the app", async () => {
   const app = await start(undefined, "pixel");
   await app.press("role:tab[Done]");
