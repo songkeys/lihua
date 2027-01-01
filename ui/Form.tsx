@@ -43,7 +43,7 @@ export function Setting(props: {
           </If>
         </View>
       </View>
-      <View class={`${props.wide && small() ? "w-full" : "max-w-full"} shrink-0 flex-row items-center gap-2`}>
+      <View class={`${props.wide && small() ? "w-full" : "max-w-full"} shrink-0 flex-row flex-wrap items-center gap-2`}>
         {props.children}
       </View>
     </View>

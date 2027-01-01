@@ -128,7 +128,7 @@ To hear of a letter at once, the server would have to push it by way of Apple an
 
 What is forgotten is gone from the disk too. SQLite [leaves deleted words in the search index](https://www.sqlite.org/fts5.html#the_secure_delete_configuration_option) until that part of it is written anew. So the server does that with all of it afterwards, and empties the log that SQLite writes ahead.
 
-**Agents need no device either.** Behind `/mcp` are the tools of `lihua mcp`, for the mail of the person whose agent it is.
+**Agents need no device either.** Behind `/mcp` are the tools of `lihua mcp`, for the mail of the person whose agent it is. A token is made together with the level of its agent, so that one never comes with more than the user picked.
 
 **The mail service searches what old letters say.** When an agent looks for words at the server, that signs in to the mail service and asks for each of them which letters have it. Who wrote a letter, when, about what and with which files it knows by itself, so it puts the answers together and what comes out is one list. Mail services know whole words, the way somebody has written them, so Chinese is looked for in simplified and in traditional characters. In a real mailbox with 54,500 old letters Gmail found 98 % of those that have the words in full. It is asked in the language of its own search box, others with the search of IMAP. Those look at the text alone. Gmail looks at the addresses too, so the user's own name finds also letters that are only addressed to it.
 

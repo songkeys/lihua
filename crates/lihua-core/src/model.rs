@@ -854,7 +854,8 @@ pub struct Activity {
 pub struct Agent {
     pub name: String,
     pub level: Level,
-    pub last_seen: i64,
+    /// `None` when it was let in and has not been here yet.
+    pub last_seen: Option<i64>,
     /// How many things it did in the last seven days.
     pub recent: u32,
 }

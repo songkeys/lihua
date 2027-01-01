@@ -13,12 +13,14 @@ use std::{
 };
 
 use lihua_core::{
-    DraftFile, DraftKind, Hosts, Microsoft, Person, Server,
+    DraftFile, DraftKind, Hosts, Level, Microsoft, Person, Server,
     store::{Answer, Change, Changed, Command, Order, Page, Write},
 };
 use lihua_sync::{
     SignIn,
-    protocol::{About, Added, Answers, Code, Enter, Entered, Join, Letters, NewAgent, Orders, Tokens, Wanted, Who},
+    protocol::{
+        About, Added, AgentToken, Answers, Code, Enter, Entered, Join, Letters, NewAgent, Orders, Tokens, Wanted, Who,
+    },
 };
 use outlook::{Outlook, PEOPLE};
 use reqwest::{Client, Method, StatusCode};
@@ -345,12 +347,13 @@ async fn agents_have_a_door_of_their_own() {
     let hua = Mailbox::new("hua@lihua.example");
     let Code { code, .. } = lihua_server::invite(dir.path()).unwrap();
     let phone = server.sign_in(&hua, Some(&code)).await.unwrap();
-    let Entered { token, .. } = phone.post("/v1/tokens", NewAgent { name: " Codex ".into() }).await;
+    let codex = NewAgent { name: " Codex ".into(), level: Level::Read };
+    let AgentToken { id, token, .. } = phone.post("/v1/tokens", codex).await;
     let codex = Device { token, ..phone.clone() };
     // The user sees whether it has come yet.
     let come = async || {
         let Tokens { tokens } = phone.get("/v1/tokens").await;
-        tokens.iter().any(|it| it.agent && it.used.is_some())
+        tokens.iter().any(|it| it.agent && it.id == id && it.used.is_some())
     };
     assert!(!come().await);
     let answer = codex.send(Method::POST, "/mcp", "").await;

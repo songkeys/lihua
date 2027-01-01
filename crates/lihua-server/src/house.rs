@@ -163,7 +163,7 @@ impl House {
                         let theirs = home.store.with(move |store| store.account(&id)).await?;
                         let server = theirs.server.unwrap_or(account.server);
                         self.keep(&home, SignIn { id: Some(known), server, ..account }, &door).await?;
-                        return self.people.with(move |people| people.let_in(&person, false, &device)).await;
+                        return self.people.with(move |people| people.let_in(&person, &device)).await;
                     }
                     // It may still be on its way from a computer, and only they can say whether it is not.
                     Some(_) if moving.is_none() && who != Who::New => return Err(Failure::Stranger),
@@ -227,7 +227,7 @@ impl House {
             .with(move |people| {
                 people.move_in(&person, &invitation)?;
                 people.identify(&person, &accounts)?;
-                people.let_in(&person, false, &device)
+                people.let_in(&person, &device)
             })
             .await
     }
@@ -315,7 +315,7 @@ impl House {
         let token = self.people.with(move |people| match people.pass(&code)? {
             Some(Pass::Device(person)) => {
                 people.use_up(&code)?;
-                people.let_in(&person, false, &device).map(Some)
+                people.let_in(&person, &device).map(Some)
             }
             Some(Pass::Invitation) | None => Ok(None),
         });

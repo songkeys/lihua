@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use jiff::tz::TimeZone;
 use lihua_core::{
-    Problem, ProblemKind, Server,
+    Level, Problem, ProblemKind, Server,
     store::{Answer, Changed, Order, Words},
 };
 use serde::{Deserialize, Serialize};
@@ -68,8 +68,7 @@ pub struct Join {
     pub device: String,
 }
 
-/// What lets a device in, or an agent, from now on, and whose mail that leads
-/// to.
+/// What lets a device in from now on, and whose mail that leads to.
 #[derive(Deserialize, Serialize)]
 pub struct Entered {
     pub token: String,
@@ -182,6 +181,18 @@ pub struct Tokens {
 #[derive(Debug, Deserialize, Serialize)]
 pub struct NewAgent {
     pub name: String,
+    /// How far it may go from now on.
+    pub level: Level,
+}
+
+/// What lets an agent in.
+#[derive(Deserialize, Serialize)]
+pub struct AgentToken {
+    pub id: String,
+    /// It is told now and never again.
+    pub token: String,
+    /// The number of the last change once its level was there.
+    pub at: i64,
 }
 
 /// The account that somebody has signed in to.

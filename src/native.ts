@@ -389,7 +389,8 @@ export type Activity = {
   undone: boolean;
 };
 
-export type Agent = { name: string; level: Level; lastSeen: number; recent: number };
+/** It was let in and has not been here yet if it was not `lastSeen` at any time. */
+export type Agent = { name: string; level: Level; lastSeen: number | null; recent: number };
 
 /** When somebody looked at the mail, and the newest letter there was: what came after it they have not seen. */
 export type Look = { at: number; row: number };
@@ -704,8 +705,8 @@ export const engine = {
   beginAnew: (on: boolean) => request<Mailbox>("beginAnew", { on }),
   newCode: () => request<Code>("newCode"),
   tokens: () => request<Token[]>("tokens"),
-  /** Gives an agent a token of its own for the server. */
-  letAgentIn: (name: string) => request<string>("letAgentIn", { name }),
+  /** Gives an agent a token of its own for the server, where it may go as far as `level`. */
+  letAgentIn: (name: string, level: Level) => request<{ id: string; token: string }>("letAgentIn", { name, level }),
   revoke: (id: string) => request<null>("revoke", { id }),
 
   /** Fetches all of these messages, of which not everything is here. */

@@ -98,19 +98,18 @@ function Levels(props: { label: string; value: Level; onChange: (level: Level) =
   );
 }
 
-/** An assistant that has been here, and how far this one may go. */
+/** An assistant that has been here or was let in, and how far this one may go. */
 function Known(props: { agent: Agent }) {
   const agent = () => props.agent;
   const name = () => assistant(agent().name);
   const forget = () => attempt(() => engine.forgetAgent(agent().name));
+  const seen = () => {
+    const { lastSeen, recent } = agent();
+    if (lastSeen === null) return t("agents.unseen");
+    return t(recent ? "agents.seen.changes" : "agents.seen", { ago: ago(lastSeen), count: recent });
+  };
   return (
-    <Setting
-      label={name()}
-      note={t(agent().recent ? "agents.seen.changes" : "agents.seen", {
-        ago: ago(agent().lastSeen),
-        count: agent().recent,
-      })}
-    >
+    <Setting label={name()} note={seen()}>
       <Select
         label={name()}
         value={agent().level}
@@ -157,7 +156,9 @@ function Connect() {
       </Step>
       <Step at={2} label={t("agents.ask")} note={t("agents.ask.note")} />
       <Text class="border-t border-border pt-4 text-sm text-faint select-text">
-        {t("agents.mcp", { command: `${command()?.path ?? "lihua"} mcp` })}
+        {command()?.installed === false
+          ? t("agents.mcp.first")
+          : t("agents.mcp", { command: `${command()?.path ?? "lihua"} mcp` })}
       </Text>
     </>
   );
@@ -210,15 +211,25 @@ function Line(props: { of: string; label?: string }) {
 function OnTheServer(props: { at: string }) {
   const tokens = letIn();
   const name = signal("");
-  const made = signal<{ name: string; token: string } | null>(null);
+  const picked = signal<Level | null>(null);
+  /** One that is known already goes on as it may, unless another level is picked. A token that lets it do nothing is none. */
+  const level = () => {
+    const known = agents().find((agent) => agent.name === name().trim().toLowerCase());
+    const usual = known?.level ?? settings().agentLevel;
+    return picked() ?? (usual === "off" ? "read" : usual);
+  };
+  const made = signal<{ name: string; id: string; token: string } | null>(null);
   const make = async () => {
-    const of = name().trim();
+    const [of, may] = [name().trim(), level()];
     if (!of) return;
     name.set("");
-    const token = await tokens.add(of);
-    if (token) made.set({ name: of, token });
-    else name.set(of);
+    const token = await tokens.add(of, may);
+    if (!token) return name.set(of);
+    picked.set(null);
+    made.set({ name: of, ...token });
   };
+  /** What was made, until it is taken back. */
+  const good = () => (tokens.agents().some((token) => token.id === made()?.id) ? made() : null);
   return (
     <>
       <Group title={t("agents.direct")} note={t("agents.direct.note", { host: hostOf(props.at) })}>
@@ -241,12 +252,13 @@ function OnTheServer(props: { at: string }) {
             value={name()}
             onChange={name.set}
             onSubmit={() => void make()}
-            class="w-52"
+            class="w-52 grow"
           />
+          <Select label={t("agents.direct.may")} value={level()} options={levels().slice(1)} onChange={picked.set} />
           <Button label={t("agents.direct.make")} disabled={!name().trim()} onPress={() => void make()} />
         </Setting>
       </Group>
-      <If when={made()}>{(made) => <NewToken of={made().name} token={made().token} at={props.at} />}</If>
+      <If when={good()}>{(made) => <NewToken of={made().name} token={made().token} at={props.at} />}</If>
     </>
   );
 }
