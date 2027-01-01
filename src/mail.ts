@@ -1131,7 +1131,8 @@ export function goingOn() {
   const held = picked().size ? [...picked()] : [selected() ?? ""];
   return (gone: Set<string>, seen = PASSED) => {
     if (!held.some((id) => gone.has(id))) return;
-    const stays = (row: Stop) => !gone.has(row.id) && !gone.has(opens(row));
+    // More may have left the list with them, as all else does that a blocked sender wrote.
+    const stays = (row: Stop) => !gone.has(row.id) && !gone.has(opens(row)) && inList(opens(row));
     const next = at < 0 ? undefined : (all.slice(at).find(stays) ?? all.slice(0, at).findLast(stays));
     if (next) return open(next, { seen });
     select(null);

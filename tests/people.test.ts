@@ -39,6 +39,19 @@ test("who is blocked takes only their own letters along", async () => {
   expect(app.shows("label:Reading group: what next?")).toBe(true);
 });
 
+test("after a sender is blocked, the next letter to open is not another of theirs", async () => {
+  const app = await start();
+  await unfold(app);
+  const [first, second] = ["Fix the crash when a list is empty", "All checks passed on main"];
+  await app.press(`label:/, .*${first}/ >> nth=0`);
+  await app.keyboard.press("mod+k");
+  await app.type("label:Commands", "block sender");
+  await app.keyboard.press("enter");
+  await app.waitFor("text:/ is blocked/");
+  expect([first, second].filter((subject) => app.shows(`label:/${subject}/`))).toEqual([]);
+  expect(app.shows("label:/^Write back to/")).toBe(true);
+});
+
 test("whoever a letter names is a press away, with their address and what can be done about them", async () => {
   const app = await start();
   await app.press(row("Reading group: what next?"));
