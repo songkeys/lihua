@@ -2797,6 +2797,25 @@ fn a_removed_account_leaves_nothing_behind() {
 }
 
 #[test]
+fn a_new_account_has_a_color_that_no_other_has() {
+    let mut mail = mail();
+    for n in 1..6 {
+        mail.store.add_account(&format!("hua@{n}.example"), "Li Hua", "", None).unwrap();
+    }
+    let colors = |mail: &Mail| -> Vec<_> { mail.store.accounts().unwrap().into_iter().map(|it| it.color).collect() };
+    assert_eq!(colors(&mail), [0, 1, 2, 3, 4, 5]);
+    for n in [2, 4] {
+        let id = mail.store.account(&format!("hua@{n}.example")).unwrap().id;
+        mail.order::<()>(&Actor::User, Command::RemoveAccount { id });
+        mail.store.add_account(&format!("hua@{n}{n}.example"), "Li Hua", "", None).unwrap();
+    }
+    assert_eq!(colors(&mail), [0, 1, 3, 5, 2, 4]);
+    // There are no more than these in the theme.
+    mail.store.add_account("hua@7.example", "Li Hua", "", None).unwrap();
+    assert_eq!(colors(&mail).last(), Some(&0));
+}
+
+#[test]
 fn a_letter_leaves_from_where_its_reader_knows_the_user() {
     let mut mail = mail();
     let work = mail.store.add_account("hua@work.example", "Li Hua", "Work", None).unwrap().id;
