@@ -419,8 +419,12 @@ test("a draft lies there to be read, and takes the keys only once somebody write
   expect(isLit("Boats")).toBe(false);
   await app.press("label:/Boats/ >> nth=0");
   // The list says how it begins as well.
+  const height = () => app.layout("text:Shall we ro >> nth=1")!.height;
+  const read = height();
   await app.press("text:Shall we ro >> nth=1");
   await app.waitFor("label:Write…");
+  // Its lines are as high as before.
+  expect(height()).toBe(read);
   await app.keyboard.press("w");
   expect(app.value("label:Write…")).toBe("Shall we row");
   await app.keyboard.press("escape");
