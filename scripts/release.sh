@@ -121,7 +121,7 @@ publish() {
   [ "$(gh release view "$tag" --repo "$repo" --json isDraft --jq .isDraft)" = true ] || die "there is no draft of $version"
   gh release edit "$tag" --repo "$repo" --draft=false --latest
   step "Looking at it as everybody does"
-  for file in latest.json latest.json.sig Lihua.dmg Lihua-setup.exe; do
+  for file in latest.json latest.json.sig Lihua.dmg Lihua-setup.exe lihua-cli-linux-{x86_64,aarch64}.tar.gz; do
     [ "$(curl -fsSL "$latest/$file" | shasum -a 256)" = "$(shasum -a 256 <"$out/$file")" ] || die "$latest/$file is another one"
     echo "$latest/$file"
   done

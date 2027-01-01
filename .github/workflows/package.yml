@@ -66,12 +66,23 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang libgtk-4-dev libwebkitgtk-6.0-dev
           for format in deb rpm; do scripts/package.sh --format $format --build "$GITHUB_RUN_NUMBER"; done
+      # For a server, which has no use for the app. It needs nothing of the system, so one file is for every Linux.
+      - name: Build the command alone for Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y musl-tools
+          target=$(uname -m)-unknown-linux-musl
+          rustup target add "$target"
+          cargo build --release --locked -p lihua-cli --target "$target"
+          # Whoever unpacks it as root gets a file of root's.
+          tar -czf ".nsh/out/lihua-cli-linux-$(uname -m).tar.gz" --owner=0 --group=0 -C "target/$target/release" lihua
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: ${{ matrix.for }}
           path: |
             .nsh/out/Lihua.app.tar.gz
             .nsh/out/Lihua-*
+            .nsh/out/lihua-cli-*
             .nsh/out/*.deb
             .nsh/out/*.rpm
           if-no-files-found: error
@@ -91,3 +102,6 @@ jobs:
           code=0
           timeout 30 xvfb-run -a dbus-run-session -- Lihua || code=$?
           [ $code = 124 ]
+      - name: Run the command on a Linux with nothing else
+        if: runner.os == 'Linux'
+        run: docker run --rm -v "$PWD/.nsh/out:/out:ro" alpine sh -c 'tar -xzf /out/lihua-cli-*.tar.gz -C /usr/local/bin && lihua --demo list'
