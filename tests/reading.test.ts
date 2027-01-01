@@ -63,6 +63,7 @@ test("a file that takes its time comes into no other preview than its own", asyn
     await app.press(row("Harbour Museum signs: A or B?"));
     await app.hover("label:/^Harbour signs, both options.pdf/");
     await app.keyboard.press("space");
+    await app.waitUntil(() => fetched === late);
     await app.keyboard.press("space");
     await app.waitUntil(() => shown === late);
     arrive();
