@@ -1557,6 +1557,8 @@ fn a_letter_ends_with_the_signature_that_was_picked() {
     let page = "<html><head><title>Me</title></head><body style=\"color:red\"><table><tr><td>\
                 <img src='data:image/png;base64,\n bG9nbw==' width=40><td>Hua</table><script>x()</script>";
     let own = mail.store.sign_with(None, page, true, vec![]).unwrap();
+    // By its id: two that were made in the same moment stand in any order.
+    let kept = |mail: &Mail| mail.store.signatures().unwrap().into_iter().find(|it| it.id == own).unwrap();
     let sent = |mail: &mut Mail, body: &str, signature: Option<&str>| {
         let signature = signature.map(str::to_owned);
         let draft =
@@ -1582,7 +1584,7 @@ fn a_letter_ends_with_the_signature_that_was_picked() {
 
     // One's own page goes out as it is, but for what runs in it, and its pictures go along.
     let (text, html, files) = sent(&mut mail, "Hi", Some(&own));
-    let picture = mail.store.signatures().unwrap()[1].files[0].clone();
+    let picture = kept(&mail).files[0].clone();
     assert_eq!(text, "Hi\n\n-- \n\n[image]\n\nHua");
     let begins = "<p>Hi</p><div class=\"lihua_signature\" style=\"margin-top:1em\"><div style=\"color:red\"><table>";
     assert!(html.starts_with(begins), "{html}");
@@ -1595,11 +1597,11 @@ fn a_letter_ends_with_the_signature_that_was_picked() {
     assert_eq!(sent(&mut mail, "Hi\n\n\\--\n\nHua", None).0, "Hi\n\n--\n\nHua");
 
     // What is changed in a page keeps its pictures, as long as that shows them.
-    let Signature { body, files, .. } = mail.store.signatures().unwrap().remove(1);
+    let Signature { body, files, .. } = kept(&mail);
     mail.store.sign_with(Some(own.clone()), &body.replace("Hua", "Li Hua"), true, files.clone()).unwrap();
-    assert_eq!(mail.store.signatures().unwrap()[1].files, files);
+    assert_eq!(kept(&mail).files, files);
     mail.store.sign_with(Some(own.clone()), "<b>Hua</b>", true, files).unwrap();
-    assert_eq!(mail.store.signatures().unwrap()[1].files, []);
+    assert_eq!(kept(&mail).files, []);
 
     mail.order::<()>(&Actor::User, Command::DropSignature { id: first });
     assert_eq!(sent(&mut mail, "Hi", None).0, "Hi");
