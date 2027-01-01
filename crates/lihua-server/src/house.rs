@@ -40,6 +40,7 @@ pub struct House {
     dir: PathBuf,
     /// For how many people there is room without an invitation.
     room: usize,
+    pub pages: Option<PathBuf>,
     pub machine: Machine,
     pub people: Desk<People>,
     homes: RwLock<HashMap<String, Arc<Home>>>,
@@ -60,7 +61,7 @@ pub struct House {
 
 impl House {
     pub fn open(options: &Options) -> Result<Arc<House>> {
-        let Options { dir, key, room, anywhere, keep_days } = options;
+        let Options { dir, key, room, anywhere, keep_days, pages } = options;
         make_dir(dir)?;
         let key = Arc::new(Key::at(&key.clone().unwrap_or_else(|| dir.join("key")))?);
         let machine = Machine::Serving { key, anywhere: *anywhere, keep_days: *keep_days };
@@ -93,6 +94,7 @@ impl House {
         Ok(Arc::new(House {
             dir: dir.clone(),
             room: *room,
+            pages: pages.clone(),
             machine,
             people: Desk::new(people),
             homes: RwLock::new(homes),

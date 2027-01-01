@@ -9,6 +9,7 @@ mod support;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
+    fs,
     time::Duration,
 };
 
@@ -366,6 +367,21 @@ async fn agents_have_a_door_of_their_own() {
     // The user forgets it, wherever they are.
     phone.order("cmd_forget", Command::ForgetAgent { name: "codex".into() }).await;
     assert_eq!(codex.status(Method::POST, "/mcp").await, StatusCode::UNAUTHORIZED);
+    server.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_browser_is_shown_pages() {
+    let dir = TempDir::new().unwrap();
+    fs::create_dir(dir.path().join("pages")).unwrap();
+    fs::write(dir.path().join("pages/index.html"), "<title>Lihua</title>").unwrap();
+    let server = Running::new(dir.path()).await;
+    let browser = server.guest();
+    let page = browser.send(Method::GET, "/", "").await;
+    assert_eq!(page.headers()["content-type"], "text/html");
+    assert_eq!(page.text().await.unwrap(), "<title>Lihua</title>");
+    // Devices still find what is theirs.
+    assert_eq!(browser.status(Method::GET, "/v1").await, StatusCode::OK);
     server.stop().await;
 }
 

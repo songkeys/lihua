@@ -35,7 +35,10 @@ use tokio::{
     time::{Instant, sleep_until},
 };
 use tower_http::{
-    compression::CompressionLayer, decompression::RequestDecompressionLayer, services::ServeFile, trace::TraceLayer,
+    compression::CompressionLayer,
+    decompression::RequestDecompressionLayer,
+    services::{ServeDir, ServeFile},
+    trace::TraceLayer,
 };
 use tracing::{Instrument, info_span};
 
@@ -57,8 +60,11 @@ type Done = Result<StatusCode, Failure>;
 
 /// Everything the server answers. `agents` is what is behind `/mcp`.
 pub fn router(house: Arc<House>, agents: Router) -> Router {
-    let words = Router::new()
-        .route("/", get(async || "This is a Lihua server. Enter its address in the Lihua app.\n"))
+    let front = match &house.pages {
+        Some(pages) => Router::new().fallback_service(ServeDir::new(pages)),
+        None => Router::new().route("/", get(async || "This is a Lihua server. Enter its address in the Lihua app.\n")),
+    };
+    let words = front
         // Hands the link of a letter on to the app, and the one that lets another device in.
         .route("/open", get(open))
         .route("/link", get(open))
