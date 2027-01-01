@@ -57,7 +57,7 @@ export type Provider = {
   /** Where a password for one app is made, if the service wants that kind. */
   passwordPage: string | null;
   /** Which words tell how that is done; `null` where the usual ones do. */
-  words: "google" | "apple" | "qq" | "exmail" | "netease" | "alibaba" | null;
+  words: "google" | "apple" | "qq" | "exmail" | "netease" | "qiye" | "feishu" | "lark" | "alibaba" | null;
   /** Where an administrator allows Lihua for a company or school, if theirs may want to be asked first. */
   approval: string | null;
 };

@@ -124,6 +124,9 @@ signin.moved: { en: "Your mail is on %{host} now", zh: "邮件已经搬到 %{hos
 service.qq: { en: QQ Mail, zh: QQ 邮箱 }
 service.exmail: { en: Tencent Exmail, zh: 腾讯企业邮箱 }
 service.netease: { en: NetEase Mail, zh: 网易邮箱 }
+service.qiye: { en: NetEase Enterprise Mail, zh: 网易企业邮箱 }
+service.feishu: { en: Feishu Mail, zh: 飞书邮箱 }
+service.lark: { en: Lark Mail, zh: Lark 邮箱 }
 service.alibaba: { en: Alibaba Mail, zh: 阿里邮箱 }
 
 code.google: { en: app password, zh: 应用专用密码 }
@@ -131,12 +134,16 @@ code.apple: { en: app-specific password, zh: App 专用密码 }
 code.qq: { en: authorization code, zh: 授权码 }
 code.exmail: { en: authorization code, zh: 授权码 }
 code.netease: { en: authorization code, zh: 授权码 }
+code.qiye: { en: authorization code, zh: 授权码 }
+code.feishu: { en: dedicated password, zh: 专用密码 }
+code.lark: { en: dedicated password, zh: 专用密码 }
 code.alibaba: { en: client password, zh: 客户端安全密码 }
 code.other: { en: app password, zh: 应用专用密码 }
 code.plain: { en: password, zh: 密码 }
 
 # What such a code is, the button for the page it is made on, and what to do there, one step in a line. The first line
-# stands beside the button. It is all in the words of the services' own pages, as they were in December 2026.
+# stands beside the button. It is all in the words of the services' own pages, as they were in December 2026 and January
+# 2027.
 how.qq: { en: "An authorization code is a key that QQ Mail makes for Lihua alone. It only gets and sends mail and does not open your QQ, and you can take it back in QQ Mail at any time.", zh: 授权码是 QQ 邮箱专门发给李华的一把钥匙：只能收信、寄信，登不了你的 QQ，随时能在 QQ 邮箱里收回。 }
 how.qq.open: { en: Open QQ Mail, zh: 打开 QQ 邮箱 }
 how.qq.steps:
@@ -176,6 +183,43 @@ how.netease.steps:
     开启“IMAP/SMTP 服务”，照提示用手机扫码发短信，确认是你本人。已经开着的话，点“新增授权密码”。
     复制那 16 位授权码，先粘贴到下面。它只显示一次。
     在同一页选“收取全部邮件”并保存，不然看不到 30 天前的信。
+how.qiye: { en: "An authorization code is a key that NetEase makes for Lihua alone. It only gets and sends mail and does not open your account.", zh: 授权码是网易企业邮箱专门发给李华的一把钥匙：只能收信、寄信，登不了你的账号。 }
+how.qiye.open: { en: Get an Authorization Code, zh: 去网易拿一个 }
+how.qiye.steps:
+  en: |-
+    Sign in with this mailbox as usual. That makes the code at once.
+    Copy it and paste it below before you go on. It is shown only once.
+    On the website of your mail, go to 设置 › 账户与安全 › 客户端设置 and choose the longest 收取范围. Otherwise you see only the last 30 days.
+  zh: |-
+    像平时一样登录这个邮箱，授权码马上就会生成。
+    复制授权码，先粘贴到下面。它只显示一次。
+    再打开网页版邮箱，进入“设置 › 账户与安全 › 客户端设置”，“收取范围”选最长的。不然看不到 30 天前的信。
+how.feishu: { en: "A dedicated password is a key that Feishu makes for Lihua alone. It only gets and sends mail and does not open your Feishu, and you can take it back there at any time.", zh: 专用密码是飞书专门发给李华的一把钥匙：只能收信、寄信，登不了你的飞书，随时能在飞书里收回。 }
+how.feishu.open: { en: Feishu Help, zh: 看飞书的说明 }
+how.feishu.steps:
+  en: |-
+    In the Feishu app on a computer, click your profile photo and go to Settings › Email. Phones and the website do not have this.
+    Under Third-party email client login, click Set Up Now. If it is not there, an administrator has to allow it first.
+    Select this device and click Generate.
+    Copy the password and paste it below.
+  zh: |-
+    在电脑上的飞书里点自己的头像，进入“设置 › 邮箱”。手机和网页上没有这一项。
+    找到“第三方邮箱客户端登录”，点“进入设置”。没有的话，要先请管理员开启。
+    选好设备，点“生成”。
+    复制专用密码，粘贴到下面。
+how.lark: { en: "A dedicated password is a key that Lark makes for Lihua alone. It only gets and sends mail and does not open your Lark, and you can take it back there at any time.", zh: 专用密码是 Lark 专门发给李华的一把钥匙：只能收信、寄信，登不了你的 Lark，随时能在 Lark 里收回。 }
+how.lark.open: { en: Lark Help, zh: 看 Lark 的说明 }
+how.lark.steps:
+  en: |-
+    In the Lark app on a computer, click your profile photo and go to Settings › Email. Phones and the website do not have this.
+    Under Third-party email client login, click Set Up Now. If it is not there, an administrator has to allow it first.
+    Select this device and click Generate.
+    Copy the password and paste it below.
+  zh: |-
+    在电脑上的 Lark 里点自己的头像，进入“设置 › 邮箱”。手机和网页上没有这一项。
+    找到“第三方邮箱客户端登录”，点“进入设置”。没有的话，要先请管理员开启。
+    选好设备，点“生成”。
+    复制专用密码，粘贴到下面。
 how.alibaba: { en: "A client password is a key that Alibaba Mail makes for Lihua alone. It only gets and sends mail and does not open your account, and you can take it back at any time.", zh: 客户端安全密码是阿里邮箱专门发给李华的一把钥匙：只能收信、寄信，登不了你的账号，随时能在那边收回。 }
 how.alibaba.open: { en: Open Alibaba Mail, zh: 打开阿里邮箱 }
 how.alibaba.steps:
