@@ -42,8 +42,8 @@ const onTouch = {
 };
 
 /**
- * A Windows that is not in Chinese itself takes the Chinese characters of one line from two fonts, a Japanese one and
- * what that lacks from another. Its own font still comes first: on a Japanese system that one has them all.
+ * While Lihua is in English, Windows would take marks such as 。 and 《 from a Japanese font, which has them narrower than
+ * the Chinese characters beside them. Its own font still comes first.
  */
 const onWindows = { "font-sans": "system-ui, 'Microsoft YaHei UI', sans-serif" };
 
