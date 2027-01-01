@@ -299,10 +299,8 @@ export const inView = () => accounts().filter(({ id }) => !account() || id === a
 const byName = (a: string, b: string) => a.localeCompare(b);
 /** The user's own folders there, by name: what goes by the same one in several accounts lies in one. */
 export const folders = computed(() => [...new Set(inView().flatMap((one) => one.folders))].sort(byName));
-/** How far back all mail is here in what is shown, as long as older letters are still to come. */
-export const reaches = computed(() =>
-  inView().reduce<number | null>((last, { reaches: at }) => (at === null ? last : Math.max(at, last ?? at)), null),
-);
+/** Those of them that older letters are still to come to. */
+export const filling = computed(() => inView().filter(({ reaches }) => reaches !== null));
 const own = computed(() => drafts().filter((draft) => !account() || draft.accountId === account()));
 /** Drafts agents wrote that wait for the user's word. */
 export const waiting = computed(() => own().filter(({ state }) => state === "waiting"));

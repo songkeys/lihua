@@ -222,7 +222,6 @@ fn a_letter_that_waits_for_a_connection_says_so() {
 #[test]
 fn a_search_says_how_far_back_it_goes() {
     let home = Home::new();
-    let note = "Mail from before 2020-01-01 is still being fetched.";
     assert!(!home.text(&["search", "from:parcel"]).contains("still being fetched"));
     let mut store = Store::open(home.0.path().join("sample")).unwrap();
     let account = store.accounts().unwrap().remove(0).id;
@@ -232,8 +231,9 @@ fn a_search_says_how_far_back_it_goes() {
     let mail = mime::read(header, noon, Held::Nothing).unwrap();
     store.list(&account, &[Letter { old: true, ..Letter::new(Role::Archive, &mail) }]).unwrap();
     let found = home.text(&["search", "nibs"]);
+    let note = "Mail in Personal from before 2020-01-01 is still being fetched.";
     assert!(found.contains("Ann") && found.trim_end().ends_with(note), "{found}");
-    assert!(home.text(&["status"]).contains(note));
+    assert!(home.text(&["status"]).contains("Mail from before 2020-01-01 is still being fetched."));
     assert!(home.json(&["status"])["accounts"].as_array().unwrap().iter().any(|account| account["reaches"] == noon));
 }
 

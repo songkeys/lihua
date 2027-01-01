@@ -209,14 +209,19 @@ pub fn threads(threads: &[Thread], accounts: &[Account], zone: &TimeZone, place:
     if out.is_empty() { "Nothing here.".into() } else { out }
 }
 
-/// How far back all mail is here, as long as there is older mail to come, or
-/// where only what is newer is kept.
+/// How far back all mail is here, as long as there is older mail to come, and
+/// in which of several accounts, or where only what is newer is kept.
 pub fn reach(accounts: &[Account], zone: &TimeZone, keeps_since: Option<i64>) -> Option<String> {
-    let at = accounts.iter().filter_map(|account| account.reaches).max()?;
+    let filling: Vec<_> = accounts.iter().filter(|account| account.reaches.is_some()).collect();
+    let at = filling.iter().filter_map(|account| account.reaches).max()?;
     let day = |at| written(at, zone, "%Y-%m-%d");
     Some(dim(match keeps_since.filter(|since| at < *since) {
         Some(since) => {
             format!("What letters say is kept here since {}; an older one is fetched when it is read.", day(since))
+        }
+        None if accounts.len() > 1 => {
+            let names: Vec<_> = filling.iter().map(|account| account.label.as_str()).collect();
+            format!("Mail in {} from before {} is still being fetched.", names.join(", "), day(at))
         }
         None => format!("Mail from before {} is still being fetched.", day(at)),
     }))
