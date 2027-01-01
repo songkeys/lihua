@@ -18,11 +18,25 @@ for look in "en light" "en dark" "zh light" "zh dark"; do
   TZ=$(zone $hour) LIHUA_DATA_DIR=$(mktemp -d) \
     nsh test pictures/readme.test.tsx --target macos --headless --filter "$look"
 done
+
+# Lays what an assistant is sending into the corner of a screen, over the edges of which its window goes.
+corner() {
+  magick -size 1480x700 xc:none -fill white -draw 'roundrectangle 0,0 1479,699 28,28' \
+    "gradient:$2" -compose SrcIn -composite \
+    "$1" -gravity southeast -geometry -48-48 -compose Atop -composite "$1"
+}
+
 for picture in .nsh/readme/*.png; do
-  # The window is not in front of anybody while it is pictured, so its buttons are grey.
-  magick "$picture" -strokewidth 1 -stroke '#0000001f' \
-    -fill '#ff5f57' -draw 'circle 26,52 26,38.5' \
-    -fill '#febc2e' -draw 'circle 72,52 72,38.5' \
-    -fill '#28c840' -draw 'circle 118,52 118,38.5' "$picture"
+  case $picture in
+    *sending-light*) corner "$picture" '#dfe8f5-#a8bcdb' ;;
+    *sending-dark*) corner "$picture" '#33456a-#151d30' ;;
+    *)
+      # The window is not in front of anybody while it is pictured, so its buttons are grey.
+      magick "$picture" -strokewidth 1 -stroke '#0000001f' \
+        -fill '#ff5f57' -draw 'circle 26,52 26,38.5' \
+        -fill '#febc2e' -draw 'circle 72,52 72,38.5' \
+        -fill '#28c840' -draw 'circle 118,52 118,38.5' "$picture"
+      ;;
+  esac
   cwebp -quiet -q 86 "$picture" -o "docs/images/$(basename "$picture" .png).webp"
 done

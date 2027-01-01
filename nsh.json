@@ -75,7 +75,7 @@
     "locales": {
       "en-US": {
         "subtitle": "Mail you share with your agents",
-        "description": "All your mailboxes come together in one inbox, and a letter you keep is in one of three places: Inbox, Later or Done.\n\nAgents work on the same mail through the lihua command. You decide how far they may go, and nothing is sent in your name until you say so.",
+        "description": "All your mailboxes come together in one inbox, and a letter you keep is in one of three places: Inbox, Later or Done.\n\nAgents work on the same mail through the lihua command. You decide how far they may go, and every letter they send counts down for a minute first, for you to read it or to stop it.",
         "keywords": "mail,email,imap,inbox,agent",
         "marketingUrl": "https://lihua.app"
       }
