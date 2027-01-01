@@ -274,6 +274,16 @@ const inWords = (items: Items, disabled = false): MenuItem[] =>
       })),
     ]);
 
+/** What a Mac does with the app itself. Elsewhere the key to quit would be the one that closes a window, whichever that is. */
+const macItems: MenuItem[] = [
+  line,
+  { role: "hide" },
+  { role: "hideOthers" },
+  { role: "showAll" },
+  line,
+  { role: "quit" },
+];
+
 const windowMenu = (): MenuItem => ({
   label: t("menu.window"),
   submenu: [
@@ -324,12 +334,7 @@ export const menuBar = () =>
             disabled: mail.closing(),
             onSelect: () => openSettings(),
           },
-          line,
-          { role: "hide" },
-          { role: "hideOthers" },
-          { role: "showAll" },
-          line,
-          { role: "quit" },
+          ...(platform.os === "macos" ? macItems : []),
         ],
       },
       {
