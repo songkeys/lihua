@@ -70,7 +70,7 @@ pub fn sign_in(actor: &Actor, with: SignIn) -> Result {
     if let Some((server, Who::Anybody)) = &to {
         let (server, _) = lihua_sync::about(server)?;
         say(format!(
-            "{} gets and sends your mail from now on. For that it keeps your sign-in details, encrypted. --server names another one.",
+            "{} gets and sends your mail from now on. For that it keeps your sign-in details, encrypted. As with most mail services, whoever runs it could read your mail. --server names another one.",
             host(&server)
         ));
     }
@@ -109,6 +109,9 @@ pub fn sign_in(actor: &Actor, with: SignIn) -> Result {
         Some(hosts) => {
             if let Some(page) = provider.password_page {
                 say(format!("{} wants {} for this. You make one at {page}", provider.name, a(wanted(&provider))));
+            }
+            if let Some(approval) = provider.approval {
+                say(format!("If it does not let you, an administrator has to let mail apps in first: {approval}"));
             }
             loop {
                 let (password, server) = (password(&provider, email)?, Server::Hosts(hosts.clone()));
@@ -178,7 +181,14 @@ fn provider(with: &SignIn, before: Option<Server>) -> Result<Provider> {
         (Some(server), known) => {
             let hosts = if let Server::Hosts(hosts) = server { Some(hosts) } else { None };
             let (name, nothing) = (with.email.clone(), None);
-            let other = Provider { name, hosts: None, password_page: nothing, words: nothing, approval: nothing };
+            let other = Provider {
+                name,
+                hosts: None,
+                password_page: nothing,
+                words: nothing,
+                company: false,
+                approval: nothing,
+            };
             Provider { hosts, ..known.unwrap_or(other) }
         }
     };
