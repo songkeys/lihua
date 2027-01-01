@@ -635,6 +635,8 @@ export const engine = {
   settings: () => call<Settings>("settings"),
   setSettings: (change: Partial<Settings>) => order<null>("setSettings", { change }),
   updateAccount: (id: string, change: Partial<Account>) => order<null>("updateAccount", { id, change }),
+  /** Puts the accounts into this order. New letters leave from the first one. */
+  arrangeAccounts: (ids: string[]) => order<null>("arrangeAccounts", { ids }),
   removeAccount: (id: string) => request<null>("removeAccount", { id }),
   /** Reads a time as a person writes it: "tomorrow", "fri 15:00", "3d". */
   when: (text: string) => call<number>("when", { text }),

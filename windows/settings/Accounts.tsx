@@ -1,11 +1,12 @@
-import { signal, Text, View } from "nsh";
+import { type JSX, signal, Text, View } from "nsh";
 import { Collapsible, Radio, RadioGroup } from "nsh/base";
 import { t } from "nsh/i18n";
+import { Haptics } from "nsh/mobile";
 import { Stamp } from "../../components/Stamp";
 import { reach } from "../../src/assistants";
 import { choosePicture, OWN, onStamp, removePicture } from "../../src/faces";
 import { person } from "../../src/letters";
-import { accounts, agents, attempt, cutOff, drafts, following, removeAccount, settings } from "../../src/mail";
+import { accounts, agents, attempt, cutOff, drafts, following, glide, removeAccount, settings } from "../../src/mail";
 import { type Account, engine, isMicrosoft, type Problem } from "../../src/native";
 import { signIn } from "../../src/signin";
 import { curable, fullDay, hostOf, offline, trouble } from "../../src/text";
@@ -38,9 +39,16 @@ export function Accounts() {
         <Yourself />
       </If>
       <Each of={accounts()} key={(account) => account.id}>
-        {(account) => <Mailbox account={account()} />}
+        {(account) => (
+          <Place of={account().id}>
+            <Mailbox account={account()} />
+          </Place>
+        )}
       </Each>
-      <View class="flex-row border-t border-border pt-5 first:border-t-0">
+      <View class="items-start gap-5 border-t border-border pt-5 first:border-t-0">
+        <If when={several()}>
+          <Text class="text-sm text-faint">{t(touch ? "account.order.note.touch" : "account.order.note")}</Text>
+        </If>
         <Button
           kind={accounts().length ? "plain" : "primary"}
           icon="plus"
@@ -66,6 +74,66 @@ const Yourself = () => (
   </Setting>
 );
 
+const several = () => accounts().length > 1;
+
+/** Where a mailbox stands among the others. */
+const placeOf = (id: string) => accounts().findIndex((account) => account.id === id);
+
+/** Puts a mailbox there, and the one in that place makes room for it. */
+function move(id: string, place: number) {
+  const others = accounts().flatMap((account) => (account.id === id ? [] : account.id));
+  glide();
+  attempt(() => engine.arrangeAccounts(others.toSpliced(place, 0, id)));
+}
+
+/** The place of a mailbox. Another one that is dragged over it may have it, and a line shows where that will stand. */
+function Place(props: { of: string; children: JSX.Element }) {
+  const line = signal<"above" | "below" | null>(null);
+  return (
+    <View
+      canDrop={(id) => id !== props.of}
+      onDragEnter={({ value }) => line.set(placeOf(value as string) < placeOf(props.of) ? "below" : "above")}
+      onDragLeave={() => line.set(null)}
+      onDrop={({ value }) => {
+        line.set(null);
+        move(value as string, placeOf(props.of));
+      }}
+      class="border-t border-border first:border-t-0"
+    >
+      {props.children}
+      <If when={line()}>
+        <View
+          class={`pointer-events-none absolute inset-x-0 h-0.5 rounded-full bg-primary ${line() === "above" ? "-top-[1.5px]" : "-bottom-[1.5px]"}`}
+        />
+      </If>
+    </View>
+  );
+}
+
+/** Changes places with the one over it or under it, for whoever does not drag it there. */
+function Move(props: { of: Account; by: -1 | 1 }) {
+  const to = () => placeOf(props.of.id) + props.by;
+  return (
+    <IconButton
+      icon={props.by < 0 ? "arrow-up" : "arrow-down"}
+      label={t(props.by < 0 ? "account.up" : "account.down")}
+      of={props.of.label}
+      disabled={!accounts()[to()]}
+      onPress={() => move(props.of.id, to())}
+    />
+  );
+}
+
+const Dot = (props: { of: Account }) => <View class={`size-2.5 rounded-full bg-account-${props.of.color + 1}`} />;
+
+/** A mailbox on its way to another place. */
+const Moved = (props: { account: Account }) => (
+  <View class="flex-row items-center gap-2.5 rounded-full bg-popover-solid px-4 py-2 shadow-2xl ring-1 ring-border">
+    <Dot of={props.account} />
+    <Text class="text-base font-medium text-foreground">{props.account.label}</Text>
+  </View>
+);
+
 /** Whether it takes the user to get it going again. A server that cannot be heard does not say so. */
 const refused = ({ error }: Account) => !cutOff() && error !== null && curable(error);
 
@@ -87,21 +155,19 @@ function Mailbox(props: { account: Account }) {
     return reaches === null ? t("account.fine") : t("account.reaches", { day: fullDay(reaches) });
   };
   return (
-    <Collapsible
-      open={open()}
-      reveal
-      class="border-t border-border first:border-t-0"
-      content={<Details of={account()} />}
-    >
+    <Collapsible open={open()} reveal content={<Details of={account()} />}>
       <View
         role="button"
         accessibilityState={{ expanded: open() }}
         onPress={() => open.update((on) => !on)}
-        class={`group -mx-3 my-1.5 flex-row items-center gap-3.5 rounded-[10px] px-3 py-2.5 transition-colors duration-120 hover:bg-hover active:bg-press ${focus}`}
+        onLongPress={touch && several() ? () => void Haptics.impact() : undefined}
+        dragValue={several() ? account().id : undefined}
+        dragPreview={<Moved account={account()} />}
+        class={`group -mx-3 my-1.5 flex-row items-center gap-3.5 rounded-[10px] px-3 py-2.5 transition-colors duration-120 hover:bg-hover active:bg-press data-dragging:opacity-40 ${focus}`}
       >
         <View class="min-w-0 flex-1 flex-row gap-3.5">
           <Lead class="text-base">
-            <View class={`size-2.5 rounded-full bg-account-${account().color + 1}`} />
+            <Dot of={account()} />
           </Lead>
           <View class="min-w-0 flex-1 gap-0.5">
             <View class="flex-row flex-wrap items-baseline gap-x-2.5">
@@ -165,7 +231,7 @@ const Again = (props: { account?: Account }) => (
 function Details(props: { of: Account }) {
   const account = () => props.of;
   /** The server that has all of them, if there is a choice of which one signs the user in there. */
-  const door = () => (accounts().length > 1 ? following() : null);
+  const door = () => (several() ? following() : null);
   const alone = () => account().signsIn && !accounts().some((one) => one.signsIn && one.id !== account().id);
   const edit = (what: Partial<Account>) => attempt(() => engine.updateAccount(account().id, what));
   return (
@@ -193,7 +259,13 @@ function Details(props: { of: Account }) {
         </Setting>
       </If>
       <Aliases of={account()} onChange={(aliases) => edit({ aliases })} />
-      <If when={accounts().length > 1}>
+      <If when={several()}>
+        <Setting label={t("account.order")}>
+          <View class="-mr-2.5 flex-row">
+            <Move of={account()} by={-1} />
+            <Move of={account()} by={1} />
+          </View>
+        </Setting>
         <Setting label={t("account.color")} note={t("account.color.note")}>
           <Colors value={account().color} onChange={(color) => edit({ color })} />
         </Setting>

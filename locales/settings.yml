@@ -192,6 +192,11 @@ account.name.note: { en: People you write to see it, zh: 收到信的人会看�
 account.aliases: { en: Other addresses, zh: 其他地址 }
 account.aliases.note: { en: "If this account has more than one address, you can write from those too", zh: 这个邮箱的其他地址，写信时也能用 }
 account.aliases.each: { en: One on each line, zh: 每行一个 }
+account.order: { en: Order, zh: 顺序 }
+account.order.note: { en: Drag accounts to reorder them. New emails are sent from the first one by default., zh: 拖动邮箱可以排序。写新邮件时默认用第一个。 }
+account.order.note.touch: { en: Hold and drag an account to reorder it. New emails are sent from the first one by default., zh: 按住邮箱再拖动，可以排序。写新邮件时默认用第一个。 }
+account.up: { en: Move Up, zh: 上移 }
+account.down: { en: Move Down, zh: 下移 }
 account.color: { en: Color, zh: 颜色 }
 account.color.note: { en: Shows which account an email came to, zh: 用来认出信是寄到哪个邮箱的 }
 account.notify: { en: Notifications, zh: 新邮件通知 }

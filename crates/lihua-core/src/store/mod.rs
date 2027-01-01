@@ -394,6 +394,16 @@ fn update_account(db: &Connection, by: &By, id: &str, change: &Map<String, Value
     Ok(())
 }
 
+/// One that is not named came to the others meanwhile, and stays behind them.
+fn arrange_accounts(db: &Connection, ids: &[String]) -> Result<()> {
+    let mut order: Vec<String> = all(db, "SELECT id FROM accounts ORDER BY position", [], |r| r.get(0))?;
+    order.sort_by_key(|id| ids.iter().position(|one| one == id).unwrap_or(ids.len()));
+    for (position, id) in (0u32..).zip(&order) {
+        db.execute("UPDATE accounts SET position = ?2 WHERE id = ?1 AND position <> ?2", params![id, position])?;
+    }
+    Ok(())
+}
+
 fn remove_account(db: &Connection, id: &str) -> Result<()> {
     db.execute("DELETE FROM search WHERE rowid IN (SELECT row FROM messages WHERE account_id = ?)", [id])?;
     db.execute("DELETE FROM accounts WHERE id = ?", [id])?;
@@ -408,7 +418,7 @@ fn find_account(db: &Connection, id: &str) -> Result<Account> {
 }
 
 /// Without an account to sign in with, the user would not get in from anywhere
-/// else, so the oldest does that then.
+/// else, so the first one does that then.
 fn let_one_sign_in(db: &Connection) -> Result<()> {
     db.execute(
         "UPDATE accounts SET signs_in = 1 WHERE position = (SELECT min(position) FROM accounts)

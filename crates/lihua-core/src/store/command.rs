@@ -110,6 +110,10 @@ pub enum Command {
         id: String,
         change: Map<String, Value>,
     },
+    /// Puts the accounts into this order. New letters leave from the first one.
+    ArrangeAccounts {
+        ids: Vec<String>,
+    },
     /// Makes a folder in an account, unless there is one of that name.
     MakeFolder {
         account: String,
@@ -192,6 +196,7 @@ pub(super) fn carry_out(db: &Connection, by: &By, command: &Command) -> Result<V
             | C::ForgetAgent { .. }
             | C::SetSettings { .. }
             | C::UpdateAccount { .. }
+            | C::ArrangeAccounts { .. }
             | C::MakeFolder { .. }
             | C::RenameFolder { .. }
             | C::DropFolder { .. }
@@ -223,6 +228,7 @@ pub(super) fn carry_out(db: &Connection, by: &By, command: &Command) -> Result<V
         C::ForgetAgent { name } => json(agents::forget(db, name)?),
         C::SetSettings { change } => json(super::set_settings(db, change)?),
         C::UpdateAccount { id, change } => json(super::update_account(db, by, id, change)?),
+        C::ArrangeAccounts { ids } => json(super::arrange_accounts(db, ids)?),
         C::MakeFolder { account, name } => json(folders::make(db, account, name)?),
         C::RenameFolder { account, folder, name } => json(folders::rename(db, account, folder, name)?),
         C::DropFolder { account, folder } => json(folders::remove(db, account, folder)?),
