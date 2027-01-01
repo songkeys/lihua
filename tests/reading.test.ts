@@ -2,7 +2,7 @@
 import { expect, test } from "nsh/test";
 import { readdir } from "fs/promises";
 import { engine } from "../src/native";
-import { isOpen, placeOf, type Request, row, start, statement } from "./start";
+import { isOpen, patience, placeOf, type Request, row, start, statement } from "./start";
 
 test("a link opens in the browser", async () => {
   const app = await start();
@@ -86,9 +86,9 @@ test("all files of a letter are saved at once: into a folder, or among the downl
   // It lies in the sample mailbox, and goes with that.
   folder = attachments[0].path!.replace(/files.*/, "saved");
   await mac.press("text:Save All…");
+  await mac.waitFor("text:Saved", patience);
   const files = await readdir(folder);
   expect(files.sort()).toEqual(attachments.map(({ name }) => name).sort());
-  expect(mac.shows("text:Saved")).toBe(true);
   await mac.clock!.fastForward(2000);
   expect(mac.shows("text:Save All…")).toBe(true);
 
@@ -99,8 +99,8 @@ test("all files of a letter are saved at once: into a folder, or among the downl
   await phone.press("role:tab[Done]");
   await phone.press(proofs);
   await phone.press("text:Save All");
+  await phone.waitFor("text:Saved to Downloads", patience);
   expect(kept.sort()).toEqual(files);
-  expect(phone.shows("text:Saved to Downloads")).toBe(true);
 });
 
 test("the letter that one reads is printed, or all of its conversation", async () => {
