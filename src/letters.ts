@@ -59,6 +59,7 @@ import {
   goingThrough,
   inList,
   isOn,
+  isUser,
   type Leaving,
   leaving,
   load,
@@ -681,6 +682,24 @@ export function newcomers(them: Person[], letter?: Message) {
   const known = letter ? [letter.from, ...letter.to, ...letter.cc].map(({ address }) => address) : [];
   return them.filter(({ address }) => !known.includes(address));
 }
+
+/**
+ * Those whom an answer goes to as well, if nothing on the letter tells them that the user got it: it names no address of
+ * theirs, as with a blind copy, and came over no list.
+ */
+export function unaware(letter: Letter, original?: Message) {
+  if (letter.kind() !== "reply" || !original || original.outgoing || original.unsubscribe) return [];
+  const on = [...original.to, ...original.cc].map(({ address }) => address);
+  if (on.some(isUser)) return [];
+  const authors = [original.from, ...original.replyTo].map(({ address }) => address);
+  return fields.flatMap((field) =>
+    letter[field]().filter(({ address }) => on.includes(address) && !authors.includes(address)),
+  );
+}
+
+/** Takes people off a letter. */
+export const takeOff = (letter: Letter, them: Person[]) =>
+  batch(() => fields.forEach((field) => letter[field].set(letter[field]().filter((who) => !them.includes(who)))));
 
 /** Whom a letter goes to, in a sentence about it. */
 export const goesTo = (draft: Draft) => people([...draft.to, ...draft.cc, ...draft.bcc].map(nameOf));

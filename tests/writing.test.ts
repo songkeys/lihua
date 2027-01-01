@@ -94,6 +94,22 @@ test("an answer that was begun goes to everybody once that is asked for", async 
   expect(app.value("label:Write…")).toBe("Something short.");
 });
 
+test("whoever got a blind copy is told that an answer to everybody gives them away", async () => {
+  const app = await start();
+  const warning = "text:/^You seem to have been Bcc’d/";
+  await app.press("role:tab[Done]");
+  await unfold(app);
+  await app.press(row("The yellow tram"));
+  await app.keyboard.press("r");
+  expect(app.shows(warning)).toBe(false);
+  await app.keyboard.press("escape");
+  await app.keyboard.press("shift+r");
+  expect(app.shows("label:To Leslie Grant, Peter Novak")).toBe(true);
+  expect(app.shows(warning)).toBe(true);
+  await app.press("label:Only to Leslie Grant");
+  expect([app.shows("label:To Leslie Grant"), app.shows(warning)]).toEqual([true, false]);
+});
+
 test("a reply settles its conversation, and both are taken back at once", async () => {
   const app = await start();
   await app.press(row("Table manners (urgent)"));

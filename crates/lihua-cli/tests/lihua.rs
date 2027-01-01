@@ -142,6 +142,20 @@ fn an_agents_letter_leaves_after_a_minute() {
 }
 
 #[test]
+fn an_answer_to_all_may_give_away_a_blind_copy() {
+    let home = Home::new();
+    let id = home.text(&["search", "from:leslie subject:tram", "--ids"]);
+    let caution = "does not name the user";
+    let alone = home.text(&["reply", id.trim(), "--body", "Gladly."]);
+    assert!(alone.contains("to Leslie Grant") && !alone.contains(caution), "{alone}");
+    let all = home.text(&["reply", id.trim(), "--all", "--body", "Gladly.", "--send"]);
+    assert!(all.contains("leaves") && all.contains(caution), "{all}");
+    let named = home.text(&["search", "from:leslie subject:reading group what next", "--ids"]);
+    let all = home.text(&["reply", named.trim(), "--all", "--body", "Gladly."]);
+    assert!(all.contains("Peter Novak") && !all.contains(caution), "{all}");
+}
+
+#[test]
 fn an_agent_puts_a_picture_where_the_letter_shows_it() {
     let home = Home::new();
     let [harbour, plan] = ["the harbour.gif", "plan.gif"].map(|name| {

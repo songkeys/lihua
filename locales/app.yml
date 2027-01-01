@@ -417,6 +417,8 @@ compose.lacks.words: { en: There is nothing in it yet, zh: 正文还空着 }
 compose.lacks.coming: { en: "A file is still being added. Give it a moment", zh: 附件还没添加好，稍等一下 }
 compose.lacks.subject: { en: It has no subject. Send it anyway?, zh: 没有写主题，就这样发吗？ }
 compose.lacks.file: { en: "It speaks of an attachment, but has none. Send it anyway?", zh: 信里提到了附件，但还没有添加。就这样发吗？ }
+compose.unaware: { en: "You seem to have been Bcc’d. Reply to all, and everyone will know.", zh: 这封信像是密送给你的。回复全部，大家就都知道了。 }
+compose.unaware.only: { en: "Only to %{name}", zh: "只回给 %{name}" }
 compose.settle: { en: Mark as Done after sending, zh: 发出后，把来信收进“已处理” }
 more.below: { en: More below, zh: 下面还有 }
 compose.sendLater: { en: Send Later, zh: 定时发送 }
