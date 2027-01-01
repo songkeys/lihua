@@ -18,6 +18,7 @@ const HEAD: &str = "{subject sender files} : ";
 const SENDER: &str = "sender : ";
 const RECIPIENTS: &str = "recipients : ";
 const PEOPLE: &str = "{sender recipients} : ";
+const WHO: [&str; 3] = [SENDER, RECIPIENTS, PEOPLE];
 
 /// Whatever else stands before a colon is text.
 const OPERATORS: [&str; 20] = [
@@ -45,6 +46,10 @@ const OPERATORS: [&str; 20] = [
 
 /// How many words may stand between those that belong together.
 const NEAR: usize = 15;
+
+/// A name this long is looked for inside of domains. Shorter ones are in too many:
+/// ups is in groups.example.
+const NAME: usize = 4;
 
 /// What a mail service looks for in letters.
 #[derive(Clone, Debug, PartialEq)]
@@ -87,6 +92,11 @@ impl Term {
 
     fn is_anywhere(&self) -> bool {
         self.columns.is_empty()
+    }
+
+    /// Whether it may be what somebody is called.
+    fn is_name(&self) -> bool {
+        (self.is_anywhere() || WHO.contains(&self.columns)) && self.text.chars().count() >= NAME
     }
 
     /// As FTS5 reads it.
@@ -368,6 +378,22 @@ impl Query {
         self.with.iter().flatten().any(|term| !term.ways.is_empty()).then(|| self.join(Term::apart)).flatten()
     }
 
+    /// Takes the `domains` of a name, given together with how it is matched by
+    /// itself, for other ways to write it, and says whether there are any.
+    pub fn widen(&mut self, domains: impl Fn(&str, String) -> Result<Vec<String>>) -> Result<bool> {
+        let mut is_wider = false;
+        for any in &mut self.with {
+            let mut others = vec![];
+            for name in any.iter().filter(|term| term.is_name()) {
+                let domains = domains(&name.text.to_lowercase(), name.matched())?;
+                others.extend(domains.iter().filter_map(|domain| Term::new(name.columns, domain)));
+            }
+            is_wider |= !others.is_empty();
+            any.extend(others);
+        }
+        Ok(is_wider)
+    }
+
     /// Each thing that a message has to say one of, as FTS5 reads it.
     pub fn each(&self) -> Vec<String> {
         self.with.iter().map(|any| joined(vec![any], Term::matched)).collect()
@@ -424,8 +450,7 @@ impl Query {
     /// What is to be shown where it stands. Whoever is on a letter is seen
     /// anyway.
     pub fn sought(&self) -> Vec<Sought> {
-        let people = [SENDER, RECIPIENTS, PEOPLE];
-        self.with.iter().flatten().filter(|term| !people.contains(&term.columns)).flat_map(Term::sought).collect()
+        self.with.iter().flatten().filter(|term| !WHO.contains(&term.columns)).flat_map(Term::sought).collect()
     }
 }
 

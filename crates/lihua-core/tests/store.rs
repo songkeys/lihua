@@ -1944,6 +1944,23 @@ fn a_search_that_finds_nothing_is_tried_another_way() {
 }
 
 #[test]
+fn a_name_is_found_inside_of_a_domain_if_it_stands_nowhere_else() {
+    let mut mail = mail();
+    let found =
+        |mail: &Mail, text| search(&mail.store, &Actor::User, text).into_iter().map(|t| t.id).collect::<Vec<_>>();
+    let theirs = mail.receive("1", "Mei <mei@getacme.example>", "", "The harbour museum opens on Friday");
+    mail.receive("2", "Tom <tom@groups.example>", "", "So does the harbour pool");
+    for text in ["Acme", "from:acme", "with:acme museum", "acme.example"] {
+        assert_eq!(found(&mail, text), std::slice::from_ref(&theirs), "{text}");
+    }
+    for text in ["to:acme", "subject:acme", "acme pool", "ups"] {
+        assert!(found(&mail, text).is_empty(), "{text}");
+    }
+    let about = mail.receive("3", "Tom <tom@groups.example>", "", "Have you heard of Acme?");
+    assert_eq!(found(&mail, "acme"), [about]);
+}
+
+#[test]
 fn what_is_most_likely_meant_comes_first() {
     let mut mail = mail();
     mail.know("mei@pens.example");

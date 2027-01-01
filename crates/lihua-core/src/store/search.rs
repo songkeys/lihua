@@ -197,6 +197,9 @@ impl Store {
         if matching == Some(0) && query.apart().is_some() {
             matching = self.matching(query.apart())?;
         }
+        if matching == Some(0) && query.widen(|name, matched| self.domains(name, matched))? {
+            matching = self.matching(query.matched())?;
+        }
         // An agent spells right, and must not learn which words there are in
         // mail that is closed to it.
         if matching == Some(0) && actor.agent().is_none() {
@@ -333,12 +336,27 @@ impl Store {
         Ok(letters.into_iter().take(BEST).map(|(_, thread, message, _)| (thread, message)).collect())
     }
 
+    fn is_anywhere(&self, matched: String) -> Result<bool> {
+        Ok(one(&self.db, "SELECT 1 FROM search WHERE search MATCH ? LIMIT 1", [matched], |_| Ok(()))?.is_some())
+    }
+
+    /// The domains that have a name in them that stands nowhere by itself: acme may
+    /// write from getacme.example, which is one word to the index.
+    fn domains(&self, name: &str, matched: String) -> Result<Vec<String>> {
+        if self.is_anywhere(matched)? {
+            return Ok(vec![]);
+        }
+        let sql =
+            "SELECT DISTINCT substr(address, instr(address, '@') + 1) AS domain FROM people WHERE instr(domain, ?)";
+        all(&self.db, sql, [name], |r| r.get(0))
+    }
+
     /// The text with another word for each that stands nowhere: the one that is
     /// written most like it.
     fn respelled(&self, query: &Query, text: &str) -> Result<Option<String>> {
         let mut better = text.to_owned();
         for (word, matched) in query.words() {
-            if one(&self.db, "SELECT 1 FROM search WHERE search MATCH ? LIMIT 1", [matched], |_| Ok(()))?.is_some() {
+            if self.is_anywhere(matched)? {
                 continue;
             }
             let Some(like) = self.like(word)? else { return Ok(None) };
