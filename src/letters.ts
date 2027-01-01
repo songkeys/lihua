@@ -95,53 +95,63 @@ import { nameFor, showMain } from "./windows";
 const fields = ["to", "cc", "bcc"] as const;
 export type Field = (typeof fields)[number];
 
-/** Where a letter is written: beside the one it goes with, by itself on the desk, or in a window of its own. */
-type Place = "beside" | "desk" | "window";
-
-export type Letter = Record<Field, Signal<Person[]>> & {
-  /** The name of the window it lies in, once it has one. */
-  id: string;
-  place: Signal<Place>;
-  kind: Signal<Write["kind"]>;
-  /** The letter that it has under it when it goes out: what it answers or passes on. */
-  messageId: string | null;
-  /** The conversation it lies beside. */
-  threadId: string | null;
-  /** The draft it is kept as, once there is one. */
-  kept: Signal<Seen | null>;
-  /** The version of that it was taken out as. */
-  found: string | null;
-  /** The agent that wrote it first. */
-  agent: string | null;
-  accountId: Signal<string>;
-  /** Which of the account's addresses it goes out from. */
-  from: Signal<string>;
-  /** Whether that follows from whom it goes to: for a new letter, until the user picks an address. */
-  anyone: boolean;
-  /** What is typed after the people in a field and is nobody yet. */
-  typed: Record<Field, Signal<string>>;
-  subject: Signal<string>;
+/** What somebody writes on: a letter, or a signature. */
+export type Pad = {
   /** Where it is written, and what it says there as Markdown. */
   editor: RichEditorSession;
   body: Signal<string>;
-  /** The files beside it. The text shows others, or some of these again: it has the last word. */
-  files: Signal<DraftFile[]>;
-  /** What it says to the meeting that the letter it answers is about. */
-  answer: Answer | null;
-  /** When the user is reminded of it if nobody has answered. */
-  remindAt: Signal<number | null>;
-  /** How many files are still on their way into it. */
-  coming: Signal<number>;
-  /** What it lacked when it was to be sent, and the same until that is there. */
-  lacked: Signal<Lack | null>;
-  lacks: () => Lack | null;
-  /** What the store has, to tell whether there is anything to save. */
-  saved: string;
-  /** When it was to leave, if it was only taken out again to be written on. */
-  planned: number | null;
-  /** Whether it was thrown away. A file that is still on its way does not bring it back. */
-  gone: boolean;
+  /** The files beside it, if there can be any. The text shows others, or some of these again: it has the last word. */
+  files?: Signal<DraftFile[]>;
+  /** Takes files in as soon as all are copied. Of those that are to go `intoText` only pictures do. */
+  take: (copies: Promise<DraftFile | undefined>[], intoText?: boolean) => Promise<void>;
 };
+
+/** Where a letter is written: beside the one it goes with, by itself on the desk, or in a window of its own. */
+type Place = "beside" | "desk" | "window";
+
+export type Letter = Record<Field, Signal<Person[]>> &
+  Pad & {
+    /** The name of the window it lies in, once it has one. */
+    id: string;
+    place: Signal<Place>;
+    kind: Signal<Write["kind"]>;
+    /** The letter that it has under it when it goes out: what it answers or passes on. */
+    messageId: string | null;
+    /** The conversation it lies beside. */
+    threadId: string | null;
+    /** The draft it is kept as, once there is one. */
+    kept: Signal<Seen | null>;
+    /** The version of that it was taken out as. */
+    found: string | null;
+    /** The agent that wrote it first. */
+    agent: string | null;
+    accountId: Signal<string>;
+    /** Which of the account's addresses it goes out from. */
+    from: Signal<string>;
+    /** Whether that follows from whom it goes to: for a new letter, until the user picks an address. */
+    anyone: boolean;
+    /** What is typed after the people in a field and is nobody yet. */
+    typed: Record<Field, Signal<string>>;
+    subject: Signal<string>;
+    files: Signal<DraftFile[]>;
+    /** The id of the signature that was picked for it, or `""` for none. With `null` it ends as its account has it. */
+    signature: Signal<string | null>;
+    /** What it says to the meeting that the letter it answers is about. */
+    answer: Answer | null;
+    /** When the user is reminded of it if nobody has answered. */
+    remindAt: Signal<number | null>;
+    /** How many files are still on their way into it. */
+    coming: Signal<number>;
+    /** What it lacked when it was to be sent, and the same until that is there. */
+    lacked: Signal<Lack | null>;
+    lacks: () => Lack | null;
+    /** What the store has, to tell whether there is anything to save. */
+    saved: string;
+    /** When it was to leave, if it was only taken out again to be written on. */
+    planned: number | null;
+    /** Whether it was thrown away. A file that is still on its way does not bring it back. */
+    gone: boolean;
+  };
 
 /** What a letter goes nowhere without, and then what is only likely to be missed. */
 type Lack = "people" | "address" | "words" | "coming" | "subject" | "file";
@@ -175,7 +185,7 @@ export const writing = (at: Spot) =>
 const unread = { addInputRules: () => [], addPasteRules: () => [] };
 
 /** Offers what Markdown can say, since that is how drafts are kept. */
-function editing(body: string) {
+export function editing(body: string) {
   const editor = createRichEditor({
     content: body,
     format: "markdown",
@@ -234,6 +244,8 @@ function letter(from: Write | Draft, threadId: string | null = null, planned: nu
     editor: editing(from.body),
     body: signal(from.body),
     files: signal(attached(from)),
+    take: (copies, intoText) => fill(letter, copies, intoText),
+    signature: signal(from.signature),
     answer: from.answer,
     remindAt: signal(from.remindAt),
     coming: signal(0),
@@ -295,6 +307,7 @@ const words = (letter: Letter): Write => ({
   subject: letter.subject(),
   body: letter.body(),
   files: taking(letter),
+  signature: letter.signature(),
   answer: letter.answer,
   remindAt: letter.remindAt(),
 });
@@ -343,6 +356,7 @@ function renew(letter: Letter, draft: Draft) {
     for (const field of fields) letter[field].set(draft[field]);
     letter.subject.set(draft.subject);
     letter.files.set(attached(draft));
+    letter.signature.set(draft.signature);
     letter.remindAt.set(draft.remindAt);
     editor.setContent(draft.body, "markdown");
     // The keyboard stays with whatever has it.
@@ -380,15 +394,15 @@ export const followDrafts = () =>
 const filling = new Set<Letter>();
 
 /** Where pictures were just put above the cursor, as long as it is not known how much room they take. */
-const placing = new Set<Letter["editor"]>();
+const placing = new Set<Pad["editor"]>();
 /** Brings the cursor back into view once that is known. */
-export const follow = (editor: Letter["editor"]) => placing.delete(editor) && editor.run(scrollIntoView());
+export const follow = (editor: Pad["editor"]) => placing.delete(editor) && editor.run(scrollIntoView());
 
-/** Puts pictures into the text of a letter, where its cursor is, which goes on after them. */
-export function place({ editor, body }: Letter, pictures: DraftFile[]) {
+/** Puts pictures into a text, where the cursor is, which goes on after them. At first none is wider than `most`. */
+export function place({ editor, body }: Pad, pictures: DraftFile[], most = Infinity) {
   const image = ({ id, name, picture }: DraftFile) => ({
     type: "image",
-    attrs: { src: naming(id, picture![0]), alt: name },
+    attrs: { src: naming(id, Math.min(picture![0], most)), alt: name },
   });
   placing.add(editor);
   editor.run(insertContent([...pictures.map(image), { type: "paragraph" }]));
@@ -396,11 +410,8 @@ export function place({ editor, body }: Letter, pictures: DraftFile[]) {
   body.set(editor.getMarkdown().trimEnd());
 }
 
-/**
- * Puts files in a letter as soon as all are copied. It waits for them, or gets them where it is kept. Of those that are to
- * go `intoText` only pictures do.
- */
-export async function fill(letter: Letter, copies: Promise<DraftFile | undefined>[], intoText = false) {
+/** Puts files in a letter as soon as all are copied. It waits for them, or gets them where it is kept. */
+async function fill(letter: Letter, copies: Promise<DraftFile | undefined>[], intoText = false) {
   const { files, coming, kept } = letter;
   glide();
   coming.update((n) => n + copies.length);
@@ -1213,6 +1224,7 @@ export function compose(start: Partial<Write> = {}, threadId: string | null = nu
     subject: "",
     body: "",
     files: [],
+    signature: null,
     answer: null,
     remindAt: null,
     ...start,

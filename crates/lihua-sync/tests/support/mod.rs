@@ -374,6 +374,7 @@ pub fn letter_of(account: &Account, to: &str, subject: &str, body: &str, files: 
         body: body.into(),
         files,
         answer: None,
+        signature: None,
         remind_at: None,
     }
 }

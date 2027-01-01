@@ -6,12 +6,15 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
 
 use super::{
-    Actor, Change, Reading, Store, ThreadRef, Write, activity, agents, device, drafts, folders, people, threads,
+    Actor, Carried, Change, Reading, Store, ThreadRef, Write, activity, agents, device, drafts, folders, people,
+    signatures, threads,
 };
 use crate::{Error, Kind, Level, Place, Result, ids, now};
 
 /// Something to do. A draft is named by its version, never by its id: what
 /// somebody had before them is what is changed, sent or thrown away.
+// There is one of them at a time, so its size does not matter.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "do", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Command {
@@ -122,6 +125,17 @@ pub enum Command {
         account: String,
         folder: String,
     },
+    /// Writes a new signature, or over the one with this `id`. All accounts have
+    /// the first one from then on.
+    WriteSignature {
+        id: Option<String>,
+        body: String,
+        html: bool,
+        files: Vec<Carried>,
+    },
+    DropSignature {
+        id: String,
+    },
     /// Forgets an account and its mail. The mail at its provider stays as it is.
     RemoveAccount {
         id: String,
@@ -181,6 +195,8 @@ pub(super) fn carry_out(db: &Connection, by: &By, command: &Command) -> Result<V
             | C::MakeFolder { .. }
             | C::RenameFolder { .. }
             | C::DropFolder { .. }
+            | C::WriteSignature { .. }
+            | C::DropSignature { .. }
             | C::RemoveAccount { .. }
     );
     if for_the_user && by.actor != Actor::User {
@@ -210,6 +226,10 @@ pub(super) fn carry_out(db: &Connection, by: &By, command: &Command) -> Result<V
         C::MakeFolder { account, name } => json(folders::make(db, account, name)?),
         C::RenameFolder { account, folder, name } => json(folders::rename(db, account, folder, name)?),
         C::DropFolder { account, folder } => json(folders::remove(db, account, folder)?),
+        C::WriteSignature { id, body, html, files } => {
+            json(signatures::write(db, by, id.as_deref(), body, *html, files)?)
+        }
+        C::DropSignature { id } => json(signatures::remove(db, id)?),
         C::RemoveAccount { id } => json(super::remove_account(db, id)?),
     }
 }

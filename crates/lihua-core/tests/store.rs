@@ -1,7 +1,8 @@
 //! What the store promises, tried the way the app, an agent and sync use it.
 
 use lihua_core::{
-    Draft, DraftKind, DraftState, Held, Kind, Level, Person, Place, Problem, ProblemKind, Role, Store, Thread, Verb,
+    Draft, DraftKind, DraftState, Held, Kind, Level, Person, Place, Problem, ProblemKind, Role, Signature, Store,
+    Thread, Verb,
     compose::Outgoing,
     mime,
     store::{
@@ -195,6 +196,7 @@ impl Mail {
             subject: "Hello".into(),
             body: "Hi **there**".into(),
             files: vec![],
+            signature: None,
             answer: None,
             remind_at: None,
         }
@@ -1464,8 +1466,7 @@ impl Elsewhere {
 fn a_draft_comes_back_from_another_program_as_it_was() {
     let mut mail = mail();
     let mut elsewhere = Elsewhere { mailbox: mail.mailboxes([Role::Drafts])[0], uid: 0 };
-    let sign = mail.account_with("signature", "Li Hua\nLetters & Co".into());
-    mail.order::<()>(&Actor::User, sign);
+    mail.store.sign_with(None, "Li Hua\n\nLetters & Co", false, vec![]).unwrap();
     let raw = "From: Mei <mei@pens.example>\r\nTo: hua@lihua.example\r\nMessage-ID: <1>\r\nSubject: Tea\r\n\
                Content-Type: multipart/mixed; boundary=x\r\n\r\n\
                --x\r\nContent-Type: text/html\r\n\r\n<p>Dear Hua,</p><p>Tea at <b>five</b>?</p>\r\n\
@@ -1542,6 +1543,101 @@ fn a_draft_comes_back_from_another_program_as_it_was() {
         elsewhere.write(&mut mail, &copy, &raw);
         let is = mail.store.draft(&was.id).unwrap();
         assert_eq!((&*is.body, is.message_id), (says, was.message_id.filter(|_| quotes)));
+    }
+}
+
+#[test]
+fn a_letter_ends_with_the_signature_that_was_picked() {
+    let mut mail = mail();
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(folder.path().join("logo.png"), "logo").unwrap();
+    let logo = mail.store.attach(&folder.path().join("logo.png")).unwrap();
+    let says = format!("**Li Hua**\n\n![logo.png]({}?width=40)", logo.id);
+    let first = mail.store.sign_with(None, &says, false, vec![logo.clone()]).unwrap();
+    let page = "<html><head><title>Me</title></head><body style=\"color:red\"><table><tr><td>\
+                <img src='data:image/png;base64,\n bG9nbw==' width=40><td>Hua</table><script>x()</script>";
+    let own = mail.store.sign_with(None, page, true, vec![]).unwrap();
+    let sent = |mail: &mut Mail, body: &str, signature: Option<&str>| {
+        let signature = signature.map(str::to_owned);
+        let draft =
+            mail.write(&Actor::User, None, Write { signature, body: body.into(), ..mail.letter("mei@pens.example") });
+        let sent = mime::read(&mail.store.compose(&draft.id).unwrap().raw, mail.clock, Held::Whole).unwrap();
+        let files = sent.files.iter().map(|it| (it.name.clone(), it.inline, it.data.clone())).collect::<Vec<_>>();
+        (sent.text, sent.html.unwrap(), files)
+    };
+
+    // The first one is that of every account.
+    let (text, html, files) = sent(&mut mail, "Hi", None);
+    assert_eq!(text, "Hi\n\n-- \n\nLi Hua\n\n[image: logo.png]");
+    assert_eq!(
+        html,
+        format!(
+            "<p>Hi</p><div class=\"lihua_signature\" style=\"margin-top:1em\"><div style=\"color:#777\">\r\n\
+             <p style=\"margin:0\"><strong>Li Hua</strong></p>\r\n<p style=\"margin:0\">\
+             <img style=\"max-width:100%;height:auto\" src=\"cid:{}\" alt=\"logo.png\" width=\"40\"></p>\r\n</div></div>",
+            logo.id
+        )
+    );
+    assert_eq!(files, [("logo.png".to_owned(), true, b"logo".to_vec())]);
+
+    // One's own page goes out as it is, but for what runs in it, and its pictures go along.
+    let (text, html, files) = sent(&mut mail, "Hi", Some(&own));
+    let picture = mail.store.signatures().unwrap()[1].files[0].clone();
+    assert_eq!(text, "Hi\n\n-- \n\n[image]\n\nHua");
+    let begins = "<p>Hi</p><div class=\"lihua_signature\" style=\"margin-top:1em\"><div style=\"color:red\"><table>";
+    assert!(html.starts_with(begins), "{html}");
+    assert!(html.contains(&format!("<img src=\"cid:{}\" width=\"40\">", picture.id)), "{html}");
+    assert!(!html.contains("x()") && !html.contains("Me<"), "{html}");
+    assert_eq!(files, [(picture.name.clone(), true, b"logo".to_vec())]);
+
+    // None is a choice as well, and a letter that is signed already has one.
+    assert_eq!(sent(&mut mail, "Hi", Some("")).0, "Hi");
+    assert_eq!(sent(&mut mail, "Hi\n\n\\--\n\nHua", None).0, "Hi\n\n--\n\nHua");
+
+    // What is changed in a page keeps its pictures, as long as that shows them.
+    let Signature { body, files, .. } = mail.store.signatures().unwrap().remove(1);
+    mail.store.sign_with(Some(own.clone()), &body.replace("Hua", "Li Hua"), true, files.clone()).unwrap();
+    assert_eq!(mail.store.signatures().unwrap()[1].files, files);
+    mail.store.sign_with(Some(own.clone()), "<b>Hua</b>", true, files).unwrap();
+    assert_eq!(mail.store.signatures().unwrap()[1].files, []);
+
+    mail.order::<()>(&Actor::User, Command::DropSignature { id: first });
+    assert_eq!(sent(&mut mail, "Hi", None).0, "Hi");
+    assert_eq!(sent(&mut mail, "Hi", Some(&own)).0, "Hi\n\n-- \n\nHua");
+
+    std::fs::write(folder.path().join("photo.png"), vec![0; 2 << 20]).unwrap();
+    let photo = mail.store.attach(&folder.path().join("photo.png")).unwrap();
+    let error = mail.store.sign_with(None, &format!("![photo.png]({})", photo.id), false, vec![photo]).unwrap_err();
+    assert!(error.to_string().contains("1 MB"), "{error}");
+}
+
+#[test]
+fn a_signature_that_is_changed_elsewhere_stays_so() {
+    let mut mail = mail();
+    let mut elsewhere = Elsewhere { mailbox: mail.mailboxes([Role::Drafts])[0], uid: 0 };
+    let picture = "<img src=\"data:image/png;base64,bG9nbw==\">";
+    let usual = mail.store.sign_with(None, &format!("<p>Li Hua {picture}</p>"), true, vec![]).unwrap();
+    let other = mail.store.sign_with(None, "Hua", false, vec![]).unwrap();
+    let signed = [Some(usual.clone()), Some(other.clone())].map(|signature| {
+        let draft = mail.write(&Actor::User, None, Write { signature, ..mail.letter("mei@pens.example") });
+        let (_, raw) = elsewhere.put(&mut mail, &draft);
+        raw
+    });
+    let unsigned = signed[1].replace("lihua_signature", "").replace(">Hua<", "><");
+    // What is there, and what the letter ends with here then.
+    for (was, there, is) in [
+        (None, &signed[0], None),
+        (None, &signed[1], Some(&*other)),
+        (None, &unsigned, Some("")),
+        (Some(&other), &signed[1], Some(&*other)),
+        (Some(&other), &signed[0], Some(&*usual)),
+    ] {
+        let letter = Write { signature: was.cloned(), ..mail.letter("mei@pens.example") };
+        let draft = mail.write(&Actor::User, None, letter);
+        let (copy, _) = elsewhere.put(&mut mail, &draft);
+        elsewhere.write(&mut mail, &copy, there);
+        let draft = mail.store.draft(&draft.id).unwrap();
+        assert_eq!((draft.signature.as_deref(), &*draft.body, draft.files), (is, "Hi **there**", vec![]));
     }
 }
 

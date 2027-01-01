@@ -13,6 +13,7 @@ export const keys = {
   name: { autoCapitalize: "words", autoComplete: "name" },
   server: { keyboardType: "url", autoCapitalize: "none", autoComplete: "url" },
   number: { keyboardType: "number-pad" },
+  code: { autoCapitalize: "none" },
   search: { returnKeyType: "search", autoCapitalize: "none", autoCorrect: false },
 } as const;
 

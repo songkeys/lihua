@@ -6,7 +6,8 @@ use std::{
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use lihua_core::{
-    self as core, Attachment, Held, Look, Message, Person, Place, Problem, ProblemKind, Store, Thread,
+    self as core, Attachment, DraftFile, Held, Look, Message, Person, Place, Problem, ProblemKind, Signature, Store,
+    Thread,
     body::{self, Document},
     compose,
     notice::Phrases,
@@ -115,6 +116,26 @@ enum Call {
     Opening {
         body: String,
         to: Vec<Person>,
+    },
+    /// What the user ends their letters with.
+    Signatures,
+    /// Keeps one that they wrote, as Markdown or as HTML of their own.
+    SignWith {
+        id: Option<String>,
+        body: String,
+        html: bool,
+        files: Vec<DraftFile>,
+    },
+    /// What Markdown says there, for them to go on with as HTML.
+    SmallPrint {
+        body: String,
+    },
+    /// How one stands under a letter: what its words are as HTML, or HTML of
+    /// the user's own as a page.
+    Signed {
+        body: String,
+        html: bool,
+        files: Vec<DraftFile>,
     },
     Reply {
         message: String,
@@ -628,6 +649,11 @@ fn answer(store: &mut Store, call: Call) -> Answer {
         Call::Drafts => json(store.drafts_at_hand()),
         Call::Written { body } => Ok(json!(compose::markdown(&body).html())),
         Call::Opening { body, to } => Ok(json!(compose::markdown(&body).snippet(&to))),
+        Call::Signatures => signatures(store),
+        Call::SignWith { id, body, html, files } => json(store.sign_with(id, &body, html, files)),
+        Call::SmallPrint { body } => Ok(json!(compose::small_print(&body))),
+        Call::Signed { body, html: false, .. } => Ok(json!(compose::written(&body))),
+        Call::Signed { body, files, .. } => Ok(signed(store, body, files)),
         Call::Reply { message, all } => json(store.message(&message).and_then(|message| store.reply(&message, all))),
         Call::Forward { message } => json(store.message(&message).and_then(|message| store.forward(&message))),
         Call::Answer { message, answer } => {
@@ -724,6 +750,29 @@ fn picture(attachments: &[Attachment], cid: &str) -> Option<String> {
     let data = STANDARD.encode(std::fs::read(file.path.as_ref()?).ok()?);
     // With its id, for the page to say which one the user presses.
     Some(format!("data:{};file={};base64,{data}", file.mime, file.id))
+}
+
+/// All signatures, each with what it says in one line.
+fn signatures(store: &Store) -> Answer {
+    let all = store.signatures().map_err(text)?;
+    let shown = all.iter().map(|signature| {
+        let mut shown = json!(signature);
+        shown["line"] = json!(signature.document().snippet(&[]));
+        shown
+    });
+    Ok(shown.collect())
+}
+
+/// The user may load what they put in there themselves.
+fn signed(store: &Store, body: String, files: Vec<DraftFile>) -> Value {
+    let paths: HashMap<_, _> = files.iter().filter_map(|it| Some((it.id.clone(), store.file(&it.id).ok()?))).collect();
+    let picture = move |id: &str| {
+        let path = paths.get(id)?;
+        let data = STANDARD.encode(std::fs::read(path).ok()?);
+        Some(format!("data:{};base64,{data}", compose::mime_of(&path.to_string_lossy())))
+    };
+    let html = compose::signed(&Signature { id: String::new(), body, html: true, files });
+    json!(body::original(&html, true, true, picture))
 }
 
 fn printed(store: &Store, paper: &Paper) -> Answer {

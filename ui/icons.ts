@@ -55,6 +55,7 @@ import moveHorizontal from "../assets/icons/move-horizontal.svg";
 import newspaper from "../assets/icons/newspaper.svg";
 import octagonAlert from "../assets/icons/octagon-alert.svg";
 import paperclip from "../assets/icons/paperclip.svg";
+import pencil from "../assets/icons/pencil.svg";
 import pin from "../assets/icons/pin.svg";
 import pinOff from "../assets/icons/pin-off.svg";
 import pinned from "../assets/icons/pinned.svg";
@@ -69,6 +70,7 @@ import send from "../assets/icons/send.svg";
 import server from "../assets/icons/server.svg";
 import settings from "../assets/icons/settings.svg";
 import share from "../assets/icons/share.svg";
+import signature from "../assets/icons/signature.svg";
 import smartphone from "../assets/icons/smartphone.svg";
 import sofa from "../assets/icons/sofa.svg";
 import squarePen from "../assets/icons/square-pen.svg";
@@ -145,6 +147,7 @@ export const icons = {
   newspaper,
   "octagon-alert": octagonAlert,
   paperclip,
+  pencil,
   pin,
   "pin-off": pinOff,
   pinned,
@@ -159,6 +162,7 @@ export const icons = {
   server,
   settings,
   share,
+  signature,
   smartphone,
   sofa,
   "square-pen": squarePen,

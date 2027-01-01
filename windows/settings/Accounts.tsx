@@ -192,15 +192,6 @@ function Details(props: { of: Account }) {
           />
         </Setting>
       </If>
-      <Setting wide label={t("account.signature")} note={t("account.signature.note")}>
-        <Field
-          multiline
-          label={t("account.signature")}
-          value={account().signature}
-          onChange={(signature) => edit({ signature })}
-          class="w-60 grow"
-        />
-      </Setting>
       <Aliases of={account()} onChange={(aliases) => edit({ aliases })} />
       <If when={accounts().length > 1}>
         <Setting label={t("account.color")} note={t("account.color.note")}>

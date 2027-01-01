@@ -398,13 +398,16 @@ impl Document {
         trimmed(&[self.text(), self.history_text()].join("\n\n")).to_owned()
     }
 
-    /// Takes the user's signature off its end, if only that stands there.
-    pub fn unsign(&mut self, signature: &str) {
-        let Some(at) = self.blocks.iter().rposition(|block| *block == Block::Signature) else { return };
-        let end = &mut self.blocks[at..];
-        if spelled(&words_of(end, true)) == spelled(signature) && pictures(end).next().is_none() {
+    /// Takes this signature of the user's off its end, if only that stands there.
+    /// Says whether it did.
+    pub fn unsign(&mut self, mut signature: Document) -> bool {
+        let Some(at) = self.blocks.iter().rposition(|block| *block == Block::Signature) else { return false };
+        let says = |blocks: &mut [Block]| (spelled(&words_of(blocks, true)), pictures(blocks).count());
+        let is_there = says(&mut self.blocks[at..]) == says(&mut signature.blocks);
+        if is_there {
             self.blocks.truncate(at);
         }
+        is_there
     }
 
     /// Takes off this letter, which it ends with, and the lines that say whose

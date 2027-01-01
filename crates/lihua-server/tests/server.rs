@@ -263,6 +263,7 @@ async fn a_device_hears_of_mail_and_answers_it() {
         body: "It does.".into(),
         files: vec![file],
         answer: None,
+        signature: None,
         remind_at: None,
     };
     let write = || Command::Write { over: None, write: write.clone() };

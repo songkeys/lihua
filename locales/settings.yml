@@ -2,6 +2,7 @@ _version: 2
 
 settings.general: { en: General, zh: 通用 }
 settings.accounts: { en: Accounts, zh: 邮箱 }
+settings.signatures: { en: Signatures, zh: 签名 }
 settings.devices: { en: Devices, zh: 设备 }
 settings.agents: { en: AI assistants, zh: AI 助手 }
 settings.swipes: { en: Swipes, zh: 滑动手势 }
@@ -158,6 +159,23 @@ devices.moveOut.text: { en: "%{host} deletes your accounts, mail, drafts and set
 devices.moveOut.yes: { en: Delete Everything, zh: 全部删除 }
 devices.movingOut: { en: Deleting…, zh: 正在删除… }
 
+signature: { en: Signature, zh: 签名 }
+signature.note: { en: "Goes at the end of every email you write. You can have as many as you like, with formats and pictures, or as HTML of your own.", zh: 加在你写的每封信的末尾。可以有好几个，能带格式和图片，也可以自己写 HTML。 }
+signature.new…: { en: New Signature…, zh: 新签名… }
+signature.edit: { en: Edit Signature, zh: 编辑签名 }
+signature.change…: { en: Edit Signatures…, zh: 编辑签名… }
+signature.save: { en: Save, zh: 存储 }
+signature.page: { en: Paste or write HTML here, zh: 在这里粘贴或编写 HTML }
+signature.none: { en: No Signature, zh: 不签名 }
+signature.usual: { en: By default, zh: 默认签名 }
+signature.usual.note: { en: "What an email from each account ends with, unless you pick another one while you write it", zh: 从各个邮箱写信时先用哪个。写信时可以换。 }
+signature.pictures: { en: Only pictures can go into a signature., zh: 签名里只能放图片，放不了别的文件。 }
+signature.large: { en: "Every email carries its signature, and this one is over 1 MB. Try a smaller picture.", zh: 每封信都会带上签名，而这个超过了 1 MB。换一张小一点的图片吧。 }
+signature.delete: { en: Delete, zh: 删除 }
+signature.delete…: { en: Delete Signature…, zh: 删除签名… }
+signature.delete.title: { en: Delete this signature?, zh: 删除这个签名？ }
+signature.delete.note: { en: "Accounts and drafts that use it will have no signature.", zh: 用它的邮箱和草稿会变成不签名。 }
+
 account.picture: { en: Your picture, zh: 你的头像 }
 account.picture.note: { en: "Goes on the stamp of what you write. Only you see it", zh: 贴在你写的信上，只有你自己看得到 }
 account.local: { en: A sample. Nothing in it is really sent, zh: 示例邮箱，不会真的收发 }
@@ -168,8 +186,6 @@ account.label: { en: Name of this account, zh: 邮箱名称 }
 account.label.note: { en: "Only for you, such as “Work”", zh: 只有你看得到，比如“工作” }
 account.name: { en: Your name, zh: 你的名字 }
 account.name.note: { en: People you write to see it, zh: 收到信的人会看到 }
-account.signature: { en: Signature, zh: 签名 }
-account.signature.note: { en: Added to the end of every email, zh: 自动加在每封信的末尾 }
 account.aliases: { en: Other addresses, zh: 其他地址 }
 account.aliases.note: { en: "If this account has more than one address, you can write from those too", zh: 这个邮箱的其他地址，写信时也能用 }
 account.aliases.each: { en: One on each line, zh: 每行一个 }

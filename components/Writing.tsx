@@ -11,16 +11,16 @@ import {
 } from "nsh/base";
 import { t } from "nsh/i18n";
 import { attachDropped, attachPasted, insertPictures } from "../src/files";
-import { follow, type Letter } from "../src/letters";
+import { follow, type Pad } from "../src/letters";
 import { IconButton } from "../ui/Button";
 import type { IconName } from "../ui/icons";
 import { typing } from "../ui/typing";
 import { serif } from "./Paper";
 import { Resize } from "./Placed";
 
-/** What is being written, set the way it will arrive. */
-export function Writing(props: { letter: Letter; autoFocus?: boolean; class?: string }) {
-  const { editor, body } = props.letter;
+/** What is being written, set the way it will arrive: a letter, or `small` print with its lines close together. */
+export function Writing(props: { on: Pad; small?: boolean; autoFocus?: boolean; class?: string }) {
+  const { editor, body } = props.on;
   const words = signal(false);
   const picture = signal(false);
   const size = signal({ width: 0 });
@@ -48,26 +48,26 @@ export function Writing(props: { letter: Letter; autoFocus?: boolean; class?: st
         onPasteFiles={({ paste }) => {
           // Some programs put a picture of the text they copy next to it, and the Finder the name of a file.
           if (paste.text && !paste.uris.length) editor.pasteHTML(paste.html) || editor.pasteText(paste.text);
-          else void attachPasted(props.letter, paste);
+          else void attachPasted(props.on, paste);
         }}
         onFileDrop={(drop) => {
           const at = drop.pagePosition && editor.posAtPageCoords(drop.pagePosition);
           if (typeof at === "number") editor.run(setTextSelection(at));
           if (drop.links.length) editor.pasteText(drop.links.join("\n"));
-          void attachDropped(props.letter, drop, true);
+          void attachDropped(props.on, drop, true);
         }}
         bubbleMenu={
           words() ? (
             <View class={over}>
-              <Formats letter={props.letter} />
+              <Formats on={props.on} />
             </View>
           ) : undefined
         }
         // As it is set once it is written, to the line.
-        class={`-m-2.5 ${serif} text-lg text-blue-ink`}
+        class={`-m-2.5 ${serif} ${props.small ? "text-base text-blue-ink/80" : "text-lg text-blue-ink"}`}
         classes={{
           // What is round a picture that is selected has room there.
-          content: "gap-[14px] p-2.5",
+          content: `p-2.5 ${props.small ? "" : "gap-[14px]"}`,
           placeholder: "text-blue-ink/75",
           caret: "bg-primary",
           dropCursor: "bg-primary",
@@ -102,7 +102,7 @@ export function Writing(props: { letter: Letter; autoFocus?: boolean; class?: st
           >
             {/* Over the picture, and while that begins above what is in view, on it. */}
             <View class={`sticky top-3 -mt-[52px] ${over}`}>
-              <Resize letter={props.letter} lines={size().width} />
+              <Resize on={props.on} lines={size().width} />
             </View>
           </View>
         )}
@@ -126,8 +126,8 @@ const formats: { name: Format; icon: IconName; run: RichCommand; shortcut: strin
 const over = "flex-row items-center gap-0.5 rounded-[11px] bg-popover-solid p-1 shadow-lg ring-1 ring-border";
 
 /** What can be done to the selected words: over them, or in a line of its own on the `blue` sheet, which has pictures as well. */
-export function Formats(props: { letter: Letter; blue?: boolean }) {
-  const { editor } = props.letter;
+export function Formats(props: { on: Pad; blue?: boolean }) {
+  const { editor } = props.on;
   const revision = signal(editor.revision);
   editor.on("revision", (now) => revision.set(now.revision));
   const active = (name: string) => (revision(), editor.isActive(name));
@@ -158,7 +158,7 @@ export function Formats(props: { letter: Letter; blue?: boolean }) {
           onPress={() => linking.set(true)}
         />
         <If when={props.blue}>
-          <IconButton blue icon="image" label={t("format.picture")} onPress={() => void insertPictures(props.letter)} />
+          <IconButton blue icon="image" label={t("format.picture")} onPress={() => void insertPictures(props.on)} />
         </If>
       </If>
     </View>

@@ -4,7 +4,7 @@
 
 use std::{
     fs::{self, File},
-    io::{self, BufRead, BufReader, ErrorKind, Read, Seek, Write as _},
+    io::{self, BufRead, BufReader, Cursor, ErrorKind, Read, Seek, Write as _},
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -47,6 +47,25 @@ impl Store {
         let size = fs::copy(path, &copy).map_err(|error| refuse(&error))?;
         let picture = drawn_at_first(BufReader::new(File::open(copy)?));
         Ok(DraftFile { id, name: name.to_string_lossy().into_owned(), size: Some(size), picture })
+    }
+
+    /// Keeps what is in a file, for a draft to take it along.
+    pub(super) fn take_file(&self, name: &str, data: &[u8]) -> Result<DraftFile> {
+        let id = ids::fresh("fil");
+        self.put_file(&id, name, data)?;
+        Ok(DraftFile {
+            id,
+            name: name.to_owned(),
+            size: Some(data.len() as u64),
+            picture: drawn_at_first(Cursor::new(data)),
+        })
+    }
+
+    pub(super) fn put_file(&self, id: &str, name: &str, data: &[u8]) -> Result<()> {
+        let mut blank = self.blank_file()?;
+        blank.write_all(data)?;
+        self.keep_file(id, name, blank.into_temp_path())?;
+        Ok(())
     }
 
     /// Where a file is: one that came with a letter (`att_…`), one that goes out
@@ -201,7 +220,7 @@ impl Store {
         self.clear_files()
     }
 
-    /// Deletes the files that no letter and no draft has any more.
+    /// Deletes the files that no letter, no draft and no signature has any more.
     pub(super) fn clear_files(&self) -> Result<()> {
         let mut letters = self.db.prepare("SELECT 1 FROM messages WHERE id = ?")?;
         for folder in fs::read_dir(self.dir.join("files")).into_iter().flatten().flatten() {
@@ -213,7 +232,8 @@ impl Store {
         let queued = if self.follows { "UNION ALL SELECT 1 FROM queue WHERE instr(command, ?1)" } else { "" };
         let mut drafts = self.db.prepare(&format!(
             "SELECT 1 FROM drafts WHERE state <> 'sent'
-               AND (id = ?1 OR EXISTS (SELECT 1 FROM json_each(files) WHERE value ->> 'id' = ?1)) {queued}"
+               AND (id = ?1 OR EXISTS (SELECT 1 FROM json_each(files) WHERE value ->> 'id' = ?1))
+             UNION ALL SELECT 1 FROM signatures, json_each(files) WHERE value ->> 'id' = ?1 {queued}"
         ))?;
         for file in fs::read_dir(self.dir.join("drafts")).into_iter().flatten().flatten() {
             let path = file.path();
@@ -234,7 +254,7 @@ impl Store {
 
 /// How wide and how high a letter shows a picture at first, if mail programs
 /// show such files.
-pub(super) fn drawn_at_first(mut picture: impl BufRead + Seek) -> Option<(u32, u32)> {
+fn drawn_at_first(mut picture: impl BufRead + Seek) -> Option<(u32, u32)> {
     let size = imagesize::reader_size(&mut picture).ok()?;
     let (mut width, mut height) = (size.width as f64, size.height as f64);
     let (sharp, turned) = (is_sharp(&mut picture).ok()?, is_turned(&mut picture).ok()?);

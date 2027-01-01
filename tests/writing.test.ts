@@ -361,6 +361,7 @@ function writeElsewhere(subject: string, body: string) {
     subject,
     body,
     files: [],
+    signature: null,
     answer: null,
     remindAt: null,
   });
@@ -401,31 +402,6 @@ test("a draft that is only looked at stays as it is, also an answer that says no
   await app.waitFor("label:Write…");
   await app.press("label:Close");
   expect(draftTo(subject).version).toBe(version);
-});
-
-test("a letter that is signed already is not signed again", async () => {
-  const app = await start();
-  engine.updateAccount(engine.accounts()[0].id, { signature: "Yours by pigeon" });
-  writeElsewhere("Boats", "Shall we row?");
-  writeElsewhere("Kites", "Shall we fly?\n\n--\n\nYour friend");
-  await app.press("role:tab[/^Drafts/]");
-  const signed = (times: number) =>
-    app.waitUntil(() => app.texts().filter((text) => text === "Yours by pigeon").length === times);
-  await app.press("label:/Boats/ >> nth=0");
-  await signed(1);
-  await app.press("label:/Kites/ >> nth=0");
-  await signed(0);
-});
-
-test("a press on the signature is for the letter that it stands under", async () => {
-  const app = await start();
-  engine.updateAccount(engine.accounts()[0].id, { signature: "Yours by pigeon" });
-  await app.keyboard.press("mod+n");
-  await app.waitFor("text:Yours by pigeon", patience);
-  // The keys are for whom it goes to until then.
-  await app.press("text:Yours by pigeon");
-  await app.keyboard.press("w");
-  expect(app.value("label:Write…")).toBe("w");
 });
 
 test("a draft lies there to be read, and takes the keys only once somebody writes on it", async () => {

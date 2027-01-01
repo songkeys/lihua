@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use rusqlite::types::{Assign, FromSql, FromSqlError, FromSqlResult, ToSql, ValueRef};
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::Error;
+use crate::{Error, body::Document, compose};
 
 /// An enum whose variants have one name everywhere: in the database, in JSON
 /// and on the command line.
@@ -507,6 +507,7 @@ pub struct Account {
     pub label: String,
     /// Which of the theme's account colors marks it.
     pub color: u32,
+    /// The [`Signature`] that its letters end with, by its id. Empty for none.
     pub signature: String,
     /// Other addresses its mail comes to, which the user may write from too.
     pub aliases: Vec<String>,
@@ -538,6 +539,25 @@ impl Account {
     /// Every address of this account, the one it signs in with first.
     pub fn addresses(&self) -> impl Iterator<Item = &String> {
         std::iter::once(&self.email).chain(&self.aliases)
+    }
+}
+
+/// What the user ends their letters with.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Signature {
+    pub id: String,
+    /// Markdown, as in a draft, or the user's own HTML.
+    pub body: String,
+    pub html: bool,
+    /// The pictures that it shows, by their ids.
+    pub files: Vec<DraftFile>,
+}
+
+impl Signature {
+    /// What it says.
+    pub fn document(&self) -> Document {
+        if self.html { Document::from_html(&self.body) } else { compose::markdown(&self.body) }
     }
 }
 
@@ -782,6 +802,9 @@ pub struct Draft {
     /// Markdown. It goes out as HTML and as plain text.
     pub body: String,
     pub files: Vec<DraftFile>,
+    /// The [`Signature`] that was picked for it, by its id: empty if it is to have
+    /// none, and `None` while it ends as all letters of its account do.
+    pub signature: Option<String>,
     /// What it says to the meeting that the message asks the user to.
     pub answer: Option<Answer>,
     pub state: DraftState,

@@ -11,10 +11,8 @@ import {
   untracked,
   View,
 } from "nsh";
-import { TextView } from "nsh/base";
 import { t } from "nsh/i18n";
 import { desk, small } from "../src/desk";
-import { asides } from "../src/find";
 import {
   advised,
   ahead,
@@ -67,6 +65,7 @@ import { type Answer as Answers, type Draft, engine, type Thread } from "../src/
 import { attached } from "../src/placed";
 import { letterKeys } from "../src/prefs";
 import { keyOf } from "../src/shortcuts";
+import { signatureOf, signs } from "../src/signatures";
 import { assistant, face, listed, moment, nameOf, senderOf, spaced, to } from "../src/text";
 import { Button, IconButton } from "../ui/Button";
 import { focus } from "../ui/focus";
@@ -76,13 +75,12 @@ import type { IconName } from "../ui/icons";
 import { Lead } from "../ui/Lead";
 import { Tip } from "../ui/Tip";
 import { touch } from "../ui/touch";
-import { BLANK, capsule, Composer, Crown, Kind, LAIN, Page, Reminder, Sender, SendRow, Signature } from "./Composer";
+import { BLANK, capsule, Composer, Crown, Kind, LAIN, Page, Reminder, Sender, SendRow } from "./Composer";
 import { ownSubject } from "./Head";
 import { DraftFiles } from "./LetterFiles";
 import { Comes } from "./Invitation";
-import { lettering } from "./MessageView";
-import { Placed } from "./Placed";
 import { unfold } from "./motion";
+import { Outgoing, Signed } from "./Outgoing";
 import { lying as shadow, paper, serif } from "./Paper";
 import { alone, leaveEdge, type Lying, moveEdge, overButtons, resetEdge, share, sliding, want } from "./pile";
 import { begins } from "./rows";
@@ -690,21 +688,15 @@ function Version(props: Reads) {
         onPress={goOn()}
       >
         {/* As it goes out, to the letter. */}
-        <TextView
-          html={engine.written(draft().body)}
-          extensions={asides}
-          classes={lettering.mine}
-          selectable={!goOn()}
-          renderImage={({ src, alt, width }) => (
-            <Placed
-              file={draft().files.find(({ id }) => src === `cid:${id}`)}
-              name={alt ?? ""}
-              width={Number(width) || null}
-            />
+        <Outgoing html={engine.written(draft().body)} files={draft().files} selectable={!goOn()} />
+        <If when={signs(draft()) ? signatureOf(draft()) : undefined}>
+          {(one) => (
+            <View class="pt-3.5">
+              <Signed by={one()} />
+            </View>
           )}
-        />
+        </If>
       </View>
-      <Signature of={draft().accountId} under={draft().body} onPress={goOn()} />
     </Page>
   );
 }

@@ -22,12 +22,14 @@ import { Devices } from "./settings/Devices";
 import { Devtools } from "./settings/Devtools";
 import { General } from "./settings/General";
 import { Shortcuts } from "./settings/Shortcuts";
+import { Signatures } from "./settings/Signatures";
 import { Swipes } from "./settings/Swipes";
 import { Version } from "./settings/Version";
 
 export const sections: Record<Section, [IconName, () => JSX.Element]> = {
   general: ["settings", General],
   accounts: ["mail", Accounts],
+  signatures: ["signature", Signatures],
   devices: ["monitor-smartphone", Devices],
   agents: ["bot", Assistants],
   swipes: ["move-horizontal", Swipes],

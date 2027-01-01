@@ -41,6 +41,7 @@ import {
   type Results,
   type Seen,
   type Settings,
+  type Signature,
   type Sought,
   type Sweep,
   type Thread,
@@ -157,6 +158,7 @@ const amongDeleted = signal(false);
 /** What was found, and what was looked for then. It stays until something else was. */
 export const found = signal<(Results & { by: Sought; unclear: boolean }) | null>(null);
 export const accounts = stored<Account[]>([]);
+export const signatures = stored<Signature[]>([]);
 export const agents = stored<Agent[]>([]);
 /** What agents changed lately, newest first. */
 export const activity = signal<Activity[]>([]);
@@ -615,6 +617,7 @@ export function load() {
     const goOn = goingOn();
     following.set(engine.following());
     accounts.set(engine.accounts());
+    signatures.set(engine.signatures());
     // The folder on show may be gone, or be one of an account that is not shown any more.
     if (folder() && !folders().includes(folder()!)) return go("inbox");
     settings.set(engine.settings());
@@ -1583,6 +1586,7 @@ export function settled(open: Mailbox["mailbox"]) {
     if (!open) {
       following.set(null);
       accounts.set([]);
+      signatures.set([]);
       fetching.set({});
       unread.set(0);
     }

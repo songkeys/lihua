@@ -509,6 +509,7 @@ pub fn compose(session: &mut Session, from: Option<&str>, letter: Letter) -> Res
         subject: String::new(),
         body: String::new(),
         files: vec![],
+        signature: None,
         answer: None,
         remind_at: None,
     };
@@ -552,6 +553,7 @@ pub fn edit(session: &mut Session, id: &str, letter: Letter) -> Result {
         subject: draft.subject,
         body: draft.body,
         files: draft.files,
+        signature: draft.signature,
         answer: draft.answer,
         remind_at: draft.remind_at,
     };

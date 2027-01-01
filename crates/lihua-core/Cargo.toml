@@ -10,6 +10,7 @@ publish = false
 
 [dependencies]
 ammonia = "4.2"
+base64 = "0.22.1"
 calcard = { version = "0.3.14", default-features = false }
 comrak = { version = "1.4", default-features = false }
 cssparser = "0.38"

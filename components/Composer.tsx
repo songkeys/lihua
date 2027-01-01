@@ -43,11 +43,12 @@ import {
   toEnd,
   writing,
 } from "../src/letters";
-import { accountOf, accounts, filed, glide, Here, type Leaving, leaving } from "../src/mail";
+import { accountOf, accounts, filed, glide, Here, type Leaving, leaving, signatures } from "../src/mail";
 import { setSettles, settles } from "../src/prefs";
 import { keyOf } from "../src/shortcuts";
-import { assistant, chinese, listed, moment, nameOf, to } from "../src/text";
-import { paletteOpen, windowHere } from "../src/windows";
+import { signatureOf, signs, titleOf } from "../src/signatures";
+import { aloud, assistant, chinese, listed, moment, nameOf, to } from "../src/text";
+import { openSettings, paletteOpen, windowHere } from "../src/windows";
 import { Button, IconButton } from "../ui/Button";
 import { focus } from "../ui/focus";
 import { Icon } from "../ui/Icon";
@@ -59,6 +60,7 @@ import { touch } from "../ui/touch";
 import { onceTyped, typing } from "../ui/typing";
 import { LetterFiles } from "./LetterFiles";
 import { unfold } from "./motion";
+import { Signed } from "./Outgoing";
 import { serif } from "./Paper";
 import { Recipients } from "./Recipients";
 import { Postage } from "./Stamp";
@@ -334,8 +336,8 @@ export function Composer(props: {
             short={letter.kind() === "new" && !low() ? besideStamp(margin()) : 0}
           />
         </If>
-        <Writing letter={letter} autoFocus={!blank} class={people() ? "mt-4" : props.crown ? "mt-2.5" : "mt-1"} />
-        <Signature of={letter.accountId()} under={letter.body()} onPress={goOn} />
+        <Writing on={letter} autoFocus={!blank} class={people() ? "mt-4" : props.crown ? "mt-2.5" : "mt-1"} />
+        <Signature letter={letter} onPress={goOn} />
         <If when={letter.kind() === "forward"}>
           <Text class="pt-5 text-sm text-blue-ink/80">{t("compose.forwarded")}</Text>
         </If>
@@ -733,7 +735,7 @@ function Actions(props: { letter: Letter; gone: boolean }) {
       </If>
       <If when={formats()}>
         <View class="-ml-2">
-          <Formats blue letter={letter} />
+          <Formats blue on={letter} />
         </View>
       </If>
       <SendRow
@@ -797,21 +799,49 @@ function Actions(props: { letter: Letter; gone: boolean }) {
   );
 }
 
-/**
- * The ending an account puts under its letters, shown where it will be. A letter that was begun in another mail program
- * may have one already. It is not written on, so a press there does what one on the paper below does.
- */
-export function Signature(props: { of: string; under: string; onPress?: () => void }) {
-  const signature = () => !/^(\\?-){2}\s*$/m.test(props.under) && accountOf(props.of)?.signature.trim();
+/** The signature that a letter will have, where it will be. A press on it is for another one, and beside it for the letter. */
+function Signature(props: { letter: Letter; onPress: () => void }) {
+  const { letter } = props;
+  const now = () => signatureOf({ accountId: letter.accountId(), signature: letter.signature() });
+  /** What the account has anyway is not picked: if that changes, so does the letter. */
+  const pick = (id: string) =>
+    letter.signature.set(
+      id === (signatureOf({ accountId: letter.accountId(), signature: null })?.id ?? "") ? null : id,
+    );
+  const items = (): Items => [
+    [
+      ...signatures().map((one) => ({
+        label: titleOf(one),
+        checked: one.id === now()?.id,
+        onSelect: () => pick(one.id),
+      })),
+      { label: t("signature.none"), checked: !now(), onSelect: () => pick("") },
+    ],
+    [{ label: t("signature.change…"), icon: "signature", onSelect: () => openSettings("signatures") }],
+  ];
   return (
-    <If when={signature()}>
-      <View
-        class={`pt-3.5 ${props.onPress ? "cursor-text" : ""}`}
-        focusable={false}
-        accessible={false}
-        onPress={props.onPress}
-      >
-        <Text class={`${serif} text-base text-blue-ink/80`}>{signature()}</Text>
+    <If when={signatures().length && signs({ body: letter.body(), answer: letter.answer })}>
+      <View class="cursor-text pt-2" focusable={false} accessible={false} onPress={props.onPress}>
+        <MenuButton items={items} class={now()?.html ? "w-full" : "max-w-full self-start"}>
+          {() => (
+            <View
+              role="button"
+              accessibilityLabel={aloud(t("signature"), now() ? titleOf(now()!) : t("signature.none"))}
+              class={`-mx-2 flex-row gap-1.5 rounded-[8px] px-2 py-1.5 transition-colors duration-120 hover:bg-blue-line active:bg-blue-line ${focus}`}
+            >
+              <If when={now()} else={<Text class="text-sm text-blue-ink/80">{t("signature.none")}</Text>}>
+                {(one) => (
+                  <View class={`min-w-0 shrink ${one().html ? "grow" : ""}`}>
+                    <Signed by={one()} />
+                  </View>
+                )}
+              </If>
+              <Lead class={now() ? "text-base" : "text-sm"}>
+                <Icon name="chevron-down" class="size-3.5 tint-blue-ink/70" />
+              </Lead>
+            </View>
+          )}
+        </MenuButton>
       </View>
     </If>
   );

@@ -202,6 +202,7 @@ fn draft(computer: &Computer, body: &str) -> Write {
         subject: "Tea".into(),
         body: body.into(),
         files: vec![],
+        signature: None,
         answer: None,
         remind_at: None,
     }
