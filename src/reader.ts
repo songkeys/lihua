@@ -1,5 +1,5 @@
 // What the reader can do with a message beside showing it.
-import { openUrl, signal } from "nsh";
+import { Clipboard, openUrl, signal } from "nsh";
 import { t } from "nsh/i18n";
 import { toast, trying } from "../ui/Toast";
 import { composeTo } from "./letters";
@@ -60,6 +60,9 @@ export function openLink(url: string, message: Message) {
   if (url.startsWith("mailto:")) composeTo(url, metAt(message), message.threadId);
   else void openUrl(url);
 }
+
+/** Copies where a link leads, or the address that one writes to by it. */
+export const copyLink = (url: string) => Clipboard.writeText(url.replace(/^mailto:/, ""));
 
 /** Whether it has a button to leave the list it came by. A person's letter or a code has that in its menu alone. */
 export const leavable = ({ kind, unsubscribe }: Message) =>

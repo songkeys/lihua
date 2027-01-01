@@ -22,7 +22,7 @@ import { inShort } from "../src/meetings";
 import { itemsAt, messageItems } from "../src/menus";
 import { engine, type Message, type Thread } from "../src/native";
 import { fileAt, look, type Picture, placeOf } from "../src/pictures";
-import { fetchRest, laidOut, openLink, passBy, showPictures, turn, unfolded } from "../src/reader";
+import { copyLink, fetchRest, laidOut, openLink, passBy, showPictures, turn, unfolded } from "../src/reader";
 import { aloud, coming, fullDate, human, moment, senderOf } from "../src/text";
 import { Button, IconButton } from "../ui/Button";
 import { focus } from "../ui/focus";
@@ -95,8 +95,10 @@ export function Words(props: { of: Message; html: string; quoted?: boolean; as?:
       onLinkPress={(e) => openLink(e.url, props.of)}
       linkMenus={[
         { id: "openLink", label: t("link.open") },
-        { id: "copyLink", label: t("link.copy") },
+        // Not "copyLink", by which NSH would copy the "mailto:" before an address too.
+        { id: "copy", label: t("link.copy") },
       ]}
+      onContextMenuSelect={({ id, url }) => void (id === "copy" && copyLink(url!))}
       renderImage={(it, { link }) => <Drawn it={it} link={link?.url} of={props.of} among={pictures} />}
     />
   );
