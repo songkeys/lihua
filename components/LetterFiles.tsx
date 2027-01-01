@@ -7,7 +7,7 @@ import { glide } from "../src/mail";
 import { type DraftFile, engine } from "../src/native";
 import { isPicture, look, placeOf } from "../src/pictures";
 import { fileLabel, size } from "../src/text";
-import { windowHere } from "../src/windows";
+import { FLOAT, windowHere } from "../src/windows";
 import { IconButton } from "../ui/Button";
 import { focus } from "../ui/focus";
 import { Icon } from "../ui/Icon";
@@ -111,7 +111,9 @@ function Scrap(props: { file: DraftFile }) {
   const window = windowHere();
   const open = () => {
     const { file } = props;
-    if (isPicture(file)) look({ all: [{ from: file, about: file.name, place: () => placeOf(view) }], at: 0, window });
+    // There it is too small for a picture, which its own app shows then.
+    if (isPicture(file) && window !== FLOAT)
+      look({ all: [{ from: file, about: file.name, place: () => placeOf(view) }], at: 0, window });
     else void openFile(file);
   };
   return (

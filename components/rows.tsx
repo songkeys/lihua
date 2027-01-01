@@ -13,6 +13,7 @@ import {
 import { t } from "nsh/i18n";
 import { Haptics } from "nsh/mobile";
 import { desk } from "../src/desk";
+import { left } from "../src/counting";
 import { copying } from "../src/files";
 import { askLater, laterName, stand } from "../src/later";
 import { foremost, goesTo, isUp, openRow, sending, standing } from "../src/letters";
@@ -502,13 +503,19 @@ export function DraftRow(props: { row: Extract<Row, { type: "draft" }> }) {
   const names = () => goesTo(draft()) || t("draft.nobody");
   /** One that came back lies among what came, so it says whose it is. */
   const back = () => stuck(draft());
-  const waits = () => draft().state === "waiting";
+  /** What an assistant wrote, and who it is that sends one. */
+  const theirs = () => {
+    const { state, agent } = draft();
+    if (state === "waiting") return t("answered.short");
+    return state === "queued" && agent ? assistant(agent) : null;
+  };
   const on = () => isUp(props.row);
   let place!: ViewRef;
   effect(() => stand(draft().id, place));
   const at = () => {
     if (sending(draft())) return t("draft.sending");
-    return draft().state === "declined" ? t("draft.rewriting") : when(draft().sendAt ?? draft().updatedAt);
+    if (draft().state === "declined") return t("draft.rewriting");
+    return left(draft()) ?? when(draft().sendAt ?? draft().updatedAt);
   };
   return (
     <Swipe id={draft().id} sides={draftSides(draft())}>
@@ -538,14 +545,7 @@ export function DraftRow(props: { row: Extract<Row, { type: "draft" }> }) {
             <Text class="min-w-0 flex-1 truncate text-small text-aside">
               {draft().error ? t("draft.offline") : begins(draft())}
             </Text>
-            <If
-              when={back()}
-              else={
-                <If when={waits()}>
-                  <Chip icon="bot">{t("answered.short")}</Chip>
-                </If>
-              }
-            >
+            <If when={back()} else={<If when={theirs()}>{(words) => <Chip icon="bot">{words()}</Chip>}</If>}>
               <Chip red icon="circle-alert">
                 {t(draft().state === "unsure" ? "draft.unsure.short" : "draft.failed")}
               </Chip>

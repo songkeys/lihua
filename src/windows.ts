@@ -42,6 +42,11 @@ export function showMain() {
   else mainOpen.set(true);
 }
 
+/** The small window over all other apps, which shows what assistants are about to send. */
+export const FLOAT = "float";
+/** Whether there can be one. On Linux many desktops let no app lie over the others. */
+export const floats = platform.desktop && platform.os !== "linux";
+
 export const paletteOpen = signal(false);
 
 export type Section =

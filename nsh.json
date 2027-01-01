@@ -135,7 +135,9 @@
     "webview": {
       "hosts": []
     },
-    "windows": true
+    "windows": {
+      "overlay": true
+    }
   },
   "watch": {
     "ignore": [

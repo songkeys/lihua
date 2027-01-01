@@ -342,7 +342,7 @@ desk.clear.note: { en: What you dealt with is in Done, zh: 处理完的信都在
 
 letter.subject: { en: Your mail is in good hands, zh: 以后你的邮件，我来收 }
 letter.greeting: { en: "Hello,", zh: 你好： }
-letter.text: { en: "I am Lihua, your new mail app. Letters to all your addresses come to this one desk. When you are done with one, I put it away where you can find it again. If you use an AI assistant, it can have replies ready too, and you decide whether they go out.\n\nWhere shall I keep your mail, and which address is yours? Tell me on the reply, and I will fetch it.", zh: "　　我是李华。你在英语试卷上替我写过那么多信，这回轮到我了。\n\n　　几个邮箱的来信，都放在一张桌上。处理完一封，我就收好一封，随时找得回来。你要是用 AI 助手，回信也能先替你拟好，发不发由你。\n\n　　信存在哪儿，你的邮箱是哪个？回信告诉我，我这就去取信。" }
+letter.text: { en: "I am Lihua, your new mail app. Letters to all your addresses come to this one desk. When you are done with one, I put it away where you can find it again. If you use an AI assistant, it can write for you too, and you have a minute to stop each letter before it leaves.\n\nWhere shall I keep your mail, and which address is yours? Tell me on the reply, and I will fetch it.", zh: "　　我是李华。你在英语试卷上替我写过那么多信，这回轮到我了。\n\n　　几个邮箱的来信，都放在一张桌上。处理完一封，我就收好一封，随时找得回来。你要是用 AI 助手，它也能替你写信、寄信。每封信寄出前都会等一分钟，你随时可以拦下。\n\n　　信存在哪儿，你的邮箱是哪个？回信告诉我，我这就去取信。" }
 letter.closing: { en: "Yours,", zh: "　　此致\n敬礼！" }
 letter.signature: { en: Lihua, zh: 李华 }
 letter.look: { en: Try with Sample Emails, zh: 先用示例邮件试试 }
@@ -440,10 +440,9 @@ draft: { en: Draft, zh: 草稿 }
 draft.nobody: { en: No one yet, zh: 还没写收件人 }
 draft.untitled: { en: No subject, zh: 无主题 }
 draft.empty: { en: Empty, zh: 还没写内容 }
-# U+2060 keeps 你按发送 on one line.
-draft.by.reply: { en: "%{agent} drafted this for you. It is only sent when you press Send", zh: "AI 助手 %{agent} 起的草稿，你\u2060按\u2060发\u2060送才会寄出" }
-draft.by.new: { en: "%{agent} drafted this for you. It is only sent when you press Send", zh: "AI 助手 %{agent} 起的草稿，你\u2060按\u2060发\u2060送才会寄出" }
-draft.by.forward: { en: "%{agent} wants to forward this. It is only sent when you press Send", zh: "AI 助手 %{agent} 想转发这封信，你\u2060按\u2060发\u2060送才会寄出" }
+draft.waits: { en: "%{agent} drafted this for you. It is not sent yet", zh: "AI 助手 %{agent} 起的草稿，还没发出" }
+draft.counts: { en: "%{agent} is sending this. It leaves in %{time}", zh: "AI 助手 %{agent} 要发这封信，还剩 %{time}" }
+draft.stop: { en: Stop, zh: 先别发 }
 draft.edit: { en: Edit, zh: 修改 }
 draft.look: { en: View Draft, zh: 看草稿 }
 draft.theirs: { en: AI draft, zh: AI 草稿 }
@@ -472,6 +471,14 @@ draft.unsure.short: { en: Maybe not sent, zh: 可能没发出去 }
 draft.unsure.note: { en: It may have arrived all the same. Ask before you send it again., zh: 对方也可能已经收到了，重新发送前先问一声。 }
 draft.again: { en: Send Again, zh: 重新发送 }
 draft.now: { en: Send Now, zh: 现在发送 }
+
+float: { en: What AI assistants are sending, zh: AI 助手要发出的信 }
+float.who: { en: "%{agent} to %{names}", zh: "%{agent} 发给 %{names}" }
+float.soon: { en: Leaves in a minute, zh: 一分钟后发出 }
+float.stopped: { en: Not sent. It is in Drafts, zh: 没有发出，放在草稿里了 }
+float.sent: { en: Sent, zh: 已发出 }
+float.late: { en: It had left already, zh: 刚才已经发出去了 }
+float.more: { en: "%{count} More in Drafts", zh: "草稿里还有 %{count} 封" }
 
 tray.open: { en: Open Lihua, zh: 打开李华 }
 tray.quit: { en: Quit Lihua, zh: 退出李华 }
@@ -546,7 +553,7 @@ activity.did.mute: { en: "I muted %{what}.", zh: "我把 %{what} 设成了不再
 activity.did.unmute: { en: "I unmuted %{what}.", zh: "我恢复了 %{what} 的提醒。" }
 activity.did.note: { en: "I summed up %{what} for you.", zh: "我给 %{what} 写了摘要。" }
 activity.did.draft: { en: "I wrote %{what} to %{name}.", zh: "我给 %{name} 写了%{what}。" }
-activity.did.ask: { en: "I wrote %{what} to %{name}. It goes out once you say so.", zh: "我给 %{name} 写好了%{what}，等你看过再发。" }
+activity.did.sending: { en: "I'm sending %{what} to %{name}.", zh: "我要给 %{name} 发%{what}。" }
 activity.did.send: { en: "I sent %{what} to %{name}.", zh: "我给 %{name} 发了%{what}。" }
 activity.did.welcome: { en: "I let mail from %{name} in.", zh: "我收下了 %{name} 的信。" }
 activity.did.block: { en: "I blocked %{name}.", zh: "我替你挡住了 %{name} 的信。" }

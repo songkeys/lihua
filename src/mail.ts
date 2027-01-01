@@ -174,7 +174,7 @@ export function tellMore() {
 }
 export const settings = stored<Settings>({
   agents: true,
-  agentLevel: "draft",
+  agentLevel: "send",
   undoSendSeconds: 10,
   screener: true,
   remoteImages: true,
@@ -1575,6 +1575,7 @@ export async function removeAccount(id: string) {
 const happened: ((event: Happened) => void)[] = [];
 /** Hears what the engine says beside "something changed". */
 export const onHappened = (heard: (event: Happened) => void) => void happened.push(heard);
+export const happen = (event: Happened) => happened.forEach((heard) => heard(event));
 
 /** Whether the letter that greets the user lies on the desk. */
 export const greeting = signal(false);
@@ -1633,7 +1634,7 @@ export function start() {
     } else if (event.type === "refused") complain(t("said.refused", { why: event.why }));
     else if (event.type === "folderRefused")
       complain(t("said.folder.refused", { folder: event.folder, why: explain(event.error) }));
-    else for (const heard of happened) heard(event);
+    else happen(event);
   });
   settled(engine.open().mailbox);
   // What waits for a network goes on once there is one, and not only when it is its turn again.
