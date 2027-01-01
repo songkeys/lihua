@@ -168,6 +168,11 @@ impl Apps {
     pub async fn keep(path: String) -> Result<(), String> {
         viewer::keep(path).await
     }
+
+    /// Puts copies of several files among the downloads there.
+    pub async fn keep_all(paths: Vec<String>) -> Result<(), String> {
+        viewer::keep_all(paths).await
+    }
 }
 
 /// Opens the mailbox in `dir` and starts keeping it in step with its servers.

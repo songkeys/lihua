@@ -2,6 +2,7 @@
 
 use std::{
     io::{BufRead, BufReader, Write},
+    path::Path,
     process::{Command, Output, Stdio},
 };
 
@@ -73,6 +74,20 @@ fn the_user_sees_what_an_agent_read() {
     assert_eq!(read, [&[by("fetch", &file["name"]), by("open", letter)], &first[..]].concat());
     let changed = home.json(&["log"]);
     assert!(changed.as_array().unwrap().iter().all(|entry| entry["agent"] != "tester"), "that changes nothing");
+}
+
+#[test]
+fn a_file_takes_the_place_of_no_other() {
+    let home = Home::new();
+    let id = home.text(&["search", "has:pdf", "from:mei", "--ids"]);
+    let shown = home.json(&["show", id.trim()]);
+    // The first one is a picture in the text.
+    let file = shown[0]["messages"][0]["attachments"][1]["id"].as_str().unwrap();
+    let folder = home.0.path().join("Signs");
+    let saved = home.text(&["attachment", file, file, "--to", folder.to_str().unwrap()]);
+    let names: Vec<_> = saved.lines().map(|path| Path::new(path).file_name().unwrap().to_str().unwrap()).collect();
+    assert_eq!(names, ["Harbour signs, both options.pdf", "Harbour signs, both options 2.pdf"]);
+    assert!(saved.lines().all(|path| Path::new(path).exists()));
 }
 
 #[test]

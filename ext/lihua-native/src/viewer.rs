@@ -2,10 +2,10 @@
 //! from there, and a Mac has a panel for them that goes from one to the next. Android leaves them to the app that the user
 //! has for them. Any computer opens a file by its path.
 
-#[cfg(target_os = "android")]
-pub use system::keep;
 #[cfg(any(target_os = "ios", target_os = "android"))]
 pub use system::show;
+#[cfg(target_os = "android")]
+pub use system::{keep, keep_all};
 #[cfg(target_os = "macos")]
 pub use system::{look, look_on};
 
@@ -28,6 +28,12 @@ pub async fn look_on(_: u32, _: Option<String>) -> Result<Option<u32>, String> {
 #[cfg(not(target_os = "android"))]
 pub async fn keep(_: String) -> Result<(), String> {
     Err("Only Android has a window for this alone.".into())
+}
+
+/// Elsewhere the user chooses a folder for them, or hands them on all at once.
+#[cfg(not(target_os = "android"))]
+pub async fn keep_all(_: Vec<String>) -> Result<(), String> {
+    Err("Only Android has a place for this.".into())
 }
 
 #[cfg(target_os = "ios")]
@@ -108,6 +114,8 @@ mod system {
     };
     use nsh_core::prelude::blocking;
 
+    use crate::java;
+
     /// `Intent.FLAG_GRANT_READ_URI_PERMISSION`
     const MAY_READ: i32 = 1;
 
@@ -165,6 +173,23 @@ mod system {
         let Some(place) = place.data.filter(|_| place.code == RESULT_OK) else { return Ok(()) };
         let put = blocking(move || copy(&path, &place)).await.ok().flatten();
         put.ok_or_else(|| "The file could not be put there.".into())
+    }
+
+    /// Puts copies of files among the user's downloads. To pick a folder for them, Android offers any other but that one.
+    pub async fn keep_all(paths: Vec<String>) -> Result<(), String> {
+        let put = blocking(move || {
+            java::ask("Downloads", |env, class, app| {
+                let all = env.new_object_array(paths.len() as i32, "java/lang/String", JObject::null())?;
+                for (at, path) in (0..).zip(&paths) {
+                    let path = env.new_string(path)?;
+                    env.set_object_array_element(&all, at, path)?;
+                }
+                let with = [JValue::Object(app), JValue::Object(&all)];
+                env.call_static_method(class, "add", "(Landroid/content/Context;[Ljava/lang/String;)V", &with)?;
+                Ok(())
+            })
+        });
+        put.await.ok().flatten().ok_or_else(|| "The files could not be put among the downloads.".into())
     }
 
     /// Writes a file to the place that the user has picked in the system's own window.

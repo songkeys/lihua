@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 660" width="960" height="660" font-family="Avenir Next, Helvetica Neue, Helvetica, Arial, sans-serif">
+  <rect width="960" height="660" fill="#ded7ca"/>
+  <g>
+    <path d="M118 128l392-34 34 392-392 34z" fill="#b9b1a2" fill-opacity=".55"/>
+    <path d="M110 116l392-34 34 392-392 34z" fill="#fff"/>
+    <path d="M132 134l346-30 23 264-346 30z" fill="#1f4f8a"/>
+    <text transform="translate(162 452) rotate(-5)" font-size="26" font-weight="600" fill="#4a463e">Boards 1, 2, 3</text>
+  </g>
+  <g>
+    <path d="M446 172l392 20-20 392-392-20z" fill="#b9b1a2" fill-opacity=".55"/>
+    <path d="M440 158l392 20-20 392-392-20z" fill="#fff"/>
+    <path d="M462 180l346 18-13 264-346-18z" fill="#2a63a8"/>
+    <text transform="translate(454 500) rotate(3)" font-size="26" font-weight="600" fill="#4a463e">Board 4</text>
+  </g>
+</svg>

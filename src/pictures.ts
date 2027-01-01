@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from "url";
 import type { Item, Items } from "../ui/Menu";
 import { toast, trying } from "../ui/Toast";
 import { touch } from "../ui/touch";
-import { type File, openFile, revealItem, saveFile, saves, shareFile } from "./files";
+import { type File, openFile, revealItem, saveFile, saves, share } from "./files";
 import { onDesk } from "./letters";
 import { conversation, page, query } from "./mail";
 import { engine, type Message } from "./native";
@@ -103,7 +103,7 @@ export const copyPicture = (picture: Picture) =>
   });
 export const savePicture = (picture: Picture) => trying(async () => saveFile(await fileOf(picture)));
 export const sharePicture = (picture: Picture, from?: ViewRef) =>
-  trying(async () => shareFile(await fileOf(picture), from));
+  trying(async () => share([await fileOf(picture)], from));
 export const openPicture = (picture: Picture) => trying(async () => openFile(await fileOf(picture)));
 
 export function pictureItems(picture: Picture, view?: () => void): Items {

@@ -5,6 +5,7 @@
 use std::{
     fs::{self, File},
     io::{self, BufRead, BufReader, Cursor, ErrorKind, Read, Seek, Write as _},
+    iter,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -29,6 +30,28 @@ const LOOKED_AT: Duration = Duration::from_secs(24 * 3600);
 /// How long a device may be away and still hear what its commands were
 /// answered: 30 days, in milliseconds.
 const REMEMBERED: i64 = 30 * 24 * 3_600_000;
+
+/// Copies a file into a folder, under its own name or the next one that is free
+/// there, and says where it is. The system goes on knowing that it came by mail.
+pub fn copy_into(folder: &Path, file: &Path) -> Result<PathBuf> {
+    fs::create_dir_all(folder)?;
+    let folder = fs::canonicalize(folder)?;
+    let (name, stem, end) = (file.file_name(), file.file_stem(), file.extension());
+    let end = end.map(|end| format!(".{}", end.display())).unwrap_or_default();
+    let others = (2..).map(|n| folder.join(format!("{} {n}{end}", stem.unwrap_or_default().display())));
+    let mut places = iter::once(folder.join(name.unwrap_or_default())).chain(others);
+    // Whoever makes the file there has the name. Agents save several at once.
+    let place = loop {
+        let place = places.next().expect("numbers do not run out");
+        match File::create_new(&place) {
+            Ok(_) => break place,
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error.into()),
+        }
+    };
+    fs::copy(file, &place)?;
+    Ok(place)
+}
 
 impl Store {
     /// Copies a file into the store, for a draft to take along. What was

@@ -253,6 +253,8 @@ said.fetching: { en: Looking for new mail…, zh: 正在查收… }
 said.fetched: { en: Up to date, zh: 已是最新 }
 said.copied: { en: "Copied %{code}", zh: "已复制 %{code}" }
 said.copied.quietly: { en: Copied, zh: 已复制 }
+said.saved: { en: Saved, zh: 已存储 }
+said.saved.touch: { en: Saved to Downloads, zh: 已存到“下载” }
 said.unsubscribed: { en: "Unsubscribed from %{name}", zh: "已退订 %{name}" }
 said.unsubscribe.letter: { en: "This list wants an email for that. Press Send, and you are off it", zh: 这个订阅要发封信才能退，点“发送”就行 }
 said.sending: { en: "Sending to %{name} in %{seconds} s", zh: "%{seconds} 秒后发给 %{name}" }
@@ -378,6 +380,7 @@ link.open: { en: Open Link, zh: 打开链接 }
 link.copy: { en: Copy Link, zh: 复制链接 }
 link.gone: { en: That email is not here, zh: 那封信不在这里 }
 file.fetching: { en: "Fetching %{name}…", zh: "正在下载 %{name}…" }
+file.fetching.all: { en: "Fetching %{count} files…", zh: "正在下载 %{count} 个附件…" }
 file.coming: { en: Adding…, zh: 正在添加… }
 file.open: { en: Open, zh: 打开 }
 file.look: { en: Quick Look, zh: 快速查看 }
@@ -385,6 +388,10 @@ file.share: { en: Share…, zh: 分享… }
 file.photos: { en: Photos, zh: 照片 }
 file.files: { en: Files, zh: 文件 }
 file.save: { en: Save As…, zh: 存储为… }
+file.saveAll: { en: Save All…, zh: 全部存储… }
+file.saveAll.touch: { en: Save All, zh: 全部存储 }
+file.saveAll.here: { en: Save Here, zh: 存到这里 }
+file.shareAll: { en: Share All…, zh: 全部分享… }
 file.reveal: { en: Show in Finder, zh: 在访达中显示 }
 file.reveal.elsewhere: { en: Show in Folder, zh: 在文件夹中显示 }
 
