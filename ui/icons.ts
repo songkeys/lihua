@@ -35,6 +35,7 @@ import folderPen from "../assets/icons/folder-pen.svg";
 import folderPlus from "../assets/icons/folder-plus.svg";
 import forward from "../assets/icons/forward.svg";
 import image from "../assets/icons/image.svg";
+import imageUp from "../assets/icons/image-up.svg";
 import inbox from "../assets/icons/inbox.svg";
 import italic from "../assets/icons/italic.svg";
 import keyRound from "../assets/icons/key-round.svg";
@@ -124,6 +125,7 @@ export const icons = {
   "folder-plus": folderPlus,
   forward,
   image,
+  "image-up": imageUp,
   inbox,
   italic,
   "key-round": keyRound,

@@ -52,6 +52,7 @@ import {
 import { dayOf, time } from "../src/meetings";
 import { threadItems } from "../src/menus";
 import { type Draft, engine, type Meeting, type Sweep, type Thread } from "../src/native";
+import { attached } from "../src/placed";
 import { keyOf } from "../src/shortcuts";
 import { aloud, assistant, face, grouped, human, listed, moment, others, senders, to, when } from "../src/text";
 import { IconButton } from "../ui/Button";
@@ -523,7 +524,7 @@ export function DraftRow(props: { row: Extract<Row, { type: "draft" }> }) {
         <View class="min-w-0 flex-1">
           <View class="flex-row items-center gap-1.5">
             <Text class={name}>{page() === "drafts" ? names() : to(names())}</Text>
-            <If when={draft().files.length}>
+            <If when={attached(draft()).length}>
               <Icon name="paperclip" class="size-3 tint-aside" />
             </If>
             <View class="flex-1" />

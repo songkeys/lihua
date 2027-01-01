@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use comrak::{Arena, Options, nodes::NodeValue};
+use dom_query::Document as Dom;
 use jiff::{Timestamp, tz::TimeZone};
 use mail_builder::{
     MessageBuilder,
@@ -41,10 +42,13 @@ pub fn compose(
     zone: &TimeZone,
     copy: bool,
 ) -> Result<Outgoing> {
-    let body = markdown(&draft.body);
+    let is_file = |id: &str| draft.files.iter().any(|file| file.id == id);
+    let mut body = markdown(&draft.body).drawn(|id| is_file(id).then(|| format!("cid:{id}")));
     let mut text = body.text();
-    let mut html =
-        body.html().replace("<table>", "<table border=\"1\" cellpadding=\"6\" style=\"border-collapse:collapse\">");
+    let mut html = body
+        .html()
+        .replace("<table>", "<table border=\"1\" cellpadding=\"6\" style=\"border-collapse:collapse\">")
+        .replace("<img ", "<img style=\"max-width:100%;height:auto\" ");
     // What answers an invitation is a form.
     let answer = draft.answer.zip(original.and_then(|message| message.meeting.as_ref()));
     let signature = account.signature.trim();
@@ -52,7 +56,18 @@ pub fn compose(
         text.push_str(&format!("\n\n-- \n{signature}"));
         html.push_str(&format!("<p class=\"lihua_signature\" style=\"color:#777\">{}</p>", lines(signature)));
     }
-    let mut pictures = vec![];
+    // What the text shows stands there. Everything else goes along beside it.
+    let shown = body.pictures();
+    let (mut pictures, mut attached) = (vec![], vec![]);
+    for (file, path) in draft.files.iter().zip(files) {
+        let part = MimePart::new(mime_of(&file.name), read(path)?);
+        if shown.contains(&file.id) {
+            let inline = ContentType::new("inline").attribute("filename", file.name.as_str());
+            pictures.push(part.header("Content-Disposition", inline).cid(file.id.as_str()));
+        } else {
+            attached.push(part.attachment(file.name.as_str()));
+        }
+    }
     let mut styles = None;
     if let Some(message) = original.filter(|_| answer.is_none()) {
         // With what it quotes itself, for whoever joins the conversation here.
@@ -107,7 +122,8 @@ pub fn compose(
     }
     let mut html = MimePart::new("text/html", html);
     if !pictures.is_empty() {
-        html = MimePart::new("multipart/related", [vec![html], pictures].concat());
+        pictures.insert(0, html);
+        html = MimePart::new("multipart/related", pictures);
     }
     let mut ways = vec![MimePart::new("text/plain", text), html];
     if let Some((answer, meeting)) = answer {
@@ -118,12 +134,9 @@ pub fn compose(
         ways.push(MimePart::new(kind, meeting::write(&says, crate::now())));
     }
     let mut body = MimePart::new("multipart/alternative", ways);
-    if !draft.files.is_empty() {
-        let mut parts = vec![body];
-        for (file, path) in draft.files.iter().zip(files) {
-            parts.push(MimePart::new(mime_of(&file.name), read(path)?).attachment(file.name.as_str()));
-        }
-        body = MimePart::new("multipart/mixed", parts);
+    if !attached.is_empty() {
+        attached.insert(0, body);
+        body = MimePart::new("multipart/mixed", attached);
     }
 
     let domain = draft.from.split_once('@').map_or("localhost", |(_, domain)| domain);
@@ -177,6 +190,9 @@ fn is_signed(body: &str) -> bool {
 /// What Markdown says. A line break in it is a line break, as in a letter,
 /// and HTML in it is text. Only a table may be HTML: that is how the editor
 /// writes one that Markdown cannot say, such as one without a head.
+///
+/// A picture that is not on the web is one of the draft's files, by its id and
+/// as wide as it is to be seen: `![harbour.png](fil_…?width=320)`.
 pub fn markdown(source: &str) -> Document {
     let mut options = Options::default();
     options.extension.strikethrough = true;
@@ -210,7 +226,24 @@ pub fn markdown(source: &str) -> Document {
     }
     let mut html = String::new();
     comrak::format_html(root, &options, &mut html).expect("a string takes everything");
+    if html.contains("<img ") {
+        html = placed(&html);
+    }
     Document::from_html(&html)
+}
+
+/// A page whose pictures are files of the draft: each by its Content-ID.
+fn placed(html: &str) -> String {
+    let page = Dom::from(html);
+    for picture in page.select("img").nodes() {
+        let source = picture.attr("src").unwrap_or_default();
+        if !source.starts_with("http") {
+            let (id, width) = source.split_once("?width=").unwrap_or((&source, ""));
+            picture.set_attr("src", &format!("cid:{id}"));
+            picture.set_attr("width", width);
+        }
+    }
+    page.html().to_string()
 }
 
 fn lines(text: &str) -> String {
@@ -243,6 +276,10 @@ pub fn mime_of(name: &str) -> &'static str {
         "gif" => "image/gif",
         "webp" => "image/webp",
         "heic" => "image/heic",
+        "heif" => "image/heif",
+        "avif" => "image/avif",
+        "bmp" => "image/bmp",
+        "tif" | "tiff" => "image/tiff",
         "svg" => "image/svg+xml",
         "txt" | "log" => "text/plain",
         "md" => "text/markdown",
@@ -292,6 +329,27 @@ mod tests {
             chinese.html(),
             "<p><strong>注意：</strong>请看<em>《合同》</em>，1~3天或5~7天回复<s>我</s>他。</p>"
         );
+    }
+
+    #[test]
+    fn a_picture_is_a_file_that_goes_along_or_a_name() {
+        let shows = |source: &str| markdown(source).html();
+        assert_eq!(
+            shows("See\n\n![a \"big\" *map*](fil_1?width=320.5)\n\n- ![](fil_2)"),
+            "<p>See</p><p><img src=\"cid:fil_1\" alt=\"a &quot;big&quot; map\" width=\"320.5\"></p>\
+             <ul><li><img src=\"cid:fil_2\" alt=\"\"></li></ul>"
+        );
+        assert_eq!(
+            shows("[![the plan](att_1)](https://a.example)"),
+            "<p><a href=\"https://a.example\"><img src=\"cid:att_1\" alt=\"the plan\"></a></p>"
+        );
+        // The editor writes a table with one in it as HTML.
+        assert_eq!(
+            shows("<table><tr><td><img alt=\"a map\" src=\"fil_3?width=90\"></td></tr></table>"),
+            "<p><img src=\"cid:fil_3\" alt=\"a map\" width=\"90\"></p>"
+        );
+        // One on the web would tell whoever put it there that somebody looks at it.
+        assert_eq!(shows("At ![a map](https://a.example/map.png)"), "<p>At <font color=\"gray\">a map</font></p>");
     }
 
     #[test]

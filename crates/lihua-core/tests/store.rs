@@ -1522,7 +1522,11 @@ fn a_draft_comes_back_from_another_program_as_it_was() {
            BEGIN:VEVENT\r\nUID:1\r\nDTSTART:20270302T090000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n--y--\r\n";
     elsewhere.write(&mut mail, &copy, &raw);
     let is = mail.store.draft(&was.id).unwrap();
-    assert!(is.body.starts_with("Yes\n\n") && is.body.ends_with("map.png\\]"), "{}", is.body);
+    assert!(
+        is.body.starts_with("Yes\n\n") && is.body.ends_with(&format!("![map.png]({})", is.files[0].id)),
+        "{}",
+        is.body
+    );
     assert_eq!(is.message_id, was.message_id);
     assert_eq!(is.files.iter().map(|file| &*file.name).collect::<Vec<_>>(), ["map.png", "tea.ics"]);
 
@@ -1539,6 +1543,78 @@ fn a_draft_comes_back_from_another_program_as_it_was() {
         let is = mail.store.draft(&was.id).unwrap();
         assert_eq!((&*is.body, is.message_id), (says, was.message_id.filter(|_| quotes)));
     }
+}
+
+#[test]
+fn a_picture_stands_where_the_text_shows_it() {
+    let mut mail = mail();
+    let mut elsewhere = Elsewhere { mailbox: mail.mailboxes([Role::Drafts])[0], uid: 0 };
+    let folder = tempfile::tempdir().unwrap();
+    let files = ["harbour.png", "plan.pdf"].map(|name| {
+        let path = folder.path().join(name);
+        std::fs::write(&path, name).unwrap();
+        mail.store.attach(&path).unwrap()
+    });
+    let shows = |id: &str, wear: &str| format!("The view:\n\n![harbour.png]({id}?width=320)\n\nBring {wear}.");
+    let (harbour, body) = (files[0].id.clone(), shows(&files[0].id, "a coat"));
+    let letter = Write {
+        body: format!("{body}\n\n![the map](fil_0)"),
+        files: files.to_vec(),
+        ..mail.letter("mei@pens.example")
+    };
+    let was = mail.write(&Actor::User, None, letter);
+
+    let sent = mime::read(&mail.store.compose(&was.id).unwrap().raw, mail.clock, Held::Whole).unwrap();
+    let files: Vec<_> = sent.files.iter().map(|it| (&*it.name, it.inline, it.content_id.as_deref())).collect();
+    assert_eq!(files, [("harbour.png", true, Some(&*harbour)), ("plan.pdf", false, None)]);
+    // One that is none of its files is only a name.
+    assert!(sent.text.starts_with("The view:\n\n[image: harbour.png]\n\nBring a coat.\n\nthe map"), "{}", sent.text);
+    let picture = format!(
+        "<p><img style=\"max-width:100%;height:auto\" src=\"cid:{harbour}\" alt=\"harbour.png\" width=\"320\"></p>"
+    );
+    assert!(sent.html.as_ref().unwrap().contains(&picture), "{sent:?}");
+
+    // So it does for whoever goes on with the letter in another mail program.
+    let (copy, raw) = elsewhere.put(&mut mail, &was);
+    elsewhere.write(&mut mail, &copy, &raw.replace("a coat", "an umbrella"));
+    let is = mail.store.draft(&was.id).unwrap();
+    assert_eq!(is.files.iter().map(|file| &*file.name).collect::<Vec<_>>(), ["harbour.png", "plan.pdf"]);
+    assert_eq!(is.body, shows(&is.files[0].id, "an umbrella") + "\n\nthe map");
+}
+
+#[test]
+fn a_picture_is_as_large_at_first_as_a_letter_can_show_it() {
+    let mail = mail();
+    let folder = tempfile::tempdir().unwrap();
+    let drawn = |name: &str, content: &[u8]| {
+        let path = folder.path().join(name);
+        std::fs::write(&path, content).unwrap();
+        mail.store.attach(&path).unwrap().picture
+    };
+    // A picture of a screen says how many pixels it has to a metre.
+    let png = |[wide, high]: [u32; 2], density: u32| {
+        let chunk = |kind: &[u8], data: &[u8]| [&(data.len() as u32).to_be_bytes(), kind, data, b"\0\0\0\0"].concat();
+        let head = [&wide.to_be_bytes()[..], &high.to_be_bytes(), &[8, 6, 0, 0, 0]].concat();
+        let sharp = [&density.to_be_bytes()[..], &density.to_be_bytes(), &[1]].concat();
+        let chunks = [chunk(b"IHDR", &head), chunk(b"sRGB", b"\0"), chunk(b"pHYs", &sharp), chunk(b"IDAT", b"")];
+        [&b"\x89PNG\r\n\x1a\n"[..], &chunks.concat()].concat()
+    };
+    assert_eq!(drawn("button.png", &png([240, 60], 2835)), Some((240, 60)));
+    assert_eq!(drawn("button@2x.png", &png([240, 60], 5669)), Some((120, 30)));
+    assert_eq!(drawn("window.png", &png([2240, 1400], 5669)), Some((560, 350)));
+    assert_eq!(drawn("phone.png", &png([1120, 2240], 2835)), Some((280, 560)));
+    assert_eq!(drawn("line.png", &png([2240, 2], 2835)), Some((560, 1)));
+    assert_eq!(drawn("smile.gif", b"GIF89a\x40\x01\xf0\0\0\0\0"), Some((320, 240)));
+    assert_eq!(drawn("plan.pdf", b"%PDF-1.7 and a plan"), None);
+
+    // A camera that was held upright leaves the picture on its side, and says so.
+    let photo = |way: u8| {
+        let says =
+            [b"Exif\0\0MM\0\x2a\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0", &[way][..], b"\0\0\0\0\0\0"].concat();
+        [b"\xff\xd8\xff\xe1\0\x22", &says[..], b"\xff\xc0\0\x11\x08\x0b\xd0\x0f\xc0\x03", &[0; 9], b"\xff\xd9"].concat()
+    };
+    assert_eq!(drawn("lying.jpg", &photo(1)), Some((560, 420)));
+    assert_eq!(drawn("upright.jpg", &photo(6)), Some((420, 560)));
 }
 
 #[test]

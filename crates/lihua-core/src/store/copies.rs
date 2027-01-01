@@ -1,14 +1,14 @@
 //! Drafts lie at the mail services as well, for the user's other mail programs,
 //! and what is begun there can be gone on with here. Of each there is one copy.
 
-use std::io::Write as _;
+use std::io::{Cursor, Write as _};
 
 use rusqlite::{Row, params};
 
 use super::{
     Actor, By, Store, Write, all,
     drafts::{self, passed_over},
-    one, to_json,
+    files, one, to_json,
 };
 use crate::{
     Draft, DraftFile, DraftKind, Result,
@@ -177,7 +177,9 @@ impl Store {
         let left = page.pictures();
         let is_quoted = |id: &String| shown.contains(id) && !left.contains(id);
         let files = mail.files.iter().filter(|file| !file.content_id.as_ref().is_some_and(is_quoted));
-        let files = files.map(|file| self.take_file(file)).collect::<Result<_>>()?;
+        let files = files.map(|file| Ok((file.content_id.as_deref(), self.take_file(file)?)));
+        let files = files.collect::<Result<Vec<_>>>()?;
+        let named = |id: &str| files.iter().find(|(known, _)| *known == Some(id)).map(|(_, file)| file.id.clone());
         let from = account.addresses().find(|address| **address == mail.from.address).unwrap_or(&account.email);
         let write = Write {
             account_id: account_id.to_owned(),
@@ -188,8 +190,8 @@ impl Store {
             cc: mail.cc.clone(),
             bcc: mail.bcc.clone(),
             subject: mail.subject.clone(),
-            body: page.markdown(),
-            files,
+            body: page.markdown(named),
+            files: files.into_iter().map(|(_, file)| file).collect(),
             answer: None,
             remind_at: known.as_ref().and_then(|draft| draft.remind_at),
         };
@@ -222,6 +224,7 @@ impl Store {
         blank.write_all(&file.data)?;
         let id = ids::fresh("fil");
         self.keep_file(&id, &file.name, blank.into_temp_path())?;
-        Ok(DraftFile { id, name: file.name.clone(), size: Some(file.data.len() as u64) })
+        let picture = files::drawn_at_first(Cursor::new(&file.data));
+        Ok(DraftFile { id, name: file.name.clone(), size: Some(file.data.len() as u64), picture })
     }
 }

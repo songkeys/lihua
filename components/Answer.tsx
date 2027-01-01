@@ -64,6 +64,7 @@ import {
   welcome,
 } from "../src/mail";
 import { type Answer as Answers, type Draft, engine, type Thread } from "../src/native";
+import { attached } from "../src/placed";
 import { letterKeys } from "../src/prefs";
 import { keyOf } from "../src/shortcuts";
 import { assistant, face, listed, moment, nameOf, senderOf, spaced, to } from "../src/text";
@@ -80,6 +81,7 @@ import { ownSubject } from "./Head";
 import { DraftFiles } from "./LetterFiles";
 import { Comes } from "./Invitation";
 import { lettering } from "./MessageView";
+import { Placed } from "./Placed";
 import { unfold } from "./motion";
 import { lying as shadow, paper, serif } from "./Paper";
 import { alone, leaveEdge, type Lying, moveEdge, overButtons, resetEdge, share, sliding, want } from "./pile";
@@ -645,7 +647,7 @@ function Version(props: Reads) {
           </If>
         </Crown>
       }
-      under={<DraftFiles files={draft().files} />}
+      under={<DraftFiles files={attached(draft())} />}
       foot={
         <If when={waits()} else={<Own draft={draft()} />}>
           <Ready draft={draft()} gone={props.leaves !== undefined} />
@@ -693,6 +695,13 @@ function Version(props: Reads) {
           extensions={asides}
           classes={lettering.mine}
           selectable={!goOn()}
+          renderImage={({ src, alt, width }) => (
+            <Placed
+              file={draft().files.find(({ id }) => src === `cid:${id}`)}
+              name={alt ?? ""}
+              width={Number(width) || null}
+            />
+          )}
         />
       </View>
       <Signature of={draft().accountId} under={draft().body} onPress={goOn()} />

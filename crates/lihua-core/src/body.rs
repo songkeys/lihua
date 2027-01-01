@@ -345,11 +345,19 @@ impl Document {
     }
 
     /// With what its pictures are called in their place.
-    pub fn without_pictures(mut self) -> Document {
+    pub fn without_pictures(self) -> Document {
+        self.pictured(|_, _| None)
+    }
+
+    /// With the `source` that a picture has from now on, by its Content-ID and its
+    /// width, and with what one without any is called in its place.
+    fn pictured(mut self, source: impl Fn(&str, Option<f32>) -> Option<String>) -> Document {
         for inline in self.blocks.iter_mut().chain(&mut self.history).flat_map(Block::lines).flatten() {
             let name = plain(std::slice::from_ref(inline));
-            if let Inline::Image { link, .. } = inline {
-                *inline = Inline::Text { text: name, marks: 0, link: link.take() };
+            let Inline::Image { source: was, link, size, .. } = inline else { continue };
+            match was.strip_prefix("cid:").and_then(|id| source(id, size[0])) {
+                Some(source) => *was = source,
+                None => *inline = Inline::Text { text: name, marks: 0, link: link.take() },
             }
         }
         self
@@ -436,9 +444,14 @@ impl Document {
         pictures(&mut self.blocks).map(str::to_owned).collect()
     }
 
-    /// As Markdown, for somebody to go on writing. Its pictures are named.
-    pub fn markdown(self) -> String {
-        let mut blocks = self.without_pictures().blocks;
+    /// As Markdown, for somebody to go on writing. `file` says which of the
+    /// draft's files a picture is, by its Content-ID. Those that are none are named.
+    pub fn markdown(self, file: impl Fn(&str) -> Option<String>) -> String {
+        let source = |id: &str, width: Option<f32>| {
+            let file = file(id)?;
+            Some(width.map_or(file.clone(), |width| format!("{file}?width={width}")))
+        };
+        let mut blocks = self.pictured(source).blocks;
         for block in &mut blocks {
             if *block == Block::Signature {
                 *block = Block::Paragraph(vec![Inline::Text { text: "--".to_owned(), marks: 0, link: None }]);
@@ -2428,7 +2441,7 @@ mod tests {
     fn what_was_written_elsewhere_can_be_written_on() {
         let written = |html: &str| {
             let document = Document::from_html(html);
-            let (page, text) = (document.html(), document.markdown());
+            let (page, text) = (document.html(), document.markdown(|_| None));
             (text.clone(), crate::compose::markdown(&text).html(), page)
         };
         // Whatever stands in it, it says the same as before.

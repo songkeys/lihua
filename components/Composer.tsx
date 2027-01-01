@@ -19,7 +19,7 @@ import {
 import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
 import { low, pushed, small } from "../src/desk";
-import { attach, attachDropped, attachItems } from "../src/files";
+import { attach, attachDropped, attachItems, type Drop } from "../src/files";
 import { askReminder, askSendTime, asking } from "../src/later";
 import {
   about,
@@ -40,6 +40,7 @@ import {
   save,
   send,
   stray,
+  toEnd,
   writing,
 } from "../src/letters";
 import { accountOf, accounts, filed, glide, Here, type Leaving, leaving } from "../src/mail";
@@ -86,6 +87,8 @@ export function Page(props: {
   reads?: boolean;
   /** The rest of the page, from the last word on, is the letter's too: what a press on it does. */
   onRest?: () => void;
+  /** What becomes of files that are let go over its paper, and not over what stands at its foot. */
+  onDrop?: (drop: Drop) => void;
   /** Whether the place for its stamp is seen before it is sent, and whether the stamp comes down on it now. */
   stamped?: boolean;
   paid?: boolean;
@@ -118,7 +121,7 @@ export function Page(props: {
           </View>
         </If>
       </View>
-      <View class="min-h-0 flex-1">
+      <View class="min-h-0 flex-1" onFileDrop={props.onDrop}>
         <Scroll
           ref={scroll}
           class="flex-1"
@@ -301,6 +304,10 @@ export function Composer(props: {
         paid={props.leaves?.paid}
         gone={props.leaves !== undefined}
         onRest={goOn}
+        onDrop={(drop) => {
+          toEnd(letter);
+          void attachDropped(letter, drop, true);
+        }}
         crown={
           <Crown
             margin={margin()}
@@ -726,7 +733,7 @@ function Actions(props: { letter: Letter; gone: boolean }) {
       </If>
       <If when={formats()}>
         <View class="-ml-2">
-          <Formats blue editor={letter.editor} />
+          <Formats blue letter={letter} />
         </View>
       </If>
       <SendRow

@@ -127,6 +127,28 @@ fn an_agents_letter_waits_for_the_user() {
 }
 
 #[test]
+fn an_agent_puts_a_picture_where_the_letter_shows_it() {
+    let home = Home::new();
+    let [harbour, plan] = ["the harbour.gif", "plan.gif"].map(|name| {
+        let path = home.0.path().join(name);
+        std::fs::write(&path, b"GIF89a\x40\x01\xf0\0\0\0\0").unwrap();
+        path.to_string_lossy().into_owned()
+    });
+    let body = format!("The view:\n\n![the harbour](<{harbour}> \"At six\")\n\nAnd [the plan]({plan}).");
+    let letter = ["compose", "--from", "personal", "--to", "mei@pens.example", "--body", &body];
+    let refused = home.run(&[&letter[..], &["--attach", &plan]].concat());
+    assert!(String::from_utf8(refused.stderr).unwrap().contains("attach it as well"));
+
+    let draft = home.json(&[&letter[..], &["--attach", &plan, "--attach", &harbour]].concat());
+    let (id, picture) = (draft["id"].as_str().unwrap(), draft["files"][1]["id"].as_str().unwrap());
+    let shown = format!("The view:\n\n![the harbour]({picture}?width=320 \"At six\")\n\nAnd [the plan]({plan}).");
+    assert_eq!(draft["body"], shown, "the plan is only linked to, and goes along beside the text");
+    let edited = home.json(&["edit", id, "--body", "Without the view"]);
+    assert_eq!(edited["files"].as_array().unwrap().len(), 1, "{edited}");
+    assert_eq!(edited["files"][0]["name"], "plan.gif");
+}
+
+#[test]
 fn an_agent_answers_an_invitation_for_the_user() {
     let home = Home::new();
     let listed = home.text(&["list", "--invitations"]);

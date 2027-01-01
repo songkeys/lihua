@@ -4,11 +4,12 @@
 
 use std::{
     fs::{self, File},
-    io::{ErrorKind, Write as _},
+    io::{self, BufRead, BufReader, ErrorKind, Read, Seek, Write as _},
     path::{Path, PathBuf},
     time::Duration,
 };
 
+use exif::{In, Tag};
 use rusqlite::Row;
 use tempfile::{NamedTempFile, TempPath};
 
@@ -18,6 +19,9 @@ use crate::{DraftFile, Error, Result, ids, mime, now};
 /// The largest file that a server takes from a device, in bytes. Few mail
 /// services take larger ones.
 pub const LARGEST_FILE: u64 = 50 << 20;
+/// The widest and the highest that a picture is at first in the text of a letter:
+/// about as wide as its lines.
+const AT_FIRST: f64 = 560.0;
 /// How long a file that belongs to no draft may still be on its way into one.
 const ON_ITS_WAY: Duration = Duration::from_secs(3600);
 /// How long a picture from the web stays that somebody looked at.
@@ -39,8 +43,10 @@ impl Store {
         let id = ids::fresh("fil");
         let folder = self.dir.join("drafts").join(&id);
         fs::create_dir(&folder)?;
-        let size = fs::copy(path, folder.join(name)).map_err(|error| refuse(&error))?;
-        Ok(DraftFile { id, name: name.to_string_lossy().into_owned(), size: Some(size) })
+        let copy = folder.join(name);
+        let size = fs::copy(path, &copy).map_err(|error| refuse(&error))?;
+        let picture = drawn_at_first(BufReader::new(File::open(copy)?));
+        Ok(DraftFile { id, name: name.to_string_lossy().into_owned(), size: Some(size), picture })
     }
 
     /// Where a file is: one that came with a letter (`att_…`), one that goes out
@@ -124,7 +130,7 @@ impl Store {
     pub fn picture(&self, address: &str) -> Option<DraftFile> {
         let id = ids::derived("pic", &[address]);
         let path = self.file(&id).ok()?;
-        Some(DraftFile { id, name: path.file_name()?.to_string_lossy().into_owned(), size: None })
+        Some(DraftFile { id, name: path.file_name()?.to_string_lossy().into_owned(), size: None, picture: None })
     }
 
     /// Keeps such a picture for a while. It is called `name`.
@@ -138,7 +144,7 @@ impl Store {
         file.write_all(picture)?;
         file.persist(&path).map_err(|failed| failed.error)?;
         mark_received(&path);
-        Ok(DraftFile { id, name, size: None })
+        Ok(DraftFile { id, name, size: None, picture: None })
     }
 
     /// What a file is called that came with a letter or goes out with a draft.
@@ -224,6 +230,39 @@ impl Store {
         }
         Ok(())
     }
+}
+
+/// How wide and how high a letter shows a picture at first, if mail programs
+/// show such files.
+pub(super) fn drawn_at_first(mut picture: impl BufRead + Seek) -> Option<(u32, u32)> {
+    let size = imagesize::reader_size(&mut picture).ok()?;
+    let (mut width, mut height) = (size.width as f64, size.height as f64);
+    let (sharp, turned) = (is_sharp(&mut picture).ok()?, is_turned(&mut picture).ok()?);
+    if turned {
+        std::mem::swap(&mut width, &mut height);
+    }
+    let scale = (AT_FIRST / width.max(height)).min(if sharp { 0.5 } else { 1.0 });
+    let drawn = |side: f64| (side * scale).round().max(1.0) as u32;
+    Some((drawn(width), drawn(height)))
+}
+
+/// Whether a picture has two pixels to a point. A Mac with such a screen writes
+/// into those that are taken of it how many there are to a metre.
+fn is_sharp(mut picture: impl Read + Seek) -> io::Result<bool> {
+    let mut head = vec![];
+    picture.rewind()?;
+    picture.take(64 << 10).read_to_end(&mut head)?;
+    let density = head.windows(8).find_map(|bytes| bytes.strip_prefix(b"pHYs"));
+    Ok(density.is_some_and(|density| u32::from_be_bytes(density.try_into().unwrap()) > 5600))
+}
+
+/// Whether a picture lies on its side in its file, as those of a phone that was
+/// held upright do, and says so.
+fn is_turned(mut picture: impl BufRead + Seek) -> io::Result<bool> {
+    picture.rewind()?;
+    let about = exif::Reader::new().read_from_container(&mut picture).ok();
+    let way = about.and_then(|it| it.get_field(Tag::Orientation, In::PRIMARY)?.value.get_uint(0));
+    Ok(way.is_some_and(|way| way > 4))
 }
 
 /// Whether a file that a server tells of stays among the files here. A server

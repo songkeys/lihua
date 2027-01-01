@@ -1,6 +1,6 @@
 // What leaves the app for the rest of the machine: codes and files.
 import { announce, Clipboard, type PickedFile, type PickedImage, Picker, platform, signal } from "nsh";
-import type { RichEditorPastedFiles } from "nsh/base";
+import { type RichEditorPastedFiles, setTextSelection } from "nsh/base";
 import { FileDialog, openPath, revealPath } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { exists, mkdir, stat, writeFile } from "fs/promises";
@@ -93,11 +93,12 @@ async function copied(path: string) {
   });
 }
 
-/** Puts files in a letter. One that cannot be had keeps none of the others away. */
-const add = (letter: Letter, paths: (string | Promise<string>)[]) =>
+/** Puts files in a letter, pictures `intoText` if they are to go there. One that cannot be had keeps none of the others away. */
+const add = (letter: Letter, paths: (string | Promise<string>)[], intoText = false) =>
   fill(
     letter,
     paths.map((path) => trying(async () => copied(await path))),
+    intoText,
   );
 
 /** Asks for files and puts them in a letter, which is written on while they come. */
@@ -107,12 +108,6 @@ export async function attach(letter: Letter) {
   return add(letter, paths);
 }
 
-export const attachDropped = (letter: Letter, drop: { uris: string[] }) =>
-  add(
-    letter,
-    drop.uris.filter((uri) => uri.startsWith("file://")).map((uri) => fileURLToPath(uri)),
-  );
-
 /** Writes down what has no file of its own yet. */
 async function written(name: string, data: Uint8Array) {
   const folder = `${process.cacheDir}/pasted/${crypto.randomUUID()}`;
@@ -121,21 +116,42 @@ async function written(name: string, data: Uint8Array) {
   return `${folder}/${name}`;
 }
 
-/** Files copied elsewhere, and pictures that are only on the clipboard. */
-export async function attachPasted(letter: Letter, paste: RichEditorPastedFiles) {
-  if (paste.uris.length) return attachDropped(letter, paste);
-  return add(
-    letter,
-    paste.files.map(({ name, data }) => written(name, data)),
-  );
-}
-
-/** A phone hands over what is in a file, unless that is too much. */
+/** A phone hands over what is in a file, unless that is too much. So does a web page that a picture is dragged out of. */
 async function handed(picked: PickedFile | PickedImage) {
   const { file } = picked;
   if (file) return written(file.name, new Uint8Array(await file.arrayBuffer()));
   throw new Error(t("file.tooLarge", { name: (picked as PickedFile).name }));
 }
+
+/** The paths of files on this computer. */
+const pathsOf = (uris: string[]) => uris.filter((uri) => uri.startsWith("file://")).map((uri) => fileURLToPath(uri));
+
+/** What somebody lets go over a letter. What is no file of this computer comes with what is in it. */
+export type Drop = { uris: string[]; files: PickedFile[] };
+
+export function attachDropped(letter: Letter, { uris, files }: Drop, intoText = false) {
+  if (intoText) letter.editor.focus();
+  return add(letter, [...pathsOf(uris), ...files.map(handed)], intoText);
+}
+
+/** Files copied elsewhere, and pictures that are only on the clipboard. Those go where the cursor is. */
+export function attachPasted(letter: Letter, { uris, files }: RichEditorPastedFiles) {
+  letter.editor.focus();
+  return add(letter, uris.length ? pathsOf(uris) : files.map(({ name, data }) => written(name, data)), true);
+}
+
+/** Asks for pictures and puts them where the cursor is, after what is selected. */
+export const insertPictures = (letter: Letter) =>
+  trying(async () => {
+    const { editor } = letter;
+    // Those that few mail programs show, such as the photos of an iPhone, come as JPEG.
+    const picked = await Picker.pickImages({ multiple: true });
+    editor.focus();
+    if (!picked.length) return;
+    const { anchor = 0, head = anchor + 1 } = editor.selection;
+    editor.run(setTextSelection(Math.max(anchor, head)));
+    await add(letter, picked.map(handed), true);
+  });
 
 /** A phone keeps photos apart from files. */
 export function attachItems(letter: Letter): Items {

@@ -180,7 +180,8 @@ struct WriteDraft {
     subject: Option<String>,
     /// The letter, in Markdown, without a signature or the quoted mail: Lihua adds both
     body: Option<String>,
-    /// Files to add, by their paths. Only when Lihua runs on the same computer as you
+    /// Files to add, by their paths. One that the body shows, as ![the harbour](/its/path.png)
+    /// does, stands there. Only when Lihua runs on the same computer as you
     #[serde(default)]
     attach: Vec<PathBuf>,
     /// When it comes back to the inbox if nobody has answered by then: "fri 9:00", "3d".

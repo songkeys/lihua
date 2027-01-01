@@ -59,7 +59,7 @@ lihua send drf_z --reason "you asked me to confirm Thursday"
 lihua answer thr_x.4 no --body "I am on a train then."   # an invitation to a meeting: yes, maybe or no; this sends it
 ```
 
-Write in Markdown, in the user's voice and in the language of the conversation. Leave out the signature and the quoted mail; Lihua adds them. Show the user what you wrote, unless they already told you to send it.
+Write in Markdown, in the user's voice and in the language of the conversation. Leave out the signature and the quoted mail; Lihua adds them. A picture that you attach stands where the text shows it: `![the harbour](harbour.png)`. Show the user what you wrote, unless they already told you to send it.
 
 The user reads your reason before they send. Use it to say what they cannot see from the letter: what you decided for them, and where a fact comes from ("the train times are from the booking confirmation").
 

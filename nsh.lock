@@ -10,9 +10,9 @@
     {
       "name": "nsh-extra",
       "version": "0.12.0",
-      "source": "git+https://github.com/longbridge/nsh?rev=42feba19211ea1ba7bc20837e31f35b648a836fd",
-      "commit": "42feba19211ea1ba7bc20837e31f35b648a836fd",
-      "dir": "github.com/longbridge/nsh/42feba19211ea1ba7bc20837e31f35b648a836fd/crates/nsh-extra",
+      "source": "git+https://github.com/longbridge/nsh?rev=c47aa1b98d03908d5fd262b9d4cd91a7440dbd10",
+      "commit": "c47aa1b98d03908d5fd262b9d4cd91a7440dbd10",
+      "dir": "github.com/longbridge/nsh/c47aa1b98d03908d5fd262b9d4cd91a7440dbd10/crates/nsh-extra",
       "module": "nsh-extra"
     },
     {

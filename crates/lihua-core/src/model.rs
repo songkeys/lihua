@@ -754,6 +754,10 @@ pub struct DraftFile {
     pub id: String,
     pub name: String,
     pub size: Option<u64>,
+    /// How wide and how high it is at first where the text shows it. Only a
+    /// picture that mail programs show has this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<(u32, u32)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

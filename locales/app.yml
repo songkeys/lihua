@@ -364,6 +364,12 @@ picture.previous: { en: Previous Picture, zh: 上一张 }
 picture.next: { en: Next Picture, zh: 下一张 }
 picture.coming: { en: Fetching this picture…, zh: 正在取这张图片… }
 picture.lost: { en: This picture cannot be had right now., zh: 现在取不到这张图片。 }
+picture.small: { en: Small, zh: 小 }
+picture.medium: { en: Medium, zh: 中 }
+picture.large: { en: Large, zh: 大 }
+picture.width: { en: Width, zh: 宽度 }
+picture.attach: { en: Attach Instead, zh: 改为附件 }
+picture.remove: { en: Remove Picture, zh: 移除图片 }
 link.open: { en: Open Link, zh: 打开链接 }
 link.copy: { en: Copy Link, zh: 复制链接 }
 link.gone: { en: That email is not here, zh: 那封信不在这里 }
@@ -398,6 +404,7 @@ format.bulletList: { en: List, zh: 列表 }
 format.orderedList: { en: Numbered list, zh: 编号列表 }
 format.blockquote: { en: Quote, zh: 引用 }
 format.link: { en: Link, zh: 链接 }
+format.picture: { en: Picture…, zh: 图片… }
 compose.send: { en: Send, zh: 发送 }
 compose.anyway: { en: Send Anyway, zh: 就这样发 }
 compose.lacks.people: { en: Who is it for?, zh: 还没写发给谁 }
@@ -422,6 +429,7 @@ file.unreadable: { en: "“%{name}” could not be added. See whether you can op
 file.folder: { en: "“%{name}” is a folder. Compress it, then add the file you get.", zh: "“%{name}”是文件夹。先把它压缩成一个文件，再加进来。" }
 file.tooLarge: { en: "“%{name}” is larger than 50 MB. Send a link to it instead.", zh: "“%{name}”超过 50 MB，改发一个链接吧。" }
 file.remove: { en: "Remove %{name}", zh: "移除 %{name}" }
+file.place: { en: "Put %{name} into the text", zh: "把 %{name} 放进正文" }
 file.large: { en: "%{size} of files. Many mailboxes do not take that much, so better send a link", zh: "附件一共 %{size}，很多邮箱收不下。少带几个，或者改发链接" }
 
 draft: { en: Draft, zh: 草稿 }

@@ -7,10 +7,12 @@ import {
   createRichEditor,
   focus,
   HardBreak,
+  insertContent,
   Italic,
   link,
   markdown,
   type RichEditorSession,
+  scrollIntoView,
   setTextSelection,
   StarterKit,
   Strike,
@@ -18,6 +20,7 @@ import {
 } from "nsh/base";
 import { Window, windows } from "nsh/desktop";
 import { t } from "nsh/i18n";
+import { Pictures } from "../components/Placed";
 import { complain, meanwhile, toast } from "../ui/Toast";
 import type { IconName } from "../ui/icons";
 import { touch } from "../ui/touch";
@@ -85,6 +88,7 @@ import {
   thrown,
   waiting,
 } from "./mail";
+import { attached, keep, naming, shown } from "./placed";
 import { assistant, coming, explain, human, moment, nameOf, offline, people, spaced } from "./text";
 import { nameFor, showMain } from "./windows";
 
@@ -120,6 +124,7 @@ export type Letter = Record<Field, Signal<Person[]>> & {
   /** Where it is written, and what it says there as Markdown. */
   editor: RichEditorSession;
   body: Signal<string>;
+  /** The files beside it. The text shows others, or some of these again: it has the last word. */
   files: Signal<DraftFile[]>;
   /** What it says to the meeting that the letter it answers is about. */
   answer: Answer | null;
@@ -187,24 +192,28 @@ function editing(body: string) {
         textAlign: false,
         image: false,
         typography: false,
-        trailingNode: false,
+        // One can write on under a picture or a table.
+        trailingNode: { notAfter: ["heading", "bulletList", "orderedList", "taskList", "blockquote"] },
         hardBreak: false,
       }),
       Bold.extend(unread),
       Italic.extend(unread),
       Strike.extend(unread),
+      Pictures,
       TableKit,
       // Without its other key, which sends.
       HardBreak.extend({ addKeyboardShortcuts: () => ({ "Shift-Enter": command("setHardBreak") }) }),
     ],
     plugins: [link({ defaultProtocol: "https" }), markdown()],
   });
-  // An unfinished letter goes on where it stopped.
+  // An unfinished letter goes on where it stopped. At a picture there is a line for that only after the first time.
+  editor.run(focus("end"));
   editor.run(focus("end"));
   return editor;
 }
 
 function letter(from: Write | Draft, threadId: string | null = null, planned: number | null = null): Letter {
+  keep(from.files);
   const letter: Letter = {
     id: "",
     place: signal<Place>(threadId ? "beside" : "desk"),
@@ -224,7 +233,7 @@ function letter(from: Write | Draft, threadId: string | null = null, planned: nu
     subject: signal(from.subject),
     editor: editing(from.body),
     body: signal(from.body),
-    files: signal(from.files),
+    files: signal(attached(from)),
     answer: from.answer,
     remindAt: signal(from.remindAt),
     coming: signal(0),
@@ -271,6 +280,10 @@ function settle(letter: Letter) {
   }
 }
 
+/** The files that go along beside the text of a letter, and all that it takes with it. */
+export const along = ({ body, files }: Letter) => attached({ body: body(), files: files() });
+export const taking = (letter: Letter) => [...along(letter), ...shown(letter.body())];
+
 const words = (letter: Letter): Write => ({
   accountId: letter.accountId(),
   kind: letter.kind(),
@@ -281,7 +294,7 @@ const words = (letter: Letter): Write => ({
   bcc: letter.bcc(),
   subject: letter.subject(),
   body: letter.body(),
-  files: letter.files(),
+  files: taking(letter),
   answer: letter.answer,
   remindAt: letter.remindAt(),
 });
@@ -315,21 +328,25 @@ const untouched = (letter: Letter) =>
   !fields.some((field) => letter.typed[field]().trim()) &&
   JSON.stringify(words(letter)) === letter.saved;
 
+/** Has whoever writes on go on at the end. */
+export const toEnd = ({ editor }: Letter) => editor.run(setTextSelection(editor.characters("nodeSize")));
+
 /** Has it say what its draft says by now. */
 function renew(letter: Letter, draft: Draft) {
   const { editor } = letter;
   letter.messageId = draft.messageId;
+  keep(draft.files);
   batch(() => {
     letter.kind.set(draft.kind);
     letter.accountId.set(draft.accountId);
     letter.from.set(draft.from);
     for (const field of fields) letter[field].set(draft[field]);
     letter.subject.set(draft.subject);
-    letter.files.set(draft.files);
+    letter.files.set(attached(draft));
     letter.remindAt.set(draft.remindAt);
     editor.setContent(draft.body, "markdown");
-    // To the end again, but the keyboard stays with whatever has it.
-    editor.run(setTextSelection(editor.characters("nodeSize")));
+    // The keyboard stays with whatever has it.
+    toEnd(letter);
     letter.body.set(editor.getMarkdown().trimEnd());
     letter.kept.set(draft);
   });
@@ -362,16 +379,39 @@ export const followDrafts = () =>
 /** Letters that files are still on their way into. Put away meanwhile and taken out again, each is still the same one. */
 const filling = new Set<Letter>();
 
-/** Puts files in a letter as soon as all are copied. It waits for them, or gets them where it is kept. */
-export async function fill(letter: Letter, copies: Promise<DraftFile | undefined>[]) {
+/** Where pictures were just put above the cursor, as long as it is not known how much room they take. */
+const placing = new Set<Letter["editor"]>();
+/** Brings the cursor back into view once that is known. */
+export const follow = (editor: Letter["editor"]) => placing.delete(editor) && editor.run(scrollIntoView());
+
+/** Puts pictures into the text of a letter, where its cursor is, which goes on after them. */
+export function place({ editor, body }: Letter, pictures: DraftFile[]) {
+  const image = ({ id, name, picture }: DraftFile) => ({
+    type: "image",
+    attrs: { src: naming(id, picture![0]), alt: name },
+  });
+  placing.add(editor);
+  editor.run(insertContent([...pictures.map(image), { type: "paragraph" }]));
+  // What is not on the screen does not tell of it.
+  body.set(editor.getMarkdown().trimEnd());
+}
+
+/**
+ * Puts files in a letter as soon as all are copied. It waits for them, or gets them where it is kept. Of those that are to
+ * go `intoText` only pictures do.
+ */
+export async function fill(letter: Letter, copies: Promise<DraftFile | undefined>[], intoText = false) {
   const { files, coming, kept } = letter;
   glide();
   coming.update((n) => n + copies.length);
   filling.add(letter);
-  const there = await Promise.all(copies);
+  const there = (await Promise.all(copies)).filter((copy) => copy !== undefined);
+  const pictures = intoText ? there.filter(({ picture }) => picture) : [];
+  keep(there);
   glide();
   batch(() => {
-    files.set([...files(), ...there.filter((copy) => copy !== undefined)]);
+    files.set([...files(), ...there.filter((file) => !pictures.includes(file))]);
+    if (pictures.length) place(letter, pictures);
     coming.update((n) => n - copies.length);
   });
   if (!coming()) filling.delete(letter);
@@ -560,7 +600,7 @@ export function lacking(letter: Letter): Lack[] {
       !letter.editor.composing,
     coming: letter.coming() > 0,
     subject: letter.kind() === "new" && !letter.subject().trim(),
-    file: !letter.files().length && !letter.coming() && /附件|\battach(ed|ment)/i.test(letter.body()),
+    file: !taking(letter).length && !letter.coming() && /附件|\battach(ed|ment)/i.test(letter.body()),
   };
   return (Object.keys(all) as Lack[]).filter((one) => all[one]);
 }
