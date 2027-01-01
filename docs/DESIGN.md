@@ -18,7 +18,7 @@ Lihua is a desk at a window, with a letter on it and a cat asleep under it. One 
 
 **Undo, don't ask.** Everything that can be taken back happens at once and offers the way back for a few seconds. A sheet that is closed keeps what was written on it, and leaves nothing behind if that was nothing. While it lies open and nobody writes on it, it says what its draft says, which may be changed on a phone meanwhile. A dialog is only for what cannot be undone, such as removing an account or emptying Deleted.
 
-**Agents are colleagues.** What an agent wrote is a letter on blue paper that waits under the one it answers. It carries the agent's name and its reason, and goes nowhere until the user sends it, unless they allowed the agent to. Whoever presses Reply sees it first, and a tab beside it leads to a sheet of their own. If it is not right it goes back with a word on what to change, or is thrown away. Before an agent is connected, only the letter that greets and the settings speak of one.
+**Agents are colleagues.** Nobody has to approve each thing they do. What an agent sends leaves by itself after a minute, and until then the user sees it wherever they are, and can stop it. What it only wrote is a letter on blue paper that waits under the one it answers, with the agent's name and its reason. Whoever presses Reply sees it first, and a tab beside it leads to a sheet of their own. If it is not right it goes back with a word on what to change, or is thrown away. Before an agent is connected, only the letter that greets and the settings speak of one.
 
 **Trouble is said where one looks.** A letter that did not get through comes back to the top of the list, as returned mail does. An account that needs the user puts a red dot on the cat, wherever they are.
 
@@ -76,6 +76,8 @@ What is new has a dot at the far left, before the face of whoever wrote, and not
 ## What comes meanwhile
 
 New mail is told of once, and where the user is. While they are in one of Lihua's windows, a card comes in at the top right of it, over the stamp and clear of every button. It says who wrote, what about, in heavy type, and how it begins, or has the code to copy. A press on it opens the letter. It goes by itself after eight seconds, though not from under the pointer, and at once when its letter is read somewhere else. If it answers the letter that lies open, a line over the end of that says so instead. While they are in another app, the system tells of it with the same words.
+
+What an assistant is sending is there for a minute before it leaves, over all other apps, since the user is mostly in one of those while an assistant works. Each letter has a slip at the lower right, for the system tells of things at the upper one. It says whose letter goes to whom, what about, and how long it is still here, and has the button that stops it. It takes neither the keyboard nor the clicks beside it. A press has the letter itself come out over that, as it will arrive. Nothing that was there moves, so Stop stays where it is. Once stopped, the slip says where the letter lies now, and has Edit in the place of Stop, which the second press of two does not reach. What has left says so for a moment. Where no window lies over all others, which is on Linux, phones and tablets, the slips lie at the foot of the list, and on Linux the system tells of the letter too while the user is somewhere else.
 
 ## On phones and tablets
 

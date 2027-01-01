@@ -178,9 +178,11 @@ What came of it is a file in `faces`, empty where there was no picture, and coun
 
 ## Agents
 
-An agent is a name with a level: read, triage, draft or send. Each account can set a lower limit of its own, and one switch turns all agents off. An agent's draft waits for the user's approval, unless the agent may send by itself and the user has written to every recipient from the same account before. The approval is for the version the user was looking at: if the agent rewrites the letter in the meantime, it stays where it is.
+An agent is a name with a level: read, triage or send. Each account can set a lower limit of its own, and one switch turns all agents off.
 
-These rules keep an honest agent within what the user allowed, and a misled one from doing lasting harm through Lihua. They do not contain a hostile program running as the same user, which could read the database directly.
+**Every letter an agent sends leaves a minute later,** whoever it goes to, and the agent cannot make that shorter. Until then it lies in the queue like a letter of the user's own, and `src/counting.ts` has it shown over all other apps. Stopped, it is a draft again, and the agent is told to leave it at that until the user says otherwise. What the user sends, be it a draft of an agent's or a letter that was counting down, is their own from then on. What they turned down has to be written anew before an agent can send it.
+
+These rules keep an honest agent within what the user allowed. One that a letter has misled can do no lasting harm through Lihua below `send`. At that level it can send something, and the minute only helps while somebody is there to see it. That is the price of not having to approve each letter, and whoever does not want to pay it sets a lower level. The rules do not contain a hostile program running as the same user, which could read the database directly.
 
 **The user hands letters to an agent by their ids.** `src/assistants.ts` knows the links that open the agents' apps, and the system says which of them it has an app for. What goes along is one line that names the command to read the letters with. Nothing of what they say is in it, and none of these apps sends it before the user does. A link in a letter can only lead to a page, an address or a telephone number, so nobody can write one that hands an agent a task when it is pressed.
 

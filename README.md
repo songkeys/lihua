@@ -10,9 +10,9 @@
 
 All your mailboxes come together in one inbox, and a letter you keep is in one of three places: Inbox, Later or Done. Deal with it and it is out of sight.
 
-Agents work on the same mail through the `lihua` command. Claude Code, Codex or anything else that runs commands or speaks MCP can read, sort and draft for you. You decide how far they may go, what they move can be put back (spam and deleted mail until you or your mail service clears it), and nothing is sent in your name until you say so.
+Agents work on the same mail through the `lihua` command. Claude Code, Codex or anything else that runs commands or speaks MCP can read and sort it, and write and send letters for you. You decide how far they may go, and what they move can be put back (spam and deleted mail until you or your mail service clears it). Every letter they send counts down for a minute on your screen first, for you to read it or to stop it.
 
-The name: for decades every Chinese student has written letters for a boy called Li Hua, because the English exam always begins "Suppose you are Li Hua". Now Lihua writes the letters, and you approve them. It is also how you say 狸花, the tabby cat.
+The name: for decades every Chinese student has written letters for a boy called Li Hua, because the English exam always begins "Suppose you are Li Hua". Now Lihua writes the letters for you. It is also how you say 狸花, the tabby cat.
 
 ## What it does
 
@@ -41,6 +41,7 @@ What is missing:
 - a phone app to install. Lihua runs on iPhone, iPad and Android already, but so far only in simulators. While it is closed, the phone lets it look for mail only now and then
 - older spam and deleted mail. The newest 500 of each come along, and whatever is caught or deleted from then on. For those before, go to your mail service's website
 - colours, fonts and pictures from the web in what you write. A draft from another mail app that has any loses them once you change it here
+- on Linux, the countdown of what agents send over all your windows. Wayland lets no app lie over the others, so it is in Lihua, and in a notification while you are elsewhere
 - the way back from a server. To keep your mail on one computer only again, you unlink that and add your accounts anew
 
 ## Try it
@@ -67,25 +68,33 @@ One press on Settings › AI assistants installs the `lihua` command, and shows 
 claude mcp add lihua -- ~/.local/bin/lihua mcp    # on Windows: lihua mcp
 ```
 
-After that, ask your agent what needs you today, or to tell Tom that Thursday works. What it writes waits for you in the app: send it, change it, or send it back with a word on what to change. The robot at the left of the window has a page about every agent: what it read, what it did, and why.
+After that, ask your agent what needs you today, or to tell Tom that Thursday works. What it sends counts down in the corner of your screen, whatever you are doing: press it to read the letter, or stop it.
 
-The robot over an email hands that one to an agent. It opens Claude, ChatGPT, T3 Code, Grok Bot, Grok Build, GitHub Copilot, Antigravity, Conductor, Zed or Claude Code with a line that says how to read the email, and you write the rest. Orca, Hermes, OpenClaw and OpenCode take nothing from other apps, so you paste that line there. Every conversation also has a link, under Copy Link, and agents give it along with what they tell you.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/sending-dark.webp">
+  <img src="docs/images/sending-light.webp" alt="The corner of a screen with a letter that Claude Code is about to send: to whom, why, and what it says. Under it are the seconds that are left, Send Now and Stop">
+</picture>
+
+If you want to go over a letter first, ask for a draft. That waits in the app: send it, change it, or send it back with a word on what to change.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/answer-dark.webp">
   <img src="docs/images/answer-light.webp" alt="A letter on white paper, and under it on blue paper the answer Claude Code drafted, with what to do about it: send, edit, or have it rewritten">
 </picture>
 
+The robot at the left of the window has a page about every agent: what it read, what it did, and why.
+
+The robot over an email hands that one to an agent. It opens Claude, ChatGPT, T3 Code, Grok Bot, Grok Build, GitHub Copilot, Antigravity, Conductor, Zed or Claude Code with a line that says how to read the email, and you write the rest. Orca, Hermes, OpenClaw and OpenCode take nothing from other apps, so you paste that line there. Every conversation also has a link, under Copy Link, and agents give it along with what they tell you.
+
 | Level | What agents may do |
 | --- | --- |
 | Only read | read and search |
 | Read and sort | also file and delete mail, block senders and leave mailing lists |
-| Read, sort and draft | also write letters, which wait for your word |
-| Read, sort, draft and send | also send by themselves to people you have written to from the same account |
+| Read, sort and send | also write and send letters, each of which counts down for a minute before it leaves |
 
-Read, sort and draft is where it starts. Each account can have a lower level of its own, and one switch turns all agents off.
+Read, sort and send is where it starts. Each account can have a lower level of its own, and one switch turns all agents off.
 
-These levels keep an honest agent within what you allowed. As long as it may not send by itself, they also keep a letter that talks it into something from doing lasting harm through Lihua. They are not a sandbox: a program that runs as you could read the mail on your disk directly.
+These levels keep an honest agent within what you allowed. A letter from somebody else may still talk one into sending something, and while you are away from your screen, nobody stops that. Where you cannot have it, choose a lower level. They are not a sandbox: a program that runs as you could read the mail on your disk directly.
 
 ## The command alone
 

@@ -1,9 +1,10 @@
-// The pictures of the README: a letter on the desk, and an answer that an agent wrote. scripts/pictures.sh takes them.
+// The pictures of the README: a letter on the desk, an answer that an agent wrote, and a letter that one is sending.
+// scripts/pictures.sh takes them.
 import { open, test } from "nsh/test";
 
-for (const [language, end, look, who, subject, view] of [
-  ["en", "", "Try with Sample Emails", "Tom Whitfield", "Come to Beijing", "View Draft"],
-  ["zh", ".zh", "先用示例邮件试试", "小姨", "你妈生日，你几号回来", "看草稿"],
+for (const [language, end, look, who, subject, view, devtools, countDown] of [
+  ["en", "", "Try with Sample Emails", "Tom Whitfield", "Come to Beijing", "View Draft", "Devtools", "Count Down"],
+  ["zh", ".zh", "先用示例邮件试试", "小姨", "你妈生日，你几号回来", "看草稿", "开发工具", "开始倒数"],
 ] as const)
   for (const appearance of ["light", "dark"] as const)
     test(`${language} ${appearance}`, async () => {
@@ -28,4 +29,10 @@ for (const [language, end, look, who, subject, view] of [
       await app.hover(`role:header[${subject}]`);
       await app.wait(1500);
       await picture("answer");
+      await app.keyboard.press("mod+,");
+      await app.press(`text:${devtools}`);
+      await app.press(countDown);
+      await app.press("label:/^Claude Code/");
+      await app.wait(600);
+      await app.window("float").screenshot(`.nsh/readme/sending-${appearance}${end}.png`);
     }, 120_000);
