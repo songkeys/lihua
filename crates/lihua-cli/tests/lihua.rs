@@ -115,6 +115,10 @@ fn everybody_at_a_domain_is_blocked_by_its_name() {
     let said = home.text(&["block", "@parcelpost.example"]);
     assert!(said.starts_with("Mail from everybody at parcelpost.example is spam from now on"), "{said}");
     assert_eq!(home.text(&waiting).lines().count(), 0);
+
+    let said = home.text(&["undo"]);
+    assert!(said.starts_with("Taken back: 5 changes"), "{said}");
+    assert_eq!(home.text(&waiting).lines().count(), 2);
 }
 
 #[test]
