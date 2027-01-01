@@ -2,7 +2,7 @@ import { Image, linkedSignal, signal, Text, untracked, View } from "nsh";
 import { command, RichImage, type RichNodeViewProps, setNodeAttribute, Slider } from "nsh/base";
 import { t } from "nsh/i18n";
 import { pathToFileURL } from "url";
-import type { Letter } from "../src/letters";
+import type { Pad } from "../src/letters";
 import { type DraftFile, engine } from "../src/native";
 import { named, naming } from "../src/placed";
 import { Button, IconButton } from "../ui/Button";
@@ -97,8 +97,8 @@ export const Pictures = RichImage.extend({
 const widths = { small: 1 / 3, medium: 2 / 3, large: 1 };
 
 /** What can be done with the one that is selected, whose `lines` are so wide here. */
-export function Resize(props: { letter: Letter; lines: number }) {
-  const { editor, files } = props.letter;
+export function Resize(props: { on: Pad; lines: number }) {
+  const { editor, files } = props.on;
   const revision = signal(editor.revision);
   editor.on("revision", (now) => revision.set(now.revision));
   const it = () => (revision(), named((editor.getAttributes("image") as { src?: string }).src ?? ""));
@@ -128,14 +128,14 @@ export function Resize(props: { letter: Letter; lines: number }) {
           </Each>
         )}
       </If>
-      <If when={it().file}>
+      <If when={files && it().file}>
         {(file) => (
           <IconButton
             icon="paperclip"
             label={t("picture.attach")}
             onPress={() => {
               // It is there already if it was attached before.
-              files.set([...files().filter(({ id }) => id !== file().id), file()]);
+              files!.set([...files!().filter(({ id }) => id !== file().id), file()]);
               run(command("deleteSelection"));
             }}
           />
@@ -146,7 +146,7 @@ export function Resize(props: { letter: Letter; lines: number }) {
         label={t("picture.remove")}
         onPress={() => {
           // One that was attached before would be so again.
-          files.set(files().filter(({ id }) => id !== it().id));
+          files?.set(files().filter(({ id }) => id !== it().id));
           run(command("deleteSelection"));
         }}
       />

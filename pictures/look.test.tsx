@@ -43,6 +43,10 @@ const english: Record<string, string> = {
   滑动手势: "Swipes",
   快捷键: "Shortcuts",
   开发工具: "Devtools",
+  签名: "Signatures",
+  "新签名…": "New Signature…",
+  "签名，不签名": "Signature, No Signature",
+  存储: "Save",
   "添加邮箱…": "Add Email Account…",
   我的邮箱是: "My email is",
   "@qq.com": "@gmail.com",
@@ -449,6 +453,7 @@ const scenes: Record<string, Scene> = {
     for (const [section, name] of [
       ["通用", "general"],
       ["邮箱", "accounts"],
+      ["签名", "signatures"],
       ["AI 助手", "agents"],
       ["滑动手势", "swipes"],
       ["快捷键", "shortcuts"],
@@ -460,6 +465,26 @@ const scenes: Record<string, Scene> = {
       await app.scroll(`role:header[${say(section)}]`, 5000);
       await take(`settings-${name}-end`, 600, "settings");
     }
+  },
+  /** One of the user's own HTML: while it is written, among the others, and under a letter in place of none. */
+  async signatures(app, take) {
+    const cell = "padding:0 16px;font-family:Georgia,serif";
+    const own = `<table><tr><td style="font-size:40px;color:#c65f2f">华</td><td style="${cell}"><b>Li Hua</b><br>Northlane</td></tr></table>`;
+    await press(app, "mod+,");
+    await app.press(`label:${say("设置")} >> text:${say("签名")}`);
+    await app.press(say("新签名…"));
+    await take("signature-words", 500, "settings");
+    await app.press("label:HTML");
+    await app.paste("label:HTML >> nth=0", { text: own });
+    await take("signature-html", 1500, "settings");
+    await app.press(say("存储"));
+    await take("signatures", 900, "settings");
+    await press(app, "mod+w", "mod+n");
+    await app.type(BODY(), say("那就读短的，周四我带两本来。"));
+    await app.press(`label:${say("签名，不签名")}`);
+    await take("signature-menu", 500);
+    await app.press("role:menuitemradio >> nth=1");
+    await take("signature-letter", 1200);
   },
   async signin(app, take) {
     await answer(app, take, "add");

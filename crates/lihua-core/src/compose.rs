@@ -1,11 +1,11 @@
 //! Turns a draft into the message that goes out: its Markdown as HTML and as
 //! plain text, with what it answers quoted under it.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use comrak::{Arena, Options, nodes::NodeValue};
 use dom_query::Document as Dom;
-use jiff::{Timestamp, tz::TimeZone};
+use jiff::Timestamp;
 use mail_builder::{
     MessageBuilder,
     headers::{address::Address, content_type::ContentType},
@@ -13,9 +13,9 @@ use mail_builder::{
 };
 
 use crate::{
-    Account, Draft, DraftKind, Error, Guest, Meeting, Message, Method, Person, Result,
-    body::{self, DOCTYPE, Document},
-    ids, meeting,
+    Account, Draft, DraftKind, Error, Guest, Meeting, Message, Method, Person, Result, Signature, Store,
+    body::{self, Cleaned, DOCTYPE, Document},
+    ids, meeting, page,
 };
 
 pub struct Outgoing {
@@ -30,37 +30,37 @@ pub struct Outgoing {
 }
 
 /// What it `answers` is named by its Message-IDs where that is not the
-/// `original`. `files` are where the draft's files are, in their order, and `zone`
-/// is where its author is. A `copy` is for its author's other mail programs, and
-/// says whom it goes to without the others' knowledge.
+/// `original`. The `store` has the files that it takes along. A `copy` is for its
+/// author's other mail programs, and says whom it goes to without the others'
+/// knowledge.
 pub fn compose(
+    store: &Store,
     draft: &Draft,
     account: &Account,
+    signature: Option<&Signature>,
     original: Option<&Message>,
     mut answers: Vec<String>,
-    files: &[PathBuf],
-    zone: &TimeZone,
     copy: bool,
 ) -> Result<Outgoing> {
     let is_file = |id: &str| draft.files.iter().any(|file| file.id == id);
     let mut body = markdown(&draft.body).drawn(|id| is_file(id).then(|| format!("cid:{id}")));
-    let mut text = body.text();
-    let mut html = body
-        .html()
-        .replace("<table>", "<table border=\"1\" cellpadding=\"6\" style=\"border-collapse:collapse\">")
-        .replace("<img ", "<img style=\"max-width:100%;height:auto\" ");
+    let (mut text, mut html) = (body.text(), styled(&body.html()));
     // What answers an invitation is a form.
     let answer = draft.answer.zip(original.and_then(|message| message.meeting.as_ref()));
-    let signature = account.signature.trim();
-    if !signature.is_empty() && answer.is_none() && !is_signed(&draft.body) {
-        text.push_str(&format!("\n\n-- \n{signature}"));
-        html.push_str(&format!("<p class=\"lihua_signature\" style=\"color:#777\">{}</p>", lines(signature)));
+    let signature = signature.filter(|_| answer.is_none() && !is_signed(&draft.body));
+    if let Some(signature) = signature {
+        // Its lines belong together, unlike the paragraphs of a letter.
+        text.push_str(&format!("\n\n-- \n{}", signature.document().text().replace("\n\n", "\n")));
+        let ending = signed(signature);
+        html.push_str(&format!("<div class=\"lihua_signature\" style=\"margin-top:1em\">{ending}</div>"));
     }
     // What the text shows stands there. Everything else goes along beside it.
-    let shown = body.pictures();
+    let mut shown = body.pictures();
+    let its = signature.map_or(&[][..], |signature| &signature.files);
+    shown.extend(its.iter().map(|file| file.id.clone()));
     let (mut pictures, mut attached) = (vec![], vec![]);
-    for (file, path) in draft.files.iter().zip(files) {
-        let part = MimePart::new(mime_of(&file.name), read(path)?);
+    for file in draft.files.iter().chain(its) {
+        let part = MimePart::new(mime_of(&file.name), read(&store.file(&file.id)?)?);
         if shown.contains(&file.id) {
             let inline = ContentType::new("inline").attribute("filename", file.name.as_str());
             pictures.push(part.header("Content-Disposition", inline).cid(file.id.as_str()));
@@ -84,7 +84,7 @@ pub fn compose(
             document = document.without_pictures();
         }
         let whole = document.whole_text();
-        let at = Timestamp::from_millisecond(message.date).unwrap_or_default().to_zoned_datetime(zone.clone());
+        let at = Timestamp::from_millisecond(message.date).unwrap_or_default().to_zoned_datetime(store.zone()?);
         let date = at.strftime("%a, %b %-d, %Y at %H:%M").to_string();
         let (intro, quote_text) = match draft.kind {
             DraftKind::Forward => (forward_intro(message, &date), whole),
@@ -181,19 +181,47 @@ fn read(path: &Path) -> Result<Vec<u8>> {
     std::fs::read(path).map_err(|e| Error::Refused(format!("cannot read the file {}: {e}", path.display())))
 }
 
+/// What somebody wrote, as mail programs show it that know no style sheets.
+fn styled(html: &str) -> String {
+    html.replace("<table>", "<table border=\"1\" cellpadding=\"6\" style=\"border-collapse:collapse\">")
+        .replace("<img ", "<img style=\"max-width:100%;height:auto\" ")
+}
+
+/// A signature as it stands under a letter. Its pictures go by their ids.
+pub fn signed(signature: &Signature) -> String {
+    if signature.html
+        && let Some(page) = page::read(&signature.body)
+    {
+        let Cleaned { body, inside, .. } = body::cleaned(&page, true, |id| Some(format!("cid:{id}")));
+        return format!("<div{body}>{inside}</div>");
+    }
+    small_print(&signature.body)
+}
+
+/// A signature in Markdown as HTML: line under line, in gray. Whoever wants it
+/// otherwise goes on from there.
+pub fn small_print(source: &str) -> String {
+    format!("<div style=\"color:#777\">\n{}</div>", styled(&written(source)).replace("<p>", "<p style=\"margin:0\">"))
+}
+
 /// Whether a letter has a signature among its words, as one that was begun in
 /// another mail program may have.
 fn is_signed(body: &str) -> bool {
     body.lines().any(|line| line.trim_end().replace('\\', "") == "--")
 }
 
-/// What Markdown says. A line break in it is a line break, as in a letter,
+/// What Markdown says. Like any letter it is read without its empty lines.
+pub fn markdown(source: &str) -> Document {
+    Document::from_html(&written(source))
+}
+
+/// Markdown as HTML. A line break in it is a line break, as in a letter,
 /// and HTML in it is text. Only a table may be HTML: that is how the editor
 /// writes one that Markdown cannot say, such as one without a head.
 ///
 /// A picture that is not on the web is one of the draft's files, by its id and
 /// as wide as it is to be seen: `![harbour.png](fil_…?width=320)`.
-pub fn markdown(source: &str) -> Document {
+pub fn written(source: &str) -> String {
     let mut options = Options::default();
     options.extension.strikethrough = true;
     options.extension.subscript = true;
@@ -226,15 +254,12 @@ pub fn markdown(source: &str) -> Document {
     }
     let mut html = String::new();
     comrak::format_html(root, &options, &mut html).expect("a string takes everything");
-    if html.contains("<img ") {
-        html = placed(&html);
-    }
-    Document::from_html(&html)
+    if html.contains("<img ") { placed(&html) } else { html }
 }
 
-/// A page whose pictures are files of the draft: each by its Content-ID.
+/// HTML whose pictures are files of the draft: each by its Content-ID.
 fn placed(html: &str) -> String {
-    let page = Dom::from(html);
+    let page = Dom::fragment(html);
     for picture in page.select("img").nodes() {
         let source = picture.attr("src").unwrap_or_default();
         if !source.starts_with("http") {
@@ -243,7 +268,7 @@ fn placed(html: &str) -> String {
             picture.set_attr("width", width);
         }
     }
-    page.html().to_string()
+    page.html_root().inner_html().to_string()
 }
 
 fn lines(text: &str) -> String {
@@ -350,6 +375,17 @@ mod tests {
         );
         // One on the web would tell whoever put it there that somebody looks at it.
         assert_eq!(shows("At ![a map](https://a.example/map.png)"), "<p>At <font color=\"gray\">a map</font></p>");
+    }
+
+    #[test]
+    fn a_signature_keeps_its_empty_lines() {
+        assert_eq!(
+            small_print("**Li Hua**\n\n\u{a0}\n\nNorthlane\n\n![logo.png](fil_1?width=40)"),
+            "<div style=\"color:#777\">\n<p style=\"margin:0\"><strong>Li Hua</strong></p>\n\
+             <p style=\"margin:0\">&nbsp;</p>\n<p style=\"margin:0\">Northlane</p>\n\
+             <p style=\"margin:0\"><img style=\"max-width:100%;height:auto\" src=\"cid:fil_1\" alt=\"logo.png\" \
+             width=\"40\"></p>\n</div>"
+        );
     }
 
     #[test]

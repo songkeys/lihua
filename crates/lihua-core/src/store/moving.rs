@@ -13,8 +13,9 @@ use super::{Link, SCHEMA, Store, all, device, files::stays_inside, index, mirror
 use crate::{Error, Result, ids};
 
 /// What goes along, each table after those that it points at.
-pub(super) const TABLES: [&str; 16] = [
+pub(super) const TABLES: [&str; 17] = [
     "settings",
+    "signatures",
     "agents",
     "people",
     "accounts",

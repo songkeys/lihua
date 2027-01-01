@@ -142,6 +142,7 @@ export type Account = {
   name: string;
   label: string;
   color: number;
+  /** The id of the one that its letters end with, or `""`. */
   signature: string;
   /** Other addresses its mail comes to, which the user may write from too. */
   aliases: string[];
@@ -323,6 +324,12 @@ export type DraftFile = {
   picture?: [width: number, height: number];
 };
 
+/** What a letter can end with: Markdown, as in a draft, or `html` of the user's own, and the pictures in it. */
+export type Ending = { body: string; html: boolean; files: DraftFile[] };
+
+/** One that is kept, and what it says in one line. */
+export type Signature = Ending & { id: string; line: string };
+
 export type Write = {
   accountId: string;
   kind: "new" | "reply" | "forward";
@@ -335,6 +342,8 @@ export type Write = {
   subject: string;
   body: string;
   files: DraftFile[];
+  /** The id of the signature that was picked for it, or `""` for none. With `null` it ends as its account has it. */
+  signature: string | null;
   /** What it says to the meeting that the message asks the user to. */
   answer: Answer | null;
   /** When the user is reminded of it if nobody has answered. */
@@ -592,6 +601,14 @@ export const engine = {
   written: (body: string) => call<string>("written", { body }),
   /** The first words of that, in one line. */
   opening: ({ body, to }: Draft) => call<string>("opening", { body, to }),
+  signatures: () => call<Signature[]>("signatures"),
+  /** Keeps a new signature, or another version of the one with this `id`. Its pictures are among the files. */
+  signWith: (id: string | null, { body, html, files }: Ending) => call<string>("signWith", { id, body, html, files }),
+  dropSignature: (id: string) => order<null>("dropSignature", { id }),
+  /** What Markdown says there, for the user to go on with as HTML. */
+  smallPrint: (body: string) => call<string>("smallPrint", { body }),
+  /** How one stands under a letter: what its words are as HTML, or HTML of the user's own as a page. */
+  signed: ({ body, html, files }: Ending) => call<string>("signed", { body, html, files }),
   reply: (message: string, all: boolean) => call<Write>("reply", { message, all }),
   forward: (message: string) => call<Write>("forward", { message }),
   /** The letter that says to the organizer of a meeting whether the user comes. */

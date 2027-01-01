@@ -224,6 +224,7 @@ fn letter(account: &str, body: &str) -> Write {
         subject: "Tea".into(),
         body: body.into(),
         files: vec![],
+        signature: None,
         answer: None,
         remind_at: None,
     }
@@ -314,6 +315,25 @@ fn what_the_server_refuses_is_taken_back() {
     assert!(matches!(&device.hand_over(&mut server)[..], [Answer::Refused(why)] if why.contains("has changed")));
     device.listen_to_all(&server);
     assert_eq!(device.store.drafts().unwrap()[0].state, DraftState::Queued);
+    device.same_as(&server);
+}
+
+#[test]
+fn a_signature_brings_its_pictures_along() {
+    let mut server = server();
+    let mut device = device_of(&server);
+    let path = device.dir.path().join("logo.png");
+    fs::write(&path, "logo").unwrap();
+    let logo = device.store.attach(&path).unwrap();
+    device.store.sign_with(None, &format!("Hua\n\n![logo.png]({})", logo.id), false, vec![logo]).unwrap();
+    let draft: Draft = device.order(write(&server.account, "Tea?"));
+    assert!(matches!(&device.hand_over(&mut server)[..], [Answer::Done(_), Answer::Done(_)]));
+
+    let sent = mime::read(&server.store.compose(&draft.id).unwrap().raw, now(), Held::Whole).unwrap();
+    assert_eq!(sent.files.iter().map(|file| &*file.data).collect::<Vec<_>>(), [b"logo"]);
+    device.listen_to_all(&server);
+    let here = device.idle.signatures().unwrap().remove(0);
+    assert_eq!(fs::read(device.idle.file(&here.files[0].id).unwrap()).unwrap(), b"logo");
     device.same_as(&server);
 }
 
@@ -614,6 +634,7 @@ fn a_computer_moves_to_a_server_with_all_it_has() {
     let map = Letter { at: Some((inbox, 7)), ..Letter::new(Role::Inbox, &map) };
     let map = computer.store.arrive(&account, &map).unwrap();
     computer.store.number(&account, &[("AQMkADAw", 7000)]).unwrap();
+    computer.store.sign_with(None, "Hua", false, vec![]).unwrap();
     let draft: Draft = computer.store.order(&Actor::User, write(&account, "Shall we?")).unwrap();
     let (copy, _) = computer.store.copy(&draft).unwrap();
     computer.store.copy_is_at(&copy, (drafts, 3)).unwrap();
@@ -753,10 +774,17 @@ fn whim(dice: &mut Dice, store: &Store, account: &str) -> Option<Command> {
             let threads = store.thrown(Place::Trash, None).unwrap();
             Command::Empty { place: Place::Trash, account: None, threads }
         }
-        _ => {
-            let change = json!({ "signature": format!("Hua {}", dice.roll(9)) });
-            Command::UpdateAccount { id: account.to_owned(), change: change.as_object()?.clone() }
-        }
+        _ => match (store.signatures().unwrap().first().map(|signature| signature.id.clone()), dice.roll(4)) {
+            (Some(id), 0) => Command::DropSignature { id },
+            (Some(id), 1) => {
+                let change = json!({ "signature": if dice.one_in(2) { id } else { String::new() } });
+                Command::UpdateAccount { id: account.to_owned(), change: change.as_object()?.clone() }
+            }
+            (id, _) => {
+                let (id, body) = (id.filter(|_| dice.one_in(2)), format!("Hua {}", dice.roll(9)));
+                Command::WriteSignature { id, body, html: false, files: vec![] }
+            }
+        },
     })
 }
 

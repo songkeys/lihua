@@ -59,6 +59,8 @@ A new letter is written on a sheet as high as the room beside the list, and at m
 
 A picture stands in the text where it was let go, pasted or picked, and any other file goes along beside it. It is 560 wide at most to begin with, so that no photo becomes a poster. A press selects it. Then its corner can be pulled, and a bar over it has three widths and the two ways out of the text: among the files that go along, or gone. The bar is in view however tall the picture is, and stays where it is while that grows and shrinks. What is attached already has a button that puts it into the text. To crop a picture, turn it or write under it is left to other programs.
 
+Under the words stands the signature as it will arrive, and a press on it offers the others, or none. Signatures are written in the settings, on the same blue paper and with the same formats. Their lines lie close together, as on a card, and while one is written there is nothing else on that page. None has a name: it goes by what it says. HTML of the user's own lies on white, for which it was made.
+
 A double click in the list opens a letter in a window of its own, and the main one shows what it did before. ⌘O does so with the letter that is open. It lies there as it does beside the list, with what can be done with it over it and the sheet for the answer under it, and the two fill the window however large that is. Once the letter is dealt with its window closes, and Undo opens it again. Keys and the menu bar are for the letter in the window in front.
 
 The smallest window is 960 by 600, and nothing is hidden in it that is there in a larger one. Everything is readable at the largest text size too.

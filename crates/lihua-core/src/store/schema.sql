@@ -5,6 +5,7 @@ CREATE TABLE accounts (
   name TEXT NOT NULL,
   label TEXT NOT NULL,
   color INTEGER NOT NULL,
+  -- the signature that its letters end with by themselves, or nothing
   signature TEXT NOT NULL DEFAULT '',
   -- other addresses its mail comes to, and may be written from
   aliases TEXT NOT NULL DEFAULT '[]',
@@ -32,6 +33,17 @@ CREATE TABLE accounts (
   -- what the service refused last of what the user did to a folder: when, which
   -- folder, and why
   refused TEXT
+) STRICT;
+
+-- What the user ends their letters with.
+CREATE TABLE signatures (
+  id TEXT PRIMARY KEY,
+  made_at INTEGER NOT NULL,
+  -- as Markdown, like a draft, or the user's own HTML
+  body TEXT NOT NULL,
+  html INTEGER NOT NULL,
+  -- its pictures, each with what is in it
+  files TEXT NOT NULL
 ) STRICT;
 
 -- Every address that is the user's own.
@@ -276,6 +288,9 @@ CREATE TABLE drafts (
   subject TEXT NOT NULL,
   body TEXT NOT NULL,
   files TEXT NOT NULL,
+  -- the signature that was picked for it, or nothing if it is to have none. Null
+  -- as long as it is up to the account
+  signature TEXT,
   -- the Message-IDs of what it answers, if that is no message here that it can
   -- quote: a draft from another mail program has its quote among its words
   refs TEXT NOT NULL DEFAULT '[]',

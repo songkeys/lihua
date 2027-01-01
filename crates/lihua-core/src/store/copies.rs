@@ -1,20 +1,17 @@
 //! Drafts lie at the mail services as well, for the user's other mail programs,
 //! and what is begun there can be gone on with here. Of each there is one copy.
 
-use std::io::{Cursor, Write as _};
-
 use rusqlite::{Row, params};
 
 use super::{
     Actor, By, Store, Write, all,
     drafts::{self, passed_over},
-    files, one, to_json,
+    one, to_json,
 };
 use crate::{
-    Draft, DraftFile, DraftKind, Result,
+    Draft, DraftKind, Result,
     body::Document,
-    ids,
-    mime::{File, Incoming},
+    mime::Incoming,
     subject::{self, Prefix},
 };
 
@@ -161,9 +158,20 @@ impl Store {
         let shown = page.pictures();
         // The app shows both of them under what is written, and a letter gets them
         // as it goes out. Some programs sign under the quote.
-        page.unsign(&account.signature);
+        let picked = known.as_ref().and_then(|draft| draft.signature.clone());
+        let usual = picked.as_ref().unwrap_or(&account.signature);
+        let mut signatures = self.signatures()?;
+        signatures.sort_by_key(|signature| signature.id != *usual);
+        let unsign =
+            |page: &mut Document| signatures.iter().find(|it| page.unsign(it.document())).map(|it| it.id.clone());
+        let above = unsign(&mut page);
         let quotes = answered.as_ref().is_some_and(|message| page.unquote(message));
-        page.unsign(&account.signature);
+        let signature = match unsign(&mut page).or(above) {
+            Some(id) if id != *usual => Some(id),
+            // Somebody has taken it off there.
+            None if known.is_some() && signatures.first().is_some_and(|it| it.id == *usual) => Some(String::new()),
+            _ => picked,
+        };
         let answered = answered.filter(|_| quotes);
 
         let passes_on = subject::read(&mail.subject).0 == Some(Prefix::Forward)
@@ -177,7 +185,7 @@ impl Store {
         let left = page.pictures();
         let is_quoted = |id: &String| shown.contains(id) && !left.contains(id);
         let files = mail.files.iter().filter(|file| !file.content_id.as_ref().is_some_and(is_quoted));
-        let files = files.map(|file| Ok((file.content_id.as_deref(), self.take_file(file)?)));
+        let files = files.map(|file| Ok((file.content_id.as_deref(), self.take_file(&file.name, &file.data)?)));
         let files = files.collect::<Result<Vec<_>>>()?;
         let named = |id: &str| files.iter().find(|(known, _)| *known == Some(id)).map(|(_, file)| file.id.clone());
         let from = account.addresses().find(|address| **address == mail.from.address).unwrap_or(&account.email);
@@ -192,6 +200,7 @@ impl Store {
             subject: mail.subject.clone(),
             body: page.markdown(named),
             files: files.into_iter().map(|(_, file)| file).collect(),
+            signature,
             answer: None,
             remind_at: known.as_ref().and_then(|draft| draft.remind_at),
         };
@@ -216,15 +225,5 @@ impl Store {
             )?;
             Ok(())
         })
-    }
-
-    /// Keeps a file that came with such a draft, for that to take along.
-    fn take_file(&self, file: &File) -> Result<DraftFile> {
-        let mut blank = self.blank_file()?;
-        blank.write_all(&file.data)?;
-        let id = ids::fresh("fil");
-        self.keep_file(&id, &file.name, blank.into_temp_path())?;
-        let picture = files::drawn_at_first(Cursor::new(&file.data));
-        Ok(DraftFile { id, name: file.name.clone(), size: Some(file.data.len() as u64), picture })
     }
 }

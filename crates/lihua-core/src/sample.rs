@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use jiff::{Timestamp, tz::TimeZone};
 use mail_builder::{MessageBuilder, headers::raw::Raw};
 use rusqlite::params;
-use serde_json::{Map, json};
+use serde_json::json;
 
 use crate::{
     Answer, Draft, DraftKind, Error, Every, Guest, Held, Level, Meeting, Message, Method, Person, Repeats, Result,
@@ -71,14 +71,15 @@ pub fn fill(store: &mut Store, zh: bool, greeting: Option<(&str, &str)>) -> Resu
         (WORK, if zh { "工作" } else { "Work" }),
         (SIDE, if zh { "开源" } else { "Side project" }),
     ] {
-        let id = store.add_account(email, if zh { "李华" } else { "Li Hua" }, label, None)?.id;
-        if email == WORK {
-            let signature =
-                if zh { "李华\n北巷设计，导视与标识" } else { "Li Hua\nNorthlane, wayfinding and signs" }.into();
-            let change = Map::from_iter([("signature".to_owned(), signature)]);
-            store.order::<()>(&Actor::User, Command::UpdateAccount { id, change })?;
-        }
+        store.add_account(email, if zh { "李华" } else { "Li Hua" }, label, None)?;
     }
+    let signature = if zh {
+        "**李华**\n\n北巷设计，导视与标识"
+    } else {
+        "**Li Hua**\n\nNorthlane, wayfinding and signs"
+    };
+    store.sign_with(None, signature, false, vec![])?;
+    store.db.execute("UPDATE accounts SET signature = '' WHERE email <> ?", [WORK])?;
     for (email, folders, labels) in [
         (HOME, if zh { ["票据", "笔友", "出行"] } else { ["Pen pals", "Receipts", "Travel"] }, true),
         (WORK, if zh { ["海港博物馆", "票据", "出行"] } else { ["Harbour Museum", "Receipts", "Travel"] }, false),
@@ -894,6 +895,7 @@ impl Sample<'_> {
             subject: "Left-handed at the table".into(),
             body: "Dear Amy,\n\nTell your son he is right, and that ".into(),
             files: vec![],
+            signature: None,
             answer: None,
             remind_at: None,
         };

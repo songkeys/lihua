@@ -329,7 +329,7 @@ fn look(
 ) -> Result<Option<String>> {
     let (ids, asked) = match part {
         Part::Setup => {
-            for name in ["setting", "account", "agent"] {
+            for name in ["setting", "signature", "account", "agent"] {
                 tell(db, name, "true", &[], changes)?;
             }
             tell(db, "draft", "state <> 'sent'", &[], changes)?;

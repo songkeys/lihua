@@ -19,8 +19,9 @@ pub(super) struct Kind {
     columns: &'static str,
 }
 
-pub(super) const KINDS: [Kind; 9] = [
+pub(super) const KINDS: [Kind; 10] = [
     Kind { name: "setting", table: "settings", key: "key", columns: "key value*" },
+    Kind { name: "signature", table: "signatures", key: "id", columns: "id made_at body html files*" },
     Kind {
         name: "account",
         table: "accounts",
@@ -55,7 +56,7 @@ pub(super) const KINDS: [Kind; 9] = [
         table: "drafts",
         key: "id",
         columns: "id version account_id kind thread_id message_id from_address recipients* subject body files* \
-                  answer state send_at remind_at agent reason feedback error* updated_at",
+                  signature answer state send_at remind_at agent reason feedback error* updated_at",
     },
     Kind {
         name: "person",

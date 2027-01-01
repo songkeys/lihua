@@ -29,7 +29,7 @@ import { lying } from "./pile";
 /** A picture as its page knows it: by the id of its file or by its address, and where on the page it is. */
 type Printed = { from: string; about: string; at: Place };
 
-/** What a page tells about itself, with the letter that it is, since the one before it may still have had a word to say. */
+/** What a page tells about itself, with what it is, since the one before it may still have had a word to say. */
 type Told = { of: string } & (
   | {
       height: number;
@@ -371,6 +371,45 @@ const measure = (of: string, size: number, margin: number, bare: boolean) => `((
   });
 })()`;
 
+/**
+ * A page that somebody made, as high as it says. It runs nothing of its own. It is only measured as it is loaded, so for
+ * another text size there is another one.
+ */
+export const Made = (props: {
+  ref?: (view: WebViewRef) => void;
+  html: string;
+  /** What it is, for what it tells. */
+  of: string;
+  margin?: number;
+  bare?: boolean;
+  onTell: (what: Told) => void;
+  onLoadStart?: () => void;
+  onError?: (e: { message: string; url?: string }) => void;
+}) => (
+  <Each of={[fontScale()]} key={(size) => size}>
+    {(size) => (
+      <WebView
+        ref={props.ref}
+        class="flex-1"
+        html={props.html}
+        // Android and Windows run no script then, not ours either. The page has none left in it, and its policy forbids
+        // any.
+        javaScriptEnabled={platform.os === "android" || platform.os === "windows"}
+        injectedJavaScript={measure(props.of, size(), props.margin ?? 0, props.bare ?? false)}
+        onMessage={({ data }) => {
+          const what = JSON.parse(data) as Told;
+          if (what.of === props.of) props.onTell(what);
+        }}
+        scrollable={false}
+        incognito
+        allowNavigation={[]}
+        onLoadStart={props.onLoadStart}
+        onError={props.onError}
+      />
+    )}
+  </Each>
+);
+
 /** How high the pages were that were seen already, so that nothing moves when one is seen again. */
 const heights = new Map<string, number>();
 
@@ -476,35 +515,17 @@ export function Original(props: { message: Message; inset?: boolean }) {
       style={{ marginHorizontal: props.inset ? 0 : -at.desk().letter.margin, height: high() || most() }}
     >
       <View ref={place} class="pointer-events-none absolute inset-x-0" style={there()} />
-      {/* A page is only measured as it is loaded, so for another text size there is another one. */}
-      <Each of={[fontScale()]} key={(size) => size}>
-        {(size) => (
-          <WebView
-            ref={(it) => (view = it)}
-            class="flex-1"
-            html={html()}
-            // Android and Windows run no script then, not ours either. The page has none left in it, and its policy
-            // forbids any.
-            javaScriptEnabled={platform.os === "android" || platform.os === "windows"}
-            injectedJavaScript={measure(
-              id(),
-              size(),
-              props.inset ? 0 : untracked(() => at.desk().letter.margin),
-              bare(),
-            )}
-            onMessage={({ data }) => {
-              const what = JSON.parse(data) as Told;
-              if (what.of === id()) told(what);
-            }}
-            scrollable={false}
-            incognito
-            allowNavigation={[]}
-            onLoadStart={() => begun.set(true)}
-            // The page goes nowhere itself: what it wanted to open opens in the browser. Without an address it broke down.
-            onError={(e: { message: string; url?: string }) => (e.url ? openLink(e.url, props.message) : words())}
-          />
-        )}
-      </Each>
+      <Made
+        ref={(it) => (view = it)}
+        html={html()}
+        of={id()}
+        margin={props.inset ? 0 : untracked(() => at.desk().letter.margin)}
+        bare={bare()}
+        onTell={told}
+        onLoadStart={() => begun.set(true)}
+        // It goes nowhere itself: what it wanted to open opens in the browser. Without an address it broke down.
+        onError={(e) => (e.url ? openLink(e.url, props.message) : words())}
+      />
     </View>
   );
 }

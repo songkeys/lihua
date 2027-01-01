@@ -64,6 +64,9 @@ pub struct Write {
     pub body: String,
     #[serde(default)]
     pub files: Vec<DraftFile>,
+    /// See [`Draft::signature`].
+    #[serde(default)]
+    pub signature: Option<String>,
     /// What it says to the meeting that the message asks the user to.
     #[serde(default)]
     pub answer: Option<Answer>,
@@ -103,6 +106,7 @@ impl Store {
             subject: prefixed("Re: ", Prefix::Answer, &message.subject),
             body: String::new(),
             files: vec![],
+            signature: None,
             answer: None,
             remind_at: None,
         })
@@ -137,6 +141,7 @@ impl Store {
             body: format!("{} {has} this invitation.", me.display()),
             from,
             files: vec![],
+            signature: None,
             answer: Some(answer),
             remind_at: None,
         })
@@ -158,6 +163,7 @@ impl Store {
             subject: prefixed("Fwd: ", Prefix::Forward, &message.subject),
             body: String::new(),
             files: files.collect(),
+            signature: None,
             answer: None,
             remind_at: None,
         })
@@ -205,6 +211,7 @@ pub(super) fn read(row: &Row) -> rusqlite::Result<Draft> {
         subject: row.get("subject")?,
         body: row.get("body")?,
         files: json(row, "files")?,
+        signature: row.get("signature")?,
         answer: row.get("answer")?,
         state: row.get("state")?,
         send_at: row.get("send_at")?,
@@ -441,9 +448,8 @@ impl Store {
         let account = self.account(&draft.account_id)?;
         let original = draft.message_id.as_deref().map(|id| self.message(id)).transpose()?;
         let answers = one(&self.db, "SELECT refs FROM drafts WHERE id = ?", [&draft.id], |r| json(r, "refs"))?;
-        let files = draft.files.iter().map(|file| self.file(&file.id)).collect::<Result<Vec<_>>>()?;
-        let answers = answers.unwrap_or_default();
-        compose(draft, &account, original.as_ref(), answers, &files, &self.zone()?, copy)
+        let signature = self.signature_of(draft, &account)?;
+        compose(self, draft, &account, signature.as_ref(), original.as_ref(), answers.unwrap_or_default(), copy)
     }
 }
 
@@ -480,10 +486,10 @@ pub(super) fn write(db: &Connection, by: &By, over: Option<&str>, write: &Write)
     let id = written_over.map_or_else(|| ids::derived("drf", &[&by.id]), |draft| draft.id);
     db.execute(
         "INSERT INTO drafts (id, version, account_id, kind, thread_id, message_id, from_address, recipients, subject, body,
-           files, state, agent, updated_at, answer, remind_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'editing', ?12, ?13, ?14, ?15)
+           files, state, agent, updated_at, answer, remind_at, signature)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'editing', ?12, ?13, ?14, ?15, ?16)
          ON CONFLICT (id) DO UPDATE SET version = ?2, account_id = ?3, from_address = ?7, recipients = ?8, subject = ?9,
-           body = ?10, files = ?11, updated_at = ?13, answer = ?14, remind_at = ?15, error = NULL,
+           body = ?10, files = ?11, updated_at = ?13, answer = ?14, remind_at = ?15, signature = ?16, error = NULL,
            send_at = CASE state WHEN 'waiting' THEN send_at END,
            state = CASE state WHEN 'waiting' THEN 'waiting' ELSE 'editing' END",
         params![
@@ -502,6 +508,7 @@ pub(super) fn write(db: &Connection, by: &By, over: Option<&str>, write: &Write)
             by.at,
             write.answer,
             write.remind_at,
+            write.signature,
         ],
     )?;
     let draft = find(db, &id)?;

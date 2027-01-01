@@ -21,6 +21,7 @@ mod people;
 mod query;
 mod search;
 mod server;
+mod signatures;
 mod threads;
 mod words;
 
@@ -47,13 +48,14 @@ pub use people::{Contact, Correspondent, Standing};
 pub use query::Says;
 pub use search::{Named, Question, Search};
 pub use server::{Flag, Flags, ListEntry, Location, Mailbox, ServerChange, Want};
+pub use signatures::Carried;
 pub use threads::{Change, Filter, Part, Sweep, ThreadRef, View};
 pub use words::Words;
 
 use crate::{Account, Counts, Error, Level, Look, Result, Server, Settings, ids, now};
 
 /// From 0.1.0 on, whoever changes this writes the step from the one before too.
-const SCHEMA: i64 = 21;
+const SCHEMA: i64 = 22;
 
 /// Whose mail a store holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

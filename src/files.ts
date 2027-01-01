@@ -10,7 +10,7 @@ import { keys } from "../ui/Key";
 import { type Item, type Items, spot } from "../ui/Menu";
 import { meanwhile, trying } from "../ui/Toast";
 import { touch } from "../ui/touch";
-import { fill, type Letter } from "./letters";
+import type { Letter, Pad } from "./letters";
 import { following } from "./mail";
 import { type Attachment, type DraftFile, engine, type Message } from "./native";
 
@@ -93,10 +93,9 @@ async function copied(path: string) {
   });
 }
 
-/** Puts files in a letter, pictures `intoText` if they are to go there. One that cannot be had keeps none of the others away. */
-const add = (letter: Letter, paths: (string | Promise<string>)[], intoText = false) =>
-  fill(
-    letter,
+/** Puts files on a pad, pictures `intoText` if they are to go there. One that cannot be had keeps none of the others away. */
+const add = (pad: Pad, paths: (string | Promise<string>)[], intoText = false) =>
+  pad.take(
     paths.map((path) => trying(async () => copied(await path))),
     intoText,
   );
@@ -129,28 +128,28 @@ const pathsOf = (uris: string[]) => uris.filter((uri) => uri.startsWith("file://
 /** What somebody lets go over a letter. What is no file of this computer comes with what is in it. */
 export type Drop = { uris: string[]; files: PickedFile[] };
 
-export function attachDropped(letter: Letter, { uris, files }: Drop, intoText = false) {
-  if (intoText) letter.editor.focus();
-  return add(letter, [...pathsOf(uris), ...files.map(handed)], intoText);
+export function attachDropped(pad: Pad, { uris, files }: Drop, intoText = false) {
+  if (intoText) pad.editor.focus();
+  return add(pad, [...pathsOf(uris), ...files.map(handed)], intoText);
 }
 
 /** Files copied elsewhere, and pictures that are only on the clipboard. Those go where the cursor is. */
-export function attachPasted(letter: Letter, { uris, files }: RichEditorPastedFiles) {
-  letter.editor.focus();
-  return add(letter, uris.length ? pathsOf(uris) : files.map(({ name, data }) => written(name, data)), true);
+export function attachPasted(pad: Pad, { uris, files }: RichEditorPastedFiles) {
+  pad.editor.focus();
+  return add(pad, uris.length ? pathsOf(uris) : files.map(({ name, data }) => written(name, data)), true);
 }
 
 /** Asks for pictures and puts them where the cursor is, after what is selected. */
-export const insertPictures = (letter: Letter) =>
+export const insertPictures = (pad: Pad) =>
   trying(async () => {
-    const { editor } = letter;
+    const { editor } = pad;
     // Those that few mail programs show, such as the photos of an iPhone, come as JPEG.
     const picked = await Picker.pickImages({ multiple: true });
     editor.focus();
     if (!picked.length) return;
     const { anchor = 0, head = anchor + 1 } = editor.selection;
     editor.run(setTextSelection(Math.max(anchor, head)));
-    await add(letter, picked.map(handed), true);
+    await add(pad, picked.map(handed), true);
   });
 
 /** A phone keeps photos apart from files. */

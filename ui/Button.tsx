@@ -59,6 +59,8 @@ export function Button(props: {
   small?: boolean;
   large?: boolean;
   disabled?: boolean;
+  /** What it switches is on. */
+  on?: boolean;
   class?: string;
 }) {
   const kind = () => props.kind ?? "plain";
@@ -68,10 +70,11 @@ export function Button(props: {
       ref={props.ref}
       accessibilityLabel={aloud(props.label, props.of)}
       disabled={props.disabled}
+      selected={props.on}
       onPress={props.onPress}
       hitSlop={near}
       tooltip={props.folds || props.shortcut ? <Tip label={props.label} shortcut={props.shortcut} /> : undefined}
-      class={`shrink-0 flex-row items-center justify-center rounded-full ${size().box} ${press} ${surface[kind()]} ${props.folds ? `${narrow()}:px-2.5` : ""} ${props.class ?? ""}`}
+      class={`shrink-0 flex-row items-center justify-center rounded-full ${size().box} ${press} ${props.on ? "bg-press" : ""} ${surface[kind()]} ${props.folds ? `${narrow()}:px-2.5` : ""} ${props.class ?? ""}`}
     >
       <If when={props.icon}>
         <Icon name={props.icon!} class={`${size().icon} ${props.iconClass ?? ink[kind()][1]}`} />
