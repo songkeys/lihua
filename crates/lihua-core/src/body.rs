@@ -355,6 +355,19 @@ impl Document {
         self
     }
 
+    /// With the pictures that `inline` has the address of, by their content ids,
+    /// and with what the others are called.
+    pub fn drawn(mut self, inline: impl Fn(&str) -> Option<String>) -> Document {
+        for part in self.blocks.iter_mut().chain(&mut self.history).flat_map(Block::lines).flatten() {
+            let Inline::Image { source, alt, link, .. } = part else { continue };
+            match source.strip_prefix("cid:").and_then(&inline) {
+                Some(address) => *source = address,
+                None => *part = Inline::Text { text: std::mem::take(alt), marks: 0, link: link.take() },
+            }
+        }
+        self
+    }
+
     /// Clean HTML for the native text view.
     pub fn html(&self) -> String {
         html_of(&self.blocks)
@@ -1793,13 +1806,13 @@ pub fn original(
     for sheet in page.select("style").nodes() {
         let (css, imports) = alone(&sheet.text());
         elsewhere.extend(imports);
-        let css = legible(&tamed(&css));
+        let css = legible(&tamed(&css, true));
         sheet.set_text(if dark { css } else { in_the_light(&css) });
         if let Some(media) = sheet.attr("media").filter(|_| !dark) {
             sheet.set_attr("media", &in_the_light(&media));
         }
     }
-    let Cleaned { root, body, inside } = cleaned(&page, inline);
+    let Cleaned { root, body, inside } = cleaned(&page, true, inline);
 
     // Fonts tell the sender as much as pictures do.
     let (sheets, files) = if pictures { (" https://fonts.googleapis.com", " https:") } else { ("", "") };
@@ -1847,10 +1860,10 @@ pub fn passed_on(html: &str) -> Option<(String, String)> {
     let mut styles = String::new();
     for sheet in sheets.nodes() {
         let media = sheet.attr("media").map(|media| format!(" media=\"{}\"", escape(&media))).unwrap_or_default();
-        let _ = write!(styles, "<style{media}>{}</style>", tamed(&sheet.text()));
+        let _ = write!(styles, "<style{media}>{}</style>", tamed(&sheet.text(), true));
     }
     sheets.remove();
-    let Cleaned { body, inside, .. } = cleaned(&page, |id| Some(format!("cid:{id}")));
+    let Cleaned { body, inside, .. } = cleaned(&page, true, |id| Some(format!("cid:{id}")));
     // A letter has one body, so this one becomes a table, as others make one to paint what is around them.
     let page = format!(
         "<table width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr><td{body}>{inside}</td></tr></table>"
@@ -1859,24 +1872,28 @@ pub fn passed_on(html: &str) -> Option<(String, String)> {
 }
 
 /// Pictures nobody sees are there to count who opens the letter.
-fn count_nobody(page: &Dom) {
+pub(crate) fn count_nobody(page: &Dom) {
     for picture in page.select("img").nodes().iter().filter(|picture| is_within(picture, 2.0)) {
         picture.remove_attr("src");
     }
 }
 
 /// A page that a stranger made, without what could do harm.
-struct Cleaned {
+pub(crate) struct Cleaned {
     /// What it says of itself and of its body, where it has its colors and its
     /// margins.
-    root: String,
-    body: String,
-    inside: String,
+    pub root: String,
+    pub body: String,
+    pub inside: String,
 }
 
 /// `inline` gives the address of a picture the message carries, by its content
-/// id.
-fn cleaned(page: &Dom, inline: impl Fn(&str) -> Option<String> + Send + Sync + 'static) -> Cleaned {
+/// id. Those on its sender's server are left out if it may have no `pictures`.
+pub(crate) fn cleaned(
+    page: &Dom,
+    pictures: bool,
+    inline: impl Fn(&str) -> Option<String> + Send + Sync + 'static,
+) -> Cleaned {
     let room = AtomicUsize::new(CARRIED);
     let address = move |url: &str| {
         let url = url.trim();
@@ -1888,7 +1905,7 @@ fn cleaned(page: &Dom, inline: impl Fn(&str) -> Option<String> + Send + Sync + '
             }
             ("data", _) => Some(url.to_owned()),
             // Nobody else has any business on the user's own machine and network.
-            ("http" | "https", _) if leads_outside(url) => Some(url.to_owned()),
+            ("http" | "https", _) if pictures && leads_outside(url) => Some(url.to_owned()),
             _ => None,
         }
     };
@@ -1900,7 +1917,7 @@ fn cleaned(page: &Dom, inline: impl Fn(&str) -> Option<String> + Send + Sync + '
             let value = element.attr(name)?;
             let value = match *name {
                 "background" => address(&value)?,
-                "style" => tamed(&value),
+                "style" => tamed(&value, pictures),
                 _ => value.to_string(),
             };
             Some(format!(" {name}=\"{}\"", escape(&value)))
@@ -1962,7 +1979,7 @@ fn cleaned(page: &Dom, inline: impl Fn(&str) -> Option<String> + Send + Sync + '
         .attribute_filter(move |_, attribute, value| match attribute {
             "href" => safe_link(value).map(Cow::Owned),
             "src" | "background" => address(value).map(Cow::Owned),
-            "style" => Some(tamed(value).into()),
+            "style" => Some(tamed(value, pictures).into()),
             _ => Some(value.into()),
         });
     Cleaned { root, body, inside: cleaner.clean(&page.html()).to_string() }
@@ -1981,7 +1998,7 @@ fn is_made_for_the_dark(page: &Dom) -> bool {
 }
 
 /// A style sheet that is never asked about the dark: it is always light.
-fn in_the_light(css: &str) -> String {
+pub(crate) fn in_the_light(css: &str) -> String {
     let mut parts = css.split("prefers-color-scheme");
     let mut light = parts.next().unwrap_or_default().to_owned();
     for part in parts {
@@ -1996,7 +2013,7 @@ fn in_the_light(css: &str) -> String {
 
 /// A style sheet without those that it imports, none of which would count before all of them are there, and the addresses
 /// of those.
-fn alone(css: &str) -> (String, Vec<String>) {
+pub(crate) fn alone(css: &str) -> (String, Vec<String>) {
     let mut rules = Parser::new(css);
     let (mut own, mut addresses, mut from) = (String::new(), Vec::new(), rules.position());
     loop {
@@ -2027,12 +2044,13 @@ fn legible(css: &str) -> String {
 
 /// Styles as a page in a letter may have them. Nothing is as high as the window,
 /// which is as high as the page, and nothing is asked of the user's own machine
-/// or network.
-fn tamed(css: &str) -> String {
+/// or network, or of any other if they may have no `pictures`.
+pub(crate) fn tamed(css: &str, pictures: bool) -> String {
     let css = css.replace("100vh", "auto");
     let mut finder = LinkFinder::new();
     let parts = finder.kinds(&[LinkKind::Url]).spans(&css);
-    parts.filter(|part| part.kind().is_none() || leads_outside(part.as_str())).map(|part| part.as_str()).collect()
+    let stays = |address: &str| pictures && leads_outside(address);
+    parts.filter(|part| part.kind().is_none() || stays(part.as_str())).map(|part| part.as_str()).collect()
 }
 
 #[cfg(test)]

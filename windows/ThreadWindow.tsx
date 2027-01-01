@@ -8,6 +8,7 @@ import { Hold } from "../components/Hold";
 import { LaterPanel } from "../components/LaterPanel";
 import { Notices } from "../components/Notices";
 import { letterOf } from "../components/pile";
+import { Printer } from "../components/Printer";
 import { Letter } from "../components/Reader";
 import { Viewer } from "../components/Viewer";
 import { MARGIN, TOP, WINDOW } from "../src/desk";
@@ -85,6 +86,7 @@ function Desk() {
       <FolderPanel />
       <PointerMenu over={at.window} />
       <Viewer />
+      <Printer />
       <Hold />
       <If when={facing() === at}>
         <Toaster class="inset-x-0 bottom-4 px-6" />

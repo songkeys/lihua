@@ -11,6 +11,7 @@ mod java;
 #[cfg(target_os = "macos")]
 mod live_text;
 mod notices;
+mod print;
 mod viewer;
 #[cfg(any(target_os = "ios", target_os = "android"))]
 mod visits;
@@ -160,6 +161,12 @@ impl Apps {
     /// Brings it that one, unless it could not be had, and says the same.
     pub async fn look_on(at: u32, path: Option<String>) -> Result<Option<u32>, String> {
         viewer::look_on(at, path).await
+    }
+
+    /// Has the system print a page, or make a PDF of it, which both begins in a window of its own over the app. On an iPad
+    /// that hangs from a `place` in the app's window.
+    pub async fn print(page: String, title: String, place: Vec<f64>) -> Result<(), String> {
+        print::print(page, title, place).await
     }
 
     /// Puts a copy of a file where the user says, on Android.

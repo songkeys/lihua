@@ -15,6 +15,7 @@ import { defers, filed, fromOthers, MAIN, openApart, type Spot, strange } from "
 import type { Message, Thread } from "./native";
 import { type Picture, pictureItems, taken } from "./pictures";
 import { resizeText } from "./prefs";
+import { askPrint, print, printItems } from "./print";
 import { laidOut, leavable, openLink, turn, unsubscribe } from "./reader";
 import { choosing, keyOf, keysOf, type Shortcut } from "./shortcuts";
 import { many } from "./text";
@@ -195,6 +196,7 @@ function readingItems(at: Spot, bar: boolean, rest: boolean): Items {
         ? [{ label: t("act.unsubscribe"), icon: "mail-x", onSelect: () => unsubscribe(message) } as const]
         : []),
     ],
+    bar ? [] : printItems(at),
   ];
 }
 
@@ -239,7 +241,7 @@ const ownItems = (message: Message): Item[] => [
 /** What can be done with one letter of a conversation, or only the `rest` of it, beside its buttons. */
 export const messageItems = (at: Spot, message: Message, rest = false): Items => [
   rest ? [] : writingItems(at, message),
-  ownItems(message),
+  [...ownItems(message), { label: t("print…"), icon: "printer", onSelect: () => print(at, [message]) }],
 ];
 
 /** What can be done with a link in a letter, a picture that can be looked `closer` at, one that is a link, or the letter. */
@@ -340,16 +342,26 @@ export const menuBar = () =>
             disabled: away || mail.mailbox() !== "own",
             onSelect: mail.fetchMail,
           },
+          line,
           ...(touch
             ? []
             : [
-                line,
                 {
                   label: t("act.window"),
                   shortcut: key("window", true),
                   disabled: !apart,
                   onSelect: () => apart!(),
                 },
+              ]),
+          {
+            label: t("print…"),
+            shortcut: key("print", true),
+            disabled: none || !printItems(reading).length,
+            onSelect: () => askPrint(reading),
+          },
+          ...(touch
+            ? []
+            : [
                 // Not by its role: the menu with that is where the system lists the windows. On Linux that closes none.
                 {
                   label: t("menu.close"),

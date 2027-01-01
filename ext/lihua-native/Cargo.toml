@@ -33,7 +33,7 @@ tokio = { version = "1", features = ["sync"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["NSApplication", "NSBitmapImageRep", "NSGraphicsContext", "NSImage", "NSImageRep", "NSPanel", "NSResponder", "NSView", "NSWindow", "NSWorkspace", "block2", "objc2-core-graphics", "std"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSApplication", "NSBitmapImageRep", "NSGraphicsContext", "NSImage", "NSImageRep", "NSPanel", "NSPrintInfo", "NSPrintOperation", "NSPrintPanel", "NSResponder", "NSView", "NSWindow", "NSWorkspace", "block2", "objc2-core-foundation", "objc2-core-graphics", "std"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSBundle", "NSData", "NSDictionary", "NSError", "NSGeometry", "NSString", "NSURL", "NSValue", "std"] }
 objc2-user-notifications = { version = "0.3", default-features = false, features = ["UNNotificationContent", "UNNotificationRequest", "UNNotificationSound", "UNNotificationTrigger", "UNUserNotificationCenter", "block2", "std"] }
 
@@ -44,7 +44,7 @@ nsh-platform-ios = "0.12.0"
 objc2 = "0.6"
 objc2-background-tasks = { version = "0.3", default-features = false, features = ["BGTask", "BGTaskRequest", "BGTaskScheduler", "block2", "dispatch2", "std"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSArray", "NSBundle", "NSDate", "NSDateFormatter", "NSDateIntervalFormatter", "NSDictionary", "NSError", "NSLocale", "NSNotification", "NSObject", "NSOperation", "NSString", "NSTimeZone", "NSURL", "NSValue", "block2", "std"] }
-objc2-ui-kit = { version = "0.3", default-features = false, features = ["UIApplication", "UIResponder", "UIViewController", "block2", "std"] }
+objc2-ui-kit = { version = "0.3", default-features = false, features = ["UIApplication", "UIDevice", "UIGeometry", "UIPrintFormatter", "UIPrintInfo", "UIPrintInteractionController", "UIResponder", "UIView", "UIViewController", "block2", "objc2-core-foundation", "std"] }
 objc2-user-notifications = { version = "0.3", default-features = false, features = ["UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationSound", "UNNotificationTrigger", "UNUserNotificationCenter", "block2", "std"] }
 
 [target.'cfg(target_os = "android")'.dependencies]

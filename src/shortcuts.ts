@@ -20,6 +20,7 @@ const defaults = {
   block: [null, "n"],
   compose: ["mod+n", "c"],
   window: ["mod+o", null],
+  print: ["mod+p", null],
   fetch: ["mod+shift+n", null],
   search: ["mod+f", "/"],
   palette: ["mod+k", null],

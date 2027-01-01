@@ -26,6 +26,7 @@ const groups = (): [TranslationKey, Entry[]][] => [
       // The one that the pointer is on, or the first, at the end of its letter.
       { does: "shortcuts.look", keys: ["space"] },
       ...(touch ? [] : [{ does: "act.window", keys: "window" } as const]),
+      { does: "print", keys: "print" },
       { does: "back", keys: ["escape"] },
     ],
   ],

@@ -71,6 +71,52 @@ test("a file that takes its time comes into no other preview than its own", asyn
   }
 });
 
+test("the letter that one reads is printed, or all of its conversation", async () => {
+  const printed: [page: string, title: string, place: number[]][] = [];
+  const native = { "Apps.print": async (...it: (typeof printed)[number]) => void printed.push(it) };
+  const app = await start(undefined, "macos", { "lihua-native": native });
+  /** What it is called, and who wrote each letter in it. */
+  const last = () => {
+    const [page, title] = printed.at(-1)!;
+    return [title, Array.from(page.matchAll(/<b><bdi>(.*?)</g), ([, name]) => name)];
+  };
+  await app.press(row("The winter paper is here"));
+  await app.keyboard.press("mod+p");
+  expect(last()).toEqual(["The winter paper is here", ["Paper &amp; Ink"]]);
+
+  await app.press(row("Come to Beijing"));
+  await app.keyboard.press("mod+p");
+  await app.press("role:menuitem[Only This Email]");
+  expect(last()).toEqual(["Come to Beijing", ["Tom Whitfield"]]);
+  await app.waitUntil(() => !app.shows("role:menuitem"));
+  await app.press("label:More actions");
+  await app.press("role:menuitem[Print or Save as PDF…]");
+  await app.press("role:menuitem[All 3 Emails]");
+  expect(last()).toEqual(["Come to Beijing", ["Tom Whitfield", "Tom Whitfield", "Li Hua"]]);
+  // On paper nobody can press a name to see the address.
+  expect(printed[2][0]).toContain("To: Li Hua &lt;lihua@letters.example&gt;");
+  expect(printed.length).toBe(3);
+});
+
+test("Windows prints a page in a window of its own, and Linux one that nobody sees", async () => {
+  for (const system of ["windows", "linux"] as const) {
+    const app = await start(undefined, system);
+    const pages = () => JSON.stringify(app.layoutTree()).split('"webView"').length - 1;
+    await app.press(row("Table manners (urgent)"));
+    const before = pages();
+    await app.keyboard.press("mod+p");
+    expect(pages()).toBe(before + 1);
+    expect(app.windowIds()).toEqual(system === "windows" ? ["main", "print-1"] : ["main"]);
+    // The first one may still be at the printer.
+    await app.press(row("Table manners (urgent)"));
+    await app.keyboard.press("mod+p");
+    expect(pages()).toBe(before + (system === "windows" ? 2 : 1));
+    if (system === "linux") return;
+    for (const id of ["print-1", "print-2"]) await app.window(id).pressClose();
+    expect(app.windowIds()).toEqual(["main"]);
+  }
+});
+
 test("the page that comes next lies ready, and nobody hears of it before it is opened", async () => {
   const app = await start();
   const pages = () => JSON.stringify(app.layoutTree()).split('"webView"').length - 1;
