@@ -39,6 +39,7 @@ const english: Record<string, string> = {
   设置: "Settings",
   通用: "General",
   邮箱: "Accounts",
+  发件人: "Senders",
   "AI 助手": "AI assistants",
   滑动手势: "Swipes",
   快捷键: "Shortcuts",
@@ -453,6 +454,7 @@ const scenes: Record<string, Scene> = {
     for (const [section, name] of [
       ["通用", "general"],
       ["邮箱", "accounts"],
+      ["发件人", "senders"],
       ["签名", "signatures"],
       ["AI 助手", "agents"],
       ["滑动手势", "swipes"],

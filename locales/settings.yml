@@ -2,6 +2,7 @@ _version: 2
 
 settings.general: { en: General, zh: 通用 }
 settings.accounts: { en: Accounts, zh: 邮箱 }
+settings.senders: { en: Senders, zh: 发件人 }
 settings.signatures: { en: Signatures, zh: 签名 }
 settings.devices: { en: Devices, zh: 设备 }
 settings.agents: { en: AI assistants, zh: AI 助手 }
@@ -59,13 +60,13 @@ settings.undoSend: { en: Undo send, zh: 发送后可撤回 }
 settings.undoSend.note: { en: How long an email waits before it really leaves, zh: 点了发送，过这么久才真的寄出 }
 settings.off: { en: "Off", zh: 关闭 }
 settings.seconds: { en: "%{count} seconds", zh: "%{count} 秒" }
-settings.screener: { en: Ask me about new senders, zh: 有人第一次来信，先问我 }
-settings.screener.note: { en: "Their emails wait under “New senders” until you accept them", zh: 你收下之前，他们的信先放在“第一次来信”里 }
 settings.images: { en: Show pictures from the internet, zh: 自动显示网络图片 }
 settings.images.note: { en: "Faces and logos too. Senders can then tell when you open their email. Pictures in spam, in deleted emails and from new senders wait until you ask", zh: 发信人的头像和公司标志也会显示。对方能知道你什么时候看了信。垃圾邮件、删除的信和第一次来信里的图片，要你点了才显示 }
 settings.gravatar: { en: Get people’s pictures from Gravatar, zh: 从 Gravatar 取头像 }
 settings.gravatar.note: { en: Many people keep one there for everyone to see. Gravatar can then tell whom you write with, zh: 很多人把头像公开放在那里。Gravatar 会因此知道你和谁通信 }
 
+settings.screener: { en: Ask me about new senders, zh: 有人第一次来信，先问我 }
+settings.screener.note: { en: "Their emails wait under “New senders” until you accept them", zh: 你收下之前，他们的信先放在“第一次来信”里 }
 settings.priority: { en: Priority senders, zh: 重要发件人 }
 settings.priority.note: { en: Their emails come before all others., zh: 他们的来信排在最前面。 }
 settings.priority.back: { en: Remove, zh: 移除 }
@@ -73,6 +74,9 @@ settings.blocked: { en: Blocked senders, zh: 不收谁的信 }
 settings.blocked.note: { en: Their emails go straight to spam. They do not learn of it., zh: 他们的来信会直接进垃圾邮件，对方不会知道。 }
 settings.blocked.back: { en: Unblock, zh: 恢复 }
 settings.senders.more: { en: "Show %{count} More", zh: "再显示 %{count} 位" }
+settings.senders.none: { en: "Nobody yet. To add somebody, press their name on an email.", zh: 还没有。想加谁，就在信里点 TA 的名字。 }
+settings.senders.find: { en: Find a name or address, zh: 找名字或邮箱地址 }
+settings.senders.lost: { en: Nobody here by that name., zh: 这里没有这个人。 }
 
 level.off: { en: Nothing, zh: 不允许 }
 level.read: { en: Only read, zh: 只能看信 }

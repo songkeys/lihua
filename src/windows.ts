@@ -50,7 +50,7 @@ export const floats = platform.desktop && platform.os !== "linux";
 export const paletteOpen = signal(false);
 
 export type Section =
-  "general" | "accounts" | "signatures" | "devices" | "agents" | "swipes" | "shortcuts" | "devtools";
+  "general" | "accounts" | "senders" | "signatures" | "devices" | "agents" | "swipes" | "shortcuts" | "devtools";
 export const settingsOpen = signal(false);
 export const section = signal<Section>("general");
 /** Whether the user is in the settings, which may lie over the mail, so that what is said has to be said there. */

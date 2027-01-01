@@ -21,6 +21,7 @@ import { Assistants } from "./settings/Assistants";
 import { Devices } from "./settings/Devices";
 import { Devtools } from "./settings/Devtools";
 import { General } from "./settings/General";
+import { Senders } from "./settings/Senders";
 import { Shortcuts } from "./settings/Shortcuts";
 import { Signatures } from "./settings/Signatures";
 import { Swipes } from "./settings/Swipes";
@@ -29,6 +30,7 @@ import { Version } from "./settings/Version";
 export const sections: Record<Section, [IconName, () => JSX.Element]> = {
   general: ["settings", General],
   accounts: ["mail", Accounts],
+  senders: ["user-round-check", Senders],
   signatures: ["signature", Signatures],
   devices: ["monitor-smartphone", Devices],
   agents: ["bot", Assistants],
@@ -38,12 +40,12 @@ export const sections: Record<Section, [IconName, () => JSX.Element]> = {
 };
 
 /**
- * What agents may do is a matter of the mailbox, once there is one, and only the user's own can be on other devices. A
- * phone has no keys to choose.
+ * Who may write and what agents may do is a matter of the mailbox, once there is one, and only the user's own can be on
+ * other devices. A phone has no keys to choose.
  */
 export const listed = () =>
   (Object.keys(sections) as Section[]).filter((id) => {
-    if (id === "agents") return mailbox();
+    if (id === "senders" || id === "agents") return mailbox();
     if (id === "devices") return mailbox() === "own";
     if (id === "devtools") return developing;
     return id !== "shortcuts" || !small();

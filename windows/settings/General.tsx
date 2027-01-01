@@ -1,12 +1,11 @@
-import { colorScheme, computed, effect, type JSX, lifecycle, signal, Text, View } from "nsh";
+import { colorScheme, effect, type JSX, lifecycle, Text, View } from "nsh";
 import { Radio, RadioGroup } from "nsh/base";
 import { t } from "nsh/i18n";
 import { AppSettings } from "nsh/mobile";
 import { silenced } from "../../src/alerts";
 import { allTints, palette, type Tint } from "../../src/colors";
 import { becomeMailApp, mailApp, readMailApp } from "../../src/links";
-import { attempt, following, loads, mailbox, prioritize, set, settings } from "../../src/mail";
-import { type Contact, engine } from "../../src/native";
+import { following, mailbox, set, settings } from "../../src/mail";
 import {
   type Appearance,
   appearance,
@@ -28,7 +27,6 @@ import {
   tint,
   updatesItself,
 } from "../../src/prefs";
-import { nameOf, spaced } from "../../src/text";
 import { hasTray } from "../../src/tray";
 import { renews } from "../../src/updates";
 import { Button } from "../../ui/Button";
@@ -130,8 +128,6 @@ export function General() {
       </Group>
       <If when={mailbox()}>
         <Letters />
-        <Senders of="priority" />
-        <Senders of="blocked" />
       </If>
     </>
   );
@@ -242,13 +238,6 @@ function Letters() {
           }))}
         />
       </Setting>
-      <Setting label={t("settings.screener")} note={t("settings.screener.note")}>
-        <Switch
-          label={t("settings.screener")}
-          checked={settings().screener}
-          onChange={(screener) => set({ screener })}
-        />
-      </Setting>
       <Setting label={t("settings.images")} note={t("settings.images.note")}>
         <Switch
           label={t("settings.images")}
@@ -266,43 +255,5 @@ function Letters() {
         </Setting>
       </If>
     </Group>
-  );
-}
-
-/** So many of them show at first, and so many more every time. */
-const FEW = 5;
-const MORE = 20;
-
-/** The senders the user wants to hear from first, or not at all, for whoever thinks better of it. */
-function Senders(props: { of: "priority" | "blocked" }) {
-  const them = computed(() => (loads(), engine.senders(props.of)));
-  const shown = signal(FEW);
-  const rest = () => them().length - shown();
-  const back = (one: Contact) => {
-    if (props.of === "priority") return prioritize(one.address, false);
-    attempt(() => engine.welcome(one.address), spaced(t("said.welcome", { name: nameOf(one) })));
-  };
-  return (
-    <If when={them().length}>
-      <Group title={t(`settings.${props.of}`)} note={t(`settings.${props.of}.note`)}>
-        <Each of={them().slice(0, shown())} key={({ address }) => address}>
-          {(one) => (
-            <Setting label={nameOf(one())} note={one().name ? one().address : undefined}>
-              <Button small label={t(`settings.${props.of}.back`)} of={nameOf(one())} onPress={() => back(one())} />
-            </Setting>
-          )}
-        </Each>
-        <If when={rest() > 0}>
-          <View class="flex-row border-t border-border pt-3">
-            <Button
-              kind="quiet"
-              label={t("settings.senders.more", { count: Math.min(rest(), MORE) })}
-              onPress={() => shown.update((n) => n + MORE)}
-              class="-ml-4"
-            />
-          </View>
-        </If>
-      </Group>
-    </If>
   );
 }

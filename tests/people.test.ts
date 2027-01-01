@@ -20,6 +20,7 @@ test("somebody who was turned away is let in again in the settings, and that tak
   const [{ address }] = engine.threads({ view: "screener", account: null, limit: 1 });
   engine.block(address);
   await app.keyboard.press("mod+,");
+  await app.press("role:tab[Senders]");
   await app.press("label:/^Unblock, /");
   expect(engine.senders("blocked")).toEqual([]);
   expect(app.shows("text:Unblock")).toBe(false);
@@ -69,6 +70,7 @@ test("everybody at a company is blocked at once, and let in again in the setting
   await app.rightClick(row(letters[0]));
   await app.press("label:Block Everyone at parcelpost.example");
   await app.keyboard.press("mod+,");
+  await app.press("role:tab[Senders]");
   // They go by one name there, and not one by one as well.
   expect(app.shows("text:/@parcelpost.example/")).toBe(false);
   await app.press("label:Unblock, Everyone at parcelpost.example");
@@ -129,6 +131,27 @@ test("what priority senders write comes before all others, until they are none a
   await app.keyboard.press("enter");
   expect(inbox()).toMatch(/Priority\n1[^]*statement is ready[^]*Pinned/);
   await app.keyboard.press("mod+,");
+  await app.press("role:tab[Senders]");
   await app.press("label:/^Remove, /");
   expect(engine.senders("priority")).toEqual([]);
+});
+
+test("whoever has blocked many finds one of them by a name or an address", async () => {
+  const app = await start();
+  await app.keyboard.press("mod+,");
+  await app.press("role:tab[Senders]");
+  const find = "label:Find a name or address";
+  expect([app.shows(find), app.shows("text:/^Nobody yet/")]).toEqual([false, true]);
+  const letters = engine.threads({ view: "done", account: null, limit: 100 });
+  for (const address of new Set(letters.map(({ address }) => address))) engine.block(address);
+  engine.block("@parcelpost.example");
+  await app.waitFor(find);
+  await app.type(find, "LESLIE");
+  await app.press("label:Unblock, Leslie Grant");
+  expect([app.shows("text:Nobody here by that name."), app.shows("label:/^Unblock, /")]).toEqual([true, false]);
+  // Whoever writes from a company that is blocked as a whole is blocked too.
+  await app.clear(find);
+  await app.type(find, "noreply@parcelpost.example");
+  expect(app.shows("label:Unblock, Everyone at parcelpost.example")).toBe(true);
+  expect(app.shows("label:Unblock, Peter Novak")).toBe(false);
 });
