@@ -16,9 +16,9 @@ use rusqlite::params;
 use serde_json::json;
 
 use crate::{
-    Answer, Draft, DraftKind, Error, Every, Guest, Held, Level, Meeting, Message, Method, Person, Repeats, Result,
-    Role, Store, compose, meeting, mime,
-    store::{self, Actor, Change, Command, Filter, Flags, Outcome, Part, Reading, Sending, View, Write, data_dir},
+    Answer, Draft, DraftKind, Error, Every, Guest, Held, Meeting, Message, Method, Person, Repeats, Result, Role,
+    Store, compose, meeting, mime,
+    store::{self, Actor, Change, Command, Filter, Flags, Outcome, Part, Reading, View, Write, data_dir},
     when,
 };
 
@@ -796,12 +796,11 @@ impl Sample<'_> {
         Ok(())
     }
 
-    /// What agents did, and what they are waiting for.
+    /// What agents did, and what they left to the user.
     fn agents(&mut self) -> Result<()> {
         for name in ["claude-code", "codex"] {
             self.store.order::<()>(&Actor::Agent(name.into()), Command::Meet)?;
         }
-        self.store.order::<()>(&Actor::User, Command::AgentLevel { name: "codex".into(), level: Level::Draft })?;
 
         let (claude, codex) = (Actor::Agent("claude-code".into()), Actor::Agent("codex".into()));
         let over = [
@@ -899,7 +898,7 @@ impl Sample<'_> {
             answer: None,
             remind_at: None,
         };
-        self.store.order::<Draft>(&Actor::User, Command::Write { over: None, write })?;
+        self.store.order::<Draft>(&Actor::User, Command::Write { over: None, write, reason: None })?;
 
         // None of this happened in the last second, and what the user did to
         // set the scene is nobody's business.
@@ -919,11 +918,9 @@ impl Sample<'_> {
         self.offer(agent, Write { body: body.into(), ..self.store.reply(&message, false)? }, reason)
     }
 
-    /// A letter an agent wrote, which waits for the user's word.
+    /// A letter an agent wrote and left to the user.
     fn offer(&mut self, agent: &Actor, write: Write, reason: &str) -> Result<()> {
-        let draft = self.store.order::<Draft>(agent, Command::Write { over: None, write })?.version;
-        let send = Command::Send { draft, at: None, reason: Some(reason.into()) };
-        self.store.order::<Sending>(agent, send).map(drop)
+        self.store.order::<Draft>(agent, Command::Write { over: None, write, reason: Some(reason.into()) }).map(drop)
     }
 
     fn message(&self, id: &str) -> Result<Message> {

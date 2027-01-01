@@ -206,7 +206,7 @@ impl Store {
         };
         let by = By { at: mail.date, ..By::now(&Actor::User) };
         self.write(|tx| {
-            let draft = drafts::write(tx, &by, known.as_ref().map(|draft| &*draft.version), &write)?;
+            let draft = drafts::write(tx, &by, known.as_ref().map(|draft| &*draft.version), &write, None)?;
             // With what it answers left among its words, it still belongs to that.
             let refs = if quotes { "[]".to_owned() } else { to_json(&mail.references)? };
             tx.execute(

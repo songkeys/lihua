@@ -152,10 +152,7 @@ named! {
         Read = "read",
         /// Done, Later, folders, pin, mute, note.
         Triage = "triage",
-        /// Write drafts and ask for them to be sent.
-        Draft = "draft",
-        /// Send without asking, to people the user has written to from the same
-        /// account.
+        /// Write letters and send them. The user has a minute to stop each.
         Send = "send",
     }
 }
@@ -183,7 +180,8 @@ named! {
     /// is never retried by itself: the message may have been delivered.
     DraftState {
         Editing = "editing",
-        /// An agent asked to send it; the user has not answered.
+        /// An agent wrote it and it is not on its way, be it that the user
+        /// stopped it: it is theirs to read, to send or to do without.
         Waiting = "waiting",
         Queued = "queued",
         Sending = "sending",
@@ -238,8 +236,6 @@ named! {
         Note = "note",
         /// Wrote or changed a draft.
         Draft = "draft",
-        /// Asked for a draft to be sent.
-        Ask = "ask",
         Send = "send",
         Decline = "decline",
         /// Let a new sender in.
@@ -812,9 +808,10 @@ pub struct Draft {
     pub send_at: Option<i64>,
     /// When the user is reminded of it if nobody has answered.
     pub remind_at: Option<i64>,
-    /// The agent that wrote it, if one did.
+    /// The agent whose letter it is, if it is not the user's. Whatever the user
+    /// sends is theirs.
     pub agent: Option<String>,
-    /// Why the agent wants to send it.
+    /// What the agent says about it to the user.
     pub reason: Option<String>,
     /// What the user said when they declined it.
     pub feedback: Option<String>,
@@ -894,7 +891,7 @@ pub struct Counts {
     pub back: Option<i64>,
     pub screener: u32,
     pub drafts: u32,
-    /// Drafts agents wait for the user to approve, but for those passed over.
+    /// Drafts that agents left to the user, but for those passed over.
     pub waiting: u32,
     /// Queued, sending, failed and unsure drafts.
     pub outbox: u32,
@@ -924,7 +921,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             agents: true,
-            agent_level: Level::Draft,
+            agent_level: Level::Send,
             undo_send_seconds: 10,
             screener: true,
             remote_images: true,

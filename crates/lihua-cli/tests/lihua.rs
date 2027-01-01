@@ -5,10 +5,7 @@ use std::{
     process::{Command, Output, Stdio},
 };
 
-use lihua_core::{
-    Held, Problem, ProblemKind, Role, Store, mime,
-    store::{Actor, Command as Order, Letter, Sending},
-};
+use lihua_core::{Held, Problem, ProblemKind, Role, Store, mime, store::Letter};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -122,12 +119,12 @@ fn everybody_at_a_domain_is_blocked_by_its_name() {
 }
 
 #[test]
-fn an_agents_letter_waits_for_the_user() {
+fn an_agents_letter_leaves_after_a_minute() {
     let home = Home::new();
     let id = home.text(&["search", "from:leslie table manners", "--ids"]);
-    let letter = ["--body", "Wait for the oldest to start.", "--bcc", "tom@whitfield.example"];
-    let sent = home.json(&[&["reply", id.trim(), "--send"], &letter[..]].concat());
-    assert_eq!(sent["state"], "waiting");
+    let letter = ["--body", "Wait for the oldest to start.", "--bcc", "tom@whitfield.example", "--reason", "You asked"];
+    let draft = home.json(&[&["reply", id.trim()], &letter[..]].concat());
+    assert_eq!((&draft["state"], &draft["reason"]), (&json!("waiting"), &json!("You asked")));
     assert!(home.text(&["drafts"]).contains("bcc tom@whitfield.example"), "nobody is written to unnoticed");
     let drafts = home.json(&["drafts"]);
     assert_eq!(drafts.as_array().unwrap().len(), 1, "an agent sees its own drafts only");
@@ -137,7 +134,11 @@ fn an_agents_letter_waits_for_the_user() {
     assert!(home.text(&["edit", draft, "--remind", "3d"]).contains("if nobody has answered"));
     let early = home.run(&["send", draft, "--at", "5d"]);
     assert!(String::from_utf8(early.stderr).unwrap().contains("the reminder would come before"));
-    assert_eq!(home.json(&["edit", draft, "--remind", "never"])["remindAt"], Value::Null);
+    let sent = home.json(&["edit", draft, "--remind", "never", "--send"]);
+    assert_eq!(sent["state"], "queued");
+    assert!(sent["at"].as_i64().unwrap() > lihua_core::now() + 50_000);
+    assert_eq!(home.json(&["drafts"])[0]["reason"], "You asked");
+    assert!(home.text(&["unsend", draft]).contains("waits for the user"));
 }
 
 #[test]
@@ -177,7 +178,7 @@ fn an_agent_answers_an_invitation_for_the_user() {
     assert!(String::from_utf8(output.stderr).unwrap().contains("read it again first"));
 
     let sent = home.json(&["answer", id.trim(), "maybe", "--body", "Only if it stays dry."]);
-    assert_eq!(sent["state"], "waiting", "an agent's answer waits for the user too");
+    assert_eq!(sent["state"], "queued");
     let draft = &home.json(&["drafts"])[0];
     assert_eq!((&draft["answer"], &draft["body"]), (&json!("tentative"), &json!("Only if it stays dry.")));
     assert_eq!(draft["subject"], "Maybe: The pier, with the paper signs");
@@ -191,10 +192,8 @@ fn a_letter_that_waits_for_a_connection_says_so() {
     let home = Home::new();
     let id = home.text(&["search", "from:leslie table manners", "--ids"]);
     let draft = home.json(&["reply", id.trim(), "--body", "Yes", "--send"])["id"].as_str().unwrap().to_owned();
-    // The user says yes in the app, on a train.
+    // Its minute is over while the user is on a train.
     let mut store = Store::open(home.0.path().join("sample")).unwrap();
-    let yes = Order::Send { draft: store.draft(&draft).unwrap().version, at: None, reason: None };
-    store.order::<Sending>(&Actor::User, yes).unwrap();
     let text = "cannot find mail.lihua.example".to_owned();
     let offline = Problem { kind: ProblemKind::Unknown, host: Some("mail.lihua.example".into()), said: None, text };
     store.draft_waits(&draft, &offline).unwrap();

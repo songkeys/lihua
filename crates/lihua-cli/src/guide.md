@@ -42,23 +42,25 @@ Done means dealt with. It archives, and deletes nothing, so it is the right plac
 ## Write
 
 ```sh
-lihua reply thr_x.4 --body - <<'EOF'
+lihua reply thr_x.4 --send --reason "you asked me to confirm Thursday" --body - <<'EOF'
 Hi Mei,
 
 Thursday at ten works. I'll bring the drawings.
 EOF
-lihua compose --from work --to "Tom <tom@example.com>" --subject "Drawings" --body "…" --attach plan.pdf
-lihua edit drf_z --body "…"
+lihua compose --from work --to "Tom <tom@example.com>" --subject "Drawings" --body "…" --attach plan.pdf   # a draft
+lihua edit drf_z --body "…"                # what you leave out stays as it is
 lihua edit drf_z --remind "fri 9:00"       # if nobody has answered by then, it is back in the inbox
-lihua send drf_z --reason "you asked me to confirm Thursday"
+lihua send drf_z
 lihua answer thr_x.4 no --body "I am on a train then."   # an invitation to a meeting: yes, maybe or no; this sends it
 ```
 
-Write in Markdown, in the user's voice and in the language of the conversation. Leave out the signature and the quoted mail; Lihua adds them. A picture that you attach stands where the text shows it: `![the harbour](harbour.png)`. Show the user what you wrote, unless they already told you to send it.
+Write in Markdown, in the user's voice and in the language of the conversation. Leave out the signature and the quoted mail; Lihua adds them. A picture that you attach stands where the text shows it: `![the harbour](harbour.png)`.
 
-The user reads your reason before they send. Use it to say what they cannot see from the letter: what you decided for them, and where a fact comes from ("the train times are from the booking confirmation").
+What you send leaves after a minute. Meanwhile the user has it on their screen, where they can read and stop it, and `lihua unsend drf_z` takes it back. Without `--send` it is a draft, for the user to send. Leave it at that if they asked for a draft, or if you are not sure that they want it sent.
 
-`send` hands the draft to the user, who sends it or says why not. If they allowed you to send by yourself, it leaves after a minute and `lihua unsend drf_z` stops it. When `lihua status` shows a draft was sent back, read the feedback, `edit` it and `send` it again. One that it no longer names was sent, or the user did without it; `lihua list sent` tells which. Write no other in its place.
+The user reads your reason beside the letter. Use it to say what they cannot see from the letter: what you decided for them, and where a fact comes from ("the train times are from the booking confirmation").
+
+`lihua status` names your drafts. One that waits for the user is theirs to send: if you had sent it, they stopped it, so do not send it again unless they say so. One that they sent back says what to change: `edit` it, with `--send`. One that is no longer there was sent, or the user did without it; `lihua list sent` tells which. Write no other in its place.
 
 ## What users often ask for
 
