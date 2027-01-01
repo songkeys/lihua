@@ -5,10 +5,12 @@ import { isUp } from "../src/letters";
 import {
   beyond,
   counts,
+  filling,
   filters,
   found,
   home,
   inside,
+  inView,
   isAt,
   isTopmost,
   known,
@@ -17,7 +19,6 @@ import {
   more,
   pageName,
   query,
-  reaches,
   type Row,
   rows,
   still,
@@ -25,7 +26,7 @@ import {
   wanted,
   whole,
 } from "../src/mail";
-import { fullDay, many } from "../src/text";
+import { fullDay, listed, many, spaced } from "../src/text";
 import { focus } from "../ui/focus";
 import { Icon } from "../ui/Icon";
 import { saying } from "../ui/Toast";
@@ -168,6 +169,13 @@ const Beyond = () => (
 /** From this many old letters on it is worth offering to clear them in one go. */
 const OLD = 10;
 
+/** That what was looked through is not all there is yet: how far back that goes, and in which mailbox if not in all. */
+const reach = () => {
+  const day = fullDay(Math.max(...filling().map(({ reaches }) => reaches!)));
+  const names = listed(filling().map(({ label }) => label));
+  return inView().length > 1 ? spaced(t("search.reach.in", { names, day })) : t("search.reach", { day });
+};
+
 /** What stands at the end of the list. */
 export const Rest = () => (
   <View class="pr-2">
@@ -179,9 +187,8 @@ export const Rest = () => (
       <Elsewhere />
       <Beyond />
     </If>
-    {/* What was looked through may not be all there is yet. */}
-    <If when={wanted() ? reaches() : null}>
-      {(at) => <Text class="pt-3 pr-2 pl-5 text-xs text-aside">{t("search.reach", { day: fullDay(at()) })}</Text>}
+    <If when={wanted() && filling().length}>
+      <Text class="pt-3 pr-2 pl-5 text-xs text-aside">{reach()}</Text>
     </If>
     <If when={home() && counts().old >= OLD}>
       <View

@@ -626,6 +626,7 @@ search.unclear: { en: "Lihua cannot search for “%{text}”", zh: "李华不会
 search.again: { en: "Try fewer words, or just a name", zh: 少写几个字，或只写对方的名字试试 }
 search.wider: { en: Take away what narrows it down above, zh: 去掉上面的条件再试试 }
 search.reach: { en: "Older emails are still coming in. Those from before %{day} may not show up yet.", zh: "更早的邮件还在收取，%{day}之前的可能暂时搜不到。" }
+search.reach.in: { en: "Older emails in %{names} are still coming in. Those from before %{day} may not show up yet.", zh: "%{names} 里更早的邮件还在收取，%{day}之前的可能暂时搜不到。" }
 empty.inbox: { en: All done, zh: 都处理完了 }
 empty.inbox.else: { en: The inbox is empty, zh: 收件箱空了 }
 empty.later: { en: Nothing coming back, zh: 没有要提醒的信 }
