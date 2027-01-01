@@ -87,6 +87,19 @@ claude mcp add lihua -- ~/.local/bin/lihua mcp    # Windows 上写 lihua mcp
 
 这些权限能让守规矩的 Agent 不越界。只要没允许它直接发信，一封想把它带偏的邮件，也没法通过 Lihua 造成无法挽回的后果。但它不是沙箱：以你的身份运行的程序，可以直接读硬盘上的邮件。
 
+## 只用命令行
+
+`lihua` 命令不需要 App，也不需要桌面，在 Linux 服务器上一样能用，你自己用、给跑在上面的 Agent 用都行：
+
+```sh
+cargo install --locked --git https://github.com/songkeys/lihua lihua-cli
+lihua sign-in you@gmail.com    # 登录到 lihua.app；自己的服务器用 --server 指定
+lihua list
+lihua skill install            # 教那台机器上的 Agent 怎么用它
+```
+
+`lihua devices add` 生成一个链接，另一台设备打开它就能用上同一份邮件；`lihua agents token hermes --level read` 生成一个令牌，Agent 拿着它，在哪儿都能到服务器上工作。这些只有你本人在终端里才能做。其他命令见 `lihua --help`。
+
 ## 用服务器
 
 添加第一个邮箱之前，Lihua 会先问邮件存在哪儿。推荐用官方的服务器 lihua.app：电脑关着也照样收发，几台设备看到的都一样，Agent 也可以直接连上去工作。只存在一台设备上的话，Lihua 开着才收信、寄信。窗口可以关掉：在 macOS 上它留在程序坞里，在 Windows 和 Linux 上留在托盘里。也可以自己搭一台服务器，和 lihua.app 本领一样，它就在 `lihua` 命令里：

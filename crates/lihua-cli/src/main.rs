@@ -1,4 +1,5 @@
 mod args;
+mod door;
 mod mcp;
 mod print;
 mod run;
@@ -56,8 +57,9 @@ fn answer(cli: Cli) -> run::Result {
             let lines: Vec<_> = files.iter().map(|file| file.display().to_string()).collect();
             return Ok(Reply { text: lines.join("\n"), json: json!(files), ..nothing });
         }
-        Command::Join { server, code } => return run::join(&server, &code),
-        Command::Leave { anyway } => return run::leave(&session::who(cli.agent), anyway),
+        Command::SignIn(with) => return door::sign_in(&session::who(cli.agent), with),
+        Command::Join { server, code } => return door::join(&server, code.as_deref()),
+        Command::Leave { anyway, everything } => return door::leave(&session::who(cli.agent), anyway, everything),
         command => {
             let mut session = Session::open(session::who(cli.agent), cli.demo)?;
             let reply = run::run(&mut session, command);

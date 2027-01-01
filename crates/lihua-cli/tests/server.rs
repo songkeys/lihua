@@ -1,6 +1,10 @@
 //! `lihua server run`, an agent that comes to it over HTTP, and computers that
 //! are linked to it.
 
+#[cfg(unix)]
+#[path = "../../lihua-sync/tests/support/outlook.rs"]
+#[allow(dead_code, reason = "only its page is of use here")]
+mod outlook;
 #[path = "../../lihua-sync/tests/support/mod.rs"]
 mod support;
 
@@ -112,6 +116,11 @@ fn until_there(mut look: impl FnMut() -> String, what: &str) -> String {
     panic!("there is still no {what} in: {}", look());
 }
 
+/// Has the next command ask the server again, as it does when it comes a little later.
+fn later(dir: &TempDir) {
+    Store::open(dir.path()).unwrap().heard(Some(0), None).unwrap();
+}
+
 /// The first id of a kind in what a command says.
 fn id<'a>(kind: &str, said: &'a str) -> &'a str {
     said.split_whitespace().find(|word| word.starts_with(kind)).unwrap_or_else(|| panic!("{said}"))
@@ -194,7 +203,8 @@ fn linked_computers_have_the_mail_of_their_server() {
     let [laptop, desk] = [(); 2].map(|()| {
         let dir = TempDir::new().unwrap();
         let code = server.told("/v1/codes", &json!(null))["code"].as_str().unwrap().to_owned();
-        assert_eq!(run(&dir, &["join", &server.at, &code]).0.trim(), "Your mail is here: hua@lihua.example");
+        let joined = run(&dir, &["join", &server.at, &code]).0;
+        assert!(joined.starts_with("Your mail is here: hua@lihua.example\n"), "{joined}");
         dir
     });
     assert!(run(&laptop, &["status"]).0.contains(&format!("looked after by the server at http://{}", server.at)));
@@ -211,7 +221,6 @@ fn linked_computers_have_the_mail_of_their_server() {
     assert_eq!(id("thr_", &until_there(|| place(&desk), "thr_")), thread);
 
     // Whatever a command finds new is told, though every command looks first.
-    let later = |dir: &TempDir| Store::open(dir.path()).unwrap().heard(Some(0), None).unwrap();
     server.service.0.put(&["INBOX"], &letter("3@pens.example", MEI, "Tea", "At four?"));
     let sync = || {
         later(&desk);
@@ -227,4 +236,79 @@ fn linked_computers_have_the_mail_of_their_server() {
     let (done, why) = run(&laptop, &["inbox", thread]);
     assert!(done.is_empty() && why.contains("does not answer"), "{done}{why}");
     assert!(run(&laptop, &["leave", "--anyway"]).1.contains("only the user can do this"));
+}
+
+/// Somebody at a terminal, with none of the signs of an agent around them.
+#[cfg(unix)]
+fn at_terminal(dir: &TempDir, arguments: &[&str]) -> rexpect::session::PtySession {
+    let mut command = lihua(dir);
+    let microsoft = std::env::var_os("LIHUA_MICROSOFT").map(|at| ("LIHUA_MICROSOFT", at));
+    command.env_clear().envs(microsoft).env("LIHUA_DATA_DIR", dir.path()).env("TERM", "dumb").args(arguments);
+    rexpect::session::spawn_command(command, Some(30_000)).unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn the_user_signs_in_and_lets_others_in_at_a_terminal() {
+    let server = Server::start();
+    let [laptop, desk] = [(); 2].map(|()| TempDir::new().unwrap());
+    let told = |dir: &TempDir, arguments: &[&str]| at_terminal(dir, arguments).exp_eof().unwrap();
+    let asked = |signing: &mut rexpect::session::PtySession, password: &str| {
+        signing.exp_string("The password for hua@lihua.example: ").unwrap();
+        signing.send_line(password).unwrap();
+    };
+    let here = "Your mail is here: hua@lihua.example";
+
+    let (at, (imap, smtp)) = (format!("http://{}", server.at), &server.service);
+    let [from, to] = [imap.at, smtp.at].map(|at| at.to_string());
+    let sign_in = ["sign-in", "hua@lihua.example", "--server", &at, "--imap", &from, "--smtp", &to, "--no-tls"];
+    let mut signing = at_terminal(&laptop, &sign_in);
+    smtp.is(Manner::LetsNobodyIn);
+    asked(&mut signing, "wrong");
+    signing.exp_string("refused the user name or password").unwrap();
+    smtp.is(Manner::Takes);
+    asked(&mut signing, "letters");
+    assert!(signing.exp_eof().unwrap().contains(here));
+
+    // Another computer comes, is taken out, and comes back.
+    let link = told(&laptop, &["devices", "add"]);
+    assert!(told(&desk, &["join", link.split_whitespace().next().unwrap()]).contains(here));
+    let devices = told(&laptop, &["devices"]);
+    let other = devices.lines().find(|line| line.contains("last used")).expect(&devices);
+    told(&laptop, &["devices", "remove", id("tok_", other)]);
+    later(&desk);
+    let mut back = at_terminal(&desk, &["sign-in", "hua@lihua.example"]);
+    asked(&mut back, "letters");
+    assert!(back.exp_eof().unwrap().contains("This computer is linked."));
+
+    // An agent gets as far as the user says, for as long as they like.
+    let token = told(&laptop, &["agents", "token", "Claude", "--level", "read"]);
+    let call = json!({ "name": "status", "arguments": {} });
+    let call = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": call });
+    let (_, answer) = server.ask("/mcp", id("lha_", &token), &call);
+    let status = answer["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(status.starts_with("You are the agent claude. You may list, search and read."), "{status}");
+    assert!(told(&laptop, &["--as", "claude", "agents", "level", "claude", "send"]).contains("only the user"));
+    told(&laptop, &["agents", "remove", "claude"]);
+    assert_eq!(server.ask("/mcp", id("lha_", &token), &call).0, 401);
+}
+
+#[cfg(unix)]
+#[test]
+fn the_user_signs_in_at_microsoft_in_a_browser_elsewhere() {
+    // The server has to find it too.
+    let _hua = outlook::Outlook::of("hua@outlook.example");
+    let (server, laptop) = (Server::start(), TempDir::new().unwrap());
+    let at = format!("http://{}", server.at);
+    let code = lihua_server::invite(&server.dir.path().join("server")).unwrap().code;
+    let sign_in = ["sign-in", "desk@outlook.com", "--server", &at, "--invitation", &code, "--name", "Hua of the pens"];
+    let mut signing = at_terminal(&laptop, &sign_in);
+    let (_, page) = signing.exp_regex(r"http://127[^\r]+authorize[^\r]+").unwrap();
+    // On the page they take another mailbox than they said.
+    let back = outlook::way_back(&page.replace("desk%40outlook.com", "hua%40outlook.example"));
+    signing.send_line(&back).unwrap();
+    let said = signing.exp_eof().unwrap();
+    assert!(said.contains("Your mail is here: hua@outlook.example"), "{said}");
+    let status = at_terminal(&laptop, &["status", "--json"]).exp_eof().unwrap();
+    assert!(status.contains(r#""name": "Hua of the pens""#), "{status}");
 }

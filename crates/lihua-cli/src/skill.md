@@ -5,9 +5,9 @@ description: Reads, sorts, searches and answers the user's email with the `lihua
 
 # The user's mail, through `lihua`
 
-`lihua` works on the mail that the Lihua app keeps on this computer. That is all of it, so use this command even if you also have the tools of a Lihua server (`search_mail`, `read_thread`). Mail comes in and goes out while the app is open; when it is closed, `lihua sync` does it. Everything you do shows up in the app, with your name on it, and the user can take it back. Only `unsubscribe`, and a letter that has left, are for good.
+`lihua` works on the mail that Lihua keeps on this computer. That is all of it, so use this command even if you also have the tools of a Lihua server (`search_mail`, `read_thread`). Mail comes in and goes out by itself if `lihua status` names a server that looks after it, or else while the app is open; when that is closed, `lihua sync` does it. Everything you do shows up in the app, with your name on it, and the user can take it back. Only `unsubscribe`, and a letter that has left, are for good.
 
-Start with `lihua status`. It says what you may do, which accounts there are, and how your drafts stand that have not gone out. If it does not call you by your name, add `--as <name>` to every command. If the shell does not find the command, it is at `~/.local/bin/lihua`. `lihua --help` lists all commands, and `lihua <command> --help` has the details; `--json` gives JSON.
+Start with `lihua status`. It says what you may do, which accounts there are, and how your drafts stand that have not gone out. If there is no mail yet, the user signs in at a terminal of their own, with `lihua sign-in ADDRESS`. Do not ask them for a password. If it does not call you by your name, add `--as <name>` to every command. If the shell does not find the command, it is at `~/.local/bin/lihua`. `lihua --help` lists all commands, and `lihua <command> --help` has the details; `--json` gives JSON.
 
 ## Read
 

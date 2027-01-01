@@ -3,7 +3,7 @@
 use std::{net::SocketAddr, path::PathBuf};
 
 use clap::{Args, Parser, Subcommand};
-use lihua_core::{Answer, Kind, store::View};
+use lihua_core::{Answer, Endpoint, Kind, Level, Security, store::View};
 use tracing_subscriber::filter::Targets;
 
 /// Your mail, on the command line
@@ -236,18 +236,52 @@ pub enum Command {
     Watch,
     /// Serve these commands to an agent over MCP
     Mcp,
-    /// Link this computer to a Lihua server, which looks after the mail then
+
+    /// Sign in with a mailbox, or add another one to those that are here
+    ///
+    /// The first time this links the computer to a Lihua server, which gets and
+    /// sends the mail from then on, whether the computer is on or not. Whoever
+    /// has been there before finds all of their mailboxes again.
+    ///
+    /// It asks for the password, or reads it from standard input. Microsoft's
+    /// mailboxes have a page to sign in on instead, and any browser will do.
+    #[command(visible_alias = "login")]
+    SignIn(SignIn),
+    /// Take a mailbox out of Lihua, here and on all devices. The mail in it stays
+    SignOut {
+        /// Its address or name
+        account: String,
+    },
+    /// Link this computer to a Lihua server with a code from a device that is there already
     Join {
-        /// Its address
+        /// The link from that device (Settings › Devices, or `lihua devices add`), or the address of the server
+        #[arg(value_name = "LINK|SERVER")]
         server: String,
-        /// The code from a device that is linked already: Settings › Devices
-        code: String,
+        /// The code, if it is not in the link
+        code: Option<String>,
     },
     /// Unlink this computer, and delete the copy of the mail that is here
     Leave {
         /// Even when the server is out of reach. What it has not heard of is lost
         #[arg(long)]
         anyway: bool,
+        /// Have the server delete all it has too, for every device. What is in the mailboxes themselves stays
+        #[arg(long, conflicts_with = "anyway")]
+        everything: bool,
+    },
+    /// List the devices that have the mail of the server, let another one in, or remove one
+    Devices {
+        #[command(subcommand)]
+        action: Option<DeviceAction>,
+    },
+    /// List the agents that use Lihua, say how far they may go, or let one in at the server
+    ///
+    /// There are five levels, and each takes in those before it: off, read,
+    /// triage (sort mail), draft (write it, and the user sends), and send (by
+    /// itself, to people the user has written to).
+    Agents {
+        #[command(subcommand)]
+        action: Option<AgentAction>,
     },
     /// Look after the mail of people whose devices are off
     #[command(subcommand)]
@@ -267,6 +301,68 @@ pub enum SkillAction {
         #[arg(long, value_name = "FOLDER")]
         to: Option<PathBuf>,
     },
+}
+
+#[derive(Args)]
+pub struct SignIn {
+    /// The address of the mailbox
+    #[arg(value_name = "ADDRESS")]
+    pub email: String,
+    /// The Lihua server to come to the first time [default: https://lihua.app]
+    #[arg(long, value_name = "SERVER")]
+    pub server: Option<String>,
+    /// An invitation, which somebody new needs at a server that is not open to all
+    #[arg(long, value_name = "CODE")]
+    pub invitation: Option<String>,
+    /// What others read as the sender of your letters
+    #[arg(long)]
+    pub name: Option<String>,
+    /// Where its mail comes from, if Lihua does not find out: imap.example.com, or mail.example.com:143
+    #[arg(long, value_name = "HOST", requires = "smtp", value_parser = |text: &str| endpoint(text, 993))]
+    pub imap: Option<Endpoint>,
+    /// Where its mail goes out: smtp.example.com, or mail.example.com:587
+    #[arg(long, value_name = "HOST", requires = "imap", value_parser = |text: &str| endpoint(text, 465))]
+    pub smtp: Option<Endpoint>,
+    /// What the mail servers know you as, if that is not the address
+    #[arg(long, value_name = "NAME")]
+    pub username: Option<String>,
+    /// Talk to these servers without encryption. Everybody on the way can read the password
+    #[arg(long, requires = "imap")]
+    pub no_tls: bool,
+}
+
+#[derive(Subcommand)]
+pub enum DeviceAction {
+    /// Make a code that lets another device in. It is good once and for a few minutes
+    Add,
+    /// Give a device nothing new any more. The mail on it stays there until it is unlinked
+    Remove {
+        /// Its name, or its id (tok_…)
+        device: String,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum AgentAction {
+    /// Make a token, with which an agent works at the server from anywhere. It is shown only once
+    Token {
+        /// What the agent is called
+        name: String,
+        /// How far it may go: read, triage, draft or send. Without this it may what it could
+        /// before, or what a new one may
+        #[arg(long)]
+        level: Option<Level>,
+    },
+    /// Say how far an agent may go: off, read, triage, draft or send
+    Level { name: String, level: Level },
+    /// Say how far a new agent may go
+    Default { level: Level },
+    /// Let agents use Lihua
+    On,
+    /// Let no agent use Lihua, whatever its level
+    Off,
+    /// Forget an agent and take its tokens back. If it comes again, it is a new one
+    Remove { name: String },
 }
 
 #[derive(Subcommand)]
@@ -415,6 +511,16 @@ pub struct Leaving {
     /// not keep it
     #[arg(long, value_name = "WHY")]
     pub reason: Option<String>,
+}
+
+/// A mail server by its name, and its port if that is not the usual one. The port says how it is encrypted.
+fn endpoint(text: &str, usual: u16) -> Result<Endpoint, String> {
+    let (host, port) = match text.rsplit_once(':') {
+        Some((host, port)) => (host, port.parse().map_err(|_| format!("{port:?} is not a port"))?),
+        None => (text, usual),
+    };
+    let security = if matches!(port, 25 | 143 | 587) { Security::StartTls } else { Security::Tls };
+    Ok(Endpoint { host: host.to_owned(), port, security })
 }
 
 /// Names clap can complete, read by the core's own parser.

@@ -98,6 +98,8 @@ A store can be a server's, and other stores can follow it. Then only the server 
 
 **The command works on a linked computer** whether the app is open or not. It catches up with the server first, in ten seconds at most. What the user does is handed over before the command ends, or later if the server is out of reach. What an agent wants changed is left to the server, which knows what the agent may do, so without the server agents can only read.
 
+**The command lets people in too,** so a machine without a desktop needs no other device. It signs in to mailboxes, gives codes to devices and tokens to agents, and takes them away again. That is for the user alone: somebody at a terminal, with no sign of an agent around them. Only a code from another device works for a script as well. A password is typed or comes from standard input, and never is an argument, which every program on the machine could read. Microsoft sends the browser back to a port of this machine. If the browser is on another one, that page does not open there, and its address can be pasted instead.
+
 This is the model [Replicache describes](https://doc.replicache.dev/concepts/how-it-works), and the taking back is what SQLite's documentation [proposes for undo](https://www.sqlite.org/undoredo.html). The engines there are to do it for us did not fit in December 2026: PowerSync, Electric and Zero need a database server behind them, Turso Sync is in beta and lets the last push win, and Syncular's server is written in TypeScript. Lihua's has to be a file and a program that anyone can run at home, and the same engine has to work on a computer without any server.
 
 ## On a phone that is put away
