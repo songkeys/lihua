@@ -157,18 +157,24 @@ test("what was looked for is walked through and opened without leaving the field
 test("the list lies still under the pointer, and follows the keys", async () => {
   const app = await start();
   const at = (subject: string) => app.layout(row(subject));
-  // The first that is not in full view.
-  const [cut] = engine
-    .threads({ view: "inbox", account: null, limit: 100 })
-    .map(({ subject }) => subject)
-    .filter((subject) => at(subject)?.clipped)
-    .sort((a, b) => at(a)!.y - at(b)!.y);
+  const all = engine.threads({ view: "inbox", account: null, limit: 100 }).map(({ subject }) => subject);
+  /** Those that are in full view, or are not, from the top. */
+  const which = (clipped: boolean) =>
+    all.filter((subject) => at(subject)?.clipped === clipped).sort((a, b) => at(a)!.y - at(b)!.y);
+  const [cut] = which(true);
   const { y } = at(cut)!;
   await app.press(row(cut));
   expect([isOpen(app, cut), at(cut)!.y]).toEqual([true, y]);
   await app.keyboard.press("up");
   await app.keyboard.press("down");
-  expect([isOpen(app, cut), at(cut)!.clipped]).toEqual([true, false]);
+  // It shows what comes next too, whichever way one goes.
+  expect(which(false).findIndex((subject) => isOpen(app, subject))).toBe(which(false).length - 2);
+  for (const _ of which(false)) await app.keyboard.press("down");
+  const [top] = which(false);
+  while (!isOpen(app, which(false)[1])) await app.keyboard.press("up");
+  expect(which(false)[0]).toBe(top);
+  await app.keyboard.press("up");
+  expect(isOpen(app, which(false)[1])).toBe(true);
 });
 
 test("what was deleted is looked for where it lies", async () => {
