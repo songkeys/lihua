@@ -15,7 +15,7 @@ import { follow, type Pad } from "../src/letters";
 import { IconButton } from "../ui/Button";
 import type { IconName } from "../ui/icons";
 import { typing } from "../ui/typing";
-import { serif } from "./Paper";
+import { typeset } from "./Paper";
 import { Resize } from "./Placed";
 
 /** What is being written, set the way it will arrive: a letter, or `small` print with its lines close together. */
@@ -64,7 +64,7 @@ export function Writing(props: { on: Pad; small?: boolean; autoFocus?: boolean; 
           ) : undefined
         }
         // As it is set once it is written, to the line.
-        class={`-m-2.5 ${serif} ${props.small ? "text-base text-blue-ink/80" : "text-lg text-blue-ink"}`}
+        class={`-m-2.5 ${props.small ? `${typeset.small} text-blue-ink/80` : `${typeset.letter} text-blue-ink`}`}
         classes={{
           // What is round a picture that is selected has room there.
           content: `p-2.5 ${props.small ? "" : "gap-[14px]"}`,

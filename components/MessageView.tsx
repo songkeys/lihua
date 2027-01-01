@@ -31,7 +31,7 @@ import { Tip } from "../ui/Tip";
 import { Attachments } from "./Attachments";
 import { unfold } from "./motion";
 import { Original, Ways } from "./Original";
-import { serif } from "./Paper";
+import { typeset } from "./Paper";
 import { Face } from "./Stamp";
 import { People, Toward } from "./Who";
 
@@ -61,11 +61,11 @@ const setting = (root: string, code: string, { quiet, line, rule, well } = onWhi
   custom: `text-sm ${quiet}`,
 });
 export const lettering = {
-  person: setting(`gap-[14px] ${serif} text-lg text-foreground`, "text-base"),
-  machine: setting("gap-[13px] text-base text-foreground", "text-sm"),
-  mine: setting(`gap-[14px] ${serif} text-lg text-blue-ink`, "text-base", onBlue),
+  person: setting(`gap-[14px] ${typeset.letter} text-foreground`, "text-base"),
+  machine: setting("gap-[13px] text-base/[25px] text-foreground", "text-sm"),
+  mine: setting(`gap-[14px] ${typeset.letter} text-blue-ink`, "text-base", onBlue),
   /** Small print: a signature, whose lines stand close together. */
-  signature: setting(`gap-0 ${serif} text-base text-blue-ink/80`, "text-sm", onBlue),
+  signature: setting(`gap-0 ${typeset.small} text-blue-ink/80`, "text-sm", onBlue),
 };
 
 /** The words themselves, or those of the letters before it that it has `quoted`. */

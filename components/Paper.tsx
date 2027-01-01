@@ -8,6 +8,11 @@ import { bring, slide } from "./motion";
  * punctuation in this face.
  */
 export const serif = "font-letter tracking-[0.005px]";
+/**
+ * How a letter and the small print under it are set, while they are written and afterwards. A text view takes the height of
+ * its lines from here only, and not from the theme as the editor does.
+ */
+export const typeset = { letter: `${serif} text-lg/[26px]`, small: `${serif} text-base/[22px]` };
 
 /** What came is on white paper, what goes out on blue. Under a page that has a white of its own it is `plain`. */
 export const paper = {
