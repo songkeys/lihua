@@ -129,7 +129,7 @@ const MAIL_SERVICES: &[&str] = &[
 /// Words in the subject of a letter that says what happened to something of
 /// the reader's, or what they have to do. Each stands for all that begin with
 /// it, but for one with a space at its end.
-const HAPPENED: [&str; 53] = [
+const HAPPENED: [&str; 56] = [
     "account",
     "alert",
     "approv",
@@ -172,6 +172,9 @@ const HAPPENED: [&str; 53] = [
     "订单",
     "訂單",
     "收据",
+    "收據",
+    "发票",
+    "發票",
     "付款",
     "转账",
     "轉賬",
@@ -453,6 +456,7 @@ mod tests {
         };
         assert_eq!(kind("hello@shop.example", "Your receipt from Shop"), Kind::Notice);
         assert_eq!(kind("hello@shop.example", "您的订单已发货"), Kind::Notice);
+        assert_eq!(kind("hello@shop.example", "您的电子发票"), Kind::Notice);
         assert_eq!(kind("hello@shop.example", "Last chance: 30% off"), Kind::Newsletter);
         assert_eq!(kind("hello@news.shop.example", "Your order of the day"), Kind::Newsletter);
     }
