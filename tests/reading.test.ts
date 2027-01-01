@@ -103,6 +103,72 @@ test("all files of a letter are saved at once: into a folder, or among the downl
   expect(kept.sort()).toEqual(files);
 });
 
+test("the files of a conversation are in one list, which looks into them, opens them and leads to their letters", async () => {
+  const [looks, opened]: [[string[], number][], string[]] = [[], []];
+  const look = async (...[names, first]: [string[], number]) => (looks.push([names, first]), null);
+  const openPath = async (path: string) => void opened.push(path.split("/").at(-1)!);
+  const native = { "lihua-native": { "Apps.look": look }, "nsh/desktop": { openPath } };
+  const app = await start(async () => ({}), "macos", native);
+  const [button, list] = ["label:2 Files", "text:Files in this conversation"];
+  const gone = () => app.waitUntil(() => !app.shows(list));
+  await app.press(row("Come to Beijing"));
+  expect(app.shows("label:/^\\d+ Files?$/")).toBe(false);
+  await app.press(row("Invoice 118"));
+  await app.press(button);
+  // The newest is first, and the letter rests meanwhile.
+  await app.keyboard.press("space");
+  await app.keyboard.press("e");
+  await app.keyboard.press("down");
+  await app.keyboard.press("enter");
+  expect(looks).toEqual([[["Order WD-2291.pdf", "Invoice 118.pdf"], 0]]);
+  expect([opened, placeOf("Invoice 118")]).toEqual([["Invoice 118.pdf"], "inbox"]);
+  // What is chosen from a menu over the list leaves it open. A second press on its button does not.
+  await app.rightClick("text:Invoice 118.pdf");
+  await app.press("role:menuitem[Open]");
+  await app.wait(500);
+  expect([opened.length, app.shows(list)]).toEqual([2, true]);
+  await app.press(button);
+  await gone();
+  await app.wait(500);
+  await app.press(button);
+  expect(app.shows("text:To Jonas Weber")).toBe(false);
+  await app.press("label:Show Email, Invoice 118.pdf");
+  await gone();
+  expect(app.shows("text:To Jonas Weber")).toBe(true);
+});
+
+test("a name leads to all files that went either way, and these to their letters", async () => {
+  const files = ["Order WD-2291.pdf", "Invoice 118.pdf", "Timetable boards, proofs.pdf", "The blue on board 4.png"];
+  const jonas = "label:/jonas@weber-druck.example/ >> nth=0";
+  const app = await start();
+  await app.press(row("Invoice 118"));
+  await app.press(jonas);
+  await app.press("label:Find Their Files");
+  expect(
+    app
+      .texts()
+      .filter((text) => files.includes(text))
+      .slice(-4),
+  ).toEqual(files);
+  await app.keyboard.press("down");
+  await app.keyboard.press("down");
+  await app.keyboard.press("mod+enter");
+  await app.waitFor("role:header[Proofs for the timetable boards]");
+  // Somebody who never sent any has none to look for.
+  await app.press("role:tab[/^Inbox/]");
+  await app.press(row("Would you speak in Lisbon?"));
+  await app.press("label:/^Amara Okafor, amara@/ >> nth=0");
+  expect([app.shows("label:Find Their Emails"), app.shows("label:Find Their Files")]).toEqual([true, false]);
+
+  // Where the list comes up from below, so does the menu of a file, over it.
+  const phone = await start(undefined, "iphone");
+  await phone.press(row("Invoice 118"));
+  await phone.press("label:2 Files");
+  await phone.longPress("text:Invoice 118.pdf");
+  await phone.press("role:menuitem[Show Email]");
+  await phone.waitFor("text:To Jonas Weber");
+});
+
 test("the letter that one reads is printed, or all of its conversation", async () => {
   const printed: [page: string, title: string, place: number[]][] = [];
   const native = { "Apps.print": async (...it: (typeof printed)[number]) => void printed.push(it) };

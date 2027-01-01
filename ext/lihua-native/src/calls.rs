@@ -89,6 +89,10 @@ enum Call {
     Contact {
         address: String,
     },
+    /// The files that came from them and went to them.
+    FilesWith {
+        address: String,
+    },
     /// The domain they write from, if everybody there can be turned away.
     Company {
         address: String,
@@ -659,6 +663,7 @@ fn answer(store: &mut Store, call: Call) -> Answer {
         Call::Contacts { text } => json(store.contacts(&text, 6)),
         Call::Correspondents { text, limit } => json(store.correspondents(&text, limit)),
         Call::Contact { address } => json(store.contact(&address)),
+        Call::FilesWith { address } => json(store.files_with(&address)),
         Call::Company { address } => json(store.company(&address)),
         Call::Senders { standing } => json(store.senders(standing)),
         Call::Face { address, company } => json(lihua_sync::face(store, &address, company)),

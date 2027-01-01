@@ -3,6 +3,7 @@ import { platform } from "nsh";
 import { t } from "nsh/i18n";
 import type { IconName } from "../ui/icons";
 import { assistants, readable } from "./assistants";
+import { askFiles, filesOf } from "./enclosures";
 import { askFolder, askName, askNew, drop } from "./folders";
 import { askLater, laterName } from "./later";
 import { answer, asked, compose, forward, intoWindow, respond, takeOut, written } from "./letters";
@@ -59,6 +60,7 @@ const also: Record<string, string> = {
   window: "pop out detach 弹出 独立窗口",
   print: "pdf save export paper 打印 导出 存成",
   unsubscribe: "取消订阅",
+  files: "attachments 附件 文件",
   prioritize: "vip important favorite star 星标 特别关注 优先",
   deprioritize: "vip important favorite star 星标 特别关注 优先",
   block: "blacklist 拉黑 屏蔽 黑名单",
@@ -163,6 +165,8 @@ export function commands(them = mail.inHand()): Command[] {
       rarely("print", t("print…"), "printer", () => askPrint(mail.MAIN), keyOf("print"));
     if (message?.unsubscribe && !message.outgoing)
       often("unsubscribe", t("act.unsubscribe"), "mail-x", () => unsubscribe(message));
+    const open = mail.conversation();
+    if (open && filesOf(open).length) rarely("files", t("command.files"), "paperclip", () => askFiles(mail.MAIN));
     if (readable(them))
       for (const { name, ask } of assistants(them))
         rarely(`ask ${name} ai assistant 助手`, t("ask.one", { name }), "bot", ask);

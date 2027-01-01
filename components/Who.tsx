@@ -3,6 +3,7 @@ import { computed, type JSX, signal, Text, untracked, View, type ViewRef } from 
 import { Popover, Sheet } from "nsh/base";
 import { t } from "nsh/i18n";
 import { EDGE, small } from "../src/desk";
+import { finding } from "../src/enclosures";
 import { choosePicture, OWN, onStamp, removePicture } from "../src/faces";
 import { copying } from "../src/files";
 import { writeTo } from "../src/letters";
@@ -10,7 +11,7 @@ import { attempt, block, caught, Here, isUser, prioritize, take, welcome } from 
 import { type Company, engine, type Message, type Person } from "../src/native";
 import { lettersOf } from "../src/search";
 import { aloud, human, nameOf, people, spaced } from "../src/text";
-import { showMain } from "../src/windows";
+import { showMain, windowHere } from "../src/windows";
 import { card } from "../ui/below";
 import { Button, IconButton } from "../ui/Button";
 import { focus } from "../ui/focus";
@@ -32,11 +33,15 @@ export function Who(props: {
   children: JSX.Element;
 }) {
   const open = signal(false);
+  let name: ViewRef | undefined;
   const around = "-mx-1.5 -my-0.5 max-w-full shrink";
   const turn = (e: { open: boolean }) => open.set(e.open);
   const Name = (it: { onPress?: () => void }) => (
     <View
-      ref={props.ref}
+      ref={(view) => {
+        name = view;
+        props.ref?.(view);
+      }}
       role="button"
       accessibilityLabel={props.label ?? aloud(...new Set([named(props.is), props.is.address]))}
       onPress={it.onPress}
@@ -51,7 +56,7 @@ export function Who(props: {
       <View class={around}>
         <Name onPress={() => open.set(true)} />
         <Sheet open={open()} onOpenChange={turn} closeOnSwipe {...card()}>
-          <Card of={props.is} onDone={() => open.set(false)} />
+          <Card of={props.is} by={() => name} onDone={() => open.set(false)} />
         </Sheet>
       </View>
     );
@@ -69,15 +74,17 @@ export function Who(props: {
       popupMacos={{ backdrop: { material: "menu", blending: "behindWindow" } }}
       trigger={<Name />}
     >
-      <Card of={props.is} onDone={() => open.set(false)} />
+      <Card of={props.is} by={() => name} onDone={() => open.set(false)} />
     </Popover>
   );
 }
 
 type Deed = { label: string; icon: IconName; run: () => void };
 
-function Card(props: { of: Person; onDone: () => void }) {
+function Card(props: { of: Person; by: () => ViewRef | undefined; onDone: () => void }) {
   const { name, address } = props.of;
+  const window = windowHere();
+  const files = engine.filesWith(address);
   const { received = 0, sent = 0, standing, kind } = engine.contact(address) ?? {};
   const own = isUser(address);
   const open = Here().open();
@@ -119,6 +126,15 @@ function Card(props: { of: Person; onDone: () => void }) {
               take({ words: "", filters: [lettersOf(props.of, received ? "from" : "to")] });
               showMain();
             },
+          } as const,
+        ]
+      : []),
+    ...(files.length
+      ? [
+          {
+            label: t("who.files"),
+            icon: "paperclip",
+            run: () => finding.set({ files, person: props.of, window, by: props.by(), side: "bottom" }),
           } as const,
         ]
       : []),

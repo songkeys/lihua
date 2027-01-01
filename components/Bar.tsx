@@ -3,6 +3,7 @@ import { titleBar } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { askItems, readable } from "../src/assistants";
 import { desk, TOP } from "../src/desk";
+import { askFiles, FILES, filesOf } from "../src/enclosures";
 import { askLater, asking, buttonFor, laterName, MORE, stand } from "../src/later";
 import { forward, onDesk } from "../src/letters";
 import {
@@ -217,6 +218,28 @@ export function Leave(props: { of: Open; small?: boolean }) {
   );
 }
 
+/** Leads to the files of a conversation, if it has any and more than one letter. The small one stands in a line of text. */
+export const Enclosed = (props: { of: Open; small?: boolean }) => (
+  <If when={filesOf(props.of).length}>{(count) => <Files count={count()} small={props.small} />}</If>
+);
+
+function Files(props: { count: number; small?: boolean }) {
+  const at = Here();
+  let button!: ViewRef;
+  effect(() => stand(FILES, button, at.window));
+  return (
+    <Button
+      ref={(view) => (button = view)}
+      kind="quiet"
+      icon="paperclip"
+      label={t(props.count === 1 ? "files.one" : "files.some", { count: props.count })}
+      small={props.small}
+      onPress={() => askFiles(at)}
+      class={props.small ? "-my-1 -mr-3 -ml-2.5" : "min-h-[34px] px-3"}
+    />
+  );
+}
+
 /** What there is to do about the one letter that is open, and not about most others. */
 export function One() {
   const at = Here();
@@ -231,7 +254,14 @@ export function One() {
           onPress={() => toggleMute([thread()!])}
         />
       </If>
-      <If when={at.open()}>{(open) => <Leave of={open()} />}</If>
+      <If when={at.open()}>
+        {(open) => (
+          <>
+            <Leave of={open()} />
+            <Enclosed of={open()} />
+          </>
+        )}
+      </If>
       {/* What the user looks for in all mail stands in this letter. */}
       <If when={at === MAIN ? ahead() : 0}>
         {(count) => (

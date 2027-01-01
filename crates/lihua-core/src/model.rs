@@ -657,6 +657,20 @@ pub struct Attachment {
     pub path: Option<String>,
 }
 
+/// A file, and the letter that it came or went with.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Enclosure {
+    #[serde(flatten)]
+    pub file: Attachment,
+    pub thread_id: String,
+    /// What the conversation is called.
+    pub subject: String,
+    pub from: Person,
+    pub outgoing: bool,
+    pub date: i64,
+}
+
 /// How a newsletter lets go (RFC 2369, RFC 8058).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

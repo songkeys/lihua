@@ -1,5 +1,6 @@
 import { View } from "nsh";
 import { NavStack } from "nsh/base";
+import { FilesPanel } from "../components/FilesPanel";
 import { FolderPanel } from "../components/FolderPanel";
 import { Hold } from "../components/Hold";
 import { LaterPanel } from "../components/LaterPanel";
@@ -29,6 +30,7 @@ export function Phone() {
       <Writing />
       <LaterPanel />
       <FolderPanel />
+      <FilesPanel />
       <PointerMenu />
       <Viewer />
       <Hold />

@@ -4,6 +4,7 @@ import { Fresh } from "./components/Answer";
 import { Bar } from "./components/Bar";
 import { Cat } from "./components/Cat";
 import { Daylight } from "./components/Daylight";
+import { FilesPanel } from "./components/FilesPanel";
 import { FolderPanel } from "./components/FolderPanel";
 import { Headline, nothing } from "./components/Headline";
 import { Hold } from "./components/Hold";
@@ -168,6 +169,7 @@ function Wide() {
       </If>
       <LaterPanel />
       <FolderPanel />
+      <FilesPanel />
       <PointerMenu />
       <Viewer />
       <Printer />

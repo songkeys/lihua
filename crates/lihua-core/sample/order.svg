@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 595 842" width="595" height="842" font-family="Avenir Next, Helvetica Neue, Helvetica, Arial, sans-serif">
+  <rect width="595" height="842" fill="#fff"/>
+  <rect width="595" height="150" fill="#b3402e"/>
+  <text x="56" y="82" font-size="38" font-weight="600" fill="#fff">WD-2291</text>
+  <text x="56" y="114" font-size="17" fill="#f3d3cc">Order 订单</text>
+  <g font-size="14" fill="#6b665d"><text x="56" y="230">Artwork for timetable boards 1 to 4</text><text x="539" y="230" text-anchor="end">4</text><text x="56" y="270">Enamel on steel, 500 × 700 mm</text><text x="56" y="310">Holes in all four corners</text></g>
+  <path d="M56 202h483M56 244h483M56 284h483M56 324h483" stroke="#e4e0d8" stroke-width="1"/>
+  <text x="56" y="770" font-size="13" fill="#6b665d">Please put the number of this order on your invoice.</text>
+</svg>

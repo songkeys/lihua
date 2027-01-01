@@ -884,16 +884,19 @@ function openFirst() {
   if (first) open(first, { seen: Infinity });
 }
 
-/** Turns to a letter that came to an open conversation meanwhile. Gives whether there was one. */
+/** Turns to another letter of the conversation that is open there. */
+export function turnWithin(at: Spot, letter: string) {
+  const { thread } = at.open()!;
+  if (at === MAIN) return select(thread.id, { at: letter, out: pulled(), through: goingThrough() });
+  at.open.set(unfolded(thread.id, letter, at.open()));
+  see(at, SEEN);
+}
+
+/** Turns to one that came to it meanwhile. Gives whether there was one. */
 export function catchUp(at: Spot) {
-  const { thread, news } = at.open() ?? {};
-  if (!news) return false;
-  if (at === MAIN) select(thread!.id, { at: news.id, out: pulled(), through: goingThrough() });
-  else {
-    at.open.set(unfolded(thread!.id, news.id, at.open()));
-    see(at, SEEN);
-  }
-  return true;
+  const news = at.open()?.news;
+  if (news) turnWithin(at, news.id);
+  return news !== undefined;
 }
 
 /** Where a range of picked threads began. */

@@ -65,6 +65,7 @@ who.toward: { en: "to %{names}", zh: "发给 %{names}" }
 who.all: { en: Everybody on this email, zh: 发件人和收件人 }
 who.write: { en: Write to Them, zh: 给 TA 写信 }
 who.mail: { en: Find Their Emails, zh: 找 TA 的信 }
+who.files: { en: Find Their Files, zh: 找 TA 的附件 }
 who.received: { en: "%{count} received", zh: "来信 %{count} 封" }
 who.sent: { en: "%{count} sent", zh: "去信 %{count} 封" }
 who.nothing: { en: No emails between you yet, zh: 还没有往来 }
@@ -395,6 +396,14 @@ file.shareAll: { en: Share All…, zh: 全部分享… }
 file.reveal: { en: Show in Finder, zh: 在访达中显示 }
 file.reveal.elsewhere: { en: Show in Folder, zh: 在文件夹中显示 }
 
+files.one: { en: 1 File, zh: 1 个附件 }
+files.some: { en: "%{count} Files", zh: "%{count} 个附件" }
+files.here: { en: Files in this conversation, zh: 这个对话里的附件 }
+files.with: { en: "Files to and from %{name}", zh: "和 %{name} 往来的附件" }
+files.find: { en: Find a file, zh: 找附件 }
+files.none: { en: Nothing found, zh: 没有找到 }
+files.letter: { en: Show Email, zh: 看那封信 }
+
 compose.from: { en: From, zh: 从 }
 compose.new: { en: New email, zh: 新邮件 }
 compose.from.label: { en: Address it is sent from, zh: 从哪个邮箱发出 }
@@ -519,6 +528,7 @@ command.unfile: { en: "Take out of “%{folder}”", zh: "从“%{folder}”里�
 command.activity: { en: See what your AI assistants did, zh: 看看 AI 助手做了什么 }
 command.old: { en: Mark everything older than two weeks as Done, zh: 两周以前的全部处理完 }
 command.answer: { en: Read the reply the AI drafted, zh: 看看 AI 拟的回信 }
+command.files: { en: Files in This Conversation, zh: 这个对话里的附件 }
 
 empty.activity: { en: Nothing from your AI assistants yet, zh: AI 助手还没有做过什么 }
 activity.empty: { en: "What an assistant reads, puts away or writes for you, and why, will be written down here.\nWhatever it moved can be put back.", zh: "AI 助手看了哪些信，替你收好了哪些、写了哪些回信，还有为什么，都会记在这里。\n收错了，一按就放回来。" }

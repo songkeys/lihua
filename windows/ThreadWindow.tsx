@@ -3,6 +3,7 @@ import { currentWindow, Window } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { Slip } from "../components/Answer";
 import { Acts, One } from "../components/Bar";
+import { FilesPanel } from "../components/FilesPanel";
 import { FolderPanel } from "../components/FolderPanel";
 import { Hold } from "../components/Hold";
 import { LaterPanel } from "../components/LaterPanel";
@@ -84,6 +85,7 @@ function Desk() {
       <Slip one={sheet()} />
       <LaterPanel />
       <FolderPanel />
+      <FilesPanel />
       <PointerMenu over={at.window} />
       <Viewer />
       <Printer />

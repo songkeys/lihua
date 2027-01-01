@@ -36,25 +36,9 @@ export function firstOf({ attachments }: Message, window: string): Files | null 
   return at < 0 ? null : { all, at, window };
 }
 
-/** How often the panel of a Mac was asked for: a file that comes late is not for the one of another letter. */
-let times = 0;
-
-/** Shows what is in it. On a Mac this goes on through all the others by the arrows, and closes what it has opened. */
-export function peek({ all, at, window, place }: Files) {
+/** Shows a picture with all others that there are. Any other file is opened. */
+export function view({ all, at, window, place }: Files) {
   const file = all[at];
-  if (platform.os === "macos")
-    return trying(async () => {
-      const time = ++times;
-      const names = all.map(({ name }) => name);
-      const first = await copyOf(file);
-      const from = await place?.();
-      let next = time === times ? await engine.look(names, at, first, from) : null;
-      while (next !== null) {
-        const wanted = all[next];
-        const copy = await trying(() => copyOf(wanted));
-        next = time === times ? await engine.lookOn(next, copy ?? null) : null;
-      }
-    });
   if (!isPicture(file)) return openFile(file);
   const pictures = all.filter(isPicture);
   const nowhere = () => Promise.resolve(undefined);
@@ -62,5 +46,26 @@ export function peek({ all, at, window, place }: Files) {
     all: pictures.map((from) => ({ from, about: from.name, place: (from === file && place) || nowhere })),
     at: pictures.indexOf(file),
     window,
+  });
+}
+
+/** How often the panel of a Mac was asked for: a file that comes late is not for the one of another letter. */
+let times = 0;
+
+/** Shows what is in it. On a Mac this goes on through all the others by the arrows, and closes what it has opened. */
+export function peek(files: Files) {
+  if (platform.os !== "macos") return view(files);
+  const { all, at, place } = files;
+  return trying(async () => {
+    const time = ++times;
+    const names = all.map(({ name }) => name);
+    const first = await copyOf(all[at]);
+    const from = await place?.();
+    let next = time === times ? await engine.look(names, at, first, from) : null;
+    while (next !== null) {
+      const wanted = all[next];
+      const copy = await trying(() => copyOf(wanted));
+      next = time === times ? await engine.lookOn(next, copy ?? null) : null;
+    }
   });
 }
