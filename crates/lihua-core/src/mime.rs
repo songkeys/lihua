@@ -249,6 +249,7 @@ fn files(message: &Parsed, html: Option<&str>) -> Vec<File> {
     let shown: BTreeSet<_> = html.unwrap_or_default().split("cid:").skip(1).collect();
     parts
         .into_iter()
+        .filter(|part| !is_for_programs(part))
         .enumerate()
         .map(|(i, part)| {
             let content_id = part.content_id().map(str::to_owned);
@@ -263,6 +264,17 @@ fn files(message: &Parsed, html: Option<&str>) -> Vec<File> {
             File { name, mime, content_id, inline, data, whole: true }
         })
         .collect()
+}
+
+/// Whether a part is there for programs only: the text once more in a form of
+/// its own, a signature, or what a report says of a letter.
+fn is_for_programs(part: &MessagePart) -> bool {
+    let within = |kind| part.parent().is_some_and(|parent| parent.is_content_type("multipart", kind));
+    let mime = mime(part);
+    // What a script puts in the wrong place has a name. And a calendar says what a letter asks the user to.
+    within("alternative") && part.is_text() && part.attachment_name().is_none() && mime != "text/calendar"
+        || within("signed") && mime.ends_with("-signature")
+        || within("report") && mime.starts_with("message/") && !part.is_message()
 }
 
 /// The meeting that a letter is about, by its calendar file. That is often in
@@ -285,11 +297,15 @@ fn about(files: &mut Vec<File>, date: i64) -> Option<Meeting> {
     Some(meeting)
 }
 
-fn named(part: &MessagePart, index: usize) -> (String, String) {
-    let mime = match part.content_type() {
+fn mime(part: &MessagePart) -> String {
+    match part.content_type() {
         Some(t) => format!("{}/{}", t.ctype(), t.subtype().unwrap_or("octet-stream")).to_lowercase(),
         None => "application/octet-stream".to_owned(),
-    };
+    }
+}
+
+fn named(part: &MessagePart, index: usize) -> (String, String) {
+    let mime = mime(part);
     let name = part.attachment_name().map(file_name);
     let name = name.filter(|name| !name.is_empty()).unwrap_or_else(|| {
         let extension = match &*mime {
@@ -476,6 +492,26 @@ mod tests {
         );
         let files: Vec<_> = mail.files.iter().map(|f| (&*f.name, f.inline, f.data.len())).collect();
         assert_eq!(files, [("cat.png", true, 8), ("-..-notes-.pdf", false, 5)]);
+    }
+
+    #[test]
+    fn what_is_there_for_programs_is_no_file() {
+        let files = |kind: &str, parts: &[&str]| {
+            let parts: String =
+                parts.iter().map(|part| format!("--x\nContent-Type: {part}\n\nSubject: hi\n\nhi\n")).collect();
+            let head = format!("From: a@b.example\nMIME-Version: 1.0\nContent-Type: multipart/{kind}; boundary=x\n\n");
+            let mail = read(&format!("{head}{parts}--x--\n"));
+            mail.files.into_iter().map(|file| file.name).collect::<Vec<_>>()
+        };
+        let none: [&str; 0] = [];
+        assert_eq!(files("alternative", &["text/plain", "text/x-amp-html", "text/html"]), none);
+        assert_eq!(files("signed", &["text/plain", "application/pgp-signature; name=signature.asc"]), none);
+        // A letter that came back is one of them.
+        let report = ["text/plain", "message/delivery-status", "message/rfc822"];
+        assert_eq!(files("report", &report), ["attachment-1.eml"]);
+        // Some scripts put everything in there.
+        assert_eq!(files("alternative", &["text/html", "text/csv; name=sales.csv"]), ["sales.csv"]);
+        assert_eq!(files("alternative", &["text/plain", "text/calendar"]), ["attachment-1.ics"]);
     }
 
     #[test]
