@@ -32,7 +32,7 @@ Agent 通过 `lihua` 命令使用同一份邮件。Claude Code、Codex，以及�
 
 ## 目前的进度
 
-还很早期。macOS、Windows 和 Linux 上都能运行，但真正天天用过的只有 macOS；另外两个系统上所有测试都能通过，窗口也看过，样子没问题，还装好后用测试邮箱登录过，收发过带附件的信。它用 IMAP 和 SMTP 登录，Gmail、iCloud、Fastmail、Yahoo、QQ 邮箱、163 和大多数邮箱都可以，需要先在邮箱网站上为它单独生成一个密码（授权码）。Outlook.com、Hotmail 和 Microsoft 365 则是在微软自己的页面上登录，Lihua 看不到你的密码。收发信在真实的服务器软件和仿 Gmail、仿 QQ 邮箱、仿微软的服务器上测过。真实的邮箱目前只试过 Gmail 和 Outlook.com，还没有试过公司的 Microsoft 365；答复会议邀请也只在 Google 日历上试过。所以先别卸载你现在的客户端。
+还很早期。macOS、Windows 和 Linux 上都能运行，但真正天天用过的只有 macOS；另外两个系统上所有测试都能通过，窗口也看过，样子没问题，还装好后用测试邮箱登录过，收发过带附件的信。它用 IMAP 和 SMTP 登录，Gmail、iCloud、Fastmail、Yahoo、QQ 邮箱、163、飞书邮箱和大多数邮箱都可以，需要先让邮箱为它单独生成一个密码（授权码）。Outlook.com、Hotmail 和 Microsoft 365 则是在微软自己的页面上登录，Lihua 看不到你的密码。收发信在真实的服务器软件和仿 Gmail、仿 QQ 邮箱、仿微软的服务器上测过。真实的邮箱目前只试过 Gmail、iCloud 和 Outlook.com，还没有试过公司的 Microsoft 365；答复会议邀请也只在 Google 日历上试过。所以先别卸载你现在的客户端。
 
 还没有的：
 
