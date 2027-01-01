@@ -54,8 +54,9 @@ const usual = {
   en: ["gmail.com", "outlook.com", "icloud.com", "yahoo.com"],
 };
 
-/** How long the passwords are that services make for one app. */
-export const LENGTH = 16;
+/** How long the password is that a service makes for one app, if its own pages say so. */
+export const wholeOf = (provider: Provider | null) =>
+  provider?.passwordPage && provider.words && !["qiye", "feishu", "lark"].includes(provider.words) ? 16 : null;
 /** How many characters of one there are. Pages show it in groups, whose spaces and dashes do not count. */
 export const lengthOf = (code: string) => code.replace(/[\s-]/g, "").length;
 
@@ -80,6 +81,9 @@ export function serviceOf({ name, words }: Provider) {
     case "qq":
     case "exmail":
     case "netease":
+    case "qiye":
+    case "feishu":
+    case "lark":
     case "alibaba":
       return t(`service.${words}`);
     default:
@@ -422,8 +426,9 @@ function signInForm(account: Account | null, moves: boolean) {
       return spaced(t(`signin.${problem.kind}`, { host: problem.host ?? "" }));
     if (problem.kind !== "password") return message;
     if (!of?.passwordPage) return spaced(t("signin.refused.plain", { service }));
-    if (of.words && lengthOf(password()) !== LENGTH)
-      return spaced(t("signin.refused.length", { service, code: codeOf(of), all: LENGTH }));
+    const all = wholeOf(of);
+    if (all && lengthOf(password()) !== all)
+      return spaced(t("signin.refused.length", { service, code: codeOf(of), all }));
     const refused = t("signin.refused", { service, code: codeOf(of) });
     return spaced(sure() ? refused : refused + t("signin.refused.name", { service }));
   }

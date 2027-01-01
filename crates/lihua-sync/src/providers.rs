@@ -40,7 +40,7 @@ struct Service {
     words: Option<&'static str>,
 }
 
-/// As the services' own help pages had it in December 2026.
+/// As the services' own help pages had it in December 2026 and January 2027.
 const SERVICES: &[Service] = &[
     Service {
         name: "Gmail",
@@ -181,6 +181,42 @@ const SERVICES: &[Service] = &[
         words: Some("netease"),
     },
     Service {
+        name: "NetEase Enterprise Mail",
+        domains: &[],
+        receives_at: &["hzmx01.mxmail.netease.com", "hzmx02.mxmail.netease.com"],
+        hosts: Some([("imaphz.qiye.163.com", 993), ("smtphz.qiye.163.com", 465)]),
+        keeps_sent: false,
+        password_page: Some(QIYE),
+        words: Some("qiye"),
+    },
+    Service {
+        name: "NetEase Enterprise Mail",
+        domains: &[],
+        receives_at: &["qiye163mx01.mxmail.netease.com", "qiye163mx02.mxmail.netease.com"],
+        hosts: Some([("imap.qiye.163.com", 993), ("smtp.qiye.163.com", 465)]),
+        keeps_sent: false,
+        password_page: Some(QIYE),
+        words: Some("qiye"),
+    },
+    Service {
+        name: "Feishu Mail",
+        domains: &[],
+        receives_at: &["feishu.cn"],
+        hosts: Some([("imap.feishu.cn", 993), ("smtp.feishu.cn", 465)]),
+        keeps_sent: false,
+        password_page: Some("https://www.feishu.cn/hc/zh-CN/articles/902478147400"),
+        words: Some("feishu"),
+    },
+    Service {
+        name: "Lark Mail",
+        domains: &[],
+        receives_at: &["larksuite.com"],
+        hosts: Some([("imap.larksuite.com", 993), ("smtp.larksuite.com", 465)]),
+        keeps_sent: false,
+        password_page: Some("https://www.larksuite.com/hc/en-US/articles/378111206512"),
+        words: Some("lark"),
+    },
+    Service {
         name: "Aliyun Mail",
         domains: &["aliyun.com"],
         receives_at: &[],
@@ -246,6 +282,8 @@ const SERVICES: &[Service] = &[
 ];
 
 const NETEASE: &str = "https://email.163.com/";
+/// It makes one at once for whoever has signed in.
+const QIYE: &str = "https://mail.qiye.163.com/static/commonweb/authcode.html?p=qiye-authcode";
 
 impl Service {
     /// Whether mail delivered to this host is for one of its customers.
@@ -396,9 +434,15 @@ mod tests {
             assert!(wrong.is_empty(), "{wrong:#?}");
         });
         // These services receive their own mail as they do their customers'.
-        for (domain, name) in
-            [("google.com", "Google Workspace"), ("microsoft.com", "Microsoft 365"), ("fastmail.com", "Fastmail")]
-        {
+        for (domain, name) in [
+            ("google.com", "Google Workspace"),
+            ("microsoft.com", "Microsoft 365"),
+            ("fastmail.com", "Fastmail"),
+            ("office.163.com", "NetEase Enterprise Mail"),
+            ("qiye.163.com", "NetEase Enterprise Mail"),
+            ("feishu.cn", "Feishu Mail"),
+            ("larksuite.com", "Lark Mail"),
+        ] {
             assert_eq!(guess(&format!("x@{domain}")).unwrap().map(|found| found.name).as_deref(), Some(name));
         }
     }

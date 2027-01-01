@@ -193,8 +193,9 @@ fn wanted(provider: &Provider) -> &'static str {
     match provider.words {
         _ if provider.password_page.is_none() => "password",
         Some("apple") => "app-specific password",
-        Some("qq" | "exmail" | "netease") => "authorization code",
+        Some("qq" | "exmail" | "netease" | "qiye") => "authorization code",
         Some("alibaba") => "client password",
+        Some("feishu" | "lark") => "dedicated password",
         _ => "app password",
     }
 }

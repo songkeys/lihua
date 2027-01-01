@@ -26,7 +26,6 @@ import type { Endpoint, Hosts, Provider } from "../src/native";
 import {
   AWAY,
   codeOf,
-  LENGTH,
   lengthOf,
   moving,
   type Place,
@@ -34,6 +33,7 @@ import {
   serviceOf,
   type SignInForm,
   signingIn,
+  wholeOf,
 } from "../src/signin";
 import { chinese, explain, hostOf, listed, spaced } from "../src/text";
 import { Button } from "../ui/Button";
@@ -512,9 +512,9 @@ function Password(props: { form: SignInForm }) {
   const page = () => form.provider()?.passwordPage ?? null;
   const said = (): { text: string; icon?: IconName } => {
     const count = lengthOf(form.password());
-    const fixed = page() && form.provider()!.words;
-    if (fixed && count === LENGTH) return { text: t("signin.whole", { all: LENGTH }), icon: "circle-check" };
-    if (fixed && count) return { text: t(count < LENGTH ? "signin.count" : "signin.over", { count, all: LENGTH }) };
+    const all = wholeOf(form.provider());
+    if (all && count === all) return { text: t("signin.whole", { all }), icon: "circle-check" };
+    if (all && count) return { text: t(count < all ? "signin.count" : "signin.over", { count, all }) };
     const keeper = form.keeper() ?? following();
     return { text: keeper ? t("signin.keychain.server", { host: hostOf(keeper.server) }) : t("signin.keychain") };
   };
