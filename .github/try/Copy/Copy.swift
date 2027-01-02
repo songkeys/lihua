@@ -77,11 +77,12 @@ final class Copy: XCTestCase {
         app.secureTextFields.firstMatch.tap()
         app.secureTextFields.firstMatch.typeText("paper-boat")
         press("Add Account")
-        // Lihua asks whether it may notify once the mailbox is there. On a busy machine that took more than a minute.
+        // iOS asks first whether to save the password, in a sheet that belongs to the app. Only then may Lihua ask whether it
+        // may notify. On a busy machine that took more than a minute.
         var allowed = false
         let end = Date().addingTimeInterval(240)
         while !allowed, Date() < end {
-            named("Not Now", in: board, within: 0)?.tap()
+            named("Not Now", in: app, within: 0)?.tap()
             if let allow = named("Allow", in: board, within: 0) { allow.tap(); allowed = true }
             Thread.sleep(forTimeInterval: 1)
         }
