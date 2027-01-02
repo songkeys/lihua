@@ -136,6 +136,35 @@ named! {
 }
 
 named! {
+    /// How the user can deal with a letter right where they are told of it.
+    Way {
+        /// Copies its code.
+        Copy = "copy",
+        /// Lets somebody new in,
+        Welcome = "welcome",
+        /// or turns them away.
+        Block = "block",
+        /// Says to whoever invites them if they come.
+        Accepted = "accepted",
+        Tentative = "tentative",
+        Declined = "declined",
+        Reply = "reply",
+        Done = "done",
+    }
+}
+
+impl Way {
+    pub fn answer(self) -> Option<Answer> {
+        match self {
+            Way::Accepted => Some(Answer::Accepted),
+            Way::Tentative => Some(Answer::Tentative),
+            Way::Declined => Some(Answer::Declined),
+            _ => None,
+        }
+    }
+}
+
+named! {
     Every {
         Day = "day",
         Week = "week",

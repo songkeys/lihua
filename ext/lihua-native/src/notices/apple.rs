@@ -1,21 +1,17 @@
 //! What a Mac and an iPhone show alike.
 
 use std::{
-    fs,
     ptr::NonNull,
     sync::{Mutex, mpsc},
 };
 
 use block2::RcBlock;
-use lihua_core::{
-    ids,
-    notice::{Button, Notice},
-};
+use lihua_core::notice::{Button, Notice};
 use objc2::rc::{Retained, autoreleasepool};
-use objc2_foundation::{NSArray, NSBundle, NSDictionary, NSNumber, NSSet, NSString, NSURL, ns_string};
+use objc2_foundation::{NSArray, NSBundle, NSDictionary, NSNumber, NSSet, NSString, ns_string};
 use objc2_user_notifications::{
-    UNMutableNotificationContent, UNNotificationAction, UNNotificationActionOptions, UNNotificationAttachment,
-    UNNotificationCategory, UNNotificationCategoryOptions, UNNotificationInterruptionLevel, UNNotificationRequest,
+    UNMutableNotificationContent, UNNotificationAction, UNNotificationActionOptions, UNNotificationCategory,
+    UNNotificationCategoryOptions, UNNotificationContent, UNNotificationInterruptionLevel, UNNotificationRequest,
     UNNotificationSound, UNTimeIntervalNotificationTrigger, UNUserNotificationCenter,
 };
 use serde_json::json;
@@ -44,9 +40,8 @@ pub fn show(notice: &Notice, face: Option<&[u8]>, loud: bool, at: Option<i64>) {
         if !notice.buttons.is_empty() {
             content.setCategoryIdentifier(&offer(&center, &notice.buttons));
         }
-        if let Some(face) = face {
-            add(&content, face);
-        }
+        let with_face = face.and_then(|face| with_face(&content, notice, face));
+        let content = with_face.unwrap_or_else(|| Retained::into_super(content));
         let then = at.map(|at| {
             // It takes no time that is over.
             let seconds = ((at - lihua_core::now()) as f64 / 1000.0).max(1.0);
@@ -61,19 +56,78 @@ pub fn show(notice: &Notice, face: Option<&[u8]>, loud: bool, at: Option<i64>) {
     });
 }
 
-/// Has their face beside it. The system takes a file, and moves it to where it has its own.
-fn add(content: &UNMutableNotificationContent, face: &[u8]) {
-    let file = std::env::temp_dir().join(ids::fresh("face")).with_extension("png");
-    if fs::write(&file, face).is_err() {
-        return;
-    }
+/// Has their face beside it. macOS takes a file, and moves it to where it has its own.
+#[cfg(target_os = "macos")]
+fn with_face(
+    content: &UNMutableNotificationContent,
+    _: &Notice,
+    face: &[u8],
+) -> Option<Retained<UNNotificationContent>> {
+    use objc2_foundation::{NSCopying, NSURL};
+    use objc2_user_notifications::UNNotificationAttachment;
+
+    let file = std::env::temp_dir().join(lihua_core::ids::fresh("face")).with_extension("png");
+    std::fs::write(&file, face).ok()?;
     let url = NSURL::fileURLWithPath(&NSString::from_str(&file.to_string_lossy()));
     // SAFETY: no options are none of a wrong type.
     let picture =
         unsafe { UNNotificationAttachment::attachmentWithIdentifier_URL_options_error(ns_string!("face"), &url, None) };
-    if let Ok(picture) = picture {
-        content.setAttachments(&NSArray::from_retained_slice(&[picture]));
-    }
+    content.setAttachments(&NSArray::from_retained_slice(&[picture.ok()?]));
+    Some(content.copy())
+}
+
+/// Makes it a message from them, so that their face stands in the place of Lihua's icon, which is at its corner then. iOS
+/// leaves the face out if Apple has not allowed that to Lihua.
+#[cfg(target_os = "ios")]
+fn with_face(
+    content: &UNMutableNotificationContent,
+    Notice { id, title, subject, text, sender, .. }: &Notice,
+    face: &[u8],
+) -> Option<Retained<UNNotificationContent>> {
+    use objc2::{AllocAnyThread, msg_send};
+    use objc2_foundation::{NSData, NSError};
+    use objc2_intents::{
+        INImage, INOutgoingMessageType, INPerson, INPersonHandle, INPersonHandleType, INSendMessageIntent,
+        INSpeakableString,
+    };
+
+    let address = NSString::from_str(&sender.as_ref()?.address);
+    let [id, title, subject, text] = [id, title, subject, text].map(|it| NSString::from_str(it));
+    // SAFETY: each takes what it gets here, and a message is one of the things that a notification can be made of.
+    let message: Result<_, Retained<NSError>> = unsafe {
+        let person = |address, name, face, is_user| {
+            let handle =
+                INPersonHandle::initWithValue_type(INPersonHandle::alloc(), address, INPersonHandleType::EmailAddress);
+            INPerson::initWithPersonHandle_nameComponents_displayName_image_contactIdentifier_customIdentifier_isMe(
+                INPerson::alloc(),
+                &handle,
+                None,
+                name,
+                face,
+                None,
+                None,
+                is_user,
+            )
+        };
+        let face = INImage::imageWithImageData(&NSData::with_bytes(face));
+        let sender = person(Some(&address), Some(&title), Some(&*face), false);
+        // What the letter is called has no place in a message, but the name of a group has, and that takes two.
+        let group = INSpeakableString::initWithSpokenPhrase(INSpeakableString::alloc(), &subject);
+        let all = NSArray::from_retained_slice(&[person(None, None, None, true), sender.clone()]);
+        let sent = INSendMessageIntent::initWithRecipients_outgoingMessageType_content_speakableGroupName_conversationIdentifier_serviceName_sender_attachments(
+            INSendMessageIntent::alloc(),
+            Some(&all),
+            INOutgoingMessageType::OutgoingMessageText,
+            Some(&text),
+            Some(&group),
+            Some(&id),
+            None,
+            Some(&sender),
+            None,
+        );
+        msg_send![content, contentByUpdatingWithProvider: &*sent, error: _]
+    };
+    message.ok()
 }
 
 /// Has the system know these buttons, and gives the name that it knows them by. It has one list of all that an app may
@@ -86,13 +140,12 @@ fn offer(center: &UNUserNotificationCenter, buttons: &[Button]) -> Retained<NSSt
     if all.iter().any(|one| *one.identifier() == *name) {
         return name;
     }
-    let actions = buttons.iter().map(|Button { id, label, front }| {
-        let how = if *front { UNNotificationActionOptions::Foreground } else { UNNotificationActionOptions::empty() };
-        UNNotificationAction::actionWithIdentifier_title_options(
-            &NSString::from_str(id),
-            &NSString::from_str(label),
-            how,
-        )
+    let actions = buttons.iter().map(|Button { id, label, front, sends }| {
+        let mut how = UNNotificationActionOptions::empty();
+        how.set(UNNotificationActionOptions::Foreground, *front);
+        how.set(UNNotificationActionOptions::AuthenticationRequired, *sends);
+        let (id, label) = (NSString::from_str(id), NSString::from_str(label));
+        UNNotificationAction::actionWithIdentifier_title_options(&id, &label, how)
     });
     all.push(UNNotificationCategory::categoryWithIdentifier_actions_intentIdentifiers_options(
         &name,

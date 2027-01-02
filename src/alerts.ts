@@ -4,13 +4,13 @@ import { effect, lifecycle, localeSettings, Notifications, platform, signal, Sto
 import { focusedWindow } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { cards, left, stop } from "./counting";
-import { failure, goesTo } from "./letters";
+import { failure, goesTo, saying } from "./letters";
 import { turnTo } from "./links";
 import { awaits, drafts, loads, mailbox, onHappened, spots, strange, stuck, unread } from "./mail";
 import { deed, time } from "./meetings";
 import { type Button, type Draft, engine, type Message, type Phrases, type Sender, type Thread } from "./native";
 import { assistant, face, human, spaced, written } from "./text";
-import { buttons, deal } from "./ways";
+import { buttons, deal, labels } from "./ways";
 import { floats } from "./windows";
 import { passing } from "../ui/Toast";
 import { touch } from "../ui/touch";
@@ -84,8 +84,8 @@ async function notify({ id, back }: Told, news: News, sender: Sender | null, off
   const face = sender && (await engine.portrait(sender).catch(() => null));
   // It may have been read while that was looked for, or there is something newer to tell of it.
   if (!lying.includes(told)) return;
-  if (platform.os === "macos")
-    return engine.notify({ id, ...news, sender, buttons: offered, back, at: Date.now() }, face);
+  if (platform.os === "macos" || touch)
+    return engine.notify({ id, ...news, sender, buttons: offered, at: Date.now() }, face);
   const { title, subject, text } = news;
   const actions = offered.map(({ id, label }) => ({ id, label }));
   await Notifications.show({ id, title, subtitle: subject, body: text, icon: face ?? undefined, actions });
@@ -146,6 +146,12 @@ const phrases = (): Phrases => ({
   declined: t("meeting.comes.declined"),
   notSent: t("said.notSent", { name: "%{name}" }),
   unsure: t("said.unsure", { name: "%{name}" }),
+  buttons: labels(),
+  answers: {
+    accepted: saying("accepted", "%{title}", "%{name}"),
+    tentative: saying("tentative", "%{title}", "%{name}"),
+    declined: saying("declined", "%{title}", "%{name}"),
+  },
 });
 
 /**
@@ -216,7 +222,12 @@ export function alerts() {
   });
 
   Notifications.on("press", ({ id, action }) => {
-    if (action && action !== "stop") return deal(id, action);
+    if (action && action !== "stop") {
+      // To copy a code and to write an answer brings the app up. An iPhone wakes it for the others where nobody sees it,
+      // and stops it again some seconds later.
+      const unseen = touch && lifecycle() === "background" && action !== "copy" && action !== "reply";
+      return unseen ? void engine.deal(id, action) : deal(id, action);
+    }
     const sends = drafts().find((draft) => draft.id === id && left(draft));
     if (action && sends) stop(sends);
     // A phone turns to Lihua anyway, and there the letter has the code to copy.

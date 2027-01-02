@@ -1,27 +1,43 @@
 //! Notifications that Lihua has the system show by itself. On a phone that is since nothing of NSH runs there while Lihua is
-//! not open, and on a Mac for them to have the face of whoever wrote, and buttons that leave its windows as they are. NSH
-//! hears all the same when one is pressed on a Mac or an iPhone, as if it were its own.
+//! not open, and on a Mac for them to have buttons that leave its windows as they are. NSH hears all the same when one is
+//! pressed on a Mac or an iPhone, as if it were its own.
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 mod apple;
 
+#[cfg(any(target_os = "ios", target_os = "android"))]
+use std::time::{Duration, Instant};
+
 use lihua_core::notice::Notice;
 #[cfg(any(target_os = "ios", target_os = "android"))]
 use lihua_core::{Event, Result, Store};
+#[cfg(any(target_os = "ios", target_os = "android"))]
+use lihua_sync::portrait;
+#[cfg(target_os = "android")]
+pub use system::copy;
 
-/// Has a Mac tell of something, with the `face` of whoever wrote as a PNG.
-#[cfg(target_os = "macos")]
+/// Has the system tell of something while Lihua runs, with the `face` of whoever wrote as a PNG.
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 pub fn show(notice: &Notice, face: Option<&[u8]>) {
     apple::show(notice, face, true, None);
 }
 
-/// Elsewhere NSH does that.
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "android")]
+pub fn show(notice: &Notice, face: Option<&[u8]>) {
+    let phrases = crate::OPEN.lock().unwrap().as_ref().and_then(|open| open.store.phrases());
+    if let Some(phrases) = phrases {
+        system::tell(&phrases, std::slice::from_ref(notice), |_| face.map(<[u8]>::to_vec));
+    }
+}
+
+/// On Windows and Linux NSH does that.
+#[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "android")))]
 pub fn show(_: &Notice, _: Option<&[u8]>) {}
 
-/// Tells of what has happened and has come due while Lihua is not open, and takes away what is no news any more.
+/// Tells of what has happened and has come due while Lihua is not open, and takes away what is no news any more. For as
+/// long as there is `patience` it looks for faces that it does not know yet.
 #[cfg(any(target_os = "ios", target_os = "android"))]
-pub fn tell(store: &Store, events: &[Event]) -> Result<()> {
+pub fn tell(store: &Store, events: &[Event], patience: Duration) -> Result<()> {
     tidy(|id| store.still_waits(id));
     if let Some(phrases) = store.phrases() {
         let mut notices = store.due_reminders()?;
@@ -30,7 +46,7 @@ pub fn tell(store: &Store, events: &[Event]) -> Result<()> {
             notices.clear();
         }
         notices.extend(store.notices(events, &phrases, |span| system::time(&phrases.locale, span))?);
-        system::tell(&phrases, &notices);
+        system::tell(&phrases, &notices, faces(store, patience));
     }
     system::count(store.unread()?);
     Ok(())
@@ -41,9 +57,20 @@ pub fn tell(store: &Store, events: &[Event]) -> Result<()> {
 #[cfg(any(target_os = "ios", target_os = "android"))]
 pub fn plan(store: &Store) -> Result<()> {
     if let Some(phrases) = store.phrases() {
-        system::plan(&store.plan_reminders(&phrases)?);
+        system::plan(&store.plan_reminders(&phrases)?, faces(store, Duration::ZERO));
     }
     Ok(())
+}
+
+/// Gives the face of whoever something is from, as a PNG. All of them together take no longer than there is `patience`.
+#[cfg(any(target_os = "ios", target_os = "android"))]
+fn faces(store: &Store, patience: Duration) -> impl Fn(&Notice) -> Option<Vec<u8>> {
+    let until = Instant::now() + patience;
+    move |notice| {
+        let left = until.saturating_duration_since(Instant::now());
+        // Android does not cut it to a shape.
+        portrait(store, notice.sender.as_ref()?, cfg!(target_os = "android"), left).ok().flatten()
+    }
 }
 
 /// Takes that back, now that Lihua is open and says it itself.
@@ -53,7 +80,7 @@ pub fn stop(store: &Store) {
         // What has come due until now was said.
         let _ = store.due_reminders();
     }
-    system::plan(&[]);
+    system::plan(&[], |_| None);
 }
 
 /// Takes away what a phone has told of something that does not wait for the user any more: they have dealt with it, here
@@ -84,18 +111,18 @@ mod system {
 
     use super::apple::show;
 
-    pub fn tell(_: &Phrases, notices: &[Notice]) {
+    pub fn tell(_: &Phrases, notices: &[Notice], face: impl Fn(&Notice) -> Option<Vec<u8>>) {
         // What matters most comes last, so that it lies on top. Only that lights the screen and is heard.
         for (place, notice) in notices.iter().enumerate().rev() {
-            show(notice, None, place == 0, None);
+            show(notice, face(notice).as_deref(), place == 0, None);
         }
     }
 
     /// Has iOS say each at its time, and nothing else.
-    pub fn plan(reminders: &[Notice]) {
+    pub fn plan(reminders: &[Notice], face: impl Fn(&Notice) -> Option<Vec<u8>>) {
         UNUserNotificationCenter::currentNotificationCenter().removeAllPendingNotificationRequests();
         for reminder in reminders {
-            show(reminder, None, true, Some(reminder.at));
+            show(reminder, face(reminder).as_deref(), true, Some(reminder.at));
         }
     }
 
@@ -144,6 +171,7 @@ mod system {
 /// `android/Notices.java` does it.
 #[cfg(target_os = "android")]
 mod system {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
     use lihua_core::notice::{Notice, Phrases, Span};
     use nsh::jni::objects::JValue;
     use serde_json::json;
@@ -152,12 +180,18 @@ mod system {
 
     const CLASS: &str = "Notices";
 
-    pub fn tell(phrases: &Phrases, notices: &[Notice]) {
+    pub fn tell(phrases: &Phrases, notices: &[Notice], face: impl Fn(&Notice) -> Option<Vec<u8>>) {
         if notices.is_empty() {
             return;
         }
+        let with_face = |notice| {
+            let mut told = json!(notice);
+            told["face"] = json!(face(notice).map(|face| STANDARD.encode(face)));
+            told
+        };
+        let notices = json!(notices.iter().map(with_face).collect::<Vec<_>>()).to_string();
         java::ask(CLASS, |env, class, app| {
-            let (channel, notices) = (env.new_string(&phrases.mail)?, env.new_string(json!(notices).to_string())?);
+            let (channel, notices) = (env.new_string(&phrases.mail)?, env.new_string(notices)?);
             let takes = "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)V";
             let given = [JValue::Object(app), JValue::Object(&channel), JValue::Object(&notices)];
             env.call_static_method(class, "show", takes, &given)?.v()
@@ -165,7 +199,7 @@ mod system {
     }
 
     /// Has Android wake Lihua when the first is due, and not at another time.
-    pub fn plan(reminders: &[Notice]) {
+    pub fn plan(reminders: &[Notice], _: impl Fn(&Notice) -> Option<Vec<u8>>) {
         java::ask("Reminders", |env, class, app| {
             let given = [JValue::Object(app), JValue::Long(reminders.first().map_or(0, |first| first.at))];
             env.call_static_method(class, "plan", "(Landroid/content/Context;J)V", &given)?.v()
@@ -187,6 +221,14 @@ mod system {
             let ids = env.new_string(ids.join(" "))?;
             let takes = "(Landroid/content/Context;Ljava/lang/String;)V";
             env.call_static_method(class, "take", takes, &[JValue::Object(app), JValue::Object(&ids)])?.v()
+        });
+    }
+
+    pub fn copy(text: &str) {
+        java::ask(CLASS, |env, class, app| {
+            let text = env.new_string(text)?;
+            let takes = "(Landroid/content/Context;Ljava/lang/String;)V";
+            env.call_static_method(class, "copy", takes, &[JValue::Object(app), JValue::Object(&text)])?.v()
         });
     }
 
