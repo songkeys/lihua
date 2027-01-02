@@ -10,7 +10,9 @@ test("what is looked for on a page is found where it stands there, and comes int
   const letter = "label:/, Nobody writes letters any more/ >> nth=0";
   await app.waitFor(letter, patience);
   await app.press(letter);
-  const top = () => app.layout("role:header[/^Nobody writes letters any more/]")!.y;
+  const header = "role:header[/^Nobody writes letters any more/]";
+  await app.waitFor(header, patience);
+  const top = () => app.layout(header)!.y;
   const before = top();
   await app.keyboard.press("mod+f");
   await app.keyboard.press("mod+f");
