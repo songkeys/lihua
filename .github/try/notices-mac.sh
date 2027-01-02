@@ -46,9 +46,14 @@ notes list | grep -v AXMenu | head -20; notes over Lihua; shot 0-asks; notes do 
 work
 
 echo "== somebody one knows"
+(for i in 1 2 3 4 5 6 7 8; do sleep 0.8; shot "1-early-$i"; done) &
 told friend 'Tea on the pier' 1-friend || {
-  echo "nothing came: the letter is $(of 'Tea on the pier')"; notes list | head -40; mouse windows Lihua; timed 20 "$lihua" list
-  /usr/bin/log show --last 3m --style compact --info --debug --predicate 'process IN {"usernoted", "NotificationCenter", "donotdisturbd"} AND (eventMessage CONTAINS[c] "presenting" OR eventMessage CONTAINS[c] "suppress" OR eventMessage CONTAINS[c] "sharing" OR eventMessage CONTAINS[c] "mirror" OR eventMessage CONTAINS "DND")' 2>/dev/null | tail -40 | cut -c1-700; exit 1
+  echo "nothing came: the letter is $(of 'Tea on the pier')"; pgrep -lf NotificationCenter
+  osascript -e 'display notification "Words" with title "Plain"'; sleep 1.5; shot 1-plain; notes list | grep -v AXMenu | head -30
+  ls ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports
+  at=$(/usr/bin/log show --last 3m --style compact --info --debug --predicate 'process == "usernoted" AND eventMessage BEGINSWITH "Presenting <NotificationRecord app:\"io.github.songkeys.lihua\""' 2>/dev/null | tail -1 | cut -c1-19); echo "presented at $at"
+  /usr/bin/log show --start "$at" --end "$(date -j -v+4S -f '%Y-%m-%d %H:%M:%S' "$at" '+%Y-%m-%d %H:%M:%S')" --style compact --info --debug --predicate 'process == "NotificationCenter" OR process == "usernoted"' 2>/dev/null | grep -v -i "widget\|chrono\|weather" | cut -c12-420 | head -150
+  exit 1
 }
 notes over 'Tea on the pier'; shot 1-friend-over; notes list >"$out/1-friend-over.txt"
 notes do Done; sleep 1.5; echo "in front $(mouse front), the letter is $(of 'Tea on the pier')"; notes gone 'Tea on the pier' 5
