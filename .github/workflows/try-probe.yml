@@ -1,0 +1,23 @@
+name: Try how a Mac shows a letter
+
+on:
+  push:
+    branches: [try-probe]
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: .github/try/probe-mac.sh
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with: { name: "probe-${{ matrix.os }}", path: "${{ runner.temp }}/out", retention-days: 3 }

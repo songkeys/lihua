@@ -1,6 +1,0 @@
-Write-Host '== only looked at'
-Told friend 'Shall we walk or row?' '1-friend'
-Told stranger 'A question about your talk' '2-stranger'
-Told code 'Your sign-in code' '3-code'
-Told machine 'A third-party app was added' '4-machine'
-Told invitation 'Plans for spring' '5-invitation'
