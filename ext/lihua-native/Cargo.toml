@@ -8,7 +8,7 @@ publish = false
 
 [package.metadata.nsh.ios.infoPlist]
 BGTaskSchedulerPermittedIdentifiers = ["io.github.songkeys.lihua.mail"]
-UIBackgroundModes = ["fetch"]
+UIBackgroundModes = ["fetch", "remote-notification"]
 
 [package.metadata.nsh.android]
 # `build.rs` compiles what is in `android/`.

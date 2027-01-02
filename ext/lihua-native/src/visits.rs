@@ -87,8 +87,56 @@ mod system {
         ns_string!("io.github.songkeys.lihua.mail")
     }
 
+    /// Only to try it: `simctl push` has a simulator fetch in the background, as iOS did before it had tasks.
+    fn hear_of_fetches() {
+        use std::ffi::c_void;
+
+        use objc2::{
+            class, ffi, msg_send,
+            rc::Retained,
+            runtime::{AnyObject, Imp, Sel},
+            sel,
+        };
+        use objc2_foundation::NSDictionary;
+
+        extern "C-unwind" fn fetch(this: &AnyObject, _: Sel, app: &AnyObject, done: *mut c_void) {
+            let nothing = NSDictionary::<NSString, NSString>::new();
+            unsafe {
+                msg_send![this, application: app, didReceiveRemoteNotification: &*nothing, fetchCompletionHandler: done]
+            }
+        }
+        unsafe {
+            let app: Retained<AnyObject> = msg_send![class!(UIApplication), sharedApplication];
+            let delegate: Retained<AnyObject> = msg_send![&*app, delegate];
+            ffi::class_addMethod(
+                std::ptr::from_ref(delegate.class()).cast_mut(),
+                sel!(application:performFetchWithCompletionHandler:),
+                std::mem::transmute::<extern "C-unwind" fn(&AnyObject, Sel, &AnyObject, *mut c_void), Imp>(fetch),
+                c"v@:@@?".as_ptr(),
+            );
+            let none: Option<&AnyObject> = None;
+            let _: () = msg_send![&*app, setDelegate: none];
+            let _: () = msg_send![&*app, setDelegate: &*delegate];
+            std::mem::forget(delegate);
+        }
+    }
+
     /// Says what iOS is to call. To be called once, before the app runs.
     pub fn expect() {
+        // Only to try it in a simulator, which has no background tasks: a silent push does the same there.
+        nsh_platform_ios::on_application_event(|event| {
+            if let nsh_platform_ios::ApplicationEvent::Launched { .. } = event {
+                hear_of_fetches();
+            }
+            if let nsh_platform_ios::ApplicationEvent::RemoteNotification { completion, .. } = event {
+                let completion = nsh_platform_ios::FetchCompletion::clone(completion);
+                std::thread::spawn(move || {
+                    plan(true);
+                    super::visit();
+                    completion.set_result(nsh_platform_ios::FetchResult::NewData);
+                });
+            }
+        });
         let visit = RcBlock::new(|task: NonNull<BGTask>| {
             plan(true);
             super::visit();
