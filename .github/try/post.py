@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""post.py <friend|stranger|code|invitation|cancel|machine> <subject>: somebody writes to the invented mailbox that mail.py keeps. `cancel`
-calls off the meeting of the last invitation."""
+"""post.py <friend|stranger|code|later|invitation|cancel|machine> <subject>: somebody writes to the invented mailbox that mail.py keeps.
+`later` belongs to the last code without having one, and `cancel` calls off the meeting of the last invitation."""
 import json, os, smtplib, sys, tempfile, time
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
@@ -11,6 +11,7 @@ who, text = {
     "friend": ("Mei Lin <mei@example.org>", "Shall we go up at three? I bring the tea, you bring the cake, as last time."),
     "stranger": (f"Jonas Weber <jonas.{int(time.time())}@example.net>", "I was in the audience last week, and one of your slides has not left me since."),
     "code": ("Paper Boat <no-reply@paperboat.example>", "Your verification code is 482913. It works for ten minutes."),
+    "later": ("Paper Boat <no-reply@paperboat.example>", "Somebody has signed in with it. If that was not you, tell us."),
     "invitation": ("Mei Lin <mei@example.org>", "Plans for spring, at the usual table."),
     "cancel": ("Mei Lin <mei@example.org>", "The table is taken after all."),
     "machine": ("GitHub <noreply@github.com>", "A third-party application was added to your account."),
@@ -18,17 +19,16 @@ who, text = {
 letter = EmailMessage()
 letter["From"], letter["To"], letter["Subject"] = who, "Anna <anna@example.test>", subject
 letter["Date"], letter["Message-ID"] = formatdate(localtime=True), make_msgid(domain="example.org")
-if kind in ("code", "machine"):
+if kind in ("code", "later", "machine"):
     letter["Auto-Submitted"] = "auto-generated"
 letter.set_content(text)
-kept = os.path.join(tempfile.gettempdir(), "last-invitation.json")
-if kind == "invitation":
+kept = os.path.join(tempfile.gettempdir(), f"last-{'code' if kind in ('code', 'later') else 'invitation'}.json")
+if kind in ("code", "invitation"):
     json.dump([f"{int(time.time())}@example.org", letter["Message-ID"]], open(kept, "w"))
+if kind in ("later", "cancel"):
+    letter["In-Reply-To"] = letter["References"] = json.load(open(kept))[1]
 if kind in ("invitation", "cancel"):
-    uid, first = json.load(open(kept))
-    off = kind == "cancel"
-    if off:
-        letter["In-Reply-To"] = letter["References"] = first
+    uid, off = json.load(open(kept))[0], kind == "cancel"
     start = (datetime.now(timezone.utc) + timedelta(days=2)).replace(minute=0, second=0, microsecond=0)
     at = lambda when: when.strftime("%Y%m%dT%H%M%SZ")
     letter.add_alternative("\r\n".join([
