@@ -1,64 +1,50 @@
-//! What a domain says of itself besides its addresses, which no system tells an
-//! app by itself.
+//! What a domain says of itself besides its addresses, which is all that Rust's own library asks for.
 
-use std::{
-    net::{IpAddr, Ipv4Addr, Ipv6Addr},
-    time::Duration,
-};
-
-use simple_dns::{CLASS, Name, Packet, PacketFlag, Question, RCODE, TYPE, rdata::RData};
-use tokio::{net::UdpSocket, time::timeout};
+use simple_dns::{TYPE, rdata::RData};
 
 use crate::net::{Error, Result};
 
-/// The records of one kind that a domain has. There are none where this machine
-/// does not say which name server knows, which is so on Windows.
+#[cfg(target_vendor = "apple")]
+#[path = "dns/apple.rs"]
+mod system;
+
+#[cfg(not(target_vendor = "apple"))]
+#[path = "dns/server.rs"]
+mod system;
+
+/// The records of one kind that a domain has.
 pub async fn records(domain: &str, kind: TYPE) -> Result<Vec<RData<'static>>> {
-    let (Some(server), Ok(domain)) = (server(), Name::new(domain)) else { return Ok(vec![]) };
-    ask(server, domain, kind).await.ok_or(Error::Offline)
+    system::ask(domain, kind).await.ok_or(Error::Offline)
 }
 
-/// The name server that this machine asks.
-#[cfg(not(target_os = "android"))]
-fn server() -> Option<IpAddr> {
-    let settings = std::fs::read_to_string("/etc/resolv.conf").ok()?;
-    settings.lines().find_map(|line| line.strip_prefix("nameserver")?.trim().parse().ok())
-}
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
 
-/// The one of the network that the phone is in.
-#[cfg(target_os = "android")]
-fn server() -> Option<IpAddr> {
-    let server: String = lihua_core::android::ask(|env, app| {
-        let which = env.new_string("connectivity")?;
-        let service = "(Ljava/lang/String;)Ljava/lang/Object;";
-        let networks = env.call_method(app, "getSystemService", service, &[(&which).into()])?.l()?;
-        let network = env.call_method(&networks, "getActiveNetwork", "()Landroid/net/Network;", &[])?.l()?;
-        let of = "(Landroid/net/Network;)Landroid/net/LinkProperties;";
-        let link = env.call_method(&networks, "getLinkProperties", of, &[(&network).into()])?.l()?;
-        let servers = env.call_method(&link, "getDnsServers", "()Ljava/util/List;", &[])?.l()?;
-        let first = env.call_method(&servers, "get", "(I)Ljava/lang/Object;", &[0.into()])?.l()?;
-        let address = env.call_method(&first, "getHostAddress", "()Ljava/lang/String;", &[])?.l()?;
-        Ok(env.get_string(&address.into())?.into())
-    })?;
-    server.parse().ok()
-}
+    use super::*;
+    use crate::block_on;
 
-/// `None` when the name server does not answer.
-async fn ask(server: IpAddr, domain: Name<'_>, kind: TYPE) -> Option<Vec<RData<'static>>> {
-    let here: IpAddr = if server.is_ipv4() { Ipv4Addr::UNSPECIFIED.into() } else { Ipv6Addr::UNSPECIFIED.into() };
-    let socket = UdpSocket::bind((here, 0)).await.ok()?;
-    socket.connect((server, 53)).await.ok()?;
-
-    let mut question = Packet::new_query(1);
-    question.set_flags(PacketFlag::RECURSION_DESIRED);
-    question.questions.push(Question::new(domain, kind.into(), CLASS::IN.into(), false));
-    let question = question.build_bytes_vec().ok()?;
-    let mut answer = [0; 4096];
-    for _ in 0..3 {
-        socket.send(&question).await.ok()?;
-        let Ok(Ok(length)) = timeout(Duration::from_secs(2), socket.recv(&mut answer)).await else { continue };
-        let answer = Packet::parse(&answer[..length]).ok().filter(|answer| answer.rcode() != RCODE::ServerFailure)?;
-        return Some(answer.answers.into_iter().map(|record| record.rdata.into_owned()).collect());
+    #[test]
+    #[ignore = "asks about a few well-known domains"]
+    fn hears_what_domains_say() {
+        block_on(async {
+            let hosts = records("gmail.com", TYPE::MX).await.unwrap();
+            assert!(
+                hosts.iter().any(|it| matches!(it, RData::MX(mx) if mx.exchange.to_string().ends_with("google.com")))
+            );
+            // The first of these is another name for what has the logo.
+            for domain in ["default._bimi.powerdmarc.com", "default._bimi.cnn.com"] {
+                let words = records(domain, TYPE::TXT).await.unwrap();
+                let words = words.into_iter().filter_map(|it| match it {
+                    RData::TXT(text) => String::try_from(text).ok(),
+                    _ => None,
+                });
+                assert!(words.into_iter().any(|text| text.starts_with("v=BIMI1")), "{domain}");
+            }
+            let asked = Instant::now();
+            assert_eq!(records("nobody.has.this.example", TYPE::TXT).await.unwrap(), vec![]);
+            assert_eq!(records("example.com", TYPE::SRV).await.unwrap(), vec![]);
+            assert!(asked.elapsed() < Duration::from_secs(3), "nothing is an answer too");
+        });
     }
-    None
 }
