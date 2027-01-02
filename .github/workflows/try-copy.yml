@@ -19,7 +19,7 @@ env:
 jobs:
   iphone:
     runs-on: xcode-27
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7.0.1
       - run: gh run download "$RUN" -n ios -D got && curl -sfLo got/greenmail.jar "$JAR" && ls got

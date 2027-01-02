@@ -77,17 +77,33 @@ final class Copy: XCTestCase {
         app.secureTextFields.firstMatch.tap()
         app.secureTextFields.firstMatch.typeText("paper-boat")
         press("Add Account")
-        for _ in 0..<12 {
-            for (place, name) in [(board, "Allow"), (board, "Not Now"), (app, "Not Now")] { named(name, in: place, within: 0)?.tap() }
+        // Lihua asks whether it may notify once the mailbox is there. On a busy machine that took more than a minute.
+        var allowed = false
+        let end = Date().addingTimeInterval(240)
+        while !allowed, Date() < end {
+            named("Not Now", in: board, within: 0)?.tap()
+            if let allow = named("Allow", in: board, within: 0) { allow.tap(); allowed = true }
             Thread.sleep(forTimeInterval: 1)
         }
-        tell("added", wait: "added-seen")
+        tell("added")
+        XCTAssert(allowed, "Lihua never asked whether it may notify: \(app.debugDescription)")
+        for _ in 0..<3 {
+            for place in [board, app] { named("Not Now", in: place, within: 0)?.tap() }
+            Thread.sleep(forTimeInterval: 1)
+        }
+        let banner = board.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Your code is 482913'")).firstMatch
         for ended in [false, true] {
-            XCUIDevice.shared.press(.home)
-            Thread.sleep(forTimeInterval: 2)
-            tell(ended ? "ended" : "away")
-            let banner = board.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Your code is 482913'")).firstMatch
-            XCTAssert(banner.waitForExistence(timeout: 60), "no banner: \(board.debugDescription)")
+            // Lihua goes on for 15 s after its user has left. On a busy machine the letter can come too late: once more, then.
+            var came = false
+            for _ in 0..<5 where !came {
+                app.activate()
+                Thread.sleep(forTimeInterval: 4)
+                XCUIDevice.shared.press(.home)
+                Thread.sleep(forTimeInterval: 1)
+                tell("send")
+                came = banner.waitForExistence(timeout: 25)
+            }
+            XCTAssert(came, "no banner: \(board.debugDescription)")
             at(200, 100).press(forDuration: 0.05, thenDragTo: at(200, 360))
             Thread.sleep(forTimeInterval: 1.5)
             if ended { app.terminate(); Thread.sleep(forTimeInterval: 1) }

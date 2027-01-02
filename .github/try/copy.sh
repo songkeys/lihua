@@ -17,12 +17,11 @@ xcrun simctl boot "$phone"; xcrun simctl bootstatus "$phone" -b | tail -1; xcrun
 printf 'nothing yet' | xcrun simctl pbcopy "$phone"; echo "before: $(xcrun simctl pbpaste "$phone")"
 TEST_RUNNER_X=1 xcodebuild test-without-building -xctestrun "$(ls build/Build/Products/*.xctestrun)" -destination "id=$phone" >test.txt 2>&1 &
 test=$!
-awaited() { for _ in $(seq 360); do [ -e "/tmp/copy-$1" ] && return; kill -0 $test 2>/dev/null || return 1; sleep 0.5; done; return 1; }
-awaited added && xcrun simctl io "$phone" screenshot "$out/added.png" >/dev/null 2>&1; touch /tmp/copy-added-seen
-# Lihua goes on for 15 s after its user has left, so it tells of a letter that comes then by itself. Silent pushes do nothing here.
+awaited() { for _ in $(seq 1000); do [ -e "/tmp/copy-$1" ] && return; kill -0 $test 2>/dev/null || return 1; sleep 0.5; done; return 1; }
+# A letter each time the test asks for one. Silent pushes do nothing here, so it asks within the 15 s for which Lihua goes on.
+(while kill -0 $test 2>/dev/null; do if [ -e /tmp/copy-send ]; then rm /tmp/copy-send; n=$((${n:-0} + 1)); python3 "$here/post.py" code "Your sign-in code, number $n"; fi; sleep 0.3; done) &
+awaited added && xcrun simctl io "$phone" screenshot "$out/added.png" >/dev/null 2>&1
 for when in away ended; do
-  awaited $when || break
-  python3 "$here/post.py" code "Your sign-in code ($when)"
   awaited $when-open || break; xcrun simctl io "$phone" screenshot "$out/$when-open.png" >/dev/null 2>&1; printf "nothing yet" | xcrun simctl pbcopy "$phone"; touch /tmp/copy-$when-seen
   awaited $when-done || break; xcrun simctl io "$phone" screenshot "$out/$when-done.png" >/dev/null 2>&1; echo "$when: copied '$(xcrun simctl pbpaste "$phone")'"; touch /tmp/copy-$when-read
 done
