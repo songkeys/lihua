@@ -172,11 +172,15 @@ pub fn revoke(dir: &Path, id: &str) -> Result<()> {
     ask(dir, async |server| server.tell(Method::DELETE, &format!("v1/tokens/{id}")).await)
 }
 
-/// Has the server call this phone whenever there is something to tell. `hang`
-/// gets it a bell for the key of that server. False if there is none to be had.
+/// Has the server call this phone whenever there is something to tell. If it
+/// cannot do that yet, `hang` gets a bell for its key. False if there is none to
+/// be had.
 pub fn hang(dir: &Path, hang: impl FnOnce(&str) -> Option<Bell>) -> Result<bool> {
     ask(dir, async |server| {
-        let Ringer { key } = server.get("v1/bell").await?;
+        let Ringer { key, hangs } = server.get("v1/bell").await?;
+        if hangs {
+            return Ok(true);
+        }
         let Some(bell) = hang(&key) else { return Ok(false) };
         server.put("v1/bell", &bell).await.map(|()| true)
     })

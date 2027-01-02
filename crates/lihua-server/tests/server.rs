@@ -341,11 +341,14 @@ async fn phones_are_called_when_there_is_something_to_tell() {
     let hua = Mailbox::new("hua@lihua.example");
     let Code { code, .. } = lihua_server::invite(dir.path()).unwrap();
     let phone = server.sign_in(&hua, Some(&code)).await.unwrap();
-    let Ringer { key } = phone.get("/v1/bell").await;
+    let Ringer { key, hangs } = phone.get("/v1/bell").await;
+    assert!(!hangs);
+    let mut phones = vec![];
     for name in ["lost", "found"] {
         let phone = server.sign_in(&hua, None).await.unwrap();
         let bell = Bell::Web(format!("{service}/{name}"));
         phone.try_ask::<()>(Method::PUT, "/v1/bell", bell).await.unwrap();
+        phones.push(phone);
     }
 
     // What was there before is no news.
@@ -367,6 +370,10 @@ async fn phones_are_called_when_there_is_something_to_tell() {
     }
     who[..2].sort();
     assert_eq!(who, ["found", "lost", "found", "found"]);
+    // The one that did not ring is to get another.
+    for (phone, rings) in phones.iter().zip([false, true]) {
+        assert_eq!(phone.get::<Ringer>("/v1/bell").await.hangs, rings);
+    }
     server.stop().await;
 
     // Phones take calls only from whom they got the key of.

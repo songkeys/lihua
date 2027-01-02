@@ -306,6 +306,11 @@ impl People {
         Ok(())
     }
 
+    /// Whether the device with this token can be called.
+    pub fn has_bell(&self, token: &str) -> Result<bool> {
+        Ok(self.db.prepare("SELECT 1 FROM tokens WHERE id = ? AND bell IS NOT NULL")?.exists([token])?)
+    }
+
     /// How to call somebody's phones. Nobody has more than twenty.
     pub fn bells(&self, person: &str) -> Result<Vec<Bell>> {
         let bells = "SELECT bell FROM tokens WHERE person = ? AND bell IS NOT NULL ORDER BY used DESC LIMIT 20";

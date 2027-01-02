@@ -426,8 +426,9 @@ async fn revoke(State(house): Here, Device { home, token }: Device, Path(id): Pa
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn ringer(State(house): Here, _: Device) -> Json<Ringer> {
-    Json(Ringer { key: house.ringer.key() })
+async fn ringer(State(house): Here, Device { token, .. }: Device) -> Answer<Ringer> {
+    let hangs = house.people.with(move |people| people.has_bell(&token)).await?;
+    Ok(Json(Ringer { key: house.ringer.key(), hangs }))
 }
 
 /// Calls the device that asks by this bell from now on.

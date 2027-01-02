@@ -165,6 +165,9 @@ pub struct Unsubscribed {
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Ringer {
     pub key: String,
+    /// Whether the device that asks has hung one already. The server lets go of
+    /// a bell that the push service does not know any more.
+    pub hangs: bool,
 }
 
 /// How to call a phone on which nothing of Lihua runs. It hears from that only

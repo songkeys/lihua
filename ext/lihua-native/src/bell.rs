@@ -2,39 +2,22 @@
 //! nobody has to wait for the next one that the phone allows. Only on Android so far, by way of Google's services, for
 //! which a call is all there is to see.
 
-use std::{
-    path::Path,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
-    thread,
-};
+use std::{path::Path, thread};
 
-use lihua_sync::protocol;
+use lihua_sync::protocol::Bell;
 use nsh::jni::objects::{JString, JValue};
 
 use crate::java;
 
-/// Whether the server knows how to call.
-#[derive(Clone, Default)]
-pub struct Bell(Arc<AtomicBool>);
-
-impl Bell {
-    /// Tells the server, unless it knows or there is none. To be called whenever somebody comes to Lihua, since there may
-    /// have been no network before.
-    pub fn hang(&self, store: &Path) {
-        let (Bell(hangs), store) = (self.clone(), store.to_owned());
-        if !hangs.swap(true, Ordering::Relaxed) {
-            thread::spawn(move || {
-                let hung = lihua_sync::hang(&store, |key| Some(protocol::Bell::Web(at_google(key)?)));
-                hangs.store(hung.unwrap_or(false), Ordering::Relaxed);
-            });
-        }
-    }
+/// Sees to it that the server can call, if there is one. To be called whenever somebody comes to Lihua: there may have been
+/// no network before, and Google may have given up the bell that the server knows.
+pub fn hang(store: &Path) {
+    let store = store.to_owned();
+    // Without one Lihua looks for mail as often as the phone allows.
+    thread::spawn(move || _ = lihua_sync::hang(&store, |key| at_google(key).map(Bell::Web)));
 }
 
-/// The address of a bell that only whoever has the other half of this key can ring.
+/// The address of a new bell, which only whoever has the other half of this key can ring.
 fn at_google(key: &str) -> Option<String> {
     let id = java::ask("Bell", |env, class, app| {
         let key = env.new_string(key)?;

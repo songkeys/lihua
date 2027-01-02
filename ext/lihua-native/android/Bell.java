@@ -13,6 +13,7 @@ import android.os.Looper;
 import android.os.Message;
 import android.os.Messenger;
 import android.os.RemoteException;
+import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -23,16 +24,13 @@ import java.util.concurrent.TimeUnit;
  * account at Google.
  */
 public final class Bell extends BroadcastReceiver {
-    /** Google takes some shorter names as well, and then never rings. */
-    private static final String NAME = "wp:lihua-mail";
-
     @Override
     public void onReceive(Context context, Intent intent) {
         if (isOrderedBroadcast()) setResultCode(Activity.RESULT_OK);
         Visits.now(context.getApplicationContext());
     }
 
-    /** What the bell for this key is called at Google, or null if there is none to be had. It is the same each time. */
+    /** Gets a new bell for this key, and says what it is called at Google. Null if there is none to be had. */
     static String hang(Context app, String key) throws InterruptedException {
         BlockingQueue<Bundle> answers = new ArrayBlockingQueue<>(1);
         Messenger here = new Messenger(new Handler(Looper.getMainLooper(), answer -> answers.offer(answer.getData())));
@@ -65,9 +63,11 @@ public final class Bell extends BroadcastReceiver {
 
     private static Bundle wanted(Context app, String key) {
         Bundle wanted = new Bundle(), all = new Bundle();
+        // All over the world a name is good for whoever has it first. Anybody else gets a bell that never rings.
+        String name = "wp:" + UUID.randomUUID();
         wanted.putString("scope", "GCM");
         for (String it : new String[] {"sender", "subscription", "X-subscription"}) wanted.putString(it, key);
-        for (String it : new String[] {"subtype", "X-subtype"}) wanted.putString(it, NAME);
+        for (String it : new String[] {"subtype", "X-subtype"}) wanted.putString(it, name);
         all.putString("pkg", app.getPackageName());
         all.putBundle("data", wanted);
         return all;
