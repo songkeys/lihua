@@ -1,0 +1,34 @@
+# What has macOS ask whether Lihua may find devices on local networks. For a throwaway branch called try-lan, with the
+# scripts beside this in .github/try.
+name: Try the local network
+
+on:
+  push:
+    branches: [try-lan]
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  RUN: "53258606729"
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  JAR: https://repo1.maven.org/maven2/com/icegreen/greenmail-standalone/2.1.18/greenmail-standalone-2.1.18.jar
+  PYTHONUTF8: 1
+
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: gh run download "$RUN" -n macos -D got && curl -sfLo got/greenmail.jar "$JAR" && ls got
+      - run: .github/try/lan-mac.sh got
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with: { name: "lan-${{ matrix.os }}", path: "${{ runner.temp }}/net", retention-days: 3 }
