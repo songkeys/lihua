@@ -33,10 +33,15 @@ public final class Visits extends JobService {
 
     /** Has Android look for it right away, or else as soon as there is a network. What waits to be sent leaves with that. */
     static void now(Context app) {
+        JobScheduler jobs = app.getSystemService(JobScheduler.class);
         JobInfo.Builder job = new JobInfo.Builder(NOW, new ComponentName(app, Visits.class))
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY);
-        if (Build.VERSION.SDK_INT >= 31) job.setExpedited(true);
-        app.getSystemService(JobScheduler.class).schedule(job.build());
+        if (Build.VERSION.SDK_INT >= 31) {
+            if (jobs.schedule(job.setExpedited(true).build()) == JobScheduler.RESULT_SUCCESS) return;
+            // Each app has only so much time a day for what cannot wait. Then it takes its turn.
+            job.setExpedited(false);
+        }
+        jobs.schedule(job.build());
     }
 
     @Override

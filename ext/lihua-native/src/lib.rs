@@ -4,6 +4,8 @@
 mod apps;
 #[cfg(any(target_os = "ios", target_os = "android"))]
 mod away;
+#[cfg(target_os = "android")]
+mod bell;
 mod calls;
 mod command;
 #[cfg(target_os = "android")]
@@ -56,6 +58,8 @@ impl Open {
         }
         if self.engine.is_none() {
             self.engine = Some(keep(self.store.dir())?);
+            #[cfg(target_os = "android")]
+            bell::hang(self.store.dir());
         }
         Ok(())
     }

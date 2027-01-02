@@ -38,7 +38,7 @@ What is missing:
 
 - mailboxes that several people share at Microsoft 365, and the Microsoft 365 that 21Vianet runs in China
 - a download; for now you build it yourself
-- a phone app to install. Lihua runs on iPhone, iPad and Android already, but so far only in simulators. While it is closed, the phone lets it look for mail only now and then
+- a phone app to install. Lihua runs on iPhone, iPad and Android already, but so far only in simulators. While it is closed, it hears of new mail at once only on Android and with a server. Otherwise the phone lets it look only now and then
 - older spam and deleted mail. The newest 500 of each come along, and whatever is caught or deleted from then on. For those before, go to your mail service's website
 - colours, fonts and pictures from the web in what you write. A draft from another mail app that has any loses them once you change it here
 - on Linux, the countdown of what agents send over all your windows. Wayland lets no app lie over the others, so it is in Lihua, and in a notification while you are elsewhere
@@ -138,7 +138,7 @@ This part is new. Its tests pass on Linux too, and lihua.app has looked after th
 
 ## Your mail stays yours
 
-Every device has your mail in a SQLite database of its own. If you keep it on that device alone, it goes straight between there and your mail server, and nothing goes through a server of ours. Your passwords, and what Microsoft hands out in place of one, are in the system keychain. If you choose a server, lihua.app or your own, that has them instead, encrypted, with the letters of the last 30 days and the beginnings of older ones, and whoever runs it can read your mail. Under Settings › Devices you can have it delete everything. There is no sign-up and no telemetry.
+Every device has your mail in a SQLite database of its own. If you keep it on that device alone, it goes straight between there and your mail server, and nothing goes through a server of ours. Your passwords, and what Microsoft hands out in place of one, are in the system keychain. If you choose a server, lihua.app or your own, that has them instead, encrypted, with the letters of the last 30 days and the beginnings of older ones, and whoever runs it can read your mail. It calls an Android phone by way of Google's push service when there is something to tell. Such a call is empty, so Google learns that something came, and not what. Under Settings › Devices you can have it delete everything. There is no sign-up and no telemetry.
 
 Three things are asked for elsewhere. When somebody writes from a company, Lihua gets its logo from the company's own website. A person's picture comes from Gravatar, where many people keep one for all to see, or from QQ Mail if they write from a QQ number. Gravatar is asked with a hash of the address and can tell from that whom you write with, so it has a switch of its own. And a letter gets its pictures and web fonts from where the sender keeps them, so the sender can tell when you opened it. One switch in the settings turns off all three.
 
