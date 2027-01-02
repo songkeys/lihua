@@ -173,14 +173,12 @@ pub fn revoke(dir: &Path, id: &str) -> Result<()> {
 }
 
 /// Has the server call this phone whenever there is something to tell. `hang`
-/// gets it a bell for the key of that server, if the phone has any.
-pub fn hang(dir: &Path, hang: impl FnOnce(&str) -> Option<Bell>) -> Result<()> {
+/// gets it a bell for the key of that server. False if there is none to be had.
+pub fn hang(dir: &Path, hang: impl FnOnce(&str) -> Option<Bell>) -> Result<bool> {
     ask(dir, async |server| {
         let Ringer { key } = server.get("v1/bell").await?;
-        match hang(&key) {
-            Some(bell) => server.put("v1/bell", &bell).await,
-            None => Ok(()),
-        }
+        let Some(bell) = hang(&key) else { return Ok(false) };
+        server.put("v1/bell", &bell).await.map(|()| true)
     })
 }
 

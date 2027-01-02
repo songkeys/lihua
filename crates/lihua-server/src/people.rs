@@ -306,9 +306,10 @@ impl People {
         Ok(())
     }
 
-    /// How to call somebody's phones.
+    /// How to call somebody's phones. Nobody has more than twenty.
     pub fn bells(&self, person: &str) -> Result<Vec<Bell>> {
-        let mut bells = self.db.prepare("SELECT bell FROM tokens WHERE person = ? AND bell IS NOT NULL")?;
+        let bells = "SELECT bell FROM tokens WHERE person = ? AND bell IS NOT NULL ORDER BY used DESC LIMIT 20";
+        let mut bells = self.db.prepare(bells)?;
         let bells = bells.query_map([person], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(bells.iter().filter_map(|bell| serde_json::from_str(bell).ok()).collect())
     }

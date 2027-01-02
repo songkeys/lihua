@@ -4,6 +4,8 @@
 mod apps;
 #[cfg(any(target_os = "ios", target_os = "android"))]
 mod away;
+#[cfg(target_os = "android")]
+mod bell;
 mod calls;
 mod command;
 #[cfg(target_os = "android")]
@@ -40,6 +42,8 @@ struct Open {
     searched: Arc<Mutex<Option<Store>>>,
     /// What keeps it in step with its servers.
     engine: Option<Engine>,
+    #[cfg(target_os = "android")]
+    bell: bell::Bell,
     _watch: watch::Watch,
 }
 
@@ -54,6 +58,8 @@ impl Open {
             }
             notices::stop(&self.store);
         }
+        #[cfg(target_os = "android")]
+        self.bell.hang(self.store.dir());
         if self.engine.is_none() {
             self.engine = Some(keep(self.store.dir())?);
         }
@@ -193,7 +199,14 @@ fn open(dir: &Path) -> lihua_core::Result<()> {
     let store = Store::open(dir)?;
     let searched = Arc::new(Mutex::new(Some(Store::open(dir)?)));
     let watch = watch::Watch::start(dir, || tell(&Event::Changed))?;
-    let mut opened = Open { store, searched, engine: None, _watch: watch };
+    let mut opened = Open {
+        store,
+        searched,
+        engine: None,
+        #[cfg(target_os = "android")]
+        bell: Default::default(),
+        _watch: watch,
+    };
     opened.go_on()?;
     *open = Some(opened);
     Ok(())

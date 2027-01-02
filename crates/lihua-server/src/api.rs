@@ -432,6 +432,9 @@ async fn ringer(State(house): Here, _: Device) -> Json<Ringer> {
 
 /// Calls the device that asks by this bell from now on.
 async fn hang(State(house): Here, Device { token, .. }: Device, Json(bell): Json<Bell>) -> Done {
+    if !house.ringer.reaches(&bell) {
+        return Err(Failure::Refused("this leads to no push service".into()));
+    }
     house.people.with(move |people| people.hang(&token, &bell)).await?;
     Ok(StatusCode::NO_CONTENT)
 }

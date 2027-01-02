@@ -216,10 +216,11 @@ pub fn http() -> Result<reqwest::ClientBuilder> {
     Ok(reqwest::Client::builder().tls_backend_preconfigured((*encryption()?).clone()).connect_timeout(CONNECT))
 }
 
-/// A client that goes where somebody else says: a stranger's letter on the user's
-/// own computer, or anybody's phone on a server. It has ten seconds for each answer, and wherever it is sent on to
-/// is on the open internet as well. Where a proxy goes out for it, that is up to
-/// the proxy.
+/// A client that goes where somebody else says: to what a stranger's letter
+/// leads to, on the user's own computer, or to the phones that people bring to a
+/// server. It has ten seconds for each answer, and wherever it is sent on to is
+/// on the open internet as well. Where a proxy goes out for it, that is up to the
+/// proxy.
 pub fn outside() -> Result<reqwest::ClientBuilder> {
     let named = Policy::custom(|to| match to {
         to if to.previous().len() > 5 => to.error("it is sent on and on"),

@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use lihua_core::now;
+use lihua_core::{now, outside::leads_outside};
 use lihua_sync::{http, outside, protocol::Bell};
 use reqwest::{
     Client, StatusCode, Url,
@@ -29,6 +29,7 @@ const SIGNED: i64 = 12 * 3600;
 pub struct Ringer {
     key: EcdsaKeyPair,
     http: Client,
+    anywhere: bool,
 }
 
 impl Ringer {
@@ -40,7 +41,7 @@ impl Ringer {
         let key = key.map_err(|error| broken(error.to_string()))?;
         let http = if anywhere { http() } else { outside() }.map_err(|error| broken(error.to_string()))?;
         let http = http.timeout(Duration::from_secs(20)).build().map_err(|error| broken(error.to_string()))?;
-        Ok(Ringer { key, http })
+        Ok(Ringer { key, http, anywhere })
     }
 
     pub fn make() -> Vec<u8> {
@@ -51,6 +52,11 @@ impl Ringer {
     /// The key as phones and push services want it.
     pub fn key(&self) -> String {
         URL_SAFE_NO_PAD.encode(self.key.public_key())
+    }
+
+    /// Whether it may call this one at all.
+    pub fn reaches(&self, Bell::Web(address): &Bell) -> bool {
+        self.anywhere || address.starts_with("https://") && leads_outside(address)
     }
 
     /// Calls a phone, and tries again twice if that does not get through. False when its bell is gone for good.
@@ -106,5 +112,15 @@ mod tests {
         let says: Value = serde_json::from_slice(&read(token.split_once('.').unwrap().1)).unwrap();
         assert_eq!(says["aud"], "https://push.example");
         assert!((1..=SIGNED).contains(&(says["exp"].as_i64().unwrap() - now() / 1000)), "{says}");
+    }
+
+    #[test]
+    fn nobody_calls_the_machines_beside_a_server() {
+        let ringer = Ringer::new(&Ringer::make(), false).unwrap();
+        let reaches = |address: &str| ringer.reaches(&Bell::Web(address.into()));
+        assert!(reaches("https://push.example/fcm/send/a"));
+        for address in ["http://push.example/a", "https://10.0.0.1/a", "https://localhost/a", "push"] {
+            assert!(!reaches(address), "{address}");
+        }
     }
 }

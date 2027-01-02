@@ -348,6 +348,12 @@ async fn phones_are_called_when_there_is_something_to_tell() {
         phone.try_ask::<()>(Method::PUT, "/v1/bell", bell).await.unwrap();
     }
 
+    // What was there before is no news.
+    let gone_through = |it: &Changed| it.kind == "account" && field(it, "synced_at").is_i64();
+    let (known, after) = phone.look(None).await;
+    if !known.iter().any(gone_through) {
+        phone.wait_for(after, gone_through).await;
+    }
     let mut who = vec![];
     for (id, calls_of_it) in [("1@pens.example", 2), ("2@pens.example", 1), ("3@pens.example", 1)] {
         hua.imap.put(&["INBOX"], &letter(id, MEI, "Friday", "Does Friday work?"));
