@@ -31,8 +31,7 @@ python3 "$here/mail.py" start "$got/greenmail.jar"; python3 "$here/post.py" frie
 tar -xzf "$got/Lihua.app.tar.gz"; app=$RUNNER_TEMP/Lihua.app; lihua=$app/Contents/Resources/nsh/assets/bin/lihua
 /usr/libexec/PlistBuddy -c 'Add :LSEnvironment dict' -c "Add :LSEnvironment:LIHUA_DEV string try" "$app/Contents/Info.plist"
 [ "${LANGUAGE:-}" ] && defaults write io.github.songkeys.lihua AppleLanguages -array "$LANGUAGE"
-sign() { codesign --force --deep --sign - "$@" "$app" 2>&1 | tail -1; }
-sign
+codesign --force --deep --sign - "$app" 2>&1 | tail -1
 
 echo "== a mailbox"
 LIHUA_DATA_DIR=$RUNNER_TEMP/server "$lihua" server run --open --any-address >server.log 2>&1 &
@@ -59,7 +58,7 @@ notes over 'Tea on the pier'; shot 1-friend-over; notes list >"$out/1-friend-ove
 notes do Done; sleep 1.5; echo "in front $(mouse front), the letter is $(of 'Tea on the pier')"; notes gone 'Tea on the pier' 5
 
 echo "== somebody new"
-told stranger 'A question about your talk' 2-stranger; notes do Welcome; sleep 1.5; echo "in front $(mouse front), the letter is $(of 'A question about your talk')"
+told stranger 'A question about your talk' 2-stranger; notes do Accept; sleep 1.5; echo "in front $(mouse front), the letter is $(of 'A question about your talk')"
 
 echo "== a code"
 pbcopy </dev/null; told code 'Your sign-in code' 3-code; notes do 'Copy Code'; sleep 1; echo "in front $(mouse front), copied '$(pbpaste)'"
@@ -89,17 +88,6 @@ told friend 'Left on the quay' 9-quit; quit; work
 mouse at "$(($(system_profiler SPDisplaysDataType | sed -n 's/.*Resolution: \([0-9]*\) x.*/\1/p' | head -1) - 40))" 12; sleep 2; shot 9-center; notes list >"$out/9-center.txt"
 notes do Done; sleep 8; shot 9-after; echo "in front $(mouse front), the letter is $(of 'Left on the quay')"; pgrep -lf "$app/Contents/MacOS"
 
-echo "== as Apple would have to allow it"
-quit
-cat >allowed.plist <<X
-<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict><key>com.apple.developer.usernotifications.communication</key><true/></dict></plist>
-X
-/usr/libexec/PlistBuddy -c 'Add :NSUserActivityTypes array' -c 'Add :NSUserActivityTypes:0 string INSendMessageIntent' "$app/Contents/Info.plist"
-sign --entitlements allowed.plist; open -g "$app"; sleep 8; pgrep -lf "$app/Contents/MacOS" || echo "macOS does not start it"
-notes over Lihua; notes do Allow; sleep 1
-told friend 'With a face of its own' 10-allowed; notes over 'With a face of its own'; shot 10-allowed-over
-told machine 'A company all the same' 11-allowed-machine
 /usr/bin/log show --last 6m --style compact --predicate 'process == "usernoted" OR process == "NotificationCenter" OR (process == "Lihua" AND subsystem == "com.apple.usernotifications")' 2>/dev/null | grep -i 'lihua' | grep -i -E 'error|denied|entitle|intent|communication' | tail -20 | cut -c1-400
 cp ~/Library/Logs/DiagnosticReports/Lihua* "$out/" 2>/dev/null && echo "::error::it crashed"
 find ~/Library/Application\ Support/io.github.songkeys.lihua -name 'app.log' -exec tail -20 {} +; tail -5 server.log

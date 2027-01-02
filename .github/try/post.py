@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""post.py <friend|stranger|code|invitation|machine> <subject>: somebody writes to the invented mailbox that mail.py keeps."""
-import smtplib, sys, time
+"""post.py <friend|stranger|code|invitation|cancel|machine> <subject>: somebody writes to the invented mailbox that mail.py keeps. `cancel`
+calls off the meeting of the last invitation."""
+import json, os, smtplib, sys, tempfile, time
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
@@ -11,6 +12,7 @@ who, text = {
     "stranger": (f"Jonas Weber <jonas.{int(time.time())}@example.net>", "I was in the audience last week, and one of your slides has not left me since."),
     "code": ("Paper Boat <no-reply@paperboat.example>", "Your verification code is 482913. It works for ten minutes."),
     "invitation": ("Mei Lin <mei@example.org>", "Plans for spring, at the usual table."),
+    "cancel": ("Mei Lin <mei@example.org>", "The table is taken after all."),
     "machine": ("GitHub <noreply@github.com>", "A third-party application was added to your account."),
 }[kind]
 letter = EmailMessage()
@@ -19,16 +21,23 @@ letter["Date"], letter["Message-ID"] = formatdate(localtime=True), make_msgid(do
 if kind in ("code", "machine"):
     letter["Auto-Submitted"] = "auto-generated"
 letter.set_content(text)
+kept = os.path.join(tempfile.gettempdir(), "last-invitation.json")
 if kind == "invitation":
+    json.dump([f"{int(time.time())}@example.org", letter["Message-ID"]], open(kept, "w"))
+if kind in ("invitation", "cancel"):
+    uid, first = json.load(open(kept))
+    off = kind == "cancel"
+    if off:
+        letter["In-Reply-To"] = letter["References"] = first
     start = (datetime.now(timezone.utc) + timedelta(days=2)).replace(minute=0, second=0, microsecond=0)
     at = lambda when: when.strftime("%Y%m%dT%H%M%SZ")
     letter.add_alternative("\r\n".join([
-        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Example//Calendar//EN", "METHOD:REQUEST", "BEGIN:VEVENT",
-        f"UID:{int(time.time())}@example.org", f"DTSTAMP:{at(datetime.now(timezone.utc))}", f"DTSTART:{at(start)}",
-        f"DTEND:{at(start + timedelta(hours=1))}", f"SUMMARY:{subject}", "SEQUENCE:0", "STATUS:CONFIRMED",
+        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Example//Calendar//EN", f"METHOD:{'CANCEL' if off else 'REQUEST'}", "BEGIN:VEVENT",
+        f"UID:{uid}", f"DTSTAMP:{at(datetime.now(timezone.utc))}", f"DTSTART:{at(start)}",
+        f"DTEND:{at(start + timedelta(hours=1))}", f"SUMMARY:{subject}", f"SEQUENCE:{int(off)}", f"STATUS:{'CANCELLED' if off else 'CONFIRMED'}",
         "ORGANIZER;CN=Mei Lin:mailto:mei@example.org",
         "ATTENDEE;CN=Anna;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:anna@example.test", "END:VEVENT", "END:VCALENDAR", "",
-    ]), subtype="calendar", params={"method": "REQUEST"})
+    ]), subtype="calendar", params={"method": "CANCEL" if off else "REQUEST"})
 # Python would look up what this machine is called, and macOS asks the user about that.
 with smtplib.SMTP("127.0.0.1", 3025, local_hostname="localhost") as post:
     post.send_message(letter)
