@@ -426,7 +426,14 @@ export function Original(props: { message: Message; inset?: boolean }) {
       pictured(props.message) &&
       lying().some(({ open, since }) => open?.thread.id === props.message.threadId && since === undefined),
   );
-  const html = computed(() => engine.original(id(), pictured(props.message) && !bare()));
+  const html = computed<string>((before = "") => {
+    try {
+      return engine.original(id(), pictured(props.message) && !bare());
+    } catch {
+      // It is gone, and only its sheet is still kept out of sight.
+      return before;
+    }
+  });
   const high = linkedSignal<number | null>(() => (id(), null));
   const words = () => laidOut(props.message) && turn(props.message);
   const begun = linkedSignal(() => (id(), false));

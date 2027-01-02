@@ -472,6 +472,10 @@ test("without its last account the app greets as on the first day, and asks anew
   await app.press("label:Add Account");
   await app.waitFor(row("Come to Beijing"));
   await app.waitUntil(() => !app.shows("label:My email is"));
+  // A page is kept out of sight for whoever goes back to it, and its letter will be gone.
+  await app.setViewport(1240, 1600);
+  await app.press(row("Nobody writes letters any more (they do)"));
+  await app.press(row("Come to Beijing"));
 
   app.onDialog(() => "Remove Account");
   await app.keyboard.press("mod+,");
