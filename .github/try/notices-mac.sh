@@ -18,7 +18,13 @@ told() {
   sleep 0.7; shot "$3"; notes list | grep -v AXMenu >"$out/$3.txt"; cat "$out/$3.txt"
 }
 swiftc -O "$here/mouse.swift" -o mouse & swiftc -O "$here/notes.swift" -o notes & wait
-# GitHub switches it off on its machines.
+# GitHub switches it off on its machines. And macOS shows no banners while it takes a display for a shared one.
+python3 - <<'PY'
+import plistlib, subprocess
+loud = {"dndMirrored": False, "dndDisplaySleep": False, "dndDisplayLock": False, "facetimeCanBreakDND": False, "repeatedFacetimeCallsBreaksDND": False, "playSoundsForForwardedNotifications": True}
+subprocess.run(["defaults", "write", "com.apple.ncprefs", "dnd_prefs", "-data", plistlib.dumps(loud, fmt=plistlib.FMT_BINARY).hex()], check=True)
+PY
+launchctl kickstart -k "gui/$(id -u)/com.apple.usernoted"
 launchctl load -w /System/Library/LaunchAgents/com.apple.notificationcenterui.plist; sleep 2; pgrep -lf NotificationCenter
 sw_vers -productVersion; csrutil status; system_profiler SPDisplaysDataType | grep Resolution
 python3 "$here/mail.py" start "$got/greenmail.jar"; python3 "$here/post.py" friend 'The signs for the pier'
@@ -42,7 +48,7 @@ work
 echo "== somebody one knows"
 told friend 'Tea on the pier' 1-friend || {
   echo "nothing came: the letter is $(of 'Tea on the pier')"; notes list | head -40; mouse windows Lihua; timed 20 "$lihua" list
-  /usr/bin/log show --last 3m --style compact --info --predicate 'process == "usernoted" AND eventMessage CONTAINS "lihua"' 2>/dev/null | tail -12 | cut -c1-300; exit 1
+  /usr/bin/log show --last 3m --style compact --info --debug --predicate 'process IN {"usernoted", "NotificationCenter", "donotdisturbd"} AND (eventMessage CONTAINS[c] "presenting" OR eventMessage CONTAINS[c] "suppress" OR eventMessage CONTAINS[c] "sharing" OR eventMessage CONTAINS[c] "mirror" OR eventMessage CONTAINS "DND")' 2>/dev/null | tail -40 | cut -c1-700; exit 1
 }
 notes over 'Tea on the pier'; shot 1-friend-over; notes list >"$out/1-friend-over.txt"
 notes do Done; sleep 1.5; echo "in front $(mouse front), the letter is $(of 'Tea on the pier')"; notes gone 'Tea on the pier' 5
