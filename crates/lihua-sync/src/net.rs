@@ -213,7 +213,18 @@ fn encryption() -> Result<Arc<ClientConfig>> {
 
 /// A client for HTTP, to be told where it may go.
 pub fn http() -> Result<reqwest::ClientBuilder> {
-    Ok(reqwest::Client::builder().tls_backend_preconfigured((*encryption()?).clone()).connect_timeout(CONNECT))
+    Ok(client((*encryption()?).clone()))
+}
+
+/// One for those who want HTTP/2. Whoever calls this needs that of `reqwest` too.
+pub fn http2() -> Result<reqwest::ClientBuilder> {
+    let mut encryption = (*encryption()?).clone();
+    encryption.alpn_protocols = vec![b"h2".to_vec()];
+    Ok(client(encryption))
+}
+
+fn client(encryption: ClientConfig) -> reqwest::ClientBuilder {
+    reqwest::Client::builder().tls_backend_preconfigured(encryption).connect_timeout(CONNECT)
 }
 
 /// A client that goes where somebody else says: to what a stranger's letter

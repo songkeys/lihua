@@ -172,18 +172,16 @@ pub fn revoke(dir: &Path, id: &str) -> Result<()> {
     ask(dir, async |server| server.tell(Method::DELETE, &format!("v1/tokens/{id}")).await)
 }
 
-/// Has the server call this phone whenever there is something to tell. If it
-/// cannot do that yet, `hang` gets a bell for its key. False if there is none to
-/// be had.
-pub fn hang(dir: &Path, hang: impl FnOnce(&str) -> Option<Bell>) -> Result<bool> {
-    ask(dir, async |server| {
-        let Ringer { key, hangs } = server.get("v1/bell").await?;
-        if hangs {
-            return Ok(true);
-        }
-        let Some(bell) = hang(&key) else { return Ok(false) };
-        server.put("v1/bell", &bell).await.map(|()| true)
-    })
+/// What the server of this phone signs its calls with, and whether it can call it
+/// already.
+pub fn ringer(dir: &Path) -> Result<Ringer> {
+    ask(dir, async |server| server.get("v1/bell").await)
+}
+
+/// Has the server call this phone by that bell from now on, whenever there is
+/// something to tell.
+pub fn hang(dir: &Path, bell: &Bell) -> Result<()> {
+    ask(dir, async |server| server.put("v1/bell", bell).await)
 }
 
 /// Has the server delete everything it has of somebody. Their devices keep

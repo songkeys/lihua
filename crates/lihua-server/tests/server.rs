@@ -14,14 +14,15 @@ use std::{
 
 use lihua_core::{
     DraftFile, DraftKind, Hosts, Level, Microsoft, Person, Server,
+    notice::Told,
     store::{Answer, Change, Changed, Command, Order, Page, Write},
 };
-use lihua_server::axum::{Router, extract::Path, http::HeaderMap, routing::post, serve};
+use lihua_server::axum::{Json, Router, extract::Path, http::HeaderMap, routing::post, serve};
 use lihua_sync::{
     SignIn,
     protocol::{
-        About, Added, AgentToken, Answers, Bell, Code, Enter, Entered, Join, Letters, NewAgent, Orders, Ringer, Tokens,
-        Wanted, Who,
+        About, Added, AgentToken, Answers, Bell, Code, Enter, Entered, Join, Knock, Letters, NewAgent, Orders, Ringer,
+        Tokens, Wanted, Who,
     },
 };
 use outlook::{Outlook, PEOPLE};
@@ -380,6 +381,78 @@ async fn phones_are_called_when_there_is_something_to_tell() {
     let server = Running::new(dir.path()).await;
     let phone = Device { at: server.at, ..phone };
     assert_eq!(phone.get::<Ringer>("/v1/bell").await.key, key);
+    server.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_iphone_is_called_and_asks_what_there_is() {
+    // The publisher's server, which hears from Apple that one of them is gone.
+    let (note, mut knocks) = mpsc::unbounded_channel();
+    let knock = async move |Json(knock): Json<Knock>| {
+        let status = if knock.phone == "dead" { StatusCode::GONE } else { StatusCode::NO_CONTENT };
+        note.send(knock).unwrap();
+        status
+    };
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let publisher = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async { serve(listener, Router::new().route("/v1/knocks", post(knock))).await });
+
+    let dir = TempDir::new().unwrap();
+    let server = Running::with(dir.path(), 0, &publisher).await;
+    let hua = Mailbox::new("hua@lihua.example");
+    let Code { code, .. } = lihua_server::invite(dir.path()).unwrap();
+    let phone = server.sign_in(&hua, Some(&code)).await.unwrap();
+    // Strangers come straight in, and nobody is asked what they look like.
+    let change = ["screener", "remoteImages"].map(|it| (it.to_owned(), json!(false))).into_iter().collect();
+    phone.order("cmd_settings", Command::SetSettings { change }).await;
+    let old = server.sign_in(&hua, None).await.unwrap();
+    for (phone, name) in [(&phone, "80c7a1"), (&old, "dead")] {
+        phone.try_ask::<()>(Method::PUT, "/v1/bell", Bell::Apple(name.into())).await.unwrap();
+    }
+    let gone_through = |it: &Changed| it.kind == "account" && field(it, "synced_at").is_i64();
+    let (known, after) = phone.look(None).await;
+    if !known.iter().any(gone_through) {
+        phone.wait_for(after, gone_through).await;
+    }
+
+    hua.imap.put(&["INBOX"], &letter("1@pens.example", MEI, "Friday", "Does Friday work?"));
+    let mut called = vec![];
+    for _ in 0..2 {
+        called.push(timeout(Duration::from_secs(30), knocks.recv()).await.unwrap().unwrap());
+    }
+    called.sort_by(|a, b| a.phone.cmp(&b.phone));
+    let id = called[0].id.clone();
+    assert_eq!(called, ["80c7a1", "dead"].map(|it| Knock { phone: it.into(), id: id.clone(), loud: true }));
+
+    // It brings along how its app says things, and what it still shows.
+    let mut phrases = json!({ "locale": "en-US", "buttons": { "reply": "Reply", "done": "Done" }, "answers": {} });
+    for name in
+        "mail stranger code due unanswered untitled asks moves cancels accepted tentative declined notSent unsure"
+            .split(' ')
+    {
+        phrases[name] = json!(name);
+    }
+    let asks = async || {
+        let asked = json!({ "id": id, "phrases": phrases, "lying": ["thr_nowhere"] });
+        phone.post::<Told>("/v1/notices", asked).await
+    };
+    let told = asks().await;
+    let notice = &told.notice;
+    assert_eq!([&*notice.title, &notice.subject, &notice.text], ["Mei", "Friday", "Does Friday work?"]);
+    assert_eq!(notice.buttons.iter().map(|it| &*it.label).collect::<Vec<_>>(), ["Reply", "Done"]);
+    assert!(told.face.unwrap().starts_with("iVBOR") && told.when.is_none() && !told.back);
+    assert_eq!((told.over, told.unread), (vec!["thr_nowhere".into()], 1));
+    // It was dealt with elsewhere, before the phone has asked.
+    let done = Command::Act { change: Change::Done, threads: vec![(&*id).into()], reason: None };
+    phone.order("cmd_done", done).await;
+    let told = asks().await;
+    assert_eq!((told.over, told.unread), (vec!["thr_nowhere".into(), id.clone()], 0));
+
+    let hangs = async |phone: &Device| phone.get::<Ringer>("/v1/bell").await.hangs;
+    assert!(hangs(&phone).await && !hangs(&old).await);
+    // This one is not the publisher's, so it calls nobody for others.
+    let refused = server.guest().try_ask::<()>(Method::POST, "/v1/knocks", &called[0]).await;
+    assert_eq!(refused.err().unwrap().0, StatusCode::BAD_REQUEST);
     server.stop().await;
 }
 

@@ -35,8 +35,8 @@ impl Home {
     }
 
     /// Has an engine keep the mail in step from now on, if there is none yet.
-    /// `calls` gets the person's id whenever there is something to tell them.
-    pub fn look_after(&self, machine: &Machine, calls: &UnboundedSender<String>) -> Result<()> {
+    /// `calls` gets what there is to tell, with the person's id.
+    pub fn look_after(&self, machine: &Machine, calls: &UnboundedSender<(String, Event)>) -> Result<()> {
         let mut engine = self.engine.lock().unwrap();
         if engine.is_none() {
             let (written, calls, id) = (self.written.clone(), calls.clone(), self.id.clone());
@@ -44,7 +44,9 @@ impl Home {
             let _span = info_span!("home", id = self.id).entered();
             *engine = Some(Engine::start(&self.dir, machine.clone(), move |event| match event {
                 Event::Changed => written.send_replace(()),
-                Event::Arrived { .. } | Event::Due { .. } | Event::NotSent { .. } => _ = calls.send(id.clone()),
+                Event::Arrived { .. } | Event::Due { .. } | Event::NotSent { .. } => {
+                    _ = calls.send((id.clone(), event))
+                }
                 _ => {}
             })?);
         }

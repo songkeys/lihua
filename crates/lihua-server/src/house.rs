@@ -1,7 +1,7 @@
 use std::{
-    collections::{BTreeSet, HashMap},
-    fs,
-    net::{IpAddr, Ipv6Addr},
+    collections::HashMap,
+    fs, iter,
+    net::IpAddr,
     num::NonZeroU32,
     path::{Path, PathBuf},
     sync::{Arc, RwLock},
@@ -10,10 +10,10 @@ use std::{
 
 use axum::http::{HeaderMap, header::AUTHORIZATION};
 use governor::{DefaultKeyedRateLimiter, Quota, RateLimiter};
-use lihua_core::{Result, Server, Store, ids, now};
+use lihua_core::{Event, Result, Server, Store, ids, now};
 use lihua_sync::{
     Key, Machine, SignIn, check, keep_account,
-    protocol::{Bell, Code, Enter, Entered, Who},
+    protocol::{Code, Enter, Entered, Who},
     providers,
 };
 use tokio::{
@@ -56,25 +56,27 @@ pub struct House {
     /// How often somebody has come to the door from each address. With a list of
     /// other people's mailboxes and passwords they would try each only once.
     visits: DefaultKeyedRateLimiter<IpAddr>,
+    /// How often this one has called iPhones for each other server.
+    knocks: DefaultKeyedRateLimiter<IpAddr>,
     /// So many try a mailbox at the same time.
     checks: Semaphore,
     pub ringer: Ringer,
-    /// For the ids of those whose phones are to be called,
-    calls: mpsc::UnboundedSender<String>,
+    /// For what there is to tell, with the ids of those whose phones are to be called,
+    calls: mpsc::UnboundedSender<(String, Event)>,
     /// and for whoever does that.
-    called: Mutex<mpsc::UnboundedReceiver<String>>,
+    called: Mutex<mpsc::UnboundedReceiver<(String, Event)>>,
     /// Says that the server is about to stop.
     pub closing: watch::Sender<bool>,
 }
 
 impl House {
     pub fn open(options: &Options) -> Result<Arc<House>> {
-        let Options { dir, key, room, anywhere, keep_days } = options;
+        let Options { dir, key, room, anywhere, keep_days, iphones } = options;
         make_dir(dir)?;
         let key = Arc::new(Key::at(&key.clone().unwrap_or_else(|| dir.join("key")))?);
         let machine = Machine::Serving { key, anywhere: *anywhere, keep_days: *keep_days };
         let mut people = People::open(dir)?;
-        let ringer = Ringer::new(&people.ringer(Ringer::make)?, *anywhere)?;
+        let ringer = Ringer::new(&people.ringer(Ringer::make)?, *anywhere, iphones)?;
         let (calls, called) = mpsc::unbounded_channel();
         for id in people.lost(now() - LOST)? {
             people.move_out(&id)?;
@@ -110,6 +112,7 @@ impl House {
             door: Mutex::default(),
             tries: RateLimiter::keyed(quota(10, 30)),
             visits: RateLimiter::keyed(quota(50, 60)),
+            knocks: RateLimiter::keyed(quota(200, 2)),
             checks: Semaphore::new(16),
             ringer,
             calls,
@@ -259,26 +262,38 @@ impl House {
     /// Calls the phones of whoever there is something to tell, and never ends.
     pub async fn call_phones(self: &Arc<Self>) {
         let mut called = self.called.lock().await;
-        while let Some(person) = called.recv().await {
+        while let Some(first) = called.recv().await {
             // One call will do for what comes together.
             sleep(Duration::from_secs(1)).await;
-            let mut people = BTreeSet::from([person]);
-            while let Ok(person) = called.try_recv() {
-                people.insert(person);
+            let mut all = HashMap::<_, Vec<_>>::new();
+            for (person, event) in iter::once(first).chain(iter::from_fn(|| called.try_recv().ok())) {
+                all.entry(person).or_default().push(event);
             }
-            for person in people {
-                match self.people.with(move |people| people.bells(&person)).await {
-                    Ok(bells) => bells.into_iter().for_each(|bell| _ = tokio::spawn(self.clone().call(bell))),
-                    Err(failure) => error!("nobody knows whom to call: {failure:?}"),
+            for (person, events) in all {
+                if let Err(failure) = self.call(person, events).await {
+                    error!("somebody's phones are not called: {failure:?}");
                 }
             }
         }
     }
 
-    async fn call(self: Arc<Self>, bell: Bell) {
-        if !self.ringer.ring(&bell).await {
-            let _ = self.people.with(move |people| people.take_down(&bell)).await;
+    /// Calls somebody's phones for what still waits there.
+    async fn call(self: &Arc<Self>, person: String, events: Vec<Event>) -> Result<(), Failure> {
+        let home = self.home(&person)?;
+        let bells = self.people.with(move |people| people.bells(&person)).await?;
+        if bells.is_empty() {
+            return Ok(());
         }
+        let waiting = home.store.with(move |store| store.waiting(&events)).await?;
+        for bell in bells.into_iter().filter(|_| !waiting.is_empty()) {
+            let (house, waiting) = (self.clone(), waiting.clone());
+            tokio::spawn(async move {
+                if !house.ringer.ring(&bell, &waiting).await {
+                    let _ = house.people.with(move |people| people.take_down(&bell)).await;
+                }
+            });
+        }
+        Ok(())
     }
 
     /// Tries the password of an account at its servers. Gives the account as it is to
@@ -311,13 +326,14 @@ impl House {
 
     /// Whether somebody may come to the door from there now.
     pub fn may_come(&self, from: IpAddr) -> Result<(), Failure> {
-        // Whoever has one of the long addresses has all that begin like it.
-        let from = match from.to_canonical() {
-            IpAddr::V6(ip) => Ipv6Addr::from_bits(ip.to_bits() >> 64 << 64).into(),
-            ip => ip,
-        };
         self.visits.retain_recent();
         self.visits.check_key(&from).map_err(|_| Failure::Slower)
+    }
+
+    /// Whether the server there may have an iPhone called now.
+    pub fn may_knock(&self, from: IpAddr) -> Result<(), Failure> {
+        self.knocks.retain_recent();
+        self.knocks.check_key(&from).map_err(|_| Failure::Slower)
     }
 
     /// Whether a password may be tried at a server now.
