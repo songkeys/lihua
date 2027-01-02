@@ -15,7 +15,7 @@ quit() { open "$app"; sleep 1.5; keys 'keystroke "q" using command down'; sleep 
 # Somebody writes: <kind> <subject> <picture>
 told() {
   work; python3 "$here/post.py" "$1" "$2"; notes wait "$2" 40 || { shot "$3-none"; return 1; }
-  sleep 0.7; shot "$3"; notes list >"$out/$3.txt"; cat "$out/$3.txt"
+  sleep 0.7; shot "$3"; notes list | grep -v AXMenu >"$out/$3.txt"; cat "$out/$3.txt"
 }
 swiftc -O "$here/mouse.swift" -o mouse & swiftc -O "$here/notes.swift" -o notes & wait
 # GitHub switches it off on its machines.
@@ -34,10 +34,10 @@ sleep 2; cat server.log
 timed 90 python3 "$here/typed.py" paper-boat 'The password' -- "$lihua" sign-in anna@example.test --server http://127.0.0.1:8420 --imap 127.0.0.1:3143 --smtp 127.0.0.1:3025 --no-tls --name Anna | tail -5
 timed 20 "$lihua" list
 printf 'Words of the user.\n%.0s' $(seq 60) >notes.txt; open -a TextEdit notes.txt
-open -g "$app"; mouse where Lihua 'Settings' 60; sleep 6; shot 0-start
+# Lihua asks for leave as soon as its user is in it, and macOS asks them once.
+open "$app"; mouse where Lihua 'Settings' 60; sleep 5; shot 0-start
+notes list | grep -v AXMenu | head -20; notes over Lihua; shot 0-asks; notes do Allow || notes list | grep -v AXMenu; sleep 1
 work
-# macOS asks once whether this app may.
-notes list | head -20; notes over Lihua; shot 0-asks; notes do Allow || notes list; sleep 1
 
 echo "== somebody one knows"
 told friend 'Tea on the pier' 1-friend || {

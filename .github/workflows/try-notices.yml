@@ -18,19 +18,18 @@ env:
   PYTHONUTF8: 1
 
 jobs:
-  windows:
+  mac:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, windows-11-arm]
+        os: [macos-15, macos-26]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
-      - run: gh run download "$RUN" -n windows-x86_64 -D got && curl -sfLo got/greenmail.jar "$JAR" && ls got
-        shell: bash
-      - run: .github/try/notices.ps1 got
-        shell: pwsh
+      - run: gh run download "$RUN" -n macos -D got && curl -sfLo got/greenmail.jar "$JAR" && ls got
+      - run: .github/try/notices-mac.sh got
       - uses: actions/upload-artifact@v7.0.2
         if: always()
-        with: { name: "seen-${{ matrix.os }}", path: "${{ runner.temp }}/seen", retention-days: 3 }
+        with: { name: "seen-${{ matrix.os }}", path: "${{ runner.temp }}/out", retention-days: 3 }
+
