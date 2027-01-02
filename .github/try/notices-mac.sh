@@ -10,7 +10,8 @@ shot() { screencapture -x "$out/$1.png"; }
 keys() { timed 20 osascript -e "tell application \"System Events\" to $1"; }
 store=$HOME/Library/Application\ Support/Lihua/lihua.db
 of() { sqlite3 -readonly "$store" "select place || case unread when 1 then ', unread' else ', read' end from threads where subject = '$1'"; }
-work() { osascript -e 'tell application "TextEdit" to activate'; sleep 1; }
+work() { open -a TextEdit; sleep 1; }
+quit() { open "$app"; sleep 1.5; keys 'keystroke "q" using command down'; sleep 3; pgrep -lf "$app/Contents/MacOS" && echo "it still runs"; }
 # Somebody writes: <kind> <subject> <picture>
 told() {
   work; python3 "$here/post.py" "$1" "$2"; notes wait "$2" 40 || { shot "$3-none"; return 1; }
@@ -28,17 +29,20 @@ sign
 echo "== a mailbox"
 LIHUA_DATA_DIR=$RUNNER_TEMP/server "$lihua" server run --open --any-address >server.log 2>&1 &
 sleep 2; cat server.log
-printf 'paper-boat\n' >password
-timed 90 script -q /dev/null "$lihua" sign-in anna@example.test --server http://127.0.0.1:8420 --imap 127.0.0.1:3143 --smtp 127.0.0.1:3025 --no-tls --name Anna <password | tail -5
+timed 90 python3 "$here/typed.py" paper-boat 'The password' -- "$lihua" sign-in anna@example.test --server http://127.0.0.1:8420 --imap 127.0.0.1:3143 --smtp 127.0.0.1:3025 --no-tls --name Anna | tail -5
 timed 20 "$lihua" list
 printf 'Words of the user.\n%.0s' $(seq 60) >notes.txt; open -a TextEdit notes.txt
 open -g "$app"; mouse where Lihua 'Settings' 60; sleep 6; shot 0-start
-osascript -e 'tell application "TextEdit" to activate' -e 'tell application "TextEdit" to set bounds of window 1 to {0, 30, 1500, 1000}'
+work
 # macOS asks once whether this app may.
 notes list | head -20; notes over Lihua; shot 0-asks; notes do Allow || notes list; sleep 1
 
 echo "== somebody one knows"
-told friend 'Tea on the pier' 1-friend; notes over 'Tea on the pier'; shot 1-friend-over; notes list >"$out/1-friend-over.txt"
+told friend 'Tea on the pier' 1-friend || {
+  echo "nothing came: the letter is $(of 'Tea on the pier')"; notes list | head -40; mouse windows Lihua; timed 20 "$lihua" list
+  /usr/bin/log show --last 3m --style compact --info --predicate 'process == "usernoted" AND eventMessage CONTAINS "lihua"' 2>/dev/null | tail -12 | cut -c1-300; exit 1
+}
+notes over 'Tea on the pier'; shot 1-friend-over; notes list >"$out/1-friend-over.txt"
 notes do Done; sleep 1.5; echo "in front $(mouse front), the letter is $(of 'Tea on the pier')"; notes gone 'Tea on the pier' 5
 
 echo "== somebody new"
@@ -57,9 +61,9 @@ python3 "$here/mail.py" wait 'Accepted: Plans for spring' Sent | head -3
 echo "== an assistant on this Mac"
 mkdir -p Claude.app/Contents/MacOS; swiftc -O "$here/claude.swift" -o Claude.app/Contents/MacOS/Claude; cp "$here/claude.plist" Claude.app/Contents/Info.plist
 codesign --force --sign - Claude.app; /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$PWD/Claude.app"
-"$lihua" agents >/dev/null; osascript -e 'tell application "Lihua" to activate'; sleep 3; work
+"$lihua" agents >/dev/null; open "$app"; sleep 3; work
 told friend 'Shall we walk or row?' 6-ask; notes over 'Shall we walk or row?'; shot 6-ask-over; notes do 'Reply with Claude'; sleep 3; shot 6-asked
-echo "in front $(mouse front), it got: $(cat asked.txt 2>/dev/null)"; osascript -e 'quit app "Claude"'
+echo "in front $(mouse front), it got: $(cat asked.txt 2>/dev/null)"; kill "$(pgrep -f Claude.app/Contents/MacOS/Claude)"
 
 echo "== an answer of one's own"
 told friend 'Which boat?' 7-reply; notes do Reply; sleep 2; echo "in front $(mouse front)"; keys 'keystroke "The green one."'; sleep 1; shot 7-replied; keys 'key code 53'
@@ -68,12 +72,12 @@ echo "== with no window of Lihua"
 mouse close Lihua Lihua; sleep 1; told friend 'The last ferry' 8-closed; notes do Done; sleep 1.5; echo "in front $(mouse front), the letter is $(of 'The last ferry'), windows: $(mouse windows Lihua | grep -c 'shown true')"
 
 echo "== with Lihua closed"
-told friend 'Left on the quay' 9-quit; osascript -e 'quit app "Lihua"'; sleep 3; pgrep -lf "$app/Contents/MacOS"
+told friend 'Left on the quay' 9-quit; quit; work
 mouse at "$(($(system_profiler SPDisplaysDataType | sed -n 's/.*Resolution: \([0-9]*\) x.*/\1/p' | head -1) - 40))" 12; sleep 2; shot 9-center; notes list >"$out/9-center.txt"
 notes do Done; sleep 8; shot 9-after; echo "in front $(mouse front), the letter is $(of 'Left on the quay')"; pgrep -lf "$app/Contents/MacOS"
 
 echo "== as Apple would have to allow it"
-osascript -e 'quit app "Lihua"'; sleep 2
+quit
 cat >allowed.plist <<X
 <?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict><key>com.apple.developer.usernotifications.communication</key><true/></dict></plist>

@@ -23,6 +23,7 @@ function At($x, $y) {
 function Front() { $id = 0; [Board]::GetWindowThreadProcessId([Board]::GetForegroundWindow(), [ref]$id) | Out-Null; (Get-Process -Id $id -ErrorAction SilentlyContinue).ProcessName }
 # Windows lets a program bring another to the front only right after a key, and Alt alone does nothing else.
 function Work() {
+  if ((Front) -eq 'notepad') { return }
   $n = Get-Process notepad -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1
   [Board]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [Board]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
   if ($n) { [Board]::SetForegroundWindow($n.MainWindowHandle) | Out-Null }; Start-Sleep -Milliseconds 500
@@ -32,7 +33,7 @@ function Of($subject) { python "$PSScriptRoot\of.py" $subject }
 # Somebody writes, and the button that is so far from the right and from below is pressed, if any is named.
 function Told($kind, $subject, $shot, $x, $y) {
   Work; python $post $kind $subject; Start-Sleep 4; Shot $shot
-  if ($x) { At $x $y; Start-Sleep 3; Shot "$shot-pressed"; Write-Host "in front $(Front), the letter is $(Of $subject)" } else { Start-Sleep 4 }
+  if ($x) { At $x $y; Start-Sleep 3; Shot "$shot-pressed"; Write-Host "in front $(Front), the letter is $(Of $subject)" } else { Start-Sleep 7 }
 }
 
 Ready; Shot '0-ready'

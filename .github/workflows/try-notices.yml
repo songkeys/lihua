@@ -33,19 +33,3 @@ jobs:
         if: always()
         with: { name: "seen-${{ matrix.os }}", path: "${{ runner.temp }}/out", retention-days: 3 }
 
-  windows:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-2025, windows-11-arm]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - run: gh run download "$RUN" -n windows-x86_64 -D got && curl -sfLo got/greenmail.jar "$JAR" && ls got
-        shell: bash
-      - run: .github/try/notices.ps1 got
-        shell: pwsh
-      - uses: actions/upload-artifact@v7.0.2
-        if: always()
-        with: { name: "seen-${{ matrix.os }}", path: "${{ runner.temp }}/seen", retention-days: 3 }

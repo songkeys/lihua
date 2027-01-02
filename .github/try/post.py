@@ -29,6 +29,7 @@ if kind == "invitation":
         "ORGANIZER;CN=Mei Lin:mailto:mei@example.org",
         "ATTENDEE;CN=Anna;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:anna@example.test", "END:VEVENT", "END:VCALENDAR", "",
     ]), subtype="calendar", params={"method": "REQUEST"})
-with smtplib.SMTP("127.0.0.1", 3025) as post:
+# Python would look up what this machine is called, and macOS asks the user about that.
+with smtplib.SMTP("127.0.0.1", 3025, local_hostname="localhost") as post:
     post.send_message(letter)
 print(f"sent ({kind}): {subject}")
