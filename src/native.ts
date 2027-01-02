@@ -441,6 +441,10 @@ export type Settings = {
   gravatar: boolean;
 };
 
+/** What somebody writes with: what is drawn on their stamp, as the inside of an SVG, and the inks it is printed in. */
+export type Stamp = { inks: Inks; picture: string };
+export type Inks = readonly [key: string, second: string, wash: string, accent: string, paper: string];
+
 export type Contact = {
   address: string;
   name: string;
@@ -608,6 +612,8 @@ export const engine = {
   face: (address: string, company: boolean) =>
     call<{ picture: string | null; due: boolean }>("face", { address, company }),
   findFace: (address: string, company: boolean) => request<string | null>("findFace", { address, company }),
+  /** The stamp of whoever has this address; the user has none here. */
+  stamp: (address: string) => call<Stamp>("stamp", { address }),
   /** Has a person shown by a picture, given as base 64, or by none. */
   chooseFace: (address: string, picture: string | null) => call<null>("chooseFace", { address, picture }),
   /** The account and the address of it that somebody knows the user by. */
