@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/lihua-core", "crates/lihua-sync", "crates/lihua-server", "crates/lihua-cli"]
+members = ["crates/lihua-core", "crates/lihua-sync", "crates/lihua-server", "crates/lihua-cli", "crates/lihua-notices"]
 # The app's native module is built by nsh, with nsh's own dependencies.
 exclude = ["ext"]
 

@@ -195,7 +195,7 @@ export type Thread = {
   hasAttachments: boolean;
   laterUntil: number | null;
   /** It is back from there, and nobody has done anything with it since. */
-  woken: boolean;
+  wokenAt: number | null;
   code: string | null;
   note: Note | null;
   draft: DraftState | null;
@@ -540,6 +540,8 @@ export type Notice = {
   sender: Sender | null;
   buttons: Button[];
   at: number;
+  /** The user had put it off until then. */
+  back: boolean;
 };
 
 /** How far the mail of this computer is on its way to a server: it signs in to `account`, or has so much of it, up to 1. */
@@ -593,6 +595,8 @@ export const engine = {
   head: (id: string) => call<Thread>("head", { id }),
   /** The ways to deal with its newest letter right where the user is told of it, the likeliest first. */
   ways: (id: string) => call<Way[]>("ways", { id }),
+  /** Whether the letter that came at that time is here. A server may have told an iPhone of it before. */
+  knows: (id: string, at: number) => call<boolean>("knows", { id, at }),
   /** The message as its sender laid it out, as a page that can load nothing but what it is allowed. */
   original: (message: string, images: boolean) => call<string>("original", { message, images }),
 
@@ -691,12 +695,17 @@ export const engine = {
   openers: async (schemes: string[]) => JSON.parse(await Apps.openers(schemes)) as Opener[],
   /** The face of whoever wrote, for the system to show: what stands beside their letters here, as one picture. */
   portrait: (sender: Sender) => request<string | null>("portrait", { sender }),
-  /** Deals with a letter from a notification, for somebody who does not see the app: an iPhone wakes it only for that. */
-  deal: (id: string, way: string) => request<null>("deal", { id, way }),
+  /**
+   * Deals with a letter from a notification, for somebody who does not see the app: an iPhone wakes it only for that. One
+   * that came `at` some time may have to be fetched first.
+   */
+  deal: (id: string, way: string, at: number | undefined) => request<null>("deal", { id, way, at }),
   /** Has a Mac or a phone tell of something, with that. */
   notify: (notice: Notice, face: string | null) => Apps.notify(JSON.stringify(notice), face),
   /** Has a phone tell of mail by itself while Lihua is not open, in these words. */
   leavePhrases: (phrases: Phrases) => call<null>("leavePhrases", { phrases }),
+  /** Has the user's server call this iPhone when there is something to tell. Apple knows it by this. */
+  registered: (token: string) => call<null>("registered", { token }),
   /** Takes away what it told of by then and does not wait for the user any more, or that they have open. */
   tidy: (open: string | undefined) => Apps.tidy(open),
   /** Whether links to mail addresses lead here. */

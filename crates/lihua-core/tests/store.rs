@@ -392,7 +392,7 @@ fn later_comes_back_when_it_is_time_or_when_someone_answers() {
     assert!(mail.store.wake(now).unwrap().is_empty());
     assert_eq!(mail.store.wake(now + DAY).unwrap(), std::slice::from_ref(&one));
     let back = mail.store.thread(&one).unwrap();
-    assert!(back.woken && back.place == Place::Inbox && back.later_until.is_none());
+    assert!(back.woken_at.is_some() && back.place == Place::Inbox && back.later_until.is_none());
     // It stands on top of newer mail.
     mail.receive("3", "mei@pens.example", "", "three");
     assert_eq!(mail.store.threads(&Filter { limit: 1, ..Filter::default() }).unwrap()[0].id, one);

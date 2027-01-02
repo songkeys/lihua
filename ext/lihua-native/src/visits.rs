@@ -19,6 +19,8 @@ pub use system::expect;
 
 /// iOS gives half a minute.
 const LIMIT: Duration = Duration::from_secs(25);
+/// How much of that there is for a letter that the user has dealt with before it is here.
+const FIRST: Duration = Duration::from_secs(8);
 /// How long to look for faces after that.
 const PATIENCE: Duration = Duration::from_secs(5);
 
@@ -33,19 +35,19 @@ pub fn plan() {
 }
 
 /// The user's own mail, if they have it here.
-fn own() -> Option<Store> {
+pub fn own() -> Option<Store> {
     let Ok(Some((Whose::Own, dir))) = store::find() else { return None };
     Store::open(dir).ok()
 }
 
 /// Looks for new mail once, and tells of it.
-fn visit() {
+fn visit(limit: Duration) {
     // One that is asked for while another goes on has something to hand over that the other may not know of.
     static ONE: Mutex<()> = Mutex::new(());
     let _one = ONE.lock();
     let Some(store) = own() else { return };
     let (tell, told) = mpsc::channel();
-    let visited = lihua_sync::visit(store.dir(), &Machine::Own, LIMIT, move |event| _ = tell.send(event));
+    let visited = lihua_sync::visit(store.dir(), &Machine::Own, limit, move |event| _ = tell.send(event));
     // As long as Lihua is open it says everything itself.
     if !matches!(visited, Ok(false)) {
         // The next visit goes on where this one had to stop. If something is wrong, Lihua says so once it is open.
@@ -53,9 +55,9 @@ fn visit() {
     }
 }
 
-/// Does what a button of a notification says, for a user who does not see Lihua. If that cannot be done any more, the letter
-/// is still where it was.
-pub fn deal(id: &str, way: Way) {
+/// Does what a button of a notification says, for a user who does not see Lihua. It may be about a letter that came `at`
+/// some time and that only the server has yet. If it cannot be done any more, the letter is still where it was.
+pub fn deal(id: &str, way: Way, at: Option<i64>) {
     let Some(mut store) = own() else { return };
     #[cfg(target_os = "android")]
     if way == Way::Copy {
@@ -65,6 +67,9 @@ pub fn deal(id: &str, way: Way) {
             notices::copy(&code);
         }
         return;
+    }
+    if at.is_some_and(|at| matches!(store.knows(id, at), Ok(false))) {
+        visit(FIRST);
     }
     let _ = store.deal(id, way);
     system::visit_now();
@@ -93,7 +98,7 @@ mod system {
     pub fn expect() {
         let visit = RcBlock::new(|task: NonNull<BGTask>| {
             plan(true);
-            super::visit();
+            super::visit(super::LIMIT);
             // SAFETY: iOS keeps the task until this has returned.
             unsafe { task.as_ref().setTaskCompletedWithSuccess(true) };
         });
@@ -109,7 +114,7 @@ mod system {
 
     /// It gives an app some seconds that it has woken for a button.
     pub fn visit_now() {
-        super::visit();
+        super::visit(super::LIMIT);
     }
 
     pub fn plan(wanted: bool) {
@@ -157,7 +162,7 @@ mod system {
     #[unsafe(no_mangle)]
     extern "system" fn Java_io_github_songkeys_lihua_Visits_visit(mut env: JNIEnv, _: JClass, app: JObject) {
         get_ready(&mut env, &app);
-        super::visit();
+        super::visit(super::LIMIT);
     }
 
     #[unsafe(no_mangle)]
@@ -179,7 +184,8 @@ mod system {
         get_ready(&mut env, &app);
         let [id, way] = [id, way].map(|it| env.get_string(&it).map(String::from).unwrap_or_default());
         if let Ok(way) = way.parse() {
-            super::deal(&id, way);
+            // What an Android phone tells of is here.
+            super::deal(&id, way, None);
         }
     }
 

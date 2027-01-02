@@ -72,7 +72,9 @@ pub struct Notice {
     pub sender: Option<Sender>,
     /// What can be done about it right there.
     pub buttons: Vec<Button>,
+    /// When that came, or came back: the user had put it off until then.
     pub at: i64,
+    pub back: bool,
 }
 
 /// Whom a face belongs to.
@@ -125,8 +127,6 @@ pub struct Told {
     pub when: Option<Span>,
     /// What whoever wrote looks like, as a PNG in Base64.
     pub face: Option<String>,
-    /// A conversation is back, which the phone may have said by itself.
-    pub back: bool,
     /// What of all that does not wait for the user any more. This one may be
     /// among them.
     pub over: Vec<String>,
@@ -193,7 +193,7 @@ impl Store {
             } else {
                 let thread = self.thread(id)?;
                 let human = matches!(thread.kind, Kind::Person | Kind::Invitation | Kind::Returned);
-                let at = if is_back(&thread) { now() } else { thread.date };
+                let at = back_since(&thread).unwrap_or(thread.date);
                 ([false, thread.code.is_some(), thread.priority.is_some(), human], at)
             };
             waiting.push((Reverse(matters), id));
@@ -208,7 +208,21 @@ impl Store {
             return Ok(phrases.unsent(&self.draft(id)?));
         }
         let thread = self.thread(id)?;
-        self.news(phrases, &thread, is_back(&thread), &time)
+        self.news(phrases, &thread, back_since(&thread), &time)
+    }
+
+    /// Whether what a phone was told of has come here: the letter of that time in
+    /// a conversation, or one that did not leave. A server may say so first.
+    pub fn knows(&self, id: &str, at: i64) -> Result<bool> {
+        let last = if is_draft(id) {
+            self.draft(id).map(|draft| draft.updated_at)
+        } else {
+            self.thread(id).map(|thread| thread.date)
+        };
+        match last {
+            Err(Error::NotFound(_)) => Ok(false),
+            last => Ok(last? >= at),
+        }
     }
 
     /// Whether something that was told still waits for the user, so that nobody
@@ -218,7 +232,7 @@ impl Store {
             self.draft(id).map(|draft| matches!(draft.state, DraftState::Failed | DraftState::Unsure))
         } else {
             let open = |thread: &Thread| matches!(thread.place, Place::Inbox | Place::Screener);
-            self.thread(id).map(|thread| open(&thread) && thread.unread || is_back(&thread))
+            self.thread(id).map(|thread| open(&thread) && thread.unread || back_since(&thread).is_some())
         };
         match waits {
             Err(Error::NotFound(_)) => Ok(false),
@@ -227,7 +241,14 @@ impl Store {
     }
 
     /// What there is to say of a conversation, with what can be done about it.
-    fn news(&self, phrases: &Phrases, thread: &Thread, back: bool, time: &impl Fn(Span) -> String) -> Result<Notice> {
+    /// It may be `back` since some time.
+    fn news(
+        &self,
+        phrases: &Phrases,
+        thread: &Thread,
+        back: Option<i64>,
+        time: &impl Fn(Span) -> String,
+    ) -> Result<Notice> {
         let messages = self.messages(&thread.id)?;
         let buttons = self.ways_of(thread, &messages)?.into_iter().filter_map(|way| phrases.button(way)).collect();
         Ok(Notice { buttons, ..phrases.news(thread, &messages, back, time) })
@@ -327,9 +348,9 @@ impl Store {
             let Some(at) = thread.later_until else { continue };
             // Somebody may have answered by then, and nobody here would know.
             let text = phrases.due.clone();
-            let notice = self.news(phrases, &thread, true, &|_| String::new())?;
+            let notice = self.news(phrases, &thread, Some(at), &|_| String::new())?;
             let said = known.iter().any(|it| it.said && it.notice.id == thread.id && it.notice.at == at);
-            reminders.push(Reminder { notice: Notice { at, text, ..notice }, said });
+            reminders.push(Reminder { notice: Notice { text, ..notice }, said });
         }
         self.keep_reminders(&reminders)?;
         Ok(reminders.into_iter().filter(|it| !it.said).map(|it| it.notice).collect())
@@ -380,10 +401,10 @@ fn is_draft(id: &str) -> bool {
     id.starts_with("drf_")
 }
 
-/// Whether the time has come until which the user had put a conversation off, and
-/// they have not dealt with it since. This store may not have brought it back yet.
-pub fn is_back(thread: &Thread) -> bool {
-    thread.woken || thread.later_until.is_some_and(|at| at <= now())
+/// Since when a conversation is back that the user had put off, if they have not
+/// dealt with it since. This store may not have brought it back yet.
+fn back_since(thread: &Thread) -> Option<i64> {
+    thread.woken_at.or(thread.later_until.filter(|at| *at <= now()))
 }
 
 impl Phrases {
@@ -396,7 +417,7 @@ impl Phrases {
 
     /// What there is to say of the newest letter in a conversation, or of one
     /// that is `back`.
-    fn news(&self, thread: &Thread, messages: &[Message], back: bool, time: &impl Fn(Span) -> String) -> Notice {
+    fn news(&self, thread: &Thread, messages: &[Message], back: Option<i64>, time: &impl Fn(Span) -> String) -> Notice {
         let name = thread.senders.iter().rfind(|name| !name.is_empty()).or(thread.recipients.first());
         let name = name.unwrap_or(&thread.address);
         let meeting = messages.last().filter(|last| !last.outgoing).and_then(|last| last.meeting.as_ref());
@@ -408,8 +429,8 @@ impl Phrases {
         // The user wrote last, and to somebody who may answer.
         let awaits = thread.kind == Kind::Person && thread.senders.last().is_some_and(String::is_empty);
         let text = match meeting {
-            _ if back && awaits => self.unanswered.clone(),
-            _ if back => self.due.clone(),
+            _ if back.is_some() && awaits => self.unanswered.clone(),
+            _ if back.is_some() => self.due.clone(),
             Some(meeting) => time(Span::of(meeting)),
             None => thread.snippet.clone(),
         };
@@ -417,10 +438,17 @@ impl Phrases {
             Some(code) => self.code.replace("%{code}", code),
             None => self.called(&thread.subject),
         };
-        let at = if back { now() } else { thread.date };
         let machine = !matches!(thread.kind, Kind::Person | Kind::Invitation);
-        let sender = Some(Sender { address: thread.address.clone(), machine });
-        Notice { id: thread.id.clone(), title: spaced(&title), subject, text, sender, buttons: vec![], at }
+        Notice {
+            id: thread.id.clone(),
+            title: spaced(&title),
+            subject,
+            text,
+            sender: Some(Sender { address: thread.address.clone(), machine }),
+            buttons: vec![],
+            at: back.unwrap_or(thread.date),
+            back: back.is_some(),
+        }
     }
 
     /// What whoever sent a letter does about a meeting. `earlier` are the letters
@@ -451,6 +479,7 @@ impl Phrases {
             sender: None,
             buttons: vec![],
             at: draft.updated_at,
+            back: false,
         }
     }
 
@@ -624,13 +653,15 @@ mod tests {
             let threads = ids.iter().map(|id| (&**id).into()).collect();
             store.order::<Outcome>(&Actor::User, Command::Act { change, threads, reason: None }).unwrap();
         };
-        act(&mut store, Change::Later { until: Some(now() + 60_000) });
-        let due = store.wake(now() + 60_000).unwrap();
+        let at = now() + 60_000;
+        act(&mut store, Change::Later { until: Some(at) });
+        let due = store.wake(at).unwrap();
         assert_eq!(due.len(), 2);
         let due = due.into_iter().map(|thread_id| Event::Due { thread_id }).collect::<Vec<_>>();
         let notices = tell(&store, &due);
         let said = ids.each_ref().map(|id| &*notices.iter().find(|it| it.id == *id).unwrap().text);
         assert_eq!(said, ["到时间了", "还没人回"]);
+        assert!(notices.iter().all(|it| it.back && it.at == at));
         act(&mut store, Change::Done);
         assert!(tell(&store, &due).is_empty() && !store.still_waits(&ids[0]).unwrap());
     }
@@ -673,6 +704,14 @@ mod tests {
         assert_eq!(ids(store.plan_reminders(&phrases).unwrap())[0], answer.id);
         act(&mut store, &answer.id, Change::Done);
         assert!(store.due_reminders().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_phone_may_be_told_of_a_letter_before_it_has_it() {
+        let (_dir, store) = sample();
+        let Thread { id, date, .. } = threads(&store, View::Inbox).remove(0);
+        assert!(store.knows(&id, date).unwrap());
+        assert!(!store.knows(&id, date + 1).unwrap() && !store.knows("thr_new", date).unwrap());
     }
 
     #[test]

@@ -70,6 +70,9 @@ jobs:
           EOF
           cargo update --manifest-path ext/lihua-native/Cargo.toml nsh-core nsh-platform-android nsh-platform-ios
       - run: cargo check --manifest-path ext/lihua-native/Cargo.toml --target ${{ matrix.target }}
+      # An iPhone runs this beside the app.
+      - if: endsWith(matrix.target, 'ios-sim')
+        run: scripts/notices.sh ios-simulator
 
   # Without a server the tests that need one do nothing.
   server:

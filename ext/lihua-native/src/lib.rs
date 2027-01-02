@@ -4,7 +4,7 @@
 mod apps;
 #[cfg(any(target_os = "ios", target_os = "android"))]
 mod away;
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "ios", target_os = "android"))]
 mod bell;
 mod calls;
 mod command;
@@ -58,8 +58,8 @@ impl Open {
         }
         if self.engine.is_none() {
             self.engine = Some(keep(self.store.dir())?);
-            #[cfg(target_os = "android")]
-            bell::hang(self.store.dir());
+            #[cfg(any(target_os = "ios", target_os = "android"))]
+            bell::hang();
         }
         Ok(())
     }
@@ -136,10 +136,10 @@ impl Apps {
     /// Takes away what a phone told of while Lihua was not open, as far as it does not wait for the user any more or they
     /// have it `open`.
     pub async fn tidy(open: Option<String>) -> Result<(), String> {
-        let waits = move |id: &str| {
+        let waits = move |id: &str, at| {
             let mailbox = OPEN.lock().unwrap();
             let Some(mailbox) = mailbox.as_ref().filter(|_| open.as_deref() != Some(id)) else { return Ok(false) };
-            mailbox.store.still_waits(id)
+            notices::waits(&mailbox.store, id, at)
         };
         blocking(|| notices::tidy(waits)).await.map_err(|e| e.to_string())
     }

@@ -1,0 +1,34 @@
+[package]
+name = "lihua-notices"
+description = "Lihua's notifications on a Mac and an iPhone, and the extension that makes them when a server has called an iPhone"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+# What iOS runs of it. `scripts/notices.sh` packs it.
+[[bin]]
+name = "Notices"
+path = "src/main.rs"
+
+[target.'cfg(target_vendor = "apple")'.dependencies]
+block2 = "0.6"
+lihua-core = { path = "../lihua-core" }
+objc2 = "0.6"
+serde_json = "1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSArray", "NSBundle", "NSDictionary", "NSEnumerator", "NSError", "NSObject", "NSSet", "NSString", "NSURL", "NSValue", "std"] }
+objc2-user-notifications = { version = "0.3", default-features = false, features = ["UNNotificationAction", "UNNotificationAttachment", "UNNotificationCategory", "UNNotificationContent", "UNNotificationRequest", "UNNotificationSound", "UNNotificationTrigger", "UNUserNotificationCenter", "bitflags", "block2", "std"] }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+base64 = "0.22"
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSArray", "NSBundle", "NSData", "NSDate", "NSDateIntervalFormatter", "NSDictionary", "NSEnumerator", "NSError", "NSFileManager", "NSFormatter", "NSLocale", "NSObject", "NSOperation", "NSSet", "NSString", "NSTimeZone", "NSURL", "NSURLRequest", "NSURLResponse", "NSURLSession", "NSValue", "block2", "std"] }
+objc2-intents = { version = "0.3", default-features = false, features = ["INImage", "INIntent", "INOutgoingMessageType", "INPerson", "INPersonHandle", "INSendMessageAttachment", "INSendMessageIntent", "INSpeakableString", "std"] }
+objc2-user-notifications = { version = "0.3", default-features = false, features = ["UNNotification", "UNNotificationAction", "UNNotificationCategory", "UNNotificationContent", "UNNotificationRequest", "UNNotificationServiceExtension", "UNNotificationSound", "UNNotificationTrigger", "UNUserNotificationCenter", "bitflags", "block2", "std"] }
+serde = { version = "1", features = ["derive"] }
+
+[lints]
+workspace = true

@@ -36,8 +36,8 @@ tokio = { version = "1", features = ["sync"] }
 
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
 block2 = "0.6"
+lihua-notices = { path = "../../crates/lihua-notices" }
 objc2 = "0.6"
-objc2-user-notifications = { version = "0.3", default-features = false, features = ["UNNotification", "UNNotificationAction", "UNNotificationAttachment", "UNNotificationCategory", "UNNotificationContent", "UNNotificationRequest", "UNNotificationSound", "UNNotificationTrigger", "UNUserNotificationCenter", "bitflags", "block2", "std"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = { version = "0.3", default-features = false, features = ["NSApplication", "NSBitmapImageRep", "NSGraphicsContext", "NSImage", "NSImageRep", "NSPanel", "NSPrintInfo", "NSPrintOperation", "NSPrintPanel", "NSResponder", "NSView", "NSWindow", "NSWorkspace", "block2", "objc2-core-foundation", "objc2-core-graphics", "std"] }
@@ -46,9 +46,9 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["NSA
 [target.'cfg(target_os = "ios")'.dependencies]
 dispatch2 = "0.3"
 nsh-platform-ios = "0.12.0"
-objc2-intents = { version = "0.3", default-features = false, features = ["INImage", "INIntent", "INOutgoingMessageType", "INPerson", "INPersonHandle", "INSendMessageAttachment", "INSendMessageIntent", "INSpeakableString", "std"] }
 objc2-background-tasks = { version = "0.3", default-features = false, features = ["BGTask", "BGTaskRequest", "BGTaskScheduler", "block2", "dispatch2", "std"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSArray", "NSBundle", "NSData", "NSDate", "NSDateFormatter", "NSDateIntervalFormatter", "NSDictionary", "NSEnumerator", "NSError", "NSLocale", "NSNotification", "NSObject", "NSOperation", "NSSet", "NSString", "NSTimeZone", "NSURL", "NSValue", "block2", "std"] }
+objc2-user-notifications = { version = "0.3", default-features = false, features = ["UNUserNotificationCenter", "block2", "std"] }
 objc2-ui-kit = { version = "0.3", default-features = false, features = ["UIApplication", "UIDevice", "UIGeometry", "UIPrintFormatter", "UIPrintInfo", "UIPrintInteractionController", "UIResponder", "UIView", "UIViewController", "block2", "objc2-core-foundation", "std"] }
 
 [target.'cfg(target_os = "android")'.dependencies]

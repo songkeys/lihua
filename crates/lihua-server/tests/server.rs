@@ -440,7 +440,7 @@ async fn an_iphone_is_called_and_asks_what_there_is() {
     let notice = &told.notice;
     assert_eq!([&*notice.title, &notice.subject, &notice.text], ["Mei", "Friday", "Does Friday work?"]);
     assert_eq!(notice.buttons.iter().map(|it| &*it.label).collect::<Vec<_>>(), ["Reply", "Done"]);
-    assert!(told.face.unwrap().starts_with("iVBOR") && told.when.is_none() && !told.back);
+    assert!(told.face.unwrap().starts_with("iVBOR") && told.when.is_none() && !notice.back);
     assert_eq!((told.over, told.unread), (vec!["thr_nowhere".into()], 1));
     // It was dealt with elsewhere, before the phone has asked.
     let done = Command::Act { change: Change::Done, threads: vec![(&*id).into()], reason: None };

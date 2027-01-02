@@ -21,7 +21,7 @@ use axum::{
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use lihua_core::{
     Held, Store,
-    notice::{self, Told, is_back},
+    notice::{self, Told},
     outside::is_public,
     store::{Actor, Answer as Carried, Command, Order, Page, Rows},
 };
@@ -476,12 +476,11 @@ async fn notice(Device { home, .. }: Device, Json(asked): Json<notice::Asked>) -
         };
         let notice = store.notice(&asked.id, &asked.phrases, time)?;
         let face = notice.sender.as_ref().and_then(|sender| portrait(&store, sender, false, PATIENCE).ok()?);
-        let back = store.thread(&asked.id).is_ok_and(|thread| is_back(&thread));
         let mut over = asked.lying;
         over.push(asked.id);
         over.retain(|id| matches!(store.still_waits(id), Ok(false)));
         let (when, face) = (when.get(), face.map(|face| STANDARD.encode(face)));
-        Ok(Told { notice, when, face, back, over, unread: store.unread()? })
+        Ok(Told { notice, when, face, over, unread: store.unread()? })
     });
     told.await.map(Json)
 }
