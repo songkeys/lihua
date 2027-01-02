@@ -116,7 +116,11 @@ This is the model [Replicache describes](https://doc.replicache.dev/concepts/how
 
 **What was put off is left with the phone,** since its time is known beforehand: whenever Lihua is left, and again after each visit. An iPhone then tells of it to the second without starting anything. Android starts Lihua for it, up to ten minutes late, or an hour while the phone sleeps, because [exact alarms are meant for clocks and calendars](https://developer.android.com/develop/background-work/services/alarms). What the phone has told of is written down, so no visit and no card in the app says it again.
 
-To hear of a letter at once, the server would have to push it by way of Apple and Google. They take that only from whoever publishes the app, so it is still to be built.
+**A Lihua server calls an Android phone,** so that tells of a letter within seconds. The call (`ringer.rs`) has nothing in it. It only has the phone make a visit at once, and the letter comes from the server as always. So whoever carries the call learns that something came, and not what.
+
+That is Google, which keeps one line to a phone open for all of its apps. `Bell.java` asks there for an address such as browsers have for [pages that want to call](https://www.rfc-editor.org/info/rfc8030/), made out to the [key of the user's server](https://www.rfc-editor.org/info/rfc8292/), [as UnifiedPush does](https://unifiedpush.org/kdoc/embedded_fcm_distributor/). It takes no account at Google and no library of Google's in the app, so whoever runs a server has nothing to set up. When Google gives an address up, the server hears of it with the next call and forgets it, and the phone leaves a new one once somebody opens Lihua. A phone without Google's services keeps to its visits, and so does one that has its mail without a server.
+
+**An iPhone keeps to its visits for now.** Apple takes calls only from whoever publishes the app, so those of everybody's servers have to go by way of lihua.app. That is still to be built.
 
 ## A server for many people
 
