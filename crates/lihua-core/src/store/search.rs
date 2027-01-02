@@ -187,19 +187,7 @@ impl Store {
             return Ok(Results::default());
         }
         let mut instead = None;
-        let mut matching = self.matching(query.matched())?;
-        if !search.named.is_empty() {
-            self.keep(search.named)?;
-            if let Some(count) = &mut matching {
-                *count += self.named(&query)?;
-            }
-        }
-        if matching == Some(0) && query.apart().is_some() {
-            matching = self.matching(query.apart())?;
-        }
-        if matching == Some(0) && query.widen(|name, matched| self.domains(name, matched))? {
-            matching = self.matching(query.matched())?;
-        }
+        let mut matching = self.look(&mut query, search.named)?;
         // An agent spells right, and must not learn which words there are in
         // mail that is closed to it.
         if matching == Some(0) && actor.agent().is_none() {
@@ -235,6 +223,50 @@ impl Store {
             elsewhere: which.there.map_or(Ok(0), |place| self.count(&which, place))?,
             instead,
         })
+    }
+
+    /// The messages from others that came in after `row`, oldest first, as soon as
+    /// it is known what they say: all that a search for `text` finds, or without
+    /// any those that wait for the user. Mail that was there before Lihua did not
+    /// come in, and mail an agent may not read is left out for one.
+    pub fn arrived_after(&self, actor: &Actor, row: i64, text: &str) -> Result<Vec<String>> {
+        let mut query = self.query(text)?;
+        let matching = self.look(&mut query, &[])?;
+        let mut which = Which::of(&query, actor, &Search::default());
+        let came = "m.row > ? AND m.news AND NOT m.outgoing AND NOT m.lacking";
+        which.message.require("", came, [Value::Integer(row)]);
+        if matching.is_some() {
+            which.message.require("", "m.row IN matching", []);
+        }
+        if text.trim().is_empty() {
+            which.thread.require("", "m.unread AND t.place IN ('inbox', 'screener')", []);
+        }
+        let Conditions { sql, values } = which.both();
+        // It goes through what came in, which is little, and not through the inbox.
+        let sql = format!(
+            "SELECT m.id FROM messages m CROSS JOIN threads t ON t.id = m.thread_id WHERE {} ORDER BY m.row",
+            sql.join(" AND ")
+        );
+        all(&self.db, &sql, params_from_iter(values), |r| r.get(0))
+    }
+
+    /// Writes down which messages say what is looked for. If none does, other ways
+    /// to write it are tried, and the query has the one that there is from then on.
+    fn look(&self, query: &mut Query, named: &[Named]) -> Result<Option<usize>> {
+        let mut matching = self.matching(query.matched())?;
+        if !named.is_empty() {
+            self.keep(named)?;
+            if let Some(count) = &mut matching {
+                *count += self.named(query)?;
+            }
+        }
+        if matching == Some(0) && query.apart().is_some() {
+            matching = self.matching(query.apart())?;
+        }
+        if matching == Some(0) && query.widen(|name, matched| self.domains(name, matched))? {
+            matching = self.matching(query.matched())?;
+        }
+        Ok(matching)
     }
 
     /// Writes down which messages say this, since they are needed more than

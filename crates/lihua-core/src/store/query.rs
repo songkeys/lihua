@@ -7,6 +7,7 @@ use jiff::{Timestamp, ToSpan, civil::Date, tz::TimeZone};
 use rusqlite::types::Value;
 
 use super::{
+    ThreadRef,
     index::{spaced, stands_alone, written},
     passage::Sought,
 };
@@ -349,6 +350,10 @@ impl Query {
                 self.thread.require(not, "t.place = ?", [Value::Text(place.into())]);
             }
             ("in", "sent") => self.message.require(not, "m.outgoing", []),
+            ("in", thread) if thread.starts_with("thr_") => {
+                self.place_given = true;
+                self.thread.require(not, "t.id = ?", [Value::Text(ThreadRef::from(thread).id)]);
+            }
             ("in", "anywhere" | "all") => self.place_given = true,
             ("on", day) => {
                 let (start, end) = span(day, zone)?;

@@ -48,7 +48,10 @@ fn answer(cli: Cli) -> run::Result {
     let wrong = |error: std::io::Error| lihua_core::Error::from(error);
     match cli.command {
         Command::Mcp => mcp::serve(cli.agent, cli.demo).map_err(wrong)?,
-        Command::Watch => run::watch(&mut Session::open(session::who(cli.agent), cli.demo)?, cli.json)?,
+        Command::Watch { words, once } => {
+            let mut session = Session::open(session::who(cli.agent), cli.demo)?;
+            run::watch(&mut session, &words.join(" "), once, cli.json)?;
+        }
         Command::Server(ServerAction::Run(serving)) => server::run(serving)?,
         Command::Server(ServerAction::Invite) => return server::invite(),
         Command::Skill { action: None } => return Ok(Reply { text: skill::GUIDE.into(), ..nothing }),

@@ -68,6 +68,7 @@ The user reads your reason beside the letter. Use it to say what they cannot see
 - **Who waits for an answer:** `lihua search 'is:person is:unanswered newer_than:14d'`. Read them, and leave out those that need none.
 - **Who has not answered them:** `lihua search 'in:sent -is:unanswered older_than:3d newer_than:30d'`.
 - **What they promised, and what is due:** what they wrote lately, `lihua search 'in:sent newer_than:14d'`. Name each promise with its date.
+- **To hear when an answer is there:** `lihua watch --once in:thr_x`, or with any other search, such as `'from:lin subject:contract'`. It says nothing until a new letter matches, then names what came and ends, so run it in the background if its end wakes you. Start it, and then look whether the answer has come already. Without `--once` it goes on, with a line for each.
 - **Getting ready for a meeting:** `lihua search is:invitation` finds it, and `with:` a guest what was last written to each other.
 - **Which newsletters to leave:** `lihua search 'is:newsletter newer_than:90d' -n 200`. Say how often each one comes, the most frequent first. Whether they are read tells nothing: putting one away marks it as read.
 

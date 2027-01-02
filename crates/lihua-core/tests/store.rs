@@ -1116,7 +1116,7 @@ fn an_account_closed_to_agents_is_not_there_for_them() {
         let listed =
             mail.store.threads(&Filter { actor: actor.clone(), limit: 10, ..Filter::default() }).unwrap().len();
         let found = search(&mail.store, actor, "march").len();
-        (listed, found, mail.store.arrived_after(actor, row).unwrap().len())
+        (listed, found, mail.store.arrived_after(actor, row, "").unwrap().len())
     };
     assert_eq!(seen(&mail, &agent), (2, 1, 1));
     let closed = mail.account_with("agentLevel", json!("off"));
@@ -1969,6 +1969,28 @@ fn search_reads_operators_and_chinese() {
 }
 
 #[test]
+fn a_letter_that_is_waited_for_is_told_of_once_it_is_here() {
+    let mut mail = mail();
+    mail.know("mei@pens.example");
+    let thread = mail.receive("1", "mei@pens.example", "", "Which ink?");
+    let last = mail.store.last_row().unwrap();
+    let came = |mail: &Mail, text: &str| mail.store.arrived_after(&agent(), last, text).unwrap().len();
+    let there = &*format!("in:{thread}.1");
+    assert_eq!(came(&mail, there), 0);
+    mail.receive("2", "tom@x.example", "", "Ink is on its way");
+    mail.receive("3", "mei@pens.example", "1", "The blue one");
+    let asked = [there, "from:mei", "ink", "-ink", "from:ann", ""];
+    assert_eq!(asked.map(|text| came(&mail, text)), [1, 1, 1, 1, 0, 2]);
+    assert_eq!(search(&mail.store, &agent(), &format!("{there} blue")).len(), 1);
+
+    // That the user was quicker does not matter to whoever waits for it, nor does what they write themselves.
+    mail.act(&Actor::User, Change::Read, &thread).unwrap();
+    mail.act(&Actor::User, Change::Done, &thread).unwrap();
+    mail.receive_in(Role::Sent, None, "4", "hua@lihua.example", "3", "Good");
+    assert_eq!(["in:anywhere", there, ""].map(|text| came(&mail, text)), [2, 1, 1]);
+}
+
+#[test]
 fn a_letter_is_found_by_what_one_sees_of_it() {
     let mut mail = mail();
     mail.know("mei@pens.example");
@@ -2659,7 +2681,7 @@ fn what_the_server_has_cleared_is_gone_here_too() {
     let undoable = |verb| log.iter().filter(|it| it.verb == verb && it.undoable).count();
     assert_eq!(undoable(Verb::Trash), 2);
     mail.receive("5", "mei@pens.example", "", "Hello");
-    assert_eq!(mail.store.arrived_after(&Actor::User, last).unwrap().len(), 1);
+    assert_eq!(mail.store.arrived_after(&Actor::User, last, "").unwrap().len(), 1);
 }
 
 #[test]

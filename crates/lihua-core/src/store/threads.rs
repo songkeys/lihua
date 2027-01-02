@@ -743,24 +743,6 @@ impl Store {
         Ok(self.db.query_row("SELECT ifnull(max(row), 0) FROM messages", [], |r| r.get(0))?)
     }
 
-    /// Unread messages from others that came in after `row`, each with its
-    /// own row, oldest first. Mail that was there before Lihua did not come in,
-    /// and mail an agent may not read is left out for one.
-    pub fn arrived_after(&self, actor: &Actor, row: i64) -> Result<Vec<(i64, Message)>> {
-        let rows: Vec<(i64, String)> = all(
-            &self.db,
-            &format!(
-                "SELECT m.row, m.id FROM messages m JOIN threads t ON t.id = m.thread_id
-                 WHERE m.row > ?1 AND m.news AND m.unread AND NOT m.outgoing AND t.place IN ('inbox', 'screener')
-                   AND (NOT ?2 OR {OPEN_TO_AGENTS})
-                 ORDER BY m.row"
-            ),
-            params![row, actor.agent().is_some()],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
-        rows.into_iter().map(|(row, id)| Ok((row, self.message(&id)?))).collect()
-    }
-
     pub fn attachment(&self, id: &str) -> Result<Attachment> {
         one(&self.db, "SELECT * FROM attachments WHERE id = ?", [id], |r| self.read_attachment(r))?
             .ok_or_else(|| Error::NotFound(id.to_owned()))
