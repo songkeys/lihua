@@ -56,6 +56,7 @@
     },
     "entitlements": {
       "com.apple.developer.usernotifications.communication": true,
+      "aps-environment": "development",
       "com.apple.security.application-groups": [
         "group.io.github.songkeys.lihua"
       ]

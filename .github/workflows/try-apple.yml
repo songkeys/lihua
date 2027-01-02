@@ -1,0 +1,28 @@
+name: Try apple
+
+on:
+  push:
+    branches: [try-apple]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: try-apple
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: native-shell/setup-nsh@main
+        with:
+          components: ios
+      - run: rustup target add aarch64-apple-ios-sim
+      - run: scripts/notices.sh ios-simulator
+      - run: nsh --version && nsh package --target ios-simulator
+      - run: plutil -p .nsh/out/Lihua.app/Info.plist | grep -A6 UIBackgroundModes; ls -la .nsh/out/Lihua.app/PlugIns/Notices.appex; codesign -d --entitlements - .nsh/out/Lihua.app/PlugIns/Notices.appex
+      - run: tar -czf .nsh/out/Lihua-sim.tar.gz -C .nsh/out Lihua.app
+      - uses: actions/upload-artifact@v7.0.2
+        with: { name: ios, path: .nsh/out/Lihua-sim.tar.gz, retention-days: 3, if-no-files-found: error }
