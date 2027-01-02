@@ -54,6 +54,9 @@ objc2-ui-kit = { version = "0.3", default-features = false, features = ["UIDevic
 [target.'cfg(target_os = "android")'.dependencies]
 android-native-keyring-store = "2.0.0"
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101", features = ["Win32_NetworkManagement_Dns"] }
+
 # In the version and with the features that keyring has it.
 [target.'cfg(target_os = "linux")'.dependencies]
 secret-service = { version = "5.2.0", features = ["crypto-rust"] }
