@@ -28,7 +28,7 @@ use serde_json::{Value, json};
 
 #[cfg(target_os = "ios")]
 use crate::visits;
-use crate::{OPEN, command, finish, tell};
+use crate::{OPEN, command, finish, notices, tell};
 
 #[derive(Deserialize)]
 #[serde(tag = "do", rename_all = "camelCase", rename_all_fields = "camelCase")]
@@ -63,10 +63,9 @@ enum Call {
     Ways {
         id: String,
     },
-    /// Whether the letter of that time is here, which a server may have told an iPhone of.
+    /// Whether something that was told is here. A server may have had an iPhone tell of it before.
     Knows {
         id: String,
-        at: i64,
     },
     Original {
         message: String,
@@ -323,8 +322,6 @@ enum Request {
     Deal {
         id: String,
         way: lihua_core::Way,
-        /// When the letter came, if only the server may have it yet.
-        at: Option<i64>,
     },
     /// Fetches the files among these that only the server has yet.
     FetchFiles {
@@ -470,8 +467,8 @@ pub fn request(request: &str) -> Result<String, String> {
         Request::FindFace { address, company } => told(lihua_sync::find_face(here()?, &address, company)),
         Request::Portrait { sender } => told(portrait(here()?, &sender)),
         #[cfg(target_os = "ios")]
-        Request::Deal { id, way, at } => {
-            visits::deal(&id, way, at);
+        Request::Deal { id, way } => {
+            visits::deal(&id, way);
             Ok(Value::Null)
         }
         Request::FetchFiles { ids } => told(lihua_sync::fetch_files(here()?, me, &ids)),
@@ -560,6 +557,8 @@ fn move_in(dir: &Path, server: &str, code: Option<String>, who: Who) -> Result<V
 fn leave(dir: &Path, anyway: bool) -> Result<Value, Problem> {
     finish();
     let left = lihua_sync::leave(dir, anyway, || *OPEN.lock().unwrap() = None);
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    crate::bell::hang();
     reopen().and_then(|mailbox| left.map(|()| mailbox).map_err(problem))
 }
 
@@ -702,7 +701,7 @@ fn answer(store: &mut Store, call: Call) -> Answer {
         Call::Thread { id } => thread(store, &id),
         Call::Head { id } => json(store.thread(&id)),
         Call::Ways { id } => json(store.ways(&id)),
-        Call::Knows { id, at } => json(store.knows(&id, at)),
+        Call::Knows { id } => json(notices::knows(store, &id)),
         Call::Original { message, images } => original(store, &message, images),
         Call::Paper(paper) => printed(store, &paper),
         Call::Order { command } => json(store.order::<Value>(me, command)),

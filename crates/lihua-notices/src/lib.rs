@@ -13,6 +13,7 @@ use std::{
 
 use block2::RcBlock;
 use lihua_core::{
+    Way,
     notice::{Button, Notice},
     now,
 };
@@ -27,7 +28,7 @@ use objc2_user_notifications::{
     UNNotificationSound, UNTimeIntervalNotificationTrigger, UNUserNotificationCenter,
 };
 #[cfg(target_os = "ios")]
-pub use phone::{Lying, Source, lying, note, take, time, told};
+pub use phone::{Lying, Said, Source, lying, note, take, time, told};
 use serde_json::json;
 
 /// Shows one now, or `at` some time, with the `face` of whoever wrote as a PNG.
@@ -68,7 +69,7 @@ pub fn fill(
     content.setTitle(&NSString::from_str(&notice.title));
     content.setSubtitle(&NSString::from_str(&notice.subject));
     content.setBody(&NSString::from_str(&notice.text));
-    // By this Lihua knows whether it has heard of it. What is back came long ago.
+    // By this a program knows what the other has told. What is back came long ago.
     let at = NSNumber::new_i64(if notice.back { 0 } else { notice.at });
     let info = content.userInfo().mutableCopy();
     // SAFETY: a string and a number are what such a dictionary may hold.
@@ -174,7 +175,9 @@ fn offer(center: &UNUserNotificationCenter, buttons: &[Button]) -> Retained<NSSt
     }
     let actions = buttons.iter().map(|Button { id, label, front, sends }| {
         let mut how = UNNotificationActionOptions::empty();
-        how.set(UNNotificationActionOptions::Foreground, *front);
+        // An iPhone lets nobody copy who is not in front.
+        let front = *front || cfg!(target_os = "ios") && *id == Way::Copy.to_string();
+        how.set(UNNotificationActionOptions::Foreground, front);
         how.set(UNNotificationActionOptions::AuthenticationRequired, *sends);
         let (id, label) = (NSString::from_str(id), NSString::from_str(label));
         UNNotificationAction::actionWithIdentifier_title_options(&id, &label, how)

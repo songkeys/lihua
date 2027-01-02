@@ -13,7 +13,7 @@ use ring::{
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::ringer::sign;
+use crate::ringer::{refused, sign};
 
 /// The app, and who has published it.
 const APP: &str = "io.github.songkeys.lihua";
@@ -68,7 +68,7 @@ impl Apple {
                 StatusCode::GONE => return Ok(false),
                 // So it is known in the other place, or nowhere.
                 StatusCode::BAD_REQUEST if reason == "BadDeviceToken" => {}
-                _ => return Err(format!("Apple answers {status}, {reason}")),
+                _ => return refused(status, &reason),
             }
         }
         Ok(false)
@@ -83,7 +83,8 @@ impl Apple {
         struct Why {
             reason: String,
         }
-        let mut says = json!({ "alert": SOMETHING, "mutable-content": 1 });
+        // iOS has Lihua change only what it says in a form like this.
+        let mut says = json!({ "alert": { "body": SOMETHING }, "mutable-content": 1 });
         if *loud {
             says["sound"] = json!("default");
         } else {
@@ -134,6 +135,8 @@ mod tests {
         let call = async |Path((place, phone)): Path<(String, String)>, State(note): Note, headers, body: String| {
             let (status, reason) = match (&*place, &*phone) {
                 ("store", "a") | ("own", "b") => (StatusCode::OK, "{}".into()),
+                (_, "busy") => (StatusCode::SERVICE_UNAVAILABLE, json!({ "reason": "Shutdown" }).to_string()),
+                (_, "wrong") => (StatusCode::FORBIDDEN, json!({ "reason": "InvalidProviderToken" }).to_string()),
                 (_, "c") => (StatusCode::GONE, json!({ "reason": "Unregistered" }).to_string()),
                 _ => (StatusCode::BAD_REQUEST, json!({ "reason": "BadDeviceToken" }).to_string()),
             };
@@ -165,7 +168,10 @@ mod tests {
         );
         assert_eq!(
             body,
-            json!({ "aps": { "alert": "📬", "mutable-content": 1, "sound": "default" }, "id": "thr_tea" })
+            json!({
+                "aps": { "alert": { "body": "📬" }, "mutable-content": 1, "sound": "default" },
+                "id": "thr_tea"
+            })
         );
         let token = headers["authorization"].to_str().unwrap().strip_prefix("bearer ").unwrap();
         let (says, signature) = token.rsplit_once('.').unwrap();
@@ -183,5 +189,7 @@ mod tests {
         for gone in ["c", "d"] {
             assert_eq!(ringer.call(&knock(gone, true)).await, Ok(false));
         }
+        assert!(ringer.call(&knock("busy", true)).await.is_err(), "to be tried again");
+        assert_eq!(ringer.call(&knock("wrong", true)).await, Ok(true), "no other try would help");
     }
 }

@@ -427,7 +427,7 @@ async fn an_iphone_is_called_and_asks_what_there_is() {
     // It brings along how its app says things, and what it still shows.
     let mut phrases = json!({ "locale": "en-US", "buttons": { "reply": "Reply", "done": "Done" }, "answers": {} });
     for name in
-        "mail stranger code due unanswered untitled asks moves cancels accepted tentative declined notSent unsure"
+        "mail stranger code due unanswered untitled asks moves cancels accepted tentative declined notSent unsure undone"
             .split(' ')
     {
         phrases[name] = json!(name);
@@ -445,8 +445,10 @@ async fn an_iphone_is_called_and_asks_what_there_is() {
     // It was dealt with elsewhere, before the phone has asked.
     let done = Command::Act { change: Change::Done, threads: vec![(&*id).into()], reason: None };
     phone.order("cmd_done", done).await;
+    let since = told.change;
     let told = asks().await;
     assert_eq!((told.over, told.unread), (vec!["thr_nowhere".into(), id.clone()], 0));
+    assert!(told.change > since);
 
     let hangs = async |phone: &Device| phone.get::<Ringer>("/v1/bell").await.hangs;
     assert!(hangs(&phone).await && !hangs(&old).await);

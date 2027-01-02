@@ -1,6 +1,6 @@
 // The ways to deal with a letter right where the user is told of it, in a notification or a notice, without turning to it
 // first.
-import { Clipboard, platform } from "nsh";
+import { Clipboard } from "nsh";
 import { t } from "nsh/i18n";
 import { complain, toast } from "../ui/Toast";
 import { answerer } from "./assistants";
@@ -24,9 +24,7 @@ export const labels = (): Record<Way, string> => ({
 /** The buttons for the newest letter of a conversation. Where it can be answered, an assistant may do that too. */
 export function buttons(thread: Thread): Button[] {
   const ways = engine.ways(thread.id);
-  // No app may copy anything on an iPhone that is not in front.
-  const front = (id: Way) => id === "reply" || (id === "copy" && platform.os === "ios");
-  const all = ways.map((id) => ({ id, label: labels()[id], front: front(id) }));
+  const all = ways.map((id) => ({ id, label: labels()[id], front: id === "reply" }));
   const by = ways.includes("reply") && answerer(thread);
   return by ? [{ id: "ask", label: t("alert.ask", { name: by.name }), front: false }, ...all] : all;
 }

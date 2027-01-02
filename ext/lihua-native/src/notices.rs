@@ -35,7 +35,8 @@ pub fn show(_: &Notice, _: Option<&[u8]>) {}
 /// long as there is `patience` it looks for faces that it does not know yet.
 #[cfg(any(target_os = "ios", target_os = "android"))]
 pub fn tell(store: &Store, events: &[Event], patience: Duration) -> Result<()> {
-    tidy(|id, at| waits(store, id, at));
+    let waits = waits();
+    tidy(|id| waits(store, id));
     if let Some(phrases) = store.phrases() {
         let mut notices = store.due_reminders()?;
         if cfg!(target_os = "ios") {
@@ -46,7 +47,7 @@ pub fn tell(store: &Store, events: &[Event], patience: Duration) -> Result<()> {
         #[cfg(target_os = "ios")]
         {
             let told = lihua_notices::told();
-            notices.retain(|notice| told.get(&notice.id) < Some(&notice.at));
+            notices.retain(|notice| told.get(&notice.id).is_none_or(|said| said.notice.at < notice.at));
         }
         system::tell(&phrases, &notices, faces(store, patience));
     }
@@ -88,9 +89,8 @@ pub fn stop(store: &Store) {
 /// Takes away what a phone has told of something that does not wait for the user any more: they have dealt with it, here
 /// or on another device.
 #[cfg(any(target_os = "ios", target_os = "android"))]
-pub fn tidy(waits: impl Fn(&str, Option<i64>) -> Result<bool>) {
-    let over = system::lying().into_iter().filter(|one| matches!(waits(&one.id, one.at), Ok(false)));
-    let over: Vec<_> = over.map(|one| one.id).collect();
+pub fn tidy(waits: impl Fn(&str) -> Result<bool>) {
+    let over: Vec<_> = system::lying().into_iter().filter(|id| matches!(waits(id), Ok(false))).collect();
     if !over.is_empty() {
         system::take(&over);
     }
@@ -98,22 +98,55 @@ pub fn tidy(waits: impl Fn(&str, Option<i64>) -> Result<bool>) {
 
 /// On a computer the app does that itself.
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
-pub fn tidy(_: impl Fn(&str, Option<i64>) -> Result<bool>) {}
+pub fn tidy(_: impl Fn(&str) -> Result<bool>) {}
 
-/// Whether something that was told still waits for the user. A server may have told of it before this store has heard.
-pub fn waits(store: &Store, id: &str, at: Option<i64>) -> Result<bool> {
-    let is_here = at.map_or(Ok(true), |at| store.knows(id, at))?;
-    Ok(!is_here || store.still_waits(id)?)
+/// Gives whether something that was told still waits for the user.
+pub fn waits() -> impl Fn(&Store, &str) -> Result<bool> {
+    #[cfg(target_os = "ios")]
+    let told = lihua_notices::told();
+    move |store, id| {
+        // The server says so, and this store has not heard as much.
+        #[cfg(target_os = "ios")]
+        if let Some(said) = told.get(id)
+            && !store.has_reached(said.change)?
+        {
+            return Ok(true);
+        }
+        store.still_waits(id)
+    }
+}
+
+/// Whether this store has heard of something that was told. An iPhone may have asked the server before.
+pub fn knows(store: &Store, id: &str) -> Result<bool> {
+    #[cfg(target_os = "ios")]
+    if let Some(said) = lihua_notices::told().get(id) {
+        return store.has_reached(said.change);
+    }
+    store.knows(id)
+}
+
+/// Tells once more of something, since a button of it was pressed and did nothing.
+#[cfg(target_os = "ios")]
+pub fn again(store: &Store, notice: Notice) {
+    if let Some(phrases) = store.phrases() {
+        let notice = Notice { text: phrases.undone, ..notice };
+        show(&notice, faces(store, Duration::ZERO)(&notice).as_deref());
+    }
 }
 
 #[cfg(target_os = "ios")]
 mod system {
     use lihua_core::notice::{Notice, Phrases};
     use lihua_notices::show;
-    pub use lihua_notices::{lying, take, time};
+    pub use lihua_notices::{take, time};
     use objc2::sel;
     use objc2_foundation::NSObjectProtocol;
     use objc2_user_notifications::UNUserNotificationCenter;
+
+    /// What still lies there.
+    pub fn lying() -> Vec<String> {
+        lihua_notices::lying().into_iter().map(|one| one.id).collect()
+    }
 
     pub fn tell(_: &Phrases, notices: &[Notice], face: impl Fn(&Notice) -> Option<Vec<u8>>) {
         // What matters most comes last, so that it lies on top. Only that lights the screen and is heard.
@@ -178,20 +211,14 @@ mod system {
         });
     }
 
-    /// One that the phone still shows. It tells only of what is here, so `at` is nothing.
-    pub struct Lying {
-        pub id: String,
-        pub at: Option<i64>,
-    }
-
     /// What still lies there.
-    pub fn lying() -> Vec<Lying> {
+    pub fn lying() -> Vec<String> {
         let lying = java::ask(CLASS, |env, class, app| {
             let takes = "(Landroid/content/Context;)Ljava/lang/String;";
             let ids = env.call_static_method(class, "lying", takes, &[JValue::Object(app)])?.l()?;
             Ok(String::from(env.get_string(&ids.into())?))
         });
-        lying.unwrap_or_default().split_whitespace().map(|id| Lying { id: id.to_owned(), at: None }).collect()
+        lying.unwrap_or_default().split_whitespace().map(str::to_owned).collect()
     }
 
     pub fn take(ids: &[String]) {

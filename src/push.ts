@@ -12,11 +12,7 @@ export function onCalls(press: (one: Press) => void) {
     // Whoever is in Lihua hears of it there.
     Push.setForegroundPresentation({ banner: false, list: false, sound: false, badge: false });
     Push.on("token", ({ token }) => engine.registered(token));
-    Push.on("press", ({ payload, action }) => {
-      // It has no time if the server did not say what it was.
-      const { id, at = 0 } = payload as { id: string; at?: number };
-      press({ id, action, at });
-    });
+    Push.on("press", ({ payload, action }) => press({ id: (payload as { id: string }).id, action }));
     return Push;
   });
   const linked = computed(() => !!following());

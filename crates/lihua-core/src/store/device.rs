@@ -152,8 +152,12 @@ impl Store {
         Ok(self.db.query_row("SELECT cursor FROM link", [], |r| r.get(0))?)
     }
 
-    /// Whether this copy has every change there was up to the number `at`.
+    /// Whether this copy has every change there was up to the number `at`. One that
+    /// is no copy waits for none.
     pub fn has_reached(&self, at: i64) -> Result<bool> {
+        if !self.follows {
+            return Ok(true);
+        }
         Ok(self.db.query_row("SELECT ifnull(at >= ?, 0) FROM link", [at], |r| r.get(0))?)
     }
 

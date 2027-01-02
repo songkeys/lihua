@@ -9,8 +9,8 @@ use crate::visits;
 #[cfg(target_os = "ios")]
 pub use system::registered;
 
-/// Sees to it that the server can call, if there is one. To be called whenever somebody comes to Lihua: there may have been
-/// no network before, and the server may have lost the bell that it knew.
+/// Sees to it that the server can call, if there is one, and no other. To be called whenever somebody comes to Lihua: there
+/// may have been no network before, and the server may have lost the bell that it knew. And when they leave one.
 pub fn hang() {
     static ONE: Mutex<()> = Mutex::new(());
     // Without one Lihua looks for mail as often as the phone allows.
@@ -24,9 +24,12 @@ pub fn hang() {
 mod system {
     use std::sync::Mutex;
 
+    use dispatch2::DispatchQueue;
     use lihua_core::{Store, store::Link};
     use lihua_notices::Source;
     use lihua_sync::{Result, protocol::Bell};
+    use objc2::MainThreadMarker;
+    use objc2_ui_kit::UIApplication;
 
     /// What Apple knows this iPhone by, once it has said so since Lihua was started.
     static PHONE: Mutex<Option<String>> = Mutex::new(None);
@@ -37,11 +40,18 @@ mod system {
     }
 
     pub fn hang(store: Option<Store>) -> Result<()> {
-        let linked = store.and_then(|store| Some((store.followed().ok()??, store.phrases()?, store)));
-        let Some((Link { server, token, .. }, phrases, store)) = linked else {
+        let link = store.as_ref().map_or(Ok(None), Store::followed)?;
+        let Some((store, Link { server, token, .. })) = store.zip(link) else {
             Source::forget();
+            // The server that was left may not have heard of that.
+            DispatchQueue::main().exec_async(|| {
+                let here = MainThreadMarker::new().expect("it is the main queue");
+                UIApplication::sharedApplication(here).unregisterForRemoteNotifications();
+            });
             return Ok(());
         };
+        // Lihua is about to leave them, and hangs it then.
+        let Some(phrases) = store.phrases() else { return Ok(()) };
         // It would say nothing without that.
         Source { server, token, phrases }.leave().map_err(lihua_core::Error::from)?;
         let phone = PHONE.lock().unwrap().clone();

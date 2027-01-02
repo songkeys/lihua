@@ -17,7 +17,7 @@ use crate::{
 };
 
 /// How the app says things, in the language the user has chosen for it.
-/// `%{name}`, `%{code}` and `%{title}` stand where these go.
+/// `%{name}`, `%{code}` and `%{title}` stand where these go, once in each.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Phrases {
@@ -44,6 +44,9 @@ pub struct Phrases {
     /// A letter to somebody was not sent, or may not have been.
     pub not_sent: String,
     pub unsure: String,
+    /// A button did nothing, for the letter is not here and the server is out of
+    /// reach.
+    pub undone: String,
     /// What stands on the buttons,
     pub buttons: BTreeMap<Way, String>,
     /// and the letters that go out when the user answers an invitation by one.
@@ -123,6 +126,9 @@ pub struct Asked {
 #[derive(Serialize, Deserialize)]
 pub struct Told {
     pub notice: Notice,
+    /// The number of a change at the server since which that is so. The phone may
+    /// not have heard of it yet.
+    pub change: i64,
     /// The time that the phone writes in the place of `%{time}` in its text.
     pub when: Option<Span>,
     /// What whoever wrote looks like, as a PNG in Base64.
@@ -204,7 +210,9 @@ impl Store {
     /// What there is to say of one of them now.
     pub fn notice(&self, id: &str, phrases: &Phrases, time: impl Fn(Span) -> String) -> Result<Notice> {
         if is_draft(id) {
-            return Ok(phrases.unsent(&self.draft(id)?));
+            let stuck = Some(self.draft(id)?).filter(is_stuck);
+            // It may have left since.
+            return stuck.map(|draft| phrases.unsent(&draft)).ok_or_else(|| Error::NotFound(id.to_owned()));
         }
         let thread = self.thread(id)?;
         self.news(phrases, &thread, back_since(&thread), &time)
@@ -215,17 +223,13 @@ impl Store {
         self.thread(thread_id).map(|thread| came(&thread))
     }
 
-    /// Whether what a phone was told of has come here: the letter of that time in
-    /// a conversation, or one that did not leave. A server may say so first.
-    pub fn knows(&self, id: &str, at: i64) -> Result<bool> {
-        let last = if is_draft(id) {
-            self.draft(id).map(|draft| draft.updated_at)
-        } else {
-            self.thread(id).map(|thread| thread.date)
-        };
-        match last {
+    /// Whether what a phone was told of is here: a conversation, or a letter that
+    /// did not leave.
+    pub fn knows(&self, id: &str) -> Result<bool> {
+        let known = if is_draft(id) { self.draft(id).map(drop) } else { self.thread(id).map(drop) };
+        match known {
             Err(Error::NotFound(_)) => Ok(false),
-            last => Ok(last? >= at),
+            known => known.map(|()| true),
         }
     }
 
@@ -233,7 +237,7 @@ impl Store {
     /// has read it or put it away since.
     pub fn still_waits(&self, id: &str) -> Result<bool> {
         let waits = if is_draft(id) {
-            self.draft(id).map(|draft| matches!(draft.state, DraftState::Failed | DraftState::Unsure))
+            self.draft(id).map(|draft| is_stuck(&draft))
         } else {
             let open = |thread: &Thread| matches!(thread.place, Place::Inbox | Place::Screener);
             self.thread(id).map(|thread| open(&thread) && thread.unread || back_since(&thread).is_some())
@@ -332,8 +336,8 @@ impl Store {
         let mut write = self.answer(asked, answer)?;
         if let Some(Words { subject, body }) = self.phrases().and_then(|mut phrases| phrases.answers.remove(&answer)) {
             let Account { name, .. } = self.account(&write.account_id)?;
-            write.subject = subject.replace("%{title}", &meeting.title);
-            write.body = spaced(&body.replace("%{name}", if name.is_empty() { &write.from } else { &name }));
+            write.subject = subject.replacen("%{title}", &meeting.title, 1);
+            write.body = spaced(&body.replacen("%{name}", if name.is_empty() { &write.from } else { &name }, 1));
         }
         let mut draft: Draft = self.order(&Actor::User, Command::Write { over: None, write, reason: None })?;
         // It waits for a moment to be taken back, and the second time it leaves at once: nobody sees that here.
@@ -405,6 +409,11 @@ fn is_draft(id: &str) -> bool {
     id.starts_with("drf_")
 }
 
+/// Whether it waits for the user since it did not leave, or may not have.
+fn is_stuck(draft: &Draft) -> bool {
+    matches!(draft.state, DraftState::Failed | DraftState::Unsure)
+}
+
 /// Since when a conversation is back that the user had put off, if they have not
 /// dealt with it since. This store may not have brought it back yet.
 fn back_since(thread: &Thread) -> Option<i64> {
@@ -417,10 +426,8 @@ fn came(thread: &Thread) -> i64 {
 
 impl Phrases {
     fn button(&self, way: Way) -> Option<Button> {
-        // An iPhone lets nobody copy who is not in front.
-        let front = way == Way::Reply || (way == Way::Copy && cfg!(target_os = "ios"));
-        let id = way.to_string();
-        Some(Button { id, label: self.buttons.get(&way)?.clone(), front, sends: way.answer().is_some() })
+        let (id, label) = (way.to_string(), self.buttons.get(&way)?.clone());
+        Some(Button { id, label, front: way == Way::Reply, sends: way.answer().is_some() })
     }
 
     /// What there is to say of the newest letter in a conversation, or of one
@@ -430,7 +437,7 @@ impl Phrases {
         let name = name.unwrap_or(&thread.address);
         let meeting = messages.last().filter(|last| !last.outgoing).and_then(|last| last.meeting.as_ref());
         let title = match meeting {
-            _ if thread.place == Place::Screener => self.stranger.replace("%{name}", name),
+            _ if thread.place == Place::Screener => self.stranger.replacen("%{name}", name, 1),
             Some(meeting) => format!("{name} {}", self.deed(meeting, &messages[..messages.len() - 1])),
             None => name.clone(),
         };
@@ -443,7 +450,7 @@ impl Phrases {
             None => thread.snippet.clone(),
         };
         let subject = match &thread.code {
-            Some(code) => self.code.replace("%{code}", code),
+            Some(code) => self.code.replacen("%{code}", code, 1),
             None => self.called(&thread.subject),
         };
         let machine = !matches!(thread.kind, Kind::Person | Kind::Invitation);
@@ -481,7 +488,7 @@ impl Phrases {
         let phrase = if draft.state == DraftState::Unsure { &self.unsure } else { &self.not_sent };
         Notice {
             id: draft.id.clone(),
-            title: spaced(&phrase.replace("%{name}", &name)),
+            title: spaced(&phrase.replacen("%{name}", &name, 1)),
             subject: self.called(&draft.subject),
             text: String::new(),
             sender: None,
@@ -541,6 +548,7 @@ mod tests {
             declined: "不参加".into(),
             not_sent: "给 %{name} 的信没发出去".into(),
             unsure: "给 %{name} 的信可能没发出去".into(),
+            undone: "没有办成".into(),
             buttons: BTreeMap::from([(Way::Accepted, "参加".into()), (Way::Reply, "回复".into())]),
             answers: BTreeMap::from([(
                 Answer::Accepted,
@@ -719,8 +727,7 @@ mod tests {
         let (_dir, store) = sample();
         let Thread { id, date, .. } = threads(&store, View::Inbox).remove(0);
         assert_eq!(store.came(&id).unwrap(), date);
-        assert!(store.knows(&id, date).unwrap());
-        assert!(!store.knows(&id, date + 1).unwrap() && !store.knows("thr_new", date).unwrap());
+        assert!(store.knows(&id).unwrap() && !store.knows("thr_new").unwrap());
     }
 
     #[test]
@@ -733,7 +740,10 @@ mod tests {
         let error = Problem { kind: ProblemKind::Other, host: None, said: None, text: String::new() };
         let events = [Event::NotSent { draft_id: id.clone(), error }];
         assert_eq!(tell(&store, &events)[0].title, "给林梅 +1 的信没发出去");
-        store.db.execute("UPDATE drafts SET state = 'editing' WHERE id = ?", [&id]).unwrap();
+        // A call for it may come to a phone long after the user has dealt with it.
+        store.db.execute("UPDATE drafts SET state = 'sent' WHERE id = ?", [&id]).unwrap();
         assert!(tell(&store, &events).is_empty());
+        let late = store.notice(&id, &store.phrases().unwrap(), |_| String::new());
+        assert!(matches!(late, Err(Error::NotFound(_))));
     }
 }

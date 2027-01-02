@@ -8,7 +8,7 @@
 use std::time::Duration;
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use lihua_core::{now, outside::leads_outside};
+use lihua_core::{ids::is_id, now, outside::leads_outside};
 use lihua_sync::{
     http, outside,
     protocol::{Bell, Knock},
@@ -117,18 +117,21 @@ impl Ringer {
         }
     }
 
-    /// Calls one for another server, which cannot do that itself.
-    pub async fn pass_on(&self, knock: &Knock) -> Result<bool, String> {
-        match &self.iphones {
-            Way::Straight(apple) if is_iphone(&knock.phone) => apple.call(knock).await,
-            _ => Err("this server calls no such phones".into()),
-        }
+    /// Calls one for another server, which cannot do that itself. `None` if this cannot either, or if that is no call as a
+    /// server makes them: strangers get no others through to Apple.
+    pub async fn pass_on(&self, knock: &Knock) -> Option<Result<bool, String>> {
+        let Way::Straight(apple) = &self.iphones else { return None };
+        let is_call = is_iphone(&knock.phone) && (1..=LONGEST).contains(&knock.id.len()) && is_id(&knock.id);
+        if is_call { Some(apple.call(knock).await) } else { None }
     }
 
     fn sign(&self, service: &str) -> String {
         sign(&self.key, None, &json!({ "aud": service, "exp": now() / 1000 + SIGNED, "sub": CONTACT }))
     }
 }
+
+/// How much of an id Apple takes, in bytes.
+const LONGEST: usize = 64;
 
 /// Whether Apple can know an iPhone by this: it is a part of an address there.
 fn is_iphone(phone: &str) -> bool {
@@ -152,8 +155,18 @@ fn there(answer: reqwest::Result<Response>) -> Result<bool, String> {
     match answer.map_err(|error| error.without_url().to_string())?.status() {
         StatusCode::NOT_FOUND | StatusCode::GONE => Ok(false),
         status if status.is_success() => Ok(true),
-        status => Err(format!("the answer was {status}")),
+        status => refused(status, ""),
     }
+}
+
+/// What comes of a call that was not taken. It is an error if another try may help.
+pub fn refused(status: StatusCode, why: &str) -> Result<bool, String> {
+    let why = format!("the answer was {status} {why}");
+    if status.is_server_error() || status == StatusCode::TOO_MANY_REQUESTS {
+        return Err(why);
+    }
+    warn!("a phone cannot be called: {why}");
+    Ok(true)
 }
 
 /// A token as RFC 7519 has it, signed with a key that whoever reads it may know by a name.

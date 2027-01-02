@@ -52,6 +52,8 @@ const PAGE: usize = 500;
 const WAIT: u64 = 25;
 /// The most that is read into memory of what a device sends.
 const MESSAGE: usize = 10 << 20;
+/// The same of a call for an iPhone, and of what that asks then.
+const CALL: usize = 64 << 10;
 /// The same for what it is told: letters that do not fit come the next time.
 const ANSWER: usize = 4 << 20;
 /// How long a phone waits for a face that is not known here yet. It shows nothing until then.
@@ -84,8 +86,8 @@ pub fn router(house: Arc<House>, agents: Router) -> Router {
         .route("/v1/tokens", get(tokens).post(let_agent_in))
         .route("/v1/tokens/{id}", delete(revoke))
         .route("/v1/bell", get(ringer).put(hang))
-        .route("/v1/notices", post(notice))
-        .route("/v1/knocks", post(knock))
+        .route("/v1/notices", post(notice).layer(DefaultBodyLimit::max(CALL)))
+        .route("/v1/knocks", post(knock).layer(DefaultBodyLimit::max(CALL)))
         .route("/v1/person", delete(move_out))
         .layer(middleware::from_fn(to_the_end))
         .layer(CompressionLayer::new());
@@ -475,12 +477,13 @@ async fn notice(Device { home, .. }: Device, Json(asked): Json<notice::Asked>) -
             "%{time}".to_owned()
         };
         let notice = store.notice(&asked.id, &asked.phrases, time)?;
+        let change = store.last_change()?;
         let face = notice.sender.as_ref().and_then(|sender| portrait(&store, sender, false, PATIENCE).ok()?);
         let mut over = asked.lying;
         over.push(asked.id);
         over.retain(|id| matches!(store.still_waits(id), Ok(false)));
         let (when, face) = (when.get(), face.map(|face| STANDARD.encode(face)));
-        Ok(Told { notice, when, face, over, unread: store.unread()? })
+        Ok(Told { notice, change, when, face, over, unread: store.unread()? })
     });
     told.await.map(Json)
 }
@@ -489,8 +492,9 @@ async fn notice(Device { home, .. }: Device, Json(asked): Json<notice::Asked>) -
 async fn knock(State(house): Here, Origin(from): Origin, Json(knock): Json<Knock>) -> Done {
     house.may_knock(from)?;
     match house.ringer.pass_on(&knock).await {
-        Ok(there) => Ok(if there { StatusCode::NO_CONTENT } else { StatusCode::GONE }),
-        Err(why) => Err(Failure::Refused(why)),
+        Some(Ok(there)) => Ok(if there { StatusCode::NO_CONTENT } else { StatusCode::GONE }),
+        Some(Err(why)) => Err(Failure::Ours(format!("an iPhone could not be called: {why}"))),
+        None => Err(Failure::Refused("this server makes no such calls".into())),
     }
 }
 

@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 pub struct Lying {
     /// The conversation it is about, or the letter that did not leave.
     pub id: String,
-    /// When that came, as far as it could say. Lihua may not have heard of it yet.
+    /// When that came, as far as it could say.
     pub at: Option<i64>,
 }
 
@@ -36,14 +36,14 @@ pub fn lying() -> Vec<Lying> {
         let then = RcBlock::new(move |all: NonNull<NSArray<UNNotification>>| {
             // SAFETY: iOS keeps it for as long as this runs.
             let all = unsafe { all.as_ref() };
-            let _ = tell.send(all.iter().map(|one| said(&one)).collect());
+            let _ = tell.send(all.iter().map(|one| read_back(&one)).collect());
         });
         UNUserNotificationCenter::currentNotificationCenter().getDeliveredNotificationsWithCompletionHandler(&then);
     });
     told.recv().unwrap_or_default()
 }
 
-fn said(one: &UNNotification) -> Lying {
+fn read_back(one: &UNNotification) -> Lying {
     let request = one.request();
     let at = request.content().userInfo().objectForKey(ns_string!("at"));
     let at = at.and_then(|at| at.downcast::<NSNumber>().ok()).map(|at| at.as_i64());
@@ -90,28 +90,38 @@ impl Source {
         write(SOURCE, self)
     }
 
+    /// Takes it back, with all that was told so.
     pub fn forget() {
-        let _ = place(SOURCE).map(fs::remove_file);
+        for name in [SOURCE, TOLD] {
+            let _ = place(name).map(fs::remove_file);
+        }
     }
 }
 
-/// What was told without Lihua: when each thing came, by its id.
+/// What the server has said of something, which an iPhone has told without Lihua.
+#[derive(Serialize, Deserialize)]
+pub struct Said {
+    pub notice: Notice,
+    /// Since which change at the server that is so.
+    pub change: i64,
+}
+
 const TOLD: &str = "told.json";
 /// How long that is kept, in milliseconds. Lihua hears of it once it is open, or when the iPhone has it look for mail.
 const KEPT: i64 = 7 * 24 * 3_600_000;
 
-/// Notes that this was told, for Lihua not to say the same once it hears of it.
-pub fn note(notice: &Notice) {
+/// Notes that this was told. So Lihua does not say the same once it hears of it, and knows what it has not heard of yet.
+pub fn note(notice: &Notice, change: i64) {
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
     let _alone = ONE_AT_A_TIME.lock();
     let mut told = told();
-    told.retain(|_, at| *at > now() - KEPT);
-    told.insert(notice.id.clone(), notice.at);
+    told.retain(|_, said| said.notice.at > now() - KEPT);
+    told.insert(notice.id.clone(), Said { notice: notice.clone(), change });
     let _ = write(TOLD, &told);
 }
 
-/// What was told so, and when each thing came.
-pub fn told() -> BTreeMap<String, i64> {
+/// What was told so, by the ids.
+pub fn told() -> BTreeMap<String, Said> {
     read(TOLD).unwrap_or_default()
 }
 

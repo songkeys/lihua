@@ -147,6 +147,7 @@ const phrases = (): Phrases => ({
   declined: t("meeting.comes.declined"),
   notSent: t("said.notSent", { name: "%{name}" }),
   unsure: t("said.unsure", { name: "%{name}" }),
+  undone: t("alert.undone"),
   buttons: labels(),
   answers: {
     accepted: saying("accepted", "%{title}", "%{name}"),
@@ -232,29 +233,27 @@ export function alerts() {
   effect(() => {
     loads();
     const one = coming();
-    if (!one || !engine.knows(one.id, one.at!)) return;
+    if (!one || !engine.knows(one.id)) return;
     coming.set(null);
     untracked(() => press(one));
   });
 }
 
-/**
- * A press on a notification, or on a button of it. With `at` it was the server that told an iPhone of a letter, which came
- * then and may not be here yet.
- */
-export type Press = { id: string; action: string | null; at?: number };
+/** A press on a notification, or on a button of it. */
+export type Press = { id: string; action: string | null };
 /** One that waits for its letter. */
 const coming = signal<Press | null>(null);
 /** For how long. */
 const PATIENCE = 10_000;
 
 function press(one: Press) {
-  const { id, action, at } = one;
+  const { id, action } = one;
   // To copy a code and to write an answer brings the app up. An iPhone wakes it for the others where nobody sees it, and
   // stops it again some seconds later.
   const unseen = touch && lifecycle() === "background" && action && action !== "copy" && action !== "reply";
-  if (unseen) return void engine.deal(id, action, at);
-  if (at !== undefined && !engine.knows(id, at)) {
+  if (unseen) return void engine.deal(id, action);
+  // A server may have told an iPhone of it before Lihua heard.
+  if (platform.os === "ios" && !engine.knows(id)) {
     coming.set(one);
     return void setTimeout(() => {
       if (coming() !== one) return;

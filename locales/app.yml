@@ -83,6 +83,7 @@ alert.ask: { en: "Reply with %{name}", zh: "让 %{name} 回复" }
 alert.due: { en: Back as you asked, zh: 到时间了 }
 alert.mail: { en: New emails, zh: 新邮件 }
 alert.stranger: { en: "%{name}, writing for the first time", zh: "%{name}，第一次来信" }
+alert.undone: { en: "No connection, so that was not done. Try again later.", zh: 连不上服务器，刚才没有办成，稍后再试一次。 }
 
 waiting.title: { en: "AI drafts waiting for you: %{count}", zh: "AI 拟了 %{count} 封信，等你过目" }
 tidied.title: { en: "%{agent} took care of %{count}, take a look", zh: "%{agent} 处理了 %{count} 封，看一眼" }

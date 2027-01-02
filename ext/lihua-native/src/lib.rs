@@ -136,12 +136,15 @@ impl Apps {
     /// Takes away what a phone told of while Lihua was not open, as far as it does not wait for the user any more or they
     /// have it `open`.
     pub async fn tidy(open: Option<String>) -> Result<(), String> {
-        let waits = move |id: &str, at| {
-            let mailbox = OPEN.lock().unwrap();
-            let Some(mailbox) = mailbox.as_ref().filter(|_| open.as_deref() != Some(id)) else { return Ok(false) };
-            notices::waits(&mailbox.store, id, at)
+        let tidy = move || {
+            let waits = notices::waits();
+            notices::tidy(|id| {
+                let mailbox = OPEN.lock().unwrap();
+                let Some(mailbox) = mailbox.as_ref().filter(|_| open.as_deref() != Some(id)) else { return Ok(false) };
+                waits(&mailbox.store, id)
+            });
         };
-        blocking(|| notices::tidy(waits)).await.map_err(|e| e.to_string())
+        blocking(tidy).await.map_err(|e| e.to_string())
     }
 
     /// Whether links to mail addresses lead here.
@@ -227,8 +230,8 @@ fn keep(dir: &Path) -> lihua_core::Result<Engine> {
             // So it has if the server told it.
             #[cfg(target_os = "ios")]
             Event::Arrived { thread_id, .. } | Event::Due { thread_id }
-                if told.get(thread_id).is_some_and(|told| {
-                    Store::open(&mail).and_then(|store| store.came(thread_id)).is_ok_and(|came| came <= *told)
+                if told.get(thread_id).is_some_and(|said| {
+                    Store::open(&mail).and_then(|store| store.came(thread_id)).is_ok_and(|came| came <= said.notice.at)
                 }) =>
             {
                 return;

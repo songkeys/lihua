@@ -65,9 +65,8 @@ impl Call {
 fn tell(content: Retained<UNMutableNotificationContent>, source: Source) -> Retained<UNNotificationContent> {
     let id = content.userInfo().objectForKey(ns_string!("id")).and_then(|id| id.downcast::<NSString>().ok());
     let id = id.map(|id| id.to_string()).unwrap_or_default();
-    let lies = lying();
-    let asked = Asked { id, phrases: source.phrases, lying: lies.iter().map(|one| one.id.clone()).collect() };
-    let Some(Told { mut notice, when, face, over, unread }) = ask(&source.server, &source.token, &asked) else {
+    let asked = Asked { id, phrases: source.phrases, lying: lying().into_iter().map(|one| one.id).collect() };
+    let Some(Told { mut notice, change, when, face, over, unread }) = ask(&source.server, &source.token, &asked) else {
         content.setTitle(&NSString::from_str(&asked.phrases.mail));
         content.setBody(ns_string!(""));
         return Retained::into_super(content);
@@ -76,19 +75,19 @@ fn tell(content: Retained<UNMutableNotificationContent>, source: Source) -> Reta
     if let Some(when) = when {
         notice.text = notice.text.replace("%{time}", &time(&phrases.locale, when));
     }
-    // The iPhone may be about to say by itself that something is back, or have said so.
-    let center = UNUserNotificationCenter::currentNotificationCenter();
-    center.removePendingNotificationRequestsWithIdentifiers(&NSArray::from_retained_slice(&[NSString::from_str(&id)]));
-    let (ours, over): (Vec<_>, Vec<_>) = over.into_iter().partition(|one| *one == id);
-    if !over.is_empty() {
-        take(&over);
-        // It does not say when they are gone, but answers only then.
-        lying();
+    if notice.back {
+        // The iPhone may be about to say so by itself.
+        let center = UNUserNotificationCenter::currentNotificationCenter();
+        let ids = NSArray::from_retained_slice(&[NSString::from_str(&id)]);
+        center.removePendingNotificationRequestsWithIdentifiers(&ids);
     }
-    // So may Lihua have done with a letter, in the moment after it was left.
-    let was_said = lies.iter().any(|one| one.id == id && (notice.back || one.at >= Some(notice.at)));
+    let (ours, over): (Vec<_>, Vec<_>) = over.into_iter().partition(|one| *one == id);
+    take(&over);
+    // It does not say when they are gone, but answers only then. Meanwhile the iPhone may have said itself that something is
+    // back, and so may Lihua have told of a letter, in the moment after it was left.
+    let was_said = lying().iter().any(|one| one.id == id && (notice.back || one.at >= Some(notice.at)));
     let loud = content.sound().is_some() && ours.is_empty() && !was_said;
-    note(&notice);
+    note(&notice, change);
     content.setBadge(Some(&NSNumber::new_u32(unread)));
     let face = face.and_then(|face| STANDARD.decode(face).ok());
     fill(content, &notice, face.as_deref(), loud)

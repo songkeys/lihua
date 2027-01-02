@@ -20,6 +20,7 @@ pub use system::expect;
 /// iOS gives half a minute.
 const LIMIT: Duration = Duration::from_secs(25);
 /// How much of that there is for a letter that the user has dealt with before it is here.
+#[cfg(target_os = "ios")]
 const FIRST: Duration = Duration::from_secs(8);
 /// How long to look for faces after that.
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -55,9 +56,9 @@ fn visit(limit: Duration) {
     }
 }
 
-/// Does what a button of a notification says, for a user who does not see Lihua. It may be about a letter that came `at`
-/// some time and that only the server has yet. If it cannot be done any more, the letter is still where it was.
-pub fn deal(id: &str, way: Way, at: Option<i64>) {
+/// Does what a button of a notification says, for a user who does not see Lihua. If it cannot be done any more, the letter
+/// is still where it was.
+pub fn deal(id: &str, way: Way) {
     let Some(mut store) = own() else { return };
     #[cfg(target_os = "android")]
     if way == Way::Copy {
@@ -68,8 +69,16 @@ pub fn deal(id: &str, way: Way, at: Option<i64>) {
         }
         return;
     }
-    if at.is_some_and(|at| matches!(store.knows(id, at), Ok(false))) {
-        visit(FIRST);
+    // It may be about a letter that only the server has yet, and what is here may ask for something else.
+    #[cfg(target_os = "ios")]
+    if let Some(said) = lihua_notices::told().remove(id) {
+        let is_here = |store: &Store| matches!(store.has_reached(said.change), Ok(true));
+        if !is_here(&store) {
+            visit(FIRST);
+        }
+        if !is_here(&store) {
+            return notices::again(&store, said.notice);
+        }
     }
     let _ = store.deal(id, way);
     system::visit_now();
@@ -184,8 +193,7 @@ mod system {
         get_ready(&mut env, &app);
         let [id, way] = [id, way].map(|it| env.get_string(&it).map(String::from).unwrap_or_default());
         if let Ok(way) = way.parse() {
-            // What an Android phone tells of is here.
-            super::deal(&id, way, None);
+            super::deal(&id, way);
         }
     }
 

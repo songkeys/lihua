@@ -504,7 +504,8 @@ export type Happened =
 /**
  * What a phone says of mail by itself, with `%{name}`, `%{code}` and `%{title}` where these go. `locale` also has the hours
  * of the user's clock, as in `en-US-u-hc-h23`, and `mail` is what they find it under in the system's settings. `buttons`
- * has what these are called, and `answers` the letters that leave when somebody is invited and presses one.
+ * has what these are called, and `answers` the letters that leave when somebody is invited and presses one. An iPhone says
+ * `undone` of a letter that it does not have yet and cannot fetch when one is pressed.
  */
 export type Phrases = Record<
   | "locale"
@@ -521,7 +522,8 @@ export type Phrases = Record<
   | "tentative"
   | "declined"
   | "notSent"
-  | "unsure",
+  | "unsure"
+  | "undone",
   string
 > & { buttons: Record<Way, string>; answers: Record<Answer, { subject: string; body: string }> };
 
@@ -595,8 +597,8 @@ export const engine = {
   head: (id: string) => call<Thread>("head", { id }),
   /** The ways to deal with its newest letter right where the user is told of it, the likeliest first. */
   ways: (id: string) => call<Way[]>("ways", { id }),
-  /** Whether the letter that came at that time is here. A server may have told an iPhone of it before. */
-  knows: (id: string, at: number) => call<boolean>("knows", { id, at }),
+  /** Whether what was told is here, be it a conversation or a letter that did not leave. */
+  knows: (id: string) => call<boolean>("knows", { id }),
   /** The message as its sender laid it out, as a page that can load nothing but what it is allowed. */
   original: (message: string, images: boolean) => call<string>("original", { message, images }),
 
@@ -696,10 +698,10 @@ export const engine = {
   /** The face of whoever wrote, for the system to show: what stands beside their letters here, as one picture. */
   portrait: (sender: Sender) => request<string | null>("portrait", { sender }),
   /**
-   * Deals with a letter from a notification, for somebody who does not see the app: an iPhone wakes it only for that. One
-   * that came `at` some time may have to be fetched first.
+   * Deals with a letter from a notification, for somebody who does not see the app: an iPhone wakes it only for that. The
+   * letter may have to be fetched from the server first.
    */
-  deal: (id: string, way: string, at: number | undefined) => request<null>("deal", { id, way, at }),
+  deal: (id: string, way: string) => request<null>("deal", { id, way }),
   /** Has a Mac or a phone tell of something, with that. */
   notify: (notice: Notice, face: string | null) => Apps.notify(JSON.stringify(notice), face),
   /** Has a phone tell of mail by itself while Lihua is not open, in these words. */
