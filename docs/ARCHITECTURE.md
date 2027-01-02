@@ -176,6 +176,8 @@ It takes the user's leave to load pictures from the internet. Then a company is 
 
 What came of it is a file in `faces`, empty where there was no picture, and counts for a month. When nobody answered, nothing is kept.
 
+**A notification takes a face as one picture,** so [`portrait.rs`](../crates/lihua-sync/src/portrait.rs) draws what stands beside a letter in the app: the photo, the logo on white, or what is on the stamp. That is why the engine knows the stamps, and not the interface. On a Mac Lihua posts its notifications itself ([`notices/apple.rs`](../ext/lihua-native/src/notices/apple.rs)), since the buttons of NSH's all bring the app to the front. The face stands at the right there. macOS has it in the place of the app's icon only for what comes [as a message from somebody](https://developer.apple.com/documentation/usernotifications/implementing-communication-notifications), which an app may post with a profile of Apple's that allows it. Without one macOS says nothing, but leaves out both the face and the subject.
+
 ## Agents
 
 An agent is a name with a level: read, triage or send. Each account can set a lower limit of its own, and one switch turns all agents off.

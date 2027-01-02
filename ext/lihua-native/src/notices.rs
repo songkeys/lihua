@@ -1,8 +1,23 @@
-//! Notifications that Lihua has a phone show by itself, since nothing of NSH runs there while Lihua is not open. On an
-//! iPhone NSH hears all the same that one is pressed, and takes it away, as if it were its own.
+//! Notifications that Lihua has the system show by itself. On a phone that is since nothing of NSH runs there while Lihua is
+//! not open, and on a Mac for them to have the face of whoever wrote, and buttons that leave its windows as they are. NSH
+//! hears all the same when one is pressed on a Mac or an iPhone, as if it were its own.
 
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+mod apple;
+
+use lihua_core::notice::Notice;
 #[cfg(any(target_os = "ios", target_os = "android"))]
 use lihua_core::{Event, Result, Store};
+
+/// Has a Mac tell of something, with the `face` of whoever wrote as a PNG.
+#[cfg(target_os = "macos")]
+pub fn show(notice: &Notice, face: Option<&[u8]>) {
+    apple::show(notice, face, true, None);
+}
+
+/// Elsewhere NSH does that.
+#[cfg(not(target_os = "macos"))]
+pub fn show(_: &Notice, _: Option<&[u8]>) {}
 
 /// Tells of what has happened and has come due while Lihua is not open, and takes away what is no news any more.
 #[cfg(any(target_os = "ios", target_os = "android"))]
@@ -63,18 +78,16 @@ mod system {
     use lihua_core::notice::{Notice, Phrases, Span};
     use objc2::{rc::autoreleasepool, sel};
     use objc2_foundation::{
-        NSArray, NSDate, NSDateIntervalFormatter, NSDictionary, NSLocale, NSNumber, NSObjectProtocol, NSString,
-        NSTimeZone, ns_string,
+        NSArray, NSDate, NSDateIntervalFormatter, NSLocale, NSObjectProtocol, NSString, NSTimeZone, ns_string,
     };
-    use objc2_user_notifications::{
-        UNMutableNotificationContent, UNNotification, UNNotificationInterruptionLevel, UNNotificationRequest,
-        UNNotificationSound, UNTimeIntervalNotificationTrigger, UNUserNotificationCenter,
-    };
+    use objc2_user_notifications::{UNNotification, UNUserNotificationCenter};
+
+    use super::apple::show;
 
     pub fn tell(_: &Phrases, notices: &[Notice]) {
         // What matters most comes last, so that it lies on top. Only that lights the screen and is heard.
         for (place, notice) in notices.iter().enumerate().rev() {
-            show(notice, place == 0, None);
+            show(notice, None, place == 0, None);
         }
     }
 
@@ -82,39 +95,8 @@ mod system {
     pub fn plan(reminders: &[Notice]) {
         UNUserNotificationCenter::currentNotificationCenter().removeAllPendingNotificationRequests();
         for reminder in reminders {
-            show(reminder, true, Some(reminder.at));
+            show(reminder, None, true, Some(reminder.at));
         }
-    }
-
-    /// Shows one now, or `at` some time.
-    fn show(Notice { id, title, subject, text, .. }: &Notice, loud: bool, at: Option<i64>) {
-        autoreleasepool(|_| {
-            let content = UNMutableNotificationContent::new();
-            content.setTitle(&NSString::from_str(title));
-            content.setSubtitle(&NSString::from_str(subject));
-            content.setBody(&NSString::from_str(text));
-            if loud {
-                content.setSound(Some(&UNNotificationSound::defaultSound()));
-            } else {
-                content.setInterruptionLevel(UNNotificationInterruptionLevel::Passive);
-            }
-            // By this NSH knows its own.
-            let own = NSDictionary::from_slices(&[ns_string!("nsh")], &[&*NSNumber::new_bool(true)]);
-            // SAFETY: a string and a number are what such a dictionary may hold.
-            unsafe { content.setUserInfo(own.cast_unchecked()) };
-            let then = at.map(|at| {
-                // It takes no time that is over.
-                let seconds = ((at - lihua_core::now()) as f64 / 1000.0).max(1.0);
-                UNTimeIntervalNotificationTrigger::triggerWithTimeInterval_repeats(seconds, false)
-            });
-            let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
-                &NSString::from_str(id),
-                &content,
-                then.as_deref().map(AsRef::as_ref),
-            );
-            UNUserNotificationCenter::currentNotificationCenter()
-                .addNotificationRequest_withCompletionHandler(&request, None);
-        });
     }
 
     /// What still lies there. Not to be called on the main thread, which iOS may want for the answer.

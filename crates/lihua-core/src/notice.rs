@@ -3,10 +3,12 @@
 
 use std::{cmp::Reverse, collections::BTreeMap};
 
+use jiff::tz::TimeZone;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Answer, Draft, DraftState, Error, Event, Kind, Meeting, Message, Method, Notify, Place, Result, Store, Thread, now,
+    Account, Answer, Draft, DraftState, Error, Event, Kind, Meeting, Message, Method, Notify, Person, Place, Result,
+    Store, Thread, now,
     store::{Filter, View},
 };
 
@@ -51,8 +53,47 @@ pub struct Notice {
     pub subject: String,
     /// and how it begins. Of a conversation that is `back` it says that instead.
     pub text: String,
+    /// Who wrote, for their face to stand beside it.
+    pub sender: Option<Sender>,
+    /// What can be done about it right there.
+    pub buttons: Vec<Button>,
     pub back: bool,
     pub at: i64,
+}
+
+/// Whom a face belongs to.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Sender {
+    pub address: String,
+    /// It has a logo, if anything.
+    pub machine: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Button {
+    /// What the app hears when it is pressed.
+    pub id: String,
+    pub label: String,
+    /// Whether it leads to the app, which comes to the front for it. Anything else is done where the user is.
+    pub front: bool,
+}
+
+/// How the user can deal with a letter right where they are told of it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Way {
+    /// Copies its code.
+    Copy,
+    /// Lets somebody new in,
+    Welcome,
+    /// or turns them away.
+    Block,
+    /// Says to whoever invites them if they come.
+    Accepted,
+    Tentative,
+    Declined,
+    Reply,
+    Done,
 }
 
 /// What the system is to say at its time, since nothing of Lihua may run then: a
@@ -144,6 +185,32 @@ impl Store {
         }
     }
 
+    /// The ways to deal with the newest letter of a conversation right where the
+    /// user is told of it, the likeliest first.
+    pub fn ways(&self, thread_id: &str) -> Result<Vec<Way>> {
+        let thread = self.thread(thread_id)?;
+        if thread.code.is_some() {
+            return Ok(vec![Way::Copy]);
+        }
+        if thread.place == Place::Screener {
+            return Ok(vec![Way::Welcome, Way::Block]);
+        }
+        let accounts = self.accounts()?;
+        let is_user = |it: &Person| accounts.iter().flat_map(Account::addresses).any(|own| *own == it.address);
+        let is_over = |it: &Meeting| Span::of(it).from <= it.over(now(), &TimeZone::system());
+        let asks = |it: &Meeting| {
+            it.method == Method::Request && it.answer.is_none() && !is_over(it) && !is_user(&it.organizer)
+        };
+        let last = self.messages(thread_id)?.pop().filter(|last| !last.outgoing);
+        Ok(match thread.kind {
+            _ if last.and_then(|last| last.meeting).is_some_and(|meeting| asks(&meeting)) => {
+                vec![Way::Accepted, Way::Tentative, Way::Declined]
+            }
+            Kind::Person | Kind::Invitation => vec![Way::Reply, Way::Done],
+            _ => vec![Way::Done],
+        })
+    }
+
     /// What the system is to say from now on, the soonest first, in place of what
     /// it was to say before.
     pub fn plan_reminders(&self, phrases: &Phrases) -> Result<Vec<Notice>> {
@@ -231,7 +298,9 @@ impl Phrases {
             None => self.called(&thread.subject),
         };
         let at = if back { now() } else { thread.date };
-        Notice { id: thread.id.clone(), title: spaced(&title), subject, text, back, at }
+        let machine = !matches!(thread.kind, Kind::Person | Kind::Invitation);
+        let sender = Some(Sender { address: thread.address.clone(), machine });
+        Notice { id: thread.id.clone(), title: spaced(&title), subject, text, sender, buttons: vec![], back, at }
     }
 
     /// What whoever sent a letter does about a meeting. `earlier` are the letters
@@ -259,6 +328,8 @@ impl Phrases {
             title: spaced(&phrase.replace("%{name}", &name)),
             subject: self.called(&draft.subject),
             text: String::new(),
+            sender: None,
+            buttons: vec![],
             back: false,
             at: draft.updated_at,
         }
@@ -350,6 +421,27 @@ mod tests {
         assert!(notices.iter().any(|it| it.title == "Leslie Grant 邀请你"));
         // What was read already on another device is no news.
         assert_eq!(notices.len(), all.iter().filter(|it| it.unread).count());
+    }
+
+    #[test]
+    fn how_a_letter_can_be_dealt_with_goes_by_what_it_wants() {
+        let (_dir, mut store) = sample();
+        let all = [View::Inbox, View::Screener].map(|view| threads(&store, view)).concat();
+        let one = |subject: &str| all.iter().find(|it| it.subject == subject).unwrap().id.clone();
+        let ways = |store: &Store, subject| store.ways(&one(subject)).unwrap();
+        assert_eq!(ways(&store, "你的登录验证码"), [Way::Copy]);
+        assert_eq!(ways(&store, "Are you the Li Hua?"), [Way::Welcome, Way::Block]);
+        assert_eq!(ways(&store, "Come to Beijing"), [Way::Reply, Way::Done]);
+        assert_eq!(ways(&store, "12 月账单出来了"), [Way::Done]);
+
+        let invitation = "带着纸样去码头";
+        assert_eq!(ways(&store, invitation), [Way::Accepted, Way::Tentative, Way::Declined]);
+        let asks = store.messages(&one(invitation)).unwrap().pop().unwrap();
+        let write = store.answer(&asks, Answer::Accepted).unwrap();
+        let draft: Draft = store.order(&Actor::User, Command::Write { over: None, write, reason: None }).unwrap();
+        let send = Command::Send { draft: draft.version, at: None, reason: None };
+        store.order::<Draft>(&Actor::User, send).unwrap();
+        assert_eq!(ways(&store, invitation), [Way::Reply, Way::Done]);
     }
 
     #[test]

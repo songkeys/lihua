@@ -8,6 +8,7 @@ import { toast } from "../ui/Toast";
 import { touch } from "../ui/touch";
 import { accountOf, following, mailbox, settings, stored } from "./mail";
 import { engine, type Opener, type Thread } from "./native";
+import { helper, setHelper } from "./prefs";
 import { openSettings } from "./windows";
 
 /**
@@ -53,18 +54,23 @@ export const reach = () => !touch || following() !== null || mailbox() === "samp
 export const readable = (them: Thread[]) =>
   reach() && settings().agents && them.every(({ accountId }) => accountOf(accountId)?.agentLevel !== "off");
 
-/** How to read these letters, in one line. */
-function words(them: Thread[]) {
+/** How Lihua's command is run from a terminal. One that is not installed is where the app has it, and works from there. */
+function command() {
   const tool = engine.command();
-  // One that is not installed is where the app has it, and works from there.
   const name = !tool || tool.installed ? "lihua" : tool.carried.includes(" ") ? `"${tool.carried}"` : tool.carried;
-  const ids = them.map(({ id }) => id).join(" ");
-  const command = `${name}${mailbox() === "sample" ? " --demo" : ""} show ${ids}`;
-  return t(them.length > 1 ? "ask.words.several" : "ask.words", { command, count: them.length });
+  return mailbox() === "sample" ? `${name} --demo` : name;
 }
 
-async function ask(name: string, link: string, them: Thread[]) {
-  const line = words(them);
+/** How to read these letters, in one line. */
+const words = (them: Thread[]) =>
+  t(them.length > 1 ? "ask.words.several" : "ask.words", {
+    command: `${command()} show ${them.map(({ id }) => id).join(" ")}`,
+    count: them.length,
+  });
+
+/** Opens one of them with a line, for the user to add to it and to send it. */
+async function ask(name: string, link: string, line: string) {
+  setHelper(name);
   const copy = () => {
     void Clipboard.writeText(line);
     toast(t("ask.copied", { name }));
@@ -76,13 +82,30 @@ async function ask(name: string, link: string, them: Thread[]) {
   if (along && !opened) copy();
 }
 
-/** Those that are here, for these letters. */
-export const assistants = (them: Thread[]) =>
+/** Those that are here. */
+const here = () =>
   apps.flatMap(([name, link, icon]) => {
     const app = openers().find((one) => one.scheme === scheme(link));
-    if (!app) return [];
-    return [{ name, icon, picture: app.icon, pastes: !link.endsWith("="), ask: () => void ask(name, link, them) }];
+    return app ? [{ name, link, icon, picture: app.icon }] : [];
   });
+
+/** The same, for these letters. */
+export const assistants = (them: Thread[]) =>
+  here().map(({ link, ...app }) => ({
+    ...app,
+    pastes: !link.endsWith("="),
+    ask: () => void ask(app.name, link, words(them)),
+  }));
+
+/** Who may answer a letter for the user: the one that they handed something to last, or the first that is here. */
+export function answerer(thread: Thread) {
+  if (!readable([thread]) || accountOf(thread.accountId)?.agentLevel !== "send") return;
+  const all = here();
+  const one = all.find(({ name }) => name === helper()) ?? all[0];
+  if (!one) return;
+  const words = { read: `${command()} show ${thread.id}`, write: `${command()} reply` };
+  return { name: one.name, answer: () => void ask(one.name, one.link, t("ask.words.answer", words)) };
+}
 
 export const askItems = (them: Thread[]): Items => [
   assistants(them).map(({ name, icon, picture, pastes, ask }) => ({

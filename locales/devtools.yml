@@ -20,6 +20,7 @@ devtools.servers.gone: { en: Lihua's server is silent, zh: 李华服务器连不
 devtools.notices: { en: Notifications, zh: 通知 }
 devtools.here: { en: In Lihua, zh: 应用内 }
 devtools.system: { en: By the System, zh: 系统通知 }
+devtools.made: { en: "It works. This email is made up, so nothing else happens", zh: 按钮没问题，这封信是编的，所以没有真的去做 }
 devtools.letter: { en: Email, zh: 普通邮件 }
 devtools.letter.from: { en: Amara Okafor, zh: 周洋 }
 devtools.letter.subject: { en: Saturday at the lake, zh: 周六去湖边 }

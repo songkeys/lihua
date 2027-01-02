@@ -74,10 +74,12 @@ pub fn face(store: &Store, address: &str, company: bool) -> lihua_core::Result<F
 pub fn find_face(dir: impl Into<PathBuf>, address: &str, company: bool) -> Result<Option<String>> {
     let store = Store::open(dir)?;
     let known = face(&store, address, company)?;
-    if !known.due {
-        return Ok(known.picture);
-    }
-    let sender = Sender::new(&store, address, company)?;
+    if known.due { look_for(&store, address, company, PATIENCE) } else { Ok(known.picture) }
+}
+
+/// Does that, for no longer than this.
+pub fn look_for(store: &Store, address: &str, company: bool, patience: Duration) -> Result<Option<String>> {
+    let sender = Sender::new(store, address, company)?;
     // Many sites say only to a phone what they want to look like on its home screen.
     let client =
         net::outside()?.user_agent(PHONE).build().map_err(|e| Error::Insecure(address.into(), e.to_string()))?;
@@ -87,10 +89,10 @@ pub fn find_face(dir: impl Into<PathBuf>, address: &str, company: bool) -> Resul
         answered.set(true);
         Some(answer)
     });
-    match block_on(async { timeout(PATIENCE, looking).await }) {
+    match block_on(async { timeout(patience, looking).await }) {
         Ok(found) if answered.get() => {
             let found = found.unwrap_or_default();
-            keep(&store, &sender.found, &found)?;
+            keep(store, &sender.found, &found)?;
             Ok(shown(&found))
         }
         _ => Err(Error::Offline),

@@ -78,6 +78,8 @@ who.own: { en: That is you, zh: 这是你自己 }
 
 alert.code: { en: "Your code is %{code}", zh: "验证码 %{code}" }
 alert.code.copy: { en: Press to copy it, zh: 点按复制 }
+alert.copy: { en: Copy Code, zh: 复制验证码 }
+alert.ask: { en: "Reply with %{name}", zh: "让 %{name} 回复" }
 alert.due: { en: Back as you asked, zh: 到时间了 }
 alert.mail: { en: New emails, zh: 新邮件 }
 alert.stranger: { en: "%{name}, writing for the first time", zh: "%{name}，第一次来信" }
@@ -227,6 +229,7 @@ ask.copied: { en: "Copied. Paste it in %{name}", zh: "已复制，到 %{name} �
 ask.settings…: { en: Set Up AI Assistants…, zh: 设置 AI 助手… }
 ask.words: { en: "First read this email of mine with `%{command}`. ", zh: "先用 `%{command}` 读一下我的这封信。" }
 ask.words.several: { en: "First read these %{count} emails of mine with `%{command}`. ", zh: "先用 `%{command}` 读一下我的这 %{count} 封信。" }
+ask.words.answer: { en: "Read this email of mine with `%{read}`, then answer it for me with `%{write}`. ", zh: "先用 `%{read}` 读一下我的这封信，再用 `%{write}` 替我回复。" }
 
 said.changed: { en: "This email has changed in the meantime, so it was left as it is", zh: 这封信刚刚有变化，先没有动它 }
 said.changed.unsent: { en: "This draft has just changed, so it was not sent. Read it again, then press Send", zh: 这封草稿刚刚有改动，所以没有发。再看一遍，然后点发送 }

@@ -1115,13 +1115,18 @@ function tell(open: Open, answer: Answer | null) {
  */
 export function respond(at: Spot, answer: Answer) {
   const open = asked(at.open());
-  const before = open?.main.meeting!.answer ?? null;
-  if (!open || before === answer) return;
+  if (!open) return;
   attend(at);
-  if (!attempt(() => tell(open, answer))) return;
+  if (respondTo(open, answer) && goingThrough() && at === MAIN) goThrough();
+}
+
+/** The same for a letter that need not lie open anywhere. Gives whether there was something to say. */
+export function respondTo(open: Open, answer: Answer) {
+  const before = open.main.meeting!.answer;
+  if (before === answer || !attempt(() => tell(open, answer))) return false;
   const lasts = settings().undoSendSeconds * 1000 - 300;
   if (lasts > 0) offer(t(`meeting.said.${answer}`), () => attempt(() => tell(open, before)), { lasts });
-  if (goingThrough() && at === MAIN) goThrough();
+  return true;
 }
 
 /** What an answer goes to: the open letter, or if the user wrote that, the newest that came. */

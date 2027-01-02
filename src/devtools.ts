@@ -17,6 +17,7 @@ import {
   type Seen,
   type SignIn,
   type Thread,
+  type Way,
 } from "./native";
 import { loadPrefs, onlyTry, setHeardOfDone, setHeardOfTray } from "./prefs";
 import { discard } from "./signin";
@@ -93,8 +94,8 @@ function letIn(host: string, wrong: Problem["kind"]): Mailbox {
 const withMailbox = ({ server }: SignIn) =>
   letIn("imap" in server ? server.imap.host : "outlook.office365.com", "password");
 
-/** Mail that `preview` made up, by its id. The notices ask whether it still waits, and for the code in it. */
-const made = new Map<string, Thread>();
+/** Mail that `preview` made up, by its id. The notices ask whether it still waits, for the code in it and what to do. */
+const made = new Map<string, { thread: Thread; ways: Way[] }>();
 
 /** Letters that `assist` has an assistant send, by their ids. Only the app believes in them, and they go nowhere. */
 const pretended = new Map<string, Draft>();
@@ -115,7 +116,7 @@ const either =
   };
 
 if (developing) {
-  const { head, fromMicrosoft, drafts, write } = engine;
+  const { head, ways, thread, fromMicrosoft, drafts, write } = engine;
   Object.assign(engine, {
     drafts: () => [...pretended.values(), ...drafts()],
     write: (over, words) => {
@@ -131,7 +132,12 @@ if (developing) {
     decline: either(engine.decline, (_, feedback) => ({ state: "declined", feedback })),
     reconsider: either(engine.reconsider, () => ({ state: "waiting", feedback: null })),
     discard: either(engine.discard, () => null),
-    head: (id) => made.get(id) ?? head(id),
+    head: (id) => made.get(id)?.thread ?? head(id),
+    ways: (id) => made.get(id)?.ways ?? ways(id),
+    thread: (id) => {
+      if (made.has(id)) throw new Error(t("devtools.made"));
+      return thread(id);
+    },
     about: pretending(engine.about, (typed) => {
       const server = typed.includes("://") ? typed : `https://${typed}`;
       if (saying() === "gone") throw refusal("unreachable", hostOf(server));
@@ -146,25 +152,34 @@ if (developing) {
 
 /** What may come. */
 export const kinds = ["letter", "stranger", "code", "invitation", "due"] as const;
+/** The ways to deal with what is not simply a letter of somebody's. */
+const special: Partial<Record<(typeof kinds)[number], Way[]>> = {
+  stranger: ["welcome", "block"],
+  code: ["copy"],
+  invitation: ["accepted", "tentative", "declined"],
+};
 
 /** Tells of made-up mail, in the window that the user is in or by the system. */
 export async function preview(kind: (typeof kinds)[number], bySystem: boolean) {
   if (bySystem && (await Notifications.requestPermission()) === "denied") return complain(t("settings.silenced.note"));
   const name = t(`devtools.${kind}.from`);
+  const address = `${kind}@example.com`;
   const thread = {
     id: `thr_made_${kind}`,
+    accountId: accounts()[0].id,
     place: kind === "stranger" ? "screener" : "inbox",
     kind: kind === "code" ? "code" : kind === "invitation" ? "invitation" : "person",
     senders: [name],
-    address: `${kind}@example.com`,
+    address,
     subject: t(`devtools.${kind}.subject`),
     snippet: t(`devtools.${kind}.text`),
     unread: true,
     code: kind === "code" ? "482913" : null,
   } as Thread;
-  made.set(thread.id, thread);
+  made.set(thread.id, { thread, ways: special[kind] ?? ["reply", "done"] });
   const start = new Date().setHours(39, 0, 0, 0);
-  const meeting = { method: "request", uid: thread.id, one: null, start, end: start + 3_600_000, allDay: false };
+  const when = { start, end: start + 3_600_000, allDay: false };
+  const meeting = { method: "request", uid: thread.id, one: null, ...when, organizer: { name, address } };
   const message = { id: thread.id, outgoing: false, meeting: kind === "invitation" ? meeting : null } as Message;
   tell(thread, [message], kind === "due", bySystem ? undefined : front());
 }
