@@ -1,15 +1,16 @@
 // The ways to deal with a letter right where the user is told of it, in a notification or a notice, without turning to it
 // first.
-import { Clipboard } from "nsh";
+import { Clipboard, platform } from "nsh";
 import { t } from "nsh/i18n";
 import { complain, toast } from "../ui/Toast";
 import { answerer } from "./assistants";
-import { answer, respondTo } from "./letters";
-import { turnTo } from "./links";
-import { asks, attempt, block, catchUp, finish, type Open, showing, spotOf, welcome } from "./mail";
+import { respondTo } from "./letters";
+import { replyTo, turnTo } from "./links";
+import { asks, attempt, block, catchUp, finish, type Open, showing, welcome } from "./mail";
 import { type Answer, type Button, engine, type Thread, type Way } from "./native";
 
-const labels = (): Record<Way, string> => ({
+/** What the buttons are called. */
+export const labels = (): Record<Way, string> => ({
   copy: t("alert.copy"),
   welcome: t("screener.welcome"),
   block: t("screener.block"),
@@ -23,7 +24,9 @@ const labels = (): Record<Way, string> => ({
 /** The buttons for the newest letter of a conversation. Where it can be answered, an assistant may do that too. */
 export function buttons(thread: Thread): Button[] {
   const ways = engine.ways(thread.id);
-  const all = ways.map((id) => ({ id, label: labels()[id], front: id === "reply" }));
+  // No app may copy anything on an iPhone that is not in front.
+  const front = (id: Way) => id === "reply" || (id === "copy" && platform.os === "ios");
+  const all = ways.map((id) => ({ id, label: labels()[id], front: front(id) }));
   const by = ways.includes("reply") && answerer(thread);
   return by ? [{ id: "ask", label: t("alert.ask", { name: by.name }), front: false }, ...all] : all;
 }
@@ -41,10 +44,7 @@ export function deal(id: string, what: string) {
   if (what === "welcome") return welcome([thread]);
   if (what === "block") return block([thread]);
   if (what === "ask") return answerer(thread)?.answer();
-  if (what === "reply") {
-    turnTo(id);
-    return answer(spotOf(id), false);
-  }
+  if (what === "reply") return replyTo(id);
   if (what === "done") {
     // They were told of the newest letter, which may have come to one that lies open.
     showing(id).forEach(catchUp);

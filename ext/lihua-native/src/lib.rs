@@ -122,7 +122,7 @@ impl Apps {
         blocking(move || json!(apps::openers(schemes)).to_string()).await.map_err(|e| e.to_string())
     }
 
-    /// Has a Mac tell of something: a `notice` as JSON, and the face of whoever wrote, at a `data:` address.
+    /// Has a Mac or a phone tell of something: a `notice` as JSON, and the face of whoever wrote, at a `data:` address.
     pub async fn notify(notice: String, face: Option<String>) -> Result<(), String> {
         let notice = serde_json::from_str(&notice).map_err(|e| e.to_string())?;
         let face = face.and_then(|face| STANDARD.decode(face.split_once(',')?.1).ok());

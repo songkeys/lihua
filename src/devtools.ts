@@ -116,7 +116,7 @@ const either =
   };
 
 if (developing) {
-  const { head, ways, thread, fromMicrosoft, drafts, write } = engine;
+  const { head, ways, thread, tidy: sweep, fromMicrosoft, drafts, write } = engine;
   Object.assign(engine, {
     drafts: () => [...pretended.values(), ...drafts()],
     write: (over, words) => {
@@ -137,6 +137,10 @@ if (developing) {
     thread: (id) => {
       if (made.has(id)) throw new Error(t("devtools.made"));
       return thread(id);
+    },
+    // A phone's engine would take away what was told of made-up mail at once, since none of it waits for anybody.
+    tidy: async (open) => {
+      if (!made.size) await sweep(open);
     },
     about: pretending(engine.about, (typed) => {
       const server = typed.includes("://") ? typed : `https://${typed}`;

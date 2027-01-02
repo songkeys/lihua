@@ -5,15 +5,16 @@ use std::{cmp::Reverse, collections::BTreeMap};
 
 use jiff::tz::TimeZone;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::{
     Account, Answer, Draft, DraftState, Error, Event, Kind, Meeting, Message, Method, Notify, Person, Place, Result,
-    Store, Thread, now,
-    store::{Filter, View},
+    Store, Thread, Way, now,
+    store::{Actor, Change, Command, Filter, ThreadRef, View},
 };
 
 /// How the app says things, in the language the user has chosen for it.
-/// `%{name}` and `%{code}` stand where these go.
+/// `%{name}`, `%{code}` and `%{title}` stand where these go.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Phrases {
@@ -40,6 +41,17 @@ pub struct Phrases {
     /// A letter to somebody was not sent, or may not have been.
     pub not_sent: String,
     pub unsure: String,
+    /// What stands on the buttons,
+    pub buttons: BTreeMap<Way, String>,
+    /// and the letters that go out when the user answers an invitation by one.
+    pub answers: BTreeMap<Answer, Words>,
+}
+
+/// A letter that the app writes for the user.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Words {
+    pub subject: String,
+    pub body: String,
 }
 
 /// One thing to tell.
@@ -51,13 +63,12 @@ pub struct Notice {
     pub title: String,
     /// what it is called,
     pub subject: String,
-    /// and how it begins. Of a conversation that is `back` it says that instead.
+    /// and how it begins. Of a conversation that is back it says that instead.
     pub text: String,
     /// Who wrote, for their face to stand beside it.
     pub sender: Option<Sender>,
     /// What can be done about it right there.
     pub buttons: Vec<Button>,
-    pub back: bool,
     pub at: i64,
 }
 
@@ -76,24 +87,9 @@ pub struct Button {
     pub label: String,
     /// Whether it leads to the app, which comes to the front for it. Anything else is done where the user is.
     pub front: bool,
-}
-
-/// How the user can deal with a letter right where they are told of it.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Way {
-    /// Copies its code.
-    Copy,
-    /// Lets somebody new in,
-    Welcome,
-    /// or turns them away.
-    Block,
-    /// Says to whoever invites them if they come.
-    Accepted,
-    Tentative,
-    Declined,
-    Reply,
-    Done,
+    /// Whether a letter goes out in the user's name, so that a phone has to know that it is them.
+    #[serde(default)]
+    pub sends: bool,
 }
 
 /// What the system is to say at its time, since nothing of Lihua may run then: a
@@ -162,7 +158,7 @@ impl Store {
                 let thread = self.thread(id)?;
                 let human = matches!(thread.kind, Kind::Person | Kind::Invitation | Kind::Returned);
                 let rank = [false, thread.code.is_some(), thread.priority.is_some(), human];
-                (rank, phrases.news(&thread, &self.messages(id)?, back, &time))
+                (rank, self.news(phrases, &thread, back, &time)?)
             });
         }
         notices.sort_by_key(|(rank, notice)| Reverse((*rank, notice.at)));
@@ -185,10 +181,20 @@ impl Store {
         }
     }
 
+    /// What there is to say of a conversation, with what can be done about it.
+    fn news(&self, phrases: &Phrases, thread: &Thread, back: bool, time: &impl Fn(Span) -> String) -> Result<Notice> {
+        let messages = self.messages(&thread.id)?;
+        let buttons = self.ways_of(thread, &messages)?.into_iter().filter_map(|way| phrases.button(way)).collect();
+        Ok(Notice { buttons, ..phrases.news(thread, &messages, back, time) })
+    }
+
     /// The ways to deal with the newest letter of a conversation right where the
     /// user is told of it, the likeliest first.
     pub fn ways(&self, thread_id: &str) -> Result<Vec<Way>> {
-        let thread = self.thread(thread_id)?;
+        self.ways_of(&self.thread(thread_id)?, &self.messages(thread_id)?)
+    }
+
+    fn ways_of(&self, thread: &Thread, messages: &[Message]) -> Result<Vec<Way>> {
         if thread.code.is_some() {
             return Ok(vec![Way::Copy]);
         }
@@ -201,14 +207,58 @@ impl Store {
         let asks = |it: &Meeting| {
             it.method == Method::Request && it.answer.is_none() && !is_over(it) && !is_user(&it.organizer)
         };
-        let last = self.messages(thread_id)?.pop().filter(|last| !last.outgoing);
+        let last = messages.last().filter(|last| !last.outgoing);
         Ok(match thread.kind {
-            _ if last.and_then(|last| last.meeting).is_some_and(|meeting| asks(&meeting)) => {
+            _ if last.and_then(|last| last.meeting.as_ref()).is_some_and(asks) => {
                 vec![Way::Accepted, Way::Tentative, Way::Declined]
             }
             Kind::Person | Kind::Invitation => vec![Way::Reply, Way::Done],
             _ => vec![Way::Done],
         })
+    }
+
+    /// Deals with the newest letter of a conversation in one of these ways, for a
+    /// user who does not see the app. To copy its code and to write a reply is
+    /// not for a store.
+    pub fn deal(&mut self, thread_id: &str, way: Way) -> Result<()> {
+        let Thread { address, count, .. } = self.thread(thread_id)?;
+        // A letter that has come to another device meanwhile is not put away with it.
+        let threads = vec![ThreadRef { id: thread_id.to_owned(), seen: Some(count) }];
+        let act = |change| Command::Act { change, threads, reason: None };
+        if let Some(answer) = way.answer() {
+            self.respond(thread_id, answer)?;
+        }
+        let command = match way {
+            Way::Copy | Way::Reply => return Ok(()),
+            Way::Welcome => Command::Welcome { address },
+            Way::Block => Command::Block { address },
+            Way::Accepted | Way::Tentative | Way::Declined => act(Change::Read),
+            Way::Done => act(Change::Done),
+        };
+        self.order::<Value>(&Actor::User, command).map(drop)
+    }
+
+    /// Says to whoever asks the user to a meeting if they come, in the words that
+    /// the app left here.
+    fn respond(&mut self, thread_id: &str, answer: Answer) -> Result<()> {
+        let messages = self.messages(thread_id)?;
+        // Another letter may have come after the invitation, or one that calls it off.
+        let asked = messages.iter().rfind(|it| !it.outgoing && it.meeting.is_some());
+        let (asked, meeting) = asked
+            .and_then(|asked| Some((asked, asked.meeting.as_ref()?)))
+            .ok_or_else(|| Error::NotFound(thread_id.to_owned()))?;
+        let mut write = self.answer(asked, answer)?;
+        if let Some(Words { subject, body }) = self.phrases().and_then(|mut phrases| phrases.answers.remove(&answer)) {
+            let Account { name, .. } = self.account(&write.account_id)?;
+            write.subject = subject.replace("%{title}", &meeting.title);
+            write.body = spaced(&body.replace("%{name}", if name.is_empty() { &write.from } else { &name }));
+        }
+        let mut draft: Draft = self.order(&Actor::User, Command::Write { over: None, write, reason: None })?;
+        // It waits for a moment to be taken back, and the second time it leaves at once: nobody sees that here.
+        for _ in 0..2 {
+            draft = self.order(&Actor::User, Command::Send { draft: draft.version, at: None, reason: None })?;
+        }
+        Ok(())
     }
 
     /// What the system is to say from now on, the soonest first, in place of what
@@ -220,7 +270,7 @@ impl Store {
             let Some(at) = thread.later_until else { continue };
             // Somebody may have answered by then, and nobody here would know.
             let text = phrases.due.clone();
-            let notice = phrases.news(&thread, &self.messages(&thread.id)?, true, &|_| String::new());
+            let notice = self.news(phrases, &thread, true, &|_| String::new())?;
             let said = known.iter().any(|it| it.said && it.notice.id == thread.id && it.notice.at == at);
             reminders.push(Reminder { notice: Notice { at, text, ..notice }, said });
         }
@@ -274,6 +324,13 @@ fn is_draft(id: &str) -> bool {
 }
 
 impl Phrases {
+    fn button(&self, way: Way) -> Option<Button> {
+        // An iPhone lets nobody copy who is not in front.
+        let front = way == Way::Reply || (way == Way::Copy && cfg!(target_os = "ios"));
+        let id = way.to_string();
+        Some(Button { id, label: self.buttons.get(&way)?.clone(), front, sends: way.answer().is_some() })
+    }
+
     /// What there is to say of the newest letter in a conversation, or of one
     /// that is `back`.
     fn news(&self, thread: &Thread, messages: &[Message], back: bool, time: &impl Fn(Span) -> String) -> Notice {
@@ -300,7 +357,7 @@ impl Phrases {
         let at = if back { now() } else { thread.date };
         let machine = !matches!(thread.kind, Kind::Person | Kind::Invitation);
         let sender = Some(Sender { address: thread.address.clone(), machine });
-        Notice { id: thread.id.clone(), title: spaced(&title), subject, text, sender, buttons: vec![], back, at }
+        Notice { id: thread.id.clone(), title: spaced(&title), subject, text, sender, buttons: vec![], at }
     }
 
     /// What whoever sent a letter does about a meeting. `earlier` are the letters
@@ -330,7 +387,6 @@ impl Phrases {
             text: String::new(),
             sender: None,
             buttons: vec![],
-            back: false,
             at: draft.updated_at,
         }
     }
@@ -385,6 +441,11 @@ mod tests {
             declined: "不参加".into(),
             not_sent: "给 %{name} 的信没发出去".into(),
             unsure: "给 %{name} 的信可能没发出去".into(),
+            buttons: BTreeMap::from([(Way::Accepted, "参加".into()), (Way::Reply, "回复".into())]),
+            answers: BTreeMap::from([(
+                Answer::Accepted,
+                Words { subject: "参加：%{title}".into(), body: "%{name} 会参加。".into() },
+            )]),
         };
         store.leave_phrases(&phrases).unwrap();
         (dir, store)
@@ -436,12 +497,26 @@ mod tests {
 
         let invitation = "带着纸样去码头";
         assert_eq!(ways(&store, invitation), [Way::Accepted, Way::Tentative, Way::Declined]);
-        let asks = store.messages(&one(invitation)).unwrap().pop().unwrap();
-        let write = store.answer(&asks, Answer::Accepted).unwrap();
-        let draft: Draft = store.order(&Actor::User, Command::Write { over: None, write, reason: None }).unwrap();
-        let send = Command::Send { draft: draft.version, at: None, reason: None };
-        store.order::<Draft>(&Actor::User, send).unwrap();
+        let arrived = Event::Arrived { thread_id: one(invitation), message_id: String::new() };
+        let accept = Button { id: "accepted".into(), label: "参加".into(), front: false, sends: true };
+        assert_eq!(tell(&store, &[arrived])[0].buttons, [accept], "as far as the app said what they are called");
+
+        for (subject, way, place) in [
+            (invitation, Way::Accepted, Place::Inbox),
+            ("Come to Beijing", Way::Done, Place::Done),
+            ("Are you the Li Hua?", Way::Welcome, Place::Inbox),
+            ("李华老师，耽误您一分钟", Way::Block, Place::Spam),
+        ] {
+            store.deal(&one(subject), way).unwrap();
+            assert_eq!(store.thread(&one(subject)).unwrap().place, place);
+        }
         assert_eq!(ways(&store, invitation), [Way::Reply, Way::Done]);
+        let draft = store.drafts().unwrap().into_iter().find(|it| it.answer.is_some()).unwrap();
+        assert_eq!((&*draft.subject, &*draft.body), ("参加：带着纸样去码头", "李华会参加。"));
+        assert!(
+            draft.state == DraftState::Queued && draft.send_at.unwrap() <= now(),
+            "nobody is there to take it back"
+        );
     }
 
     #[test]

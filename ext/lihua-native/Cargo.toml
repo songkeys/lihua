@@ -18,6 +18,7 @@ permissions = ["RECEIVE_BOOT_COMPLETED"]
 application = [
   '<service android:name="io.github.songkeys.lihua.Visits" android:process=":mail" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false"/>',
   '<receiver android:name="io.github.songkeys.lihua.Reminders" android:process=":mail" android:exported="false"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/></intent-filter></receiver>',
+  '<receiver android:name="io.github.songkeys.lihua.Buttons" android:process=":mail" android:exported="false"/>',
 ]
 
 [dependencies]
@@ -42,6 +43,7 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["NSA
 [target.'cfg(target_os = "ios")'.dependencies]
 dispatch2 = "0.3"
 nsh-platform-ios = "0.12.0"
+objc2-intents = { version = "0.3", default-features = false, features = ["INImage", "INIntent", "INOutgoingMessageType", "INPerson", "INPersonHandle", "INSendMessageAttachment", "INSendMessageIntent", "INSpeakableString", "std"] }
 objc2-background-tasks = { version = "0.3", default-features = false, features = ["BGTask", "BGTaskRequest", "BGTaskScheduler", "block2", "dispatch2", "std"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSArray", "NSBundle", "NSData", "NSDate", "NSDateFormatter", "NSDateIntervalFormatter", "NSDictionary", "NSEnumerator", "NSError", "NSLocale", "NSNotification", "NSObject", "NSOperation", "NSSet", "NSString", "NSTimeZone", "NSURL", "NSValue", "block2", "std"] }
 objc2-ui-kit = { version = "0.3", default-features = false, features = ["UIApplication", "UIDevice", "UIGeometry", "UIPrintFormatter", "UIPrintInfo", "UIPrintInteractionController", "UIResponder", "UIView", "UIViewController", "block2", "objc2-core-foundation", "std"] }
