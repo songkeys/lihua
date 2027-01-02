@@ -19,7 +19,7 @@ Told friend 'Which boat?' '6-reply' 198 -102
 Keys 'The green one.'; Start-Sleep 1; Shot '6-replied'; Keys '{ESC}'; Start-Sleep 1
 Write-Host '== an assistant'
 Told friend 'Who rows?' '7-ask' 312 -102
-Write-Host "it got: $(Get-Content "$env:RUNNER_TEMP\asked.txt" -ErrorAction SilentlyContinue)"
+Write-Host "it got: $(Get-Content "$PSScriptRoot\asked.txt" -ErrorAction SilentlyContinue)"
 Write-Host '== with no window of Lihua'
 CloseMain; Start-Sleep 2
 Told friend 'The last ferry' '8-tray' 84 -102
