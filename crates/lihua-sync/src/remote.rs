@@ -80,6 +80,11 @@ impl Remote {
         self.read(self.ask(self.request(Method::POST, self.to(path)).json(body).timeout(ERRAND)).await?).await
     }
 
+    /// Has it keep something in the place of what was there.
+    pub async fn put(&self, path: &str, body: &impl Serialize) -> Result<()> {
+        self.good(self.ask(self.request(Method::PUT, self.to(path)).json(body)).await?).await.map(drop)
+    }
+
     /// Has something done that has no answer.
     pub async fn tell(&self, method: Method, path: &str) -> Result<()> {
         self.good(self.ask(self.request(method, self.to(path))).await?).await.map(drop)
