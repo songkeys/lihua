@@ -1,0 +1,46 @@
+# What an assistant is sending, over other apps: real windows, a real mouse. For a throwaway branch called try-float, with
+# the scripts beside this in .github/try and, in .github/try/bundle, what `nsh build --release` made, if it is newer.
+name: Try the float
+
+on:
+  push:
+    branches: [try-float]
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  RUN: "53237046652"
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  PYTHONUTF8: 1
+
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: gh run download "$RUN" -n macos -D got && ls got
+      - run: .github/try/float-mac.sh got
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with: { name: "seen-${{ matrix.os }}", path: "${{ runner.temp }}/out", retention-days: 3 }
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: gh run download "$RUN" -n windows-x86_64 -D got && ls got
+        shell: bash
+      - run: .github/try/float.ps1 got
+        shell: pwsh
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with: { name: seen-windows, path: "${{ runner.temp }}/seen", retention-days: 3 }
