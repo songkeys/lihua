@@ -1,7 +1,7 @@
 // What agents wrote and did, and who has the last word on it.
 import { expect, test } from "nsh/test";
 import { engine } from "../src/native";
-import { type App, draftTo, isOpen, placeOf, row, start } from "./start";
+import { type App, draftTo, isOpen, patience, placeOf, row, start } from "./start";
 
 test("whoever writes back to a letter is shown what an agent wrote to it, and can write their own beside that", async () => {
   const app = await start();
@@ -194,4 +194,13 @@ test("a link leads to its letter or draft", async () => {
   expect(app.shows("text:That email is not here")).toBe(true);
   await app.openWithUrl(`lihua://${id}`);
   expect(app.shows("label:Send")).toBe(true);
+});
+
+test("a notification of a phone leads to an answer", async () => {
+  const app = await start(undefined, "pixel");
+  const { id } = engine.threads({ view: "inbox", account: null, limit: 100 }).find((it) => it.kind === "person")!;
+  await app.openWithUrl("lihua://thr_nobody/reply");
+  expect([app.shows("text:That email is not here"), app.shows("label:Send")]).toEqual([true, false]);
+  await app.openWithUrl(`lihua://${id}/reply`);
+  await app.waitFor("label:Send", patience);
 });

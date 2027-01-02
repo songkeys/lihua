@@ -122,7 +122,7 @@ impl Apps {
         blocking(move || json!(apps::openers(schemes)).to_string()).await.map_err(|e| e.to_string())
     }
 
-    /// Has a Mac tell of something: a `notice` as JSON, and the face of whoever wrote, at a `data:` address.
+    /// Has a Mac or a phone tell of something: a `notice` as JSON, and the face of whoever wrote, at a `data:` address.
     pub async fn notify(notice: String, face: Option<String>) -> Result<(), String> {
         let notice = serde_json::from_str(&notice).map_err(|e| e.to_string())?;
         let face = face.and_then(|face| STANDARD.decode(face.split_once(',')?.1).ok());
@@ -207,7 +207,8 @@ fn keep(dir: &Path) -> lihua_core::Result<Engine> {
         match &event {
             // Nobody sees what the app would say.
             Event::Arrived { .. } | Event::Due { .. } | Event::NotSent { .. } if away::is_away() => {
-                let _ = Store::open(&mail).and_then(|store| notices::tell(&store, &[event]));
+                // The engine waits for this, and cannot look for a face from here.
+                let _ = Store::open(&mail).and_then(|store| notices::tell(&store, &[event], std::time::Duration::ZERO));
                 return;
             }
             // The phone has said so before the user came.

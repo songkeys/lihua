@@ -44,12 +44,18 @@
     },
     "infoPlist": {
       "MinimumOSVersion": "16.4",
+      "NSUserActivityTypes": [
+        "INSendMessageIntent"
+      ],
       "NSPhotoLibraryAddUsageDescription": "Lihua puts the pictures there that you choose to save."
     },
     "infoPlistStrings": {
       "zh-Hans": {
         "NSPhotoLibraryAddUsageDescription": "把你选择存储的图片放进相册。"
       }
+    },
+    "entitlements": {
+      "com.apple.developer.usernotifications.communication": true
     }
   },
   "dependencies": {

@@ -4,8 +4,8 @@
 import { signal, UrlScheme } from "nsh";
 import { t } from "nsh/i18n";
 import { complain, trying } from "../ui/Toast";
-import { composeTo, openDraft } from "./letters";
-import { drafts, reveal } from "./mail";
+import { answer, composeTo, openDraft } from "./letters";
+import { drafts, reveal, showing, spotOf } from "./mail";
 import { engine } from "./native";
 import { linkThis } from "./signin";
 import { showMain } from "./windows";
@@ -24,18 +24,27 @@ export function turnTo(id: string) {
   }
 }
 
+/** The same, and begins an answer to it. */
+export function replyTo(id: string) {
+  turnTo(id);
+  if (showing(id).length) answer(spotOf(id), false);
+}
+
 /** Shows what a link leads to, or the letter it asks for, and does nothing else. */
 export const followLinks = () =>
   UrlScheme.on("open", ({ url }) => {
     showMain();
-    const { protocol, host, search } = new URL(url);
+    const { protocol, host, pathname, search } = new URL(url);
     if (protocol === "mailto:") return composeTo(url);
     if (host === "link") return linkThis(decodeURIComponent(search.slice(1)));
     // Somebody has signed in at Microsoft on a phone, which has ended the app meanwhile. Nobody waits for them here.
     if (host === "approved") return;
     // Assistants see an id with how many letters there are, as in `thr_x.4`.
     const [id] = host.split(".");
-    if (id) turnTo(id);
+    if (!id) return;
+    // A button of a notification on an Android phone leads there.
+    if (pathname === "/reply") return replyTo(id);
+    turnTo(id);
   });
 
 /** Whether links to mail addresses, on web pages and in other apps, lead here. The system keeps this. */

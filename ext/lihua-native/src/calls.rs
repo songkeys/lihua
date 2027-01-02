@@ -26,6 +26,8 @@ use qrcode::{QrCode, render::svg};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+#[cfg(target_os = "ios")]
+use crate::visits;
 use crate::{OPEN, command, finish, tell};
 
 #[derive(Deserialize)]
@@ -306,6 +308,12 @@ enum Request {
     Portrait {
         sender: Sender,
     },
+    /// Does what a button of a notification says, while the phone shows something else.
+    #[cfg(target_os = "ios")]
+    Deal {
+        id: String,
+        way: lihua_core::Way,
+    },
     /// Fetches the files among these that only the server has yet.
     FetchFiles {
         ids: Vec<String>,
@@ -449,6 +457,11 @@ pub fn request(request: &str) -> Result<String, String> {
         Request::Revoke { id } => told(lihua_sync::revoke(&here()?, &id)),
         Request::FindFace { address, company } => told(lihua_sync::find_face(here()?, &address, company)),
         Request::Portrait { sender } => told(portrait(here()?, &sender)),
+        #[cfg(target_os = "ios")]
+        Request::Deal { id, way } => {
+            visits::deal(&id, way);
+            Ok(Value::Null)
+        }
         Request::FetchFiles { ids } => told(lihua_sync::fetch_files(here()?, me, &ids)),
         Request::File { id } => told(lihua_sync::file(here()?, me, &id)),
         Request::FetchPicture { address } => told(lihua_sync::fetch_picture(here()?, &address)),
