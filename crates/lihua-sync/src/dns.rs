@@ -8,7 +8,11 @@ use crate::net::{Error, Result};
 #[path = "dns/apple.rs"]
 mod system;
 
-#[cfg(not(target_vendor = "apple"))]
+#[cfg(windows)]
+#[path = "dns/windows.rs"]
+mod system;
+
+#[cfg(not(any(target_vendor = "apple", windows)))]
 #[path = "dns/server.rs"]
 mod system;
 
