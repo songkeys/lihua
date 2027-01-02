@@ -28,4 +28,5 @@ done
 wait $test; echo "the test ended with $?"; grep -E "error|passed|failed" test.txt | cut -c1-600 | tail -12
 xcrun simctl io "$phone" screenshot "$out/end.png" >/dev/null 2>&1; cp test.txt "$out/"
 xcrun simctl spawn "$phone" log show --last 6m --style compact --info --predicate 'process == "pasted" OR (process == "Lihua" AND subsystem CONTAINS "asteboard")' 2>/dev/null | tail -60 | cut -c1-400 >"$out/pasted.txt"; tail -20 "$out/pasted.txt"
+xcrun simctl spawn "$phone" log show --last 15m --style compact --info --predicate '(process == "Lihua" AND category == "Connections" AND (eventMessage CONTAINS "Adding" OR eventMessage CONTAINS "Setting badge" OR eventMessage CONTAINS "Removing")) OR (process == "Lihua" AND (eventMessage CONTAINS "UISceneDidEnterBackground" OR eventMessage CONTAINS "UISceneWillEnterForeground"))' 2>/dev/null | cut -c1-240 >"$out/told.txt"; tail -60 "$out/told.txt"
 exit 0

@@ -94,11 +94,12 @@ final class Copy: XCTestCase {
         }
         let banner = board.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Your code is 482913'")).firstMatch
         for ended in [false, true] {
-            // Lihua goes on for 15 s after its user has left. On a busy machine the letter can come too late: once more, then.
+            // Lihua goes on for 15 s after its user has left, if it is connected by then: on GitHub's slow machines that took
+            // longer than 4 s. The letter can come too late there: once more, then.
             var came = false
-            for _ in 0..<5 where !came {
+            for _ in 0..<4 where !came {
                 app.activate()
-                Thread.sleep(forTimeInterval: 4)
+                Thread.sleep(forTimeInterval: 25)
                 XCUIDevice.shared.press(.home)
                 Thread.sleep(forTimeInterval: 1)
                 tell("send")
