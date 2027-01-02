@@ -19,7 +19,7 @@ import {
 } from "nsh";
 import { Input, OtpInput, type OtpInputRef, Progress, Radio, RadioGroup } from "nsh/base";
 import { t } from "nsh/i18n";
-import { desk, low, small } from "../src/desk";
+import { desk, low } from "../src/desk";
 import { copying } from "../src/files";
 import { onDesk } from "../src/letters";
 import { accounts, following } from "../src/mail";
@@ -944,11 +944,11 @@ function EndpointFields(props: {
   const name = (field: string) => `${props.label} ${field}`;
   return (
     <Labeled label={props.label}>
-      {/* On a phone the host has a line of its own. */}
+      {/* The larger letters for fingers leave too little room for the host beside the others. */}
       <View class="flex-row flex-wrap items-center gap-2">
         <Field
           ref={props.onHost}
-          class={small() ? "w-full" : "min-w-0 flex-1"}
+          class={touch ? "w-full" : "min-w-0 flex-1"}
           label={name(t("signin.host"))}
           takes="server"
           placeholder="mail.example.com"
@@ -957,7 +957,7 @@ function EndpointFields(props: {
           onSubmit={props.onSubmit}
         />
         <Field
-          class={small() ? "w-20" : "w-[60px]"}
+          class={touch ? "w-20" : "w-[60px]"}
           label={name(t("signin.port"))}
           takes="number"
           value={String(props.at.port || "")}
