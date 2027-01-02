@@ -16,10 +16,12 @@ use lihua_core::{
     DraftFile, DraftKind, Hosts, Level, Microsoft, Person, Server,
     store::{Answer, Change, Changed, Command, Order, Page, Write},
 };
+use lihua_server::axum::{Router, extract::Path, http::HeaderMap, routing::post, serve};
 use lihua_sync::{
     SignIn,
     protocol::{
-        About, Added, AgentToken, Answers, Code, Enter, Entered, Join, Letters, NewAgent, Orders, Tokens, Wanted, Who,
+        About, Added, AgentToken, Answers, Bell, Code, Enter, Entered, Join, Letters, NewAgent, Orders, Ringer, Tokens,
+        Wanted, Who,
     },
 };
 use outlook::{Outlook, PEOPLE};
@@ -28,7 +30,11 @@ use running::{Device, Mailbox, Running};
 use serde_json::{Value, json};
 use support::{MEI, Manner, letter};
 use tempfile::TempDir;
-use tokio::time::sleep;
+use tokio::{
+    net::TcpListener,
+    sync::mpsc,
+    time::{sleep, timeout},
+};
 
 impl Running {
     /// Lets a device in with the password of a mailbox.
@@ -314,6 +320,53 @@ async fn a_device_hears_of_mail_and_answers_it() {
     // A device that knows of another feed starts over.
     let answer = phone.try_ask::<Page>(Method::GET, "/v1/changes?after=feed_old.7", ()).await;
     assert_eq!(answer.err().unwrap().0, StatusCode::GONE);
+    server.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn phones_are_called_when_there_is_something_to_tell() {
+    // A push service, where one phone is not known any more.
+    let (note, mut calls) = mpsc::unbounded_channel();
+    let call = async move |Path(phone): Path<String>, headers: HeaderMap, body: String| {
+        let status = if phone == "lost" { StatusCode::GONE } else { StatusCode::CREATED };
+        note.send((phone, headers, body)).unwrap();
+        status
+    };
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let service = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async { serve(listener, Router::new().route("/{phone}", post(call))).await });
+
+    let dir = TempDir::new().unwrap();
+    let server = Running::new(dir.path()).await;
+    let hua = Mailbox::new("hua@lihua.example");
+    let Code { code, .. } = lihua_server::invite(dir.path()).unwrap();
+    let phone = server.sign_in(&hua, Some(&code)).await.unwrap();
+    let Ringer { key } = phone.get("/v1/bell").await;
+    for name in ["lost", "found"] {
+        let phone = server.sign_in(&hua, None).await.unwrap();
+        let bell = Bell::Web(format!("{service}/{name}"));
+        phone.try_ask::<()>(Method::PUT, "/v1/bell", bell).await.unwrap();
+    }
+
+    let mut who = vec![];
+    for (id, calls_of_it) in [("1@pens.example", 2), ("2@pens.example", 1), ("3@pens.example", 1)] {
+        hua.imap.put(&["INBOX"], &letter(id, MEI, "Friday", "Does Friday work?"));
+        for _ in 0..calls_of_it {
+            let (phone, headers, body) = timeout(Duration::from_secs(30), calls.recv()).await.unwrap().unwrap();
+            let signed = headers["authorization"].to_str().unwrap();
+            assert!(signed.starts_with("vapid t=") && signed.ends_with(&format!(", k={key}")), "{signed}");
+            assert_eq!((&headers["topic"], &*body), (&"mail".parse().unwrap(), ""), "it tells nobody on the way");
+            who.push(phone);
+        }
+    }
+    who[..2].sort();
+    assert_eq!(who, ["found", "lost", "found", "found"]);
+    server.stop().await;
+
+    // Phones take calls only from whom they got the key of.
+    let server = Running::new(dir.path()).await;
+    let phone = Device { at: server.at, ..phone };
+    assert_eq!(phone.get::<Ringer>("/v1/bell").await.key, key);
     server.stop().await;
 }
 

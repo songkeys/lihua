@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{BTreeSet, HashMap},
     fs,
     net::{IpAddr, Ipv6Addr},
     num::NonZeroU32,
@@ -13,10 +13,13 @@ use governor::{DefaultKeyedRateLimiter, Quota, RateLimiter};
 use lihua_core::{Result, Server, Store, ids, now};
 use lihua_sync::{
     Key, Machine, SignIn, check, keep_account,
-    protocol::{Code, Enter, Entered, Who},
+    protocol::{Bell, Code, Enter, Entered, Who},
     providers,
 };
-use tokio::sync::{Mutex, MutexGuard, Semaphore, watch};
+use tokio::{
+    sync::{Mutex, MutexGuard, Semaphore, mpsc, watch},
+    time::sleep,
+};
 use tracing::{error, warn};
 
 use crate::{
@@ -25,6 +28,7 @@ use crate::{
     failure::Failure,
     home::Home,
     people::{Bearer, Invitation, Pass, People, Whose, mailbox},
+    ringer::Ringer,
 };
 
 /// How long somebody has for typing a code on their other device.
@@ -54,6 +58,11 @@ pub struct House {
     visits: DefaultKeyedRateLimiter<IpAddr>,
     /// So many try a mailbox at the same time.
     checks: Semaphore,
+    pub ringer: Ringer,
+    /// For the ids of those whose phones are to be called,
+    calls: mpsc::UnboundedSender<String>,
+    /// and for whoever does that.
+    called: Mutex<mpsc::UnboundedReceiver<String>>,
     /// Says that the server is about to stop.
     pub closing: watch::Sender<bool>,
 }
@@ -65,6 +74,8 @@ impl House {
         let key = Arc::new(Key::at(&key.clone().unwrap_or_else(|| dir.join("key")))?);
         let machine = Machine::Serving { key, anywhere: *anywhere, keep_days: *keep_days };
         let mut people = People::open(dir)?;
+        let ringer = Ringer::new(&people.ringer(Ringer::make)?, *anywhere)?;
+        let (calls, called) = mpsc::unbounded_channel();
         for id in people.lost(now() - LOST)? {
             people.move_out(&id)?;
             fs::remove_dir_all(dir.join("people").join(&id))?;
@@ -78,7 +89,7 @@ impl House {
         for (id, settled) in everybody {
             let home = Home::open(&id, dir.join("people").join(&id));
             let looked_after =
-                |home: Arc<Home>| if settled { home.look_after(&machine).map(|()| home) } else { Ok(home) };
+                |home: Arc<Home>| if settled { home.look_after(&machine, &calls).map(|()| home) } else { Ok(home) };
             match home.and_then(looked_after) {
                 Ok(home) => _ = homes.insert(id, home),
                 // The others have nothing to do with it.
@@ -100,6 +111,9 @@ impl House {
             tries: RateLimiter::keyed(quota(10, 30)),
             visits: RateLimiter::keyed(quota(50, 60)),
             checks: Semaphore::new(16),
+            ringer,
+            calls,
+            called: Mutex::new(called),
             closing: watch::Sender::new(false),
         }))
     }
@@ -238,8 +252,33 @@ impl House {
         self.people.with(move |people| people.settle(&person)).await?;
         // The accounts of a computer brought their own ids.
         self.identify(home, door).await?;
-        let (home, machine) = (home.clone(), self.machine.clone());
-        away(move || Ok(home.look_after(&machine)?)).await
+        let (home, machine, calls) = (home.clone(), self.machine.clone(), self.calls.clone());
+        away(move || Ok(home.look_after(&machine, &calls)?)).await
+    }
+
+    /// Calls the phones of whoever there is something to tell, and never ends.
+    pub async fn call_phones(self: &Arc<Self>) {
+        let mut called = self.called.lock().await;
+        while let Some(person) = called.recv().await {
+            // One call will do for what comes together.
+            sleep(Duration::from_secs(1)).await;
+            let mut people = BTreeSet::from([person]);
+            while let Ok(person) = called.try_recv() {
+                people.insert(person);
+            }
+            for person in people {
+                match self.people.with(move |people| people.bells(&person)).await {
+                    Ok(bells) => bells.into_iter().for_each(|bell| _ = tokio::spawn(self.clone().call(bell))),
+                    Err(failure) => error!("nobody knows whom to call: {failure:?}"),
+                }
+            }
+        }
+    }
+
+    async fn call(self: Arc<Self>, bell: Bell) {
+        if !self.ringer.ring(&bell).await {
+            let _ = self.people.with(move |people| people.take_down(&bell)).await;
+        }
     }
 
     /// Tries the password of an account at its servers. Gives the account as it is to

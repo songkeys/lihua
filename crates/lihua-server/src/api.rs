@@ -24,8 +24,8 @@ use lihua_core::{
 use lihua_sync::{
     HEAD, SignIn, Unsubscribed as Asked,
     protocol::{
-        About, Added, AgentToken, Answers, Code, Enter, Entered, Got, Join, Letters, NewAgent, Orders, Tokens,
-        Unsubscribe, Unsubscribed, Wanted,
+        About, Added, AgentToken, Answers, Bell, Code, Enter, Entered, Got, Join, Letters, NewAgent, Orders, Ringer,
+        Tokens, Unsubscribe, Unsubscribed, Wanted,
     },
 };
 use serde::Deserialize;
@@ -77,6 +77,7 @@ pub fn router(house: Arc<House>, agents: Router) -> Router {
         .route("/v1/refresh", post(refresh))
         .route("/v1/tokens", get(tokens).post(let_agent_in))
         .route("/v1/tokens/{id}", delete(revoke))
+        .route("/v1/bell", get(ringer).put(hang))
         .route("/v1/person", delete(move_out))
         .layer(middleware::from_fn(to_the_end))
         .layer(CompressionLayer::new());
@@ -173,7 +174,7 @@ async fn code(State(house): Here, Device { home, .. }: Device) -> Answer<Code> {
 
 /// What a device waits for, until it has waited long enough.
 struct News {
-    bell: watch::Receiver<()>,
+    written: watch::Receiver<()>,
     closing: watch::Receiver<bool>,
     until: Instant,
 }
@@ -182,7 +183,7 @@ impl News {
     /// Hears of all that is written from now on, for so many seconds.
     fn of(house: &House, home: &Home, wait: u64) -> News {
         let until = Instant::now() + Duration::from_secs(wait.min(WAIT));
-        News { bell: home.listen(), closing: house.closing.subscribe(), until }
+        News { written: home.listen(), closing: house.closing.subscribe(), until }
     }
 
     /// Waits until something was written. False when it is time to answer.
@@ -191,7 +192,7 @@ impl News {
             biased;
             _ = sleep_until(self.until) => false,
             _ = self.closing.wait_for(|closing| *closing) => false,
-            _ = self.bell.changed() => true,
+            _ = self.written.changed() => true,
         }
     }
 }
@@ -422,6 +423,16 @@ async fn let_agent_in(
 async fn revoke(State(house): Here, Device { home, token }: Device, Path(id): Path<String>) -> Done {
     let (person, id) = (home.id.clone(), if id == "this" { token } else { id });
     house.people.with(move |people| people.revoke(&person, &id)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn ringer(State(house): Here, _: Device) -> Json<Ringer> {
+    Json(Ringer { key: house.ringer.key() })
+}
+
+/// Calls the device that asks by this bell from now on.
+async fn hang(State(house): Here, Device { token, .. }: Device, Json(bell): Json<Bell>) -> Done {
+    house.people.with(move |people| people.hang(&token, &bell)).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

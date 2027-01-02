@@ -216,8 +216,8 @@ pub fn http() -> Result<reqwest::ClientBuilder> {
     Ok(reqwest::Client::builder().tls_backend_preconfigured((*encryption()?).clone()).connect_timeout(CONNECT))
 }
 
-/// A client that asks what a stranger's letter leads to, on the user's own
-/// computer. It has ten seconds for each answer, and wherever it is sent on to
+/// A client that goes where somebody else says: a stranger's letter on the user's
+/// own computer, or anybody's phone on a server. It has ten seconds for each answer, and wherever it is sent on to
 /// is on the open internet as well. Where a proxy goes out for it, that is up to
 /// the proxy.
 pub fn outside() -> Result<reqwest::ClientBuilder> {

@@ -9,6 +9,7 @@ mod failure;
 mod home;
 mod house;
 mod people;
+mod ringer;
 
 use std::{
     io,
@@ -65,6 +66,7 @@ pub async fn serve(
     let answers = api::router(house.clone(), agents).into_make_service_with_connect_info::<SocketAddr>();
     select! {
         served = axum::serve(listener, answers).with_graceful_shutdown(stop) => served?,
+        () = house.call_phones() => {}
         // Whoever is not done by then asks again later.
         () = async {
             let _ = closed.wait_for(|closed| *closed).await;
