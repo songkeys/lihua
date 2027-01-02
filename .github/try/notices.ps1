@@ -29,7 +29,7 @@ function Told($kind, $subject, $shot, $x, $y) {
   if ($x) { At $x $y; Start-Sleep 3; Shot "$shot-pressed"; Write-Host "in front $(Front), the letter is $(Of $subject)" } else { Start-Sleep 4 }
 }
 
-Ready
+Ready; Shot '0-ready'
 python $mail start "$got\greenmail.jar"; python $post friend 'The signs for the pier'
 Start-Process "$got\Lihua-setup.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
 New-Item 'HKCU:\Software\Classes\claude\shell\open\command' -Force | Out-Null
@@ -47,7 +47,8 @@ Fill 'password' 'paper-boat'; Press 'Add Account'
 $null = Wait 'Unread, Mei Lin, The signs for the pier' 30; Start-Sleep 2; Shot '0-signed-in'
 1..40 | ForEach-Object { 'Words of the user.' } | Set-Content "$env:RUNNER_TEMP\notes.txt"; Start-Process notepad "$env:RUNNER_TEMP\notes.txt"; Start-Sleep 3
 # GitHub's machines begin with do not disturb.
-WinN; Shot '0-center'; At 112 33; Start-Sleep 1; Shot '0-loud'; WinN
+# Its button has the keys as soon as the center is open.
+WinN; Shot '0-center'; Keys ' '; Start-Sleep 1; Shot '0-loud'; WinN
 . "$PSScriptRoot\presses.ps1"
 WinN; Shot '9-center'
 Get-ChildItem "$env:APPDATA", "$env:LOCALAPPDATA" -Recurse -Filter app.log -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 20 }

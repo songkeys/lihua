@@ -36,8 +36,11 @@ function Ready() {
   for ($i = 0; $i -lt 8 -and $A::RootElement.FindFirst($Tree::Children, (Is $A::ClassNameProperty 'Shell_OOBEProxy')); $i++) {
     if (!$i) { Write-Host 'Windows asks something first' }
     $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-    [Mouse]::SetCursorPos([int]($b.Width * 0.847), [int]($b.Height * 0.855)) | Out-Null; Start-Sleep -Milliseconds 200
-    [Mouse]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [Mouse]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep 2
+    # Its button, where Windows had it until the end of 2026, and where it has it since.
+    foreach ($at in @(0.847, 0.855), @(0.7516, 0.786)) {
+      [Mouse]::SetCursorPos([int]($b.Width * $at[0]), [int]($b.Height * $at[1])) | Out-Null; Start-Sleep -Milliseconds 200
+      [Mouse]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [Mouse]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep 2
+    }
   }
   Start-Sleep 3; Keys '{ESC}'; Start-Sleep 1
 }
