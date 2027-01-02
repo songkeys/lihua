@@ -4,6 +4,7 @@
 //! Devices follow that store, and agents work in it.
 
 mod api;
+mod apple;
 mod desk;
 mod failure;
 mod home;
@@ -39,7 +40,20 @@ pub struct Options {
     pub anywhere: bool,
     /// For how many days it keeps what letters say, and their files.
     pub keep_days: u32,
+    pub iphones: Iphones,
 }
+
+/// How a server calls iPhones. Apple takes that only from whoever has published
+/// the app.
+pub enum Iphones {
+    /// It is theirs, and has their key in this file.
+    Key(PathBuf),
+    /// By way of the one at this address, which is.
+    By(String),
+}
+
+/// The server of whoever has published the app.
+pub const PUBLISHER: &str = "https://lihua.app";
 
 /// The agent a request to `/mcp` comes from, and the mail it is let to. It is
 /// in the request's extensions.

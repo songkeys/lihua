@@ -406,6 +406,11 @@ pub struct Serving {
     /// data and from the backups of it
     #[arg(long, value_name = "FILE", env = "LIHUA_KEY_FILE")]
     pub key_file: Option<PathBuf>,
+    /// The key that Apple takes calls for iPhones by, under the name that Apple
+    /// has given it. Only whoever has published the app can have one, and calls
+    /// go by way of their server without it
+    #[arg(long, value_name = "FILE", env = "LIHUA_APPLE_KEY")]
+    pub apple_key: Option<PathBuf>,
     /// For how many days to keep what letters say, and their files. Of older
     /// ones it knows who wrote, when, about what and how they begin, and
     /// fetches the rest from the mail server when somebody wants it

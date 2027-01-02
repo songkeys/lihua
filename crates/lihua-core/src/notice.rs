@@ -1,7 +1,10 @@
 //! What a phone tells of mail while Lihua is not open. The app cannot say it
 //! then, for nothing of it runs, so it leaves its words here.
 
-use std::{cmp::Reverse, collections::BTreeMap};
+use std::{
+    cmp::Reverse,
+    collections::{BTreeMap, BTreeSet},
+};
 
 use jiff::tz::TimeZone;
 use serde::{Deserialize, Serialize};
@@ -104,8 +107,35 @@ struct Reminder {
 /// How many the system has at a time. An iPhone takes no more than 64.
 const REMINDERS: u32 = 50;
 
+/// What an iPhone asks its server when it was called. The call itself says no
+/// more than the `id`.
+#[derive(Serialize, Deserialize)]
+pub struct Asked {
+    pub id: String,
+    pub phrases: Phrases,
+    /// What the phone still shows.
+    pub lying: Vec<String>,
+}
+
+/// What the server answers.
+#[derive(Serialize, Deserialize)]
+pub struct Told {
+    pub notice: Notice,
+    /// The time that the phone writes in the place of `%{time}` in its text.
+    pub when: Option<Span>,
+    /// What whoever wrote looks like, as a PNG in Base64.
+    pub face: Option<String>,
+    /// A conversation is back, which the phone may have said by itself.
+    pub back: bool,
+    /// What of all that does not wait for the user any more. This one may be
+    /// among them.
+    pub over: Vec<String>,
+    /// The number for the icon of the app.
+    pub unread: u32,
+}
+
 /// When a meeting takes place, for the system to write it as the user is used to.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Span {
     pub from: i64,
     pub to: i64,
@@ -137,32 +167,48 @@ impl Store {
     /// What there is to tell of what has happened, as far as it still waits for
     /// the user: what matters most first, and each conversation once.
     pub fn notices(&self, events: &[Event], phrases: &Phrases, time: impl Fn(Span) -> String) -> Result<Vec<Notice>> {
-        let mut told = BTreeMap::new();
+        let mut news = vec![];
         for event in events {
-            match event {
-                Event::Arrived { thread_id, .. } => _ = told.insert(thread_id, false),
-                Event::Due { thread_id } if self.was_reminded(thread_id)? => {}
-                Event::Due { thread_id } => _ = told.entry(thread_id).or_insert(true),
-                Event::NotSent { draft_id, .. } => _ = told.insert(draft_id, false),
-                _ => {}
+            if !matches!(event, Event::Due { thread_id } if self.was_reminded(thread_id)?) {
+                news.push(event);
             }
         }
-        let mut notices = vec![];
-        for (id, back) in told {
+        self.waiting(news)?.iter().map(|id| self.notice(id, phrases, &time)).collect()
+    }
+
+    /// The same as what each is about: a conversation, or a letter that did not leave.
+    pub fn waiting<'a>(&self, events: impl IntoIterator<Item = &'a Event>) -> Result<Vec<String>> {
+        let about = events.into_iter().filter_map(|event| match event {
+            Event::Arrived { thread_id, .. } | Event::Due { thread_id } => Some(thread_id),
+            Event::NotSent { draft_id, .. } => Some(draft_id),
+            _ => None,
+        });
+        let mut waiting = vec![];
+        for id in about.collect::<BTreeSet<_>>() {
             if !self.still_waits(id)? {
                 continue;
             }
-            notices.push(if is_draft(id) {
-                ([true; 4], phrases.unsent(&self.draft(id)?))
+            let matters = if is_draft(id) {
+                ([true; 4], self.draft(id)?.updated_at)
             } else {
                 let thread = self.thread(id)?;
                 let human = matches!(thread.kind, Kind::Person | Kind::Invitation | Kind::Returned);
-                let rank = [false, thread.code.is_some(), thread.priority.is_some(), human];
-                (rank, self.news(phrases, &thread, back, &time)?)
-            });
+                let at = if is_back(&thread) { now() } else { thread.date };
+                ([false, thread.code.is_some(), thread.priority.is_some(), human], at)
+            };
+            waiting.push((Reverse(matters), id));
         }
-        notices.sort_by_key(|(rank, notice)| Reverse((*rank, notice.at)));
-        Ok(notices.into_iter().map(|(_, notice)| notice).collect())
+        waiting.sort();
+        Ok(waiting.into_iter().map(|(_, id)| id.clone()).collect())
+    }
+
+    /// What there is to say of one of them now.
+    pub fn notice(&self, id: &str, phrases: &Phrases, time: impl Fn(Span) -> String) -> Result<Notice> {
+        if is_draft(id) {
+            return Ok(phrases.unsent(&self.draft(id)?));
+        }
+        let thread = self.thread(id)?;
+        self.news(phrases, &thread, is_back(&thread), &time)
     }
 
     /// Whether something that was told still waits for the user, so that nobody
@@ -172,8 +218,7 @@ impl Store {
             self.draft(id).map(|draft| matches!(draft.state, DraftState::Failed | DraftState::Unsure))
         } else {
             let open = |thread: &Thread| matches!(thread.place, Place::Inbox | Place::Screener);
-            let is_due = |thread: &Thread| thread.later_until.is_some_and(|at| at <= now());
-            self.thread(id).map(|thread| open(&thread) && (thread.unread || thread.woken) || is_due(&thread))
+            self.thread(id).map(|thread| open(&thread) && thread.unread || is_back(&thread))
         };
         match waits {
             Err(Error::NotFound(_)) => Ok(false),
@@ -333,6 +378,12 @@ impl Store {
 
 fn is_draft(id: &str) -> bool {
     id.starts_with("drf_")
+}
+
+/// Whether the time has come until which the user had put a conversation off, and
+/// they have not dealt with it since. This store may not have brought it back yet.
+pub fn is_back(thread: &Thread) -> bool {
+    thread.woken || thread.later_until.is_some_and(|at| at <= now())
 }
 
 impl Phrases {

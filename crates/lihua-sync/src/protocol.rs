@@ -177,6 +177,20 @@ pub struct Ringer {
 pub enum Bell {
     /// An address at a push service, such as browsers have for pages (RFC 8030).
     Web(String),
+    /// What Apple knows an iPhone by, for this one app.
+    Apple(String),
+}
+
+/// A call for an iPhone. Apple takes them only from whoever has published the
+/// app, so the servers of others hand theirs to one that is the publisher's.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct Knock {
+    /// What Apple knows the iPhone by.
+    pub phone: String,
+    /// What it is to ask its server for.
+    pub id: String,
+    /// Whether it lights up and makes a sound.
+    pub loud: bool,
 }
 
 /// What is known of a token: the device or the agent it lets in.

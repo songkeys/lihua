@@ -1,8 +1,10 @@
 //! What a server can be asked. `lihua_sync::protocol` has the words for it.
 
 use std::{
+    cell::Cell,
     collections::BTreeMap,
-    net::{IpAddr, SocketAddr},
+    convert::Infallible,
+    net::{IpAddr, Ipv6Addr, SocketAddr},
     sync::Arc,
     time::Duration,
 };
@@ -16,16 +18,18 @@ use axum::{
     response::{Html, IntoResponse, Response},
     routing::{delete, get, post},
 };
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use lihua_core::{
     Held, Store,
+    notice::{self, Told, is_back},
     outside::is_public,
     store::{Actor, Answer as Carried, Command, Order, Page, Rows},
 };
 use lihua_sync::{
-    HEAD, SignIn, Unsubscribed as Asked,
+    HEAD, SignIn, Unsubscribed as Asked, portrait,
     protocol::{
-        About, Added, AgentToken, Answers, Bell, Code, Enter, Entered, Got, Join, Letters, NewAgent, Orders, Ringer,
-        Tokens, Unsubscribe, Unsubscribed, Wanted,
+        About, Added, AgentToken, Answers, Bell, Code, Enter, Entered, Got, Join, Knock, Letters, NewAgent, Orders,
+        Ringer, Tokens, Unsubscribe, Unsubscribed, Wanted,
     },
 };
 use serde::Deserialize;
@@ -39,7 +43,7 @@ use tower_http::{
 };
 use tracing::{Instrument, info_span};
 
-use crate::{Caller, failure::Failure, home::Home, house::House};
+use crate::{Caller, desk::away, failure::Failure, home::Home, house::House};
 
 /// How many rows a page of the feed has.
 const PAGE: usize = 500;
@@ -50,6 +54,8 @@ const WAIT: u64 = 25;
 const MESSAGE: usize = 10 << 20;
 /// The same for what it is told: letters that do not fit come the next time.
 const ANSWER: usize = 4 << 20;
+/// How long a phone waits for a face that is not known here yet. It shows nothing until then.
+const PATIENCE: Duration = Duration::from_secs(3);
 
 type Here = State<Arc<House>>;
 type Answer<T> = Result<Json<T>, Failure>;
@@ -78,6 +84,8 @@ pub fn router(house: Arc<House>, agents: Router) -> Router {
         .route("/v1/tokens", get(tokens).post(let_agent_in))
         .route("/v1/tokens/{id}", delete(revoke))
         .route("/v1/bell", get(ringer).put(hang))
+        .route("/v1/notices", post(notice))
+        .route("/v1/knocks", post(knock))
         .route("/v1/person", delete(move_out))
         .layer(middleware::from_fn(to_the_end))
         .layer(CompressionLayer::new());
@@ -128,9 +136,24 @@ impl FromRequestParts<Arc<House>> for Visitor {
     type Rejection = Failure;
 
     async fn from_request_parts(parts: &mut Parts, house: &Arc<House>) -> Result<Visitor, Failure> {
-        let ConnectInfo(peer) = *parts.extensions.get::<ConnectInfo<SocketAddr>>().expect("whoever has connected");
-        house.may_come(origin(peer.ip(), &parts.headers))?;
+        let Ok(Origin(from)) = Origin::from_request_parts(parts, house).await;
+        house.may_come(from)?;
         Ok(Visitor)
+    }
+}
+
+/// Where a request comes from. Whoever has one of the long addresses has all that begin like it.
+struct Origin(IpAddr);
+
+impl FromRequestParts<Arc<House>> for Origin {
+    type Rejection = Infallible;
+
+    async fn from_request_parts(parts: &mut Parts, _: &Arc<House>) -> Result<Origin, Infallible> {
+        let ConnectInfo(peer) = *parts.extensions.get::<ConnectInfo<SocketAddr>>().expect("whoever has connected");
+        Ok(Origin(match origin(peer.ip(), &parts.headers).to_canonical() {
+            IpAddr::V6(ip) => Ipv6Addr::from_bits(ip.to_bits() >> 64 << 64).into(),
+            ip => ip,
+        }))
     }
 }
 
@@ -438,6 +461,38 @@ async fn hang(State(house): Here, Device { token, .. }: Device, Json(bell): Json
     }
     house.people.with(move |people| people.hang(&token, &bell)).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Says to an iPhone what it was called for.
+async fn notice(Device { home, .. }: Device, Json(asked): Json<notice::Asked>) -> Answer<Told> {
+    let dir = home.dir.clone();
+    // The others get at the store while a face is looked for.
+    let told = away(move || {
+        let (store, when) = (Store::open(dir)?, Cell::new(None));
+        // How the phone writes that is known there only.
+        let time = |span| {
+            when.set(Some(span));
+            "%{time}".to_owned()
+        };
+        let notice = store.notice(&asked.id, &asked.phrases, time)?;
+        let face = notice.sender.as_ref().and_then(|sender| portrait(&store, sender, false, PATIENCE).ok()?);
+        let back = store.thread(&asked.id).is_ok_and(|thread| is_back(&thread));
+        let mut over = asked.lying;
+        over.push(asked.id);
+        over.retain(|id| matches!(store.still_waits(id), Ok(false)));
+        let (when, face) = (when.get(), face.map(|face| STANDARD.encode(face)));
+        Ok(Told { notice, when, face, back, over, unread: store.unread()? })
+    });
+    told.await.map(Json)
+}
+
+/// Calls an iPhone for a server that Apple does not take calls from.
+async fn knock(State(house): Here, Origin(from): Origin, Json(knock): Json<Knock>) -> Done {
+    house.may_knock(from)?;
+    match house.ringer.pass_on(&knock).await {
+        Ok(there) => Ok(if there { StatusCode::NO_CONTENT } else { StatusCode::GONE }),
+        Err(why) => Err(Failure::Refused(why)),
+    }
 }
 
 async fn move_out(State(house): Here, Device { home, .. }: Device) -> Done {

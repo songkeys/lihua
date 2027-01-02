@@ -4,7 +4,7 @@
 
 use std::{path::Path, thread};
 
-use lihua_sync::protocol::Bell;
+use lihua_sync::protocol::{Bell, Ringer};
 use nsh::jni::objects::{JString, JValue};
 
 use crate::java;
@@ -14,7 +14,13 @@ use crate::java;
 pub fn hang(store: &Path) {
     let store = store.to_owned();
     // Without one Lihua looks for mail as often as the phone allows.
-    thread::spawn(move || _ = lihua_sync::hang(&store, |key| at_google(key).map(Bell::Web)));
+    thread::spawn(move || {
+        if let Ok(Ringer { key, hangs: false }) = lihua_sync::ringer(&store)
+            && let Some(bell) = at_google(&key)
+        {
+            let _ = lihua_sync::hang(&store, &Bell::Web(bell));
+        }
+    });
 }
 
 /// The address of a new bell, which only whoever has the other half of this key can ring.

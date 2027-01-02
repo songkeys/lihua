@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use jiff::tz::TimeZone;
 use lihua_core::store;
-use lihua_server::{House, Options};
+use lihua_server::{House, Iphones, Options, PUBLISHER};
 use lihua_sync::protocol::Code;
 use serde_json::json;
 use tokio::{net::TcpListener, runtime, signal};
@@ -21,13 +21,15 @@ fn dir() -> lihua_core::Result<PathBuf> {
 }
 
 /// Runs until somebody stops it.
-pub fn run(Serving { listen, open, room, any_address, key_file, keep, .. }: Serving) -> lihua_core::Result<()> {
+pub fn run(serving: Serving) -> lihua_core::Result<()> {
+    let Serving { listen, open, room, any_address, key_file, apple_key, keep, .. } = serving;
     let room = if open { room.unwrap_or(usize::MAX) } else { 0 };
     // A dozen for each person. Systems often begin with 1024, and let a program have more if it asks.
     if let Err(error) = rlimit::increase_nofile_limit(u64::MAX) {
         warn!("the system allows no more open files: {error}");
     }
-    let options = Options { dir: dir()?, key: key_file, room, anywhere: any_address, keep_days: keep };
+    let iphones = apple_key.map_or(Iphones::By(PUBLISHER.into()), Iphones::Key);
+    let options = Options { dir: dir()?, key: key_file, room, anywhere: any_address, keep_days: keep, iphones };
     runtime::Builder::new_multi_thread().enable_all().build()?.block_on(async {
         let listener = TcpListener::bind(listen).await?;
         let house = House::open(&options)?;

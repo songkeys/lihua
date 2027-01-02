@@ -6,7 +6,7 @@ use std::{net::SocketAddr, path::Path, time::Duration};
 
 use lihua_core::{Hosts, Server};
 use lihua_server::{
-    Caller, House, Options,
+    Caller, House, Iphones, Options,
     axum::{Extension, Router, routing::post},
 };
 use lihua_sync::{
@@ -37,10 +37,16 @@ impl Running {
 
     /// Starts one that takes in so many people without one.
     pub async fn start(dir: &Path, room: usize) -> Running {
+        Running::with(dir, room, "http://127.0.0.1:1").await
+    }
+
+    /// Starts one for which another at this address calls iPhones.
+    pub async fn with(dir: &Path, room: usize, publisher: &str) -> Running {
         // The HTTP client wants it, though nothing here is encrypted.
         #[expect(deprecated, reason = "it is the one Lihua uses")]
         let _ = rustls::crypto::ring::default_provider().install_default();
-        let options = Options { dir: dir.into(), key: None, room, anywhere: true, keep_days: 30 };
+        let iphones = Iphones::By(publisher.into());
+        let options = Options { dir: dir.into(), key: None, room, anywhere: true, keep_days: 30, iphones };
         let house = House::open(&options).unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (at, (stop, stopped)) = (listener.local_addr().unwrap(), oneshot::channel());
