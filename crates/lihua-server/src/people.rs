@@ -3,11 +3,11 @@
 use std::{path::Path, time::Duration};
 
 use lihua_core::{Account, Error, Hosts, Microsoft, Result, Server, ids, now};
-use lihua_sync::protocol::{Entered, Token};
+use lihua_sync::protocol::{Bell, Entered, Token};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
 use sha2::{Digest, Sha256};
 
-const SCHEMA: i64 = 3;
+const SCHEMA: i64 = 4;
 const TABLES: &str = "
 CREATE TABLE people (
   -- it is also the name of the folder with their mail
@@ -40,8 +40,15 @@ CREATE TABLE tokens (
   agent INTEGER NOT NULL,
   name TEXT NOT NULL,
   since INTEGER NOT NULL,
-  used INTEGER
+  used INTEGER,
+  -- how to call the device when there is something to tell, as JSON, if it is a
+  -- phone that can be called
+  bell TEXT
 ) STRICT, WITHOUT ROWID;
+
+-- What these calls are signed with, in the one row there is. A bell takes them
+-- from nobody else, so without it every phone has to be asked for a new one.
+CREATE TABLE ringer (key BLOB NOT NULL) STRICT;
 
 -- Codes that are good for one time: for another device of somebody, or,
 -- without a person, for somebody new.
@@ -224,7 +231,7 @@ impl People {
     pub fn new_token(&mut self, person: &str, agent: bool, name: &str) -> Result<(String, String)> {
         let (id, token) = (ids::fresh("tok"), format!("{}_{}", if agent { "lha" } else { "lhd" }, random(40)));
         self.db.execute(
-            "INSERT INTO tokens VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL)",
+            "INSERT INTO tokens VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, NULL)",
             params![hash(&token), id, person, agent, name.trim(), now()],
         )?;
         Ok((id, token))
@@ -272,6 +279,49 @@ impl People {
     /// Takes away every token that an agent has.
     pub fn revoke_agent(&mut self, person: &str, name: &str) -> Result<()> {
         self.db.execute("DELETE FROM tokens WHERE person = ? AND agent AND name = ?", [person, name])?;
+        Ok(())
+    }
+
+    /// The key that calls to phones are signed with. `make` makes it the first time.
+    pub fn ringer(&mut self, make: impl FnOnce() -> Vec<u8>) -> Result<Vec<u8>> {
+        self.write(|tx| {
+            let known = tx.query_row("SELECT key FROM ringer", [], |r| r.get(0)).optional()?;
+            if let Some(key) = known {
+                return Ok(key);
+            }
+            let key = make();
+            tx.execute("INSERT INTO ringer VALUES (?)", [&key])?;
+            Ok(key)
+        })
+    }
+
+    /// Notes how to call the device with this token. Whoever had the phone
+    /// before is not called there any more.
+    pub fn hang(&mut self, token: &str, bell: &Bell) -> Result<()> {
+        let bell = serde_json::to_string(bell)?;
+        self.write(|tx| {
+            tx.execute("UPDATE tokens SET bell = NULL WHERE bell = ?", [&bell])?;
+            tx.execute("UPDATE tokens SET bell = ?2 WHERE id = ?1", [token, &bell])
+        })?;
+        Ok(())
+    }
+
+    /// Whether the device with this token can be called.
+    pub fn has_bell(&self, token: &str) -> Result<bool> {
+        Ok(self.db.prepare("SELECT 1 FROM tokens WHERE id = ? AND bell IS NOT NULL")?.exists([token])?)
+    }
+
+    /// How to call somebody's phones. Nobody has more than twenty.
+    pub fn bells(&self, person: &str) -> Result<Vec<Bell>> {
+        let bells = "SELECT bell FROM tokens WHERE person = ? AND bell IS NOT NULL ORDER BY used DESC LIMIT 20";
+        let mut bells = self.db.prepare(bells)?;
+        let bells = bells.query_map([person], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(bells.iter().filter_map(|bell| serde_json::from_str(bell).ok()).collect())
+    }
+
+    /// Forgets a bell that is there no more.
+    pub fn take_down(&mut self, bell: &Bell) -> Result<()> {
+        self.db.execute("UPDATE tokens SET bell = NULL WHERE bell = ?", [serde_json::to_string(bell)?])?;
         Ok(())
     }
 
@@ -359,6 +409,18 @@ mod tests {
         );
 
         assert!(people.revoke("per_mei", &bearer.token).is_err(), "it is somebody else's");
+        let bell = |name: &str| Bell::Web(format!("https://push.example/{name}"));
+        people.hang(&bearer.token, &bell("old")).unwrap();
+        people.hang(&bearer.token, &bell("new")).unwrap();
+        assert_eq!(people.bells("per_hua").unwrap(), [bell("new")]);
+        people.move_in("per_mei", &Invitation::default()).unwrap();
+        let hers = people.let_in("per_mei", "Phone").unwrap().token;
+        let hers = people.who(&hers).unwrap().unwrap().token;
+        people.hang(&hers, &bell("new")).unwrap();
+        assert_eq!(people.bells("per_hua").unwrap(), [], "she has the phone now");
+        people.take_down(&bell("new")).unwrap();
+        assert_eq!(people.bells("per_mei").unwrap(), []);
+
         people.revoke("per_hua", &bearer.token).unwrap();
         assert_eq!(people.who(&phone).unwrap(), None);
         people.revoke_agent("per_hua", "codex").unwrap();
@@ -366,7 +428,7 @@ mod tests {
 
         let phone = people.let_in("per_hua", "Phone").unwrap().token;
         people.move_out("per_hua").unwrap();
-        assert_eq!((people.who(&phone).unwrap(), people.all().unwrap()), (None, vec![]));
+        assert_eq!((people.who(&phone).unwrap(), people.all().unwrap().len()), (None, 1));
     }
 
     #[test]

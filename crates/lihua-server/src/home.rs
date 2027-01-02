@@ -6,7 +6,7 @@ use std::{
 
 use lihua_core::{Event, Result, Store};
 use lihua_sync::{Engine, Machine};
-use tokio::sync::watch;
+use tokio::sync::{mpsc::UnboundedSender, watch};
 use tracing::info_span;
 
 use crate::{desk::Desk, failure::Failure};
@@ -20,8 +20,8 @@ pub struct Home {
     /// None until all of the mail is here: before that, the computer it comes
     /// from looks after it.
     engine: Mutex<Option<Engine>>,
-    /// Rings when something was written.
-    bell: watch::Sender<()>,
+    /// Says that something was written.
+    written: watch::Sender<()>,
     /// For whoever talks to a mail server for this person.
     errands: Desk<()>,
 }
@@ -30,21 +30,22 @@ impl Home {
     pub fn open(id: &str, dir: PathBuf) -> Result<Arc<Home>> {
         let mut store = Store::open(&dir)?;
         store.keep_feed()?;
-        let (id, store, bell) = (id.to_owned(), Desk::new(store), watch::Sender::new(()));
-        Ok(Arc::new(Home { id, dir, store, engine: Default::default(), bell, errands: Desk::new(()) }))
+        let (id, store, written) = (id.to_owned(), Desk::new(store), watch::Sender::new(()));
+        Ok(Arc::new(Home { id, dir, store, engine: Default::default(), written, errands: Desk::new(()) }))
     }
 
     /// Has an engine keep the mail in step from now on, if there is none yet.
-    pub fn look_after(&self, machine: &Machine) -> Result<()> {
+    /// `calls` gets the person's id whenever there is something to tell them.
+    pub fn look_after(&self, machine: &Machine, calls: &UnboundedSender<String>) -> Result<()> {
         let mut engine = self.engine.lock().unwrap();
         if engine.is_none() {
-            let ring = self.bell.clone();
+            let (written, calls, id) = (self.written.clone(), calls.clone(), self.id.clone());
             // The engine takes it along, so that its messages say whose they are.
             let _span = info_span!("home", id = self.id).entered();
-            *engine = Some(Engine::start(&self.dir, machine.clone(), move |event| {
-                if event == Event::Changed {
-                    ring.send_replace(());
-                }
+            *engine = Some(Engine::start(&self.dir, machine.clone(), move |event| match event {
+                Event::Changed => written.send_replace(()),
+                Event::Arrived { .. } | Event::Due { .. } | Event::NotSent { .. } => _ = calls.send(id.clone()),
+                _ => {}
             })?);
         }
         Ok(())
@@ -56,12 +57,12 @@ impl Home {
 
     /// Hears of everything that is written from now on.
     pub fn listen(&self) -> watch::Receiver<()> {
-        self.bell.subscribe()
+        self.written.subscribe()
     }
 
     /// Something was written, which the devices and the engine want to know.
     pub fn changed(&self) {
-        self.bell.send_replace(());
+        self.written.send_replace(());
         self.engine.lock().unwrap().as_ref().inspect(|engine| engine.poke());
     }
 

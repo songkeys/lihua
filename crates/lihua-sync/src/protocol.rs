@@ -159,6 +159,26 @@ pub struct Unsubscribed {
     pub at: i64,
 }
 
+/// What the calls of a server to phones are signed with, as push services want
+/// it. A phone names it when it asks one of them for a [`Bell`], and nobody
+/// else can ring that.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Ringer {
+    pub key: String,
+    /// Whether the device that asks has hung one already. The server lets go of
+    /// a bell that the push service does not know any more.
+    pub hangs: bool,
+}
+
+/// How to call a phone on which nothing of Lihua runs. It hears from that only
+/// that there is something to ask the server for.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Bell {
+    /// An address at a push service, such as browsers have for pages (RFC 8030).
+    Web(String),
+}
+
 /// What is known of a token: the device or the agent it lets in.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Token {
