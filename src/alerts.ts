@@ -1,6 +1,6 @@
 // How Lihua tells the user of mail they want to hear about: in its window while they are in one, or else by a
 // notification of the system. And the number on its icon.
-import { Clipboard, effect, lifecycle, localeSettings, Notifications, platform, signal, Storage, untracked } from "nsh";
+import { effect, lifecycle, localeSettings, Notifications, platform, signal, Storage, untracked } from "nsh";
 import { focusedWindow } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { cards, left, stop } from "./counting";
@@ -8,10 +8,11 @@ import { failure, goesTo } from "./letters";
 import { turnTo } from "./links";
 import { awaits, drafts, loads, mailbox, onHappened, spots, strange, stuck, unread } from "./mail";
 import { deed, time } from "./meetings";
-import { type Draft, engine, type Message, type Phrases, type Thread } from "./native";
-import { assistant, face, spaced, written } from "./text";
+import { type Button, type Draft, engine, type Message, type Phrases, type Sender, type Thread } from "./native";
+import { assistant, face, human, spaced, written } from "./text";
+import { buttons, deal } from "./ways";
 import { floats } from "./windows";
-import { passing, toast } from "../ui/Toast";
+import { passing } from "../ui/Toast";
 import { touch } from "../ui/touch";
 
 /**
@@ -35,7 +36,7 @@ type Told = { id: string; back: boolean };
 /** What is said of it: who it is from, what it is called, and how it begins. */
 type News = { title: string; subject: string; text: string };
 
-type Notice = Told & News & { thread: Thread; window: string };
+type Notice = Told & News & { thread: Thread; buttons: Button[]; window: string };
 /** What is told in Lihua's own windows, each in the one that the user was in when it came. */
 export const notices = passing<Notice>(3);
 
@@ -47,6 +48,12 @@ function keep(all: Told[]) {
 }
 /** Nobody goes through more of them. */
 const MOST = 50;
+
+/**
+ * GNOME takes what an app copies only right after a press in one of its own windows, and does not say so when it does not.
+ * So a code is copied there where its letter is.
+ */
+const gnome = platform.os === "linux";
 
 /** Whether the user has the system show none of Lihua's notifications. */
 export const silenced = signal(false);
@@ -70,10 +77,18 @@ function show(notice: Notice) {
   notices.show(notice, 8000);
 }
 
-/** Has the system tell of it, and maybe offer to do something about it. */
-function notify({ id, back }: Told, { title, subject, text }: News, actions?: { id: string; label: string }[]) {
-  keep([...lying.filter((one) => one.id !== id), { id, back }]);
-  void Notifications.show({ id, title, subtitle: subject, body: text, actions });
+/** Has the system tell of it, with the face of whoever wrote and what can be done about it there. */
+async function notify({ id, back }: Told, news: News, sender: Sender | null, offered: Button[]) {
+  const told = { id, back };
+  keep([...lying.filter((one) => one.id !== id), told]);
+  const face = sender && (await engine.portrait(sender).catch(() => null));
+  // It may have been read while that was looked for, or there is something newer to tell of it.
+  if (!lying.includes(told)) return;
+  if (platform.os === "macos")
+    return engine.notify({ id, ...news, sender, buttons: offered, back, at: Date.now() }, face);
+  const { title, subject, text } = news;
+  const actions = offered.map(({ id, label }) => ({ id, label }));
+  await Notifications.show({ id, title, subtitle: subject, body: text, icon: face ?? undefined, actions });
 }
 
 /** Takes away what is no news any more, since it was read or dealt with here or on another device. */
@@ -104,9 +119,14 @@ function newsOf(thread: Thread, messages: Message[], back: boolean): News {
 export function tell(thread: Thread, messages: Message[], back: boolean, window: string | undefined) {
   const told = { id: thread.id, back };
   const news = newsOf(thread, messages, back);
-  if (window) return show({ ...told, ...news, thread, window });
-  const { code } = thread;
-  notify(told, code ? { ...news, subject: t("alert.code", { code }), text: t("alert.code.copy") } : news);
+  const offered = buttons(thread);
+  if (window) return show({ ...told, ...news, thread, buttons: offered, window });
+  const { code, address, kind } = thread;
+  // Only a Mac keeps its buttons out of sight.
+  const how = platform.os === "macos" ? t("alert.code.copy") : "";
+  const words = code ? { ...news, subject: t("alert.code", { code }), text: how } : news;
+  const there = gnome ? offered.filter(({ id }) => id !== "copy") : offered;
+  void notify(told, words, { address, machine: !human(kind) }, there);
 }
 
 /** How Lihua says things now, for the engine to tell of mail while nothing of this runs. */
@@ -137,7 +157,7 @@ function tellOfSending() {
   const notifyOf = (draft: Draft) => {
     const title = spaced(t("float.who", { agent: assistant(draft.agent), names: goesTo(draft) }));
     const news = { title, subject: draft.subject || t("draft.untitled"), text: t("float.soon") };
-    notify({ id: draft.id, back: false }, news, [{ id: "stop", label: t("draft.stop") }]);
+    void notify({ id: draft.id, back: false }, news, null, [{ id: "stop", label: t("draft.stop"), front: false }]);
   };
   effect(() => {
     for (const { draft } of cards()) {
@@ -179,7 +199,8 @@ export function alerts() {
       const draft = drafts().find(({ id }) => id === event.draftId);
       const subject = draft?.subject || t("draft.untitled");
       // Each of Lihua's windows says so itself.
-      if (draft && !front()) notify({ id: draft.id, back: false }, { title: failure(draft), subject, text: "" });
+      if (draft && !front())
+        void notify({ id: draft.id, back: false }, { title: failure(draft), subject, text: "" }, null, []);
       return;
     }
     if (event.type !== "arrived" && event.type !== "due") return;
@@ -195,13 +216,11 @@ export function alerts() {
   });
 
   Notifications.on("press", ({ id, action }) => {
+    if (action && action !== "stop") return deal(id, action);
     const sends = drafts().find((draft) => draft.id === id && left(draft));
-    if (action === "stop" && sends) stop(sends);
+    if (action && sends) stop(sends);
     // A phone turns to Lihua anyway, and there the letter has the code to copy.
-    const code = !touch && id.startsWith("thr_") && engine.head(id).code;
-    if (code) {
-      void Clipboard.writeText(code);
-      toast(t("said.copied", { code }), undefined, 2500);
-    } else turnTo(id);
+    if (!touch && !gnome && id.startsWith("thr_") && engine.head(id).code) deal(id, "copy");
+    else turnTo(id);
   });
 }

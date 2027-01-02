@@ -4,8 +4,10 @@ import { t } from "nsh/i18n";
 import { notices } from "../src/alerts";
 import { desk, small } from "../src/desk";
 import { turnTo } from "../src/links";
+import { deal } from "../src/ways";
 import { aloud } from "../src/text";
 import { windowHere } from "../src/windows";
+import { Button } from "../ui/Button";
 import { focus } from "../ui/focus";
 import { Icon } from "../ui/Icon";
 import { touch } from "../ui/touch";
@@ -25,7 +27,7 @@ export function Notices() {
   const place = () => {
     const { left, width } = desk().room;
     if (small()) return { top: safeArea().top + 6, left, width };
-    return { top: touch ? safeArea().top + 6 : platform.os === "macos" ? 10 : 56, right: 12, width: 328 };
+    return { top: touch ? safeArea().top + 6 : platform.os === "macos" ? 10 : 56, right: 12, width: 352 };
   };
   return (
     <Overlay class="pointer-events-box-none" style={place()}>
@@ -45,12 +47,12 @@ export function Notices() {
 
 function Notice(props: { entry: ToastEntry; under: boolean }) {
   const { id } = props.entry;
-  const { thread, title, subject, text } = notices.of(id);
+  const { thread, title, subject, text, buttons } = notices.of(id);
   const hide = () => notices.hide(id);
-  const open = () =>
+  const then = (go: () => void) => () =>
     batch(() => {
       hide();
-      turnTo(thread.id);
+      go();
     });
   return (
     <Toast
@@ -66,7 +68,7 @@ function Notice(props: { entry: ToastEntry; under: boolean }) {
       <View
         role="button"
         accessibilityLabel={aloud(title, subject, text)}
-        onPress={open}
+        onPress={then(() => turnTo(thread.id))}
         class={`rounded-[16px] bg-popover-solid py-3 pr-4 pl-3 shadow-2xl ring-1 ring-input ${focus}`}
       >
         <View class={`flex-row gap-3 transition-opacity duration-240 ${props.under ? "opacity-0" : ""}`}>
@@ -77,6 +79,15 @@ function Notice(props: { entry: ToastEntry; under: boolean }) {
             <If when={thread.code} else={<Text class="line-clamp-2 text-small text-aside">{text}</Text>}>
               <View class="flex-row pt-1.5">
                 <Code thread={thread} />
+              </View>
+            </If>
+            <If when={!thread.code}>
+              <View class="flex-row flex-wrap gap-1.5 pt-2">
+                <Each of={buttons} key={({ id }) => id}>
+                  {(one) => (
+                    <Button small label={one().label} of={subject} onPress={then(() => deal(thread.id, one().id))} />
+                  )}
+                </Each>
               </View>
             </If>
           </View>

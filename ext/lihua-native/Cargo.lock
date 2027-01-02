@@ -3048,6 +3048,7 @@ dependencies = [
  "percent-encoding",
  "psl",
  "reqwest",
+ "resvg",
  "rustls",
  "rustls-platform-verifier",
  "secret-service",

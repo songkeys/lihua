@@ -22,6 +22,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use lihua_core::{Event, Store};
 use lihua_sync::{Engine, Machine};
 use nsh_core::prelude::*;
@@ -119,6 +120,13 @@ impl Apps {
     /// Who opens links with these schemes, as JSON.
     pub async fn openers(schemes: Vec<String>) -> Result<String, String> {
         blocking(move || json!(apps::openers(schemes)).to_string()).await.map_err(|e| e.to_string())
+    }
+
+    /// Has a Mac tell of something: a `notice` as JSON, and the face of whoever wrote, at a `data:` address.
+    pub async fn notify(notice: String, face: Option<String>) -> Result<(), String> {
+        let notice = serde_json::from_str(&notice).map_err(|e| e.to_string())?;
+        let face = face.and_then(|face| STANDARD.decode(face.split_once(',')?.1).ok());
+        blocking(move || notices::show(&notice, face.as_deref())).await.map_err(|e| e.to_string())
     }
 
     /// Takes away what a phone told of while Lihua was not open, as far as it does not wait for the user any more or they

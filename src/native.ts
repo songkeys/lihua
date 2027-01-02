@@ -524,6 +524,24 @@ export type Phrases = Record<
   string
 >;
 
+/** Whom a face belongs to. A `machine` has a logo, if anything. */
+export type Sender = { address: string; machine: boolean };
+/** How the user can deal with a letter right where they are told of it. The answers are for an invitation. */
+export type Way = "copy" | "welcome" | "block" | Answer | "reply" | "done";
+/** What can be done from a notification. One that leads to Lihua brings it to the `front`. */
+export type Button = { id: string; label: string; front: boolean };
+/** What is told of a letter: who it is from, what it is called, and how it begins. */
+export type Notice = {
+  id: string;
+  title: string;
+  subject: string;
+  text: string;
+  sender: Sender | null;
+  buttons: Button[];
+  back: boolean;
+  at: number;
+};
+
 /** How far the mail of this computer is on its way to a server: it signs in to `account`, or has so much of it, up to 1. */
 export type Moving = { account: string | null; share: number };
 
@@ -573,6 +591,8 @@ export const engine = {
   thread: (id: string) => call<Conversation>("thread", { id }),
   /** The same as the list has it, without its letters. */
   head: (id: string) => call<Thread>("head", { id }),
+  /** The ways to deal with its newest letter right where the user is told of it, the likeliest first. */
+  ways: (id: string) => call<Way[]>("ways", { id }),
   /** The message as its sender laid it out, as a page that can load nothing but what it is allowed. */
   original: (message: string, images: boolean) => call<string>("original", { message, images }),
 
@@ -669,6 +689,10 @@ export const engine = {
 
   /** Who opens links with these schemes, for those that anybody does. */
   openers: async (schemes: string[]) => JSON.parse(await Apps.openers(schemes)) as Opener[],
+  /** The face of whoever wrote, for the system to show: what stands beside their letters here, as one picture. */
+  portrait: (sender: Sender) => request<string | null>("portrait", { sender }),
+  /** Has a Mac tell of something, with that. */
+  notify: (notice: Notice, face: string | null) => Apps.notify(JSON.stringify(notice), face),
   /** Has a phone tell of mail by itself while Lihua is not open, in these words. */
   leavePhrases: (phrases: Phrases) => call<null>("leavePhrases", { phrases }),
   /** Takes away what it told of by then and does not wait for the user any more, or that they have open. */

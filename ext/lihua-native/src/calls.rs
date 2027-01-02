@@ -2,6 +2,7 @@ use std::{
     collections::HashMap,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
+    time::Duration,
 };
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -10,7 +11,7 @@ use lihua_core::{
     Store, Thread,
     body::{self, Document},
     compose,
-    notice::Phrases,
+    notice::{Phrases, Sender},
     paper::{self, Paper},
     sample,
     store::{self, Actor, Change, Command, Filter, Part, Standing, Sweep, View, Whose},
@@ -54,6 +55,10 @@ enum Call {
     },
     /// A conversation as the list has it, without its letters.
     Head {
+        id: String,
+    },
+    /// The ways to deal with it right where the user is told of it.
+    Ways {
         id: String,
     },
     Original {
@@ -296,6 +301,11 @@ enum Request {
         address: String,
         company: bool,
     },
+    /// The face of whoever wrote, for the system to show. Nothing waits for long
+    /// that nobody has looked for yet.
+    Portrait {
+        sender: Sender,
+    },
     /// Fetches the files among these that only the server has yet.
     FetchFiles {
         ids: Vec<String>,
@@ -438,6 +448,7 @@ pub fn request(request: &str) -> Result<String, String> {
         Request::LetAgentIn { name, level } => told(lihua_sync::let_agent_in(&here()?, &name, level)),
         Request::Revoke { id } => told(lihua_sync::revoke(&here()?, &id)),
         Request::FindFace { address, company } => told(lihua_sync::find_face(here()?, &address, company)),
+        Request::Portrait { sender } => told(portrait(here()?, &sender)),
         Request::FetchFiles { ids } => told(lihua_sync::fetch_files(here()?, me, &ids)),
         Request::File { id } => told(lihua_sync::file(here()?, me, &id)),
         Request::FetchPicture { address } => told(lihua_sync::fetch_picture(here()?, &address)),
@@ -580,6 +591,13 @@ fn remove_account(dir: &Path, id: &str) -> lihua_sync::Result<()> {
     lihua_sync::remove_account(&mut Store::open(dir)?, &Machine::Own, id)
 }
 
+fn portrait(dir: PathBuf, sender: &Sender) -> core::Result<Option<String>> {
+    // Apple's systems give it a shape of their own.
+    let cut = !cfg!(any(target_os = "macos", target_os = "ios"));
+    let portrait = lihua_sync::portrait(&Store::open(dir)?, sender, cut, Duration::from_secs(3))?;
+    Ok(portrait.map(|png| format!("data:image/png;base64,{}", STANDARD.encode(png))))
+}
+
 /// Copies a file with what the system knows about it, which is that it came by mail.
 fn save_file(dir: PathBuf, id: &str, to: &Path) -> lihua_sync::Result<()> {
     let from = lihua_sync::file(dir, &Machine::Own, id)?;
@@ -658,6 +676,7 @@ fn answer(store: &mut Store, call: Call) -> Answer {
         })),
         Call::Thread { id } => thread(store, &id),
         Call::Head { id } => json(store.thread(&id)),
+        Call::Ways { id } => json(store.ways(&id)),
         Call::Original { message, images } => original(store, &message, images),
         Call::Paper(paper) => printed(store, &paper),
         Call::Order { command } => json(store.order::<Value>(me, command)),

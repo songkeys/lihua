@@ -90,6 +90,9 @@ export const [lookedAt, setLookedAt] = choice<string>("lookedAt", "0");
 /** What the user looked for last, as `search.ts` writes it. */
 export const [searches, setSearches] = choice<string>("searches", "[]");
 
+/** The assistant that the user handed letters to last. */
+export const [helper, setHelper] = choice<string>("helper", "");
+
 /** Whether Lihua gets new versions of itself. */
 export const [updatesItself, setUpdatesItself] = option("updates", true);
 
