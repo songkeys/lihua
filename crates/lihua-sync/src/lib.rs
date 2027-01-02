@@ -30,6 +30,7 @@ mod search;
 mod service;
 mod sign_in;
 mod smtp;
+mod stamps;
 mod unsubscribe;
 
 use std::{
@@ -69,6 +70,7 @@ pub use net::{Error, Result};
 pub use pictures::fetch_picture;
 pub use search::Asked;
 pub use sign_in::{SignIn, check, keep_account, remove_account, sign_in};
+pub use stamps::{Stamp, stamp};
 pub use unsubscribe::{Unsubscribed, unsubscribe};
 
 /// How a page begins that Lihua shows in a browser. What it says comes after this.

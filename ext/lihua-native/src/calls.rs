@@ -106,6 +106,10 @@ enum Call {
         address: String,
         company: bool,
     },
+    /// What somebody writes with.
+    Stamp {
+        address: String,
+    },
     /// Has a person shown by a picture, which comes as base 64, or by none.
     ChooseFace {
         address: String,
@@ -375,6 +379,7 @@ pub fn call(request: &str) -> Result<String, String> {
         Call::Provider { email } => Ok(json!(providers::for_email(&email))),
         Call::User => Ok(json!(lihua_sync::user())),
         Call::Qr { text } => qr(&text),
+        Call::Stamp { address } => Ok(json!(lihua_sync::stamp(&address))),
         Call::Command => Ok(json!(command::place())),
         Call::InstallCommand => command::install().map(Value::from).map_err(text),
         Call::Search(search) => search.find(),
@@ -636,6 +641,7 @@ fn answer(store: &mut Store, call: Call) -> Answer {
         | Call::Provider { .. }
         | Call::User
         | Call::Qr { .. }
+        | Call::Stamp { .. }
         | Call::Command
         | Call::InstallCommand
         | Call::Search(_) => unreachable!("answered before"),
