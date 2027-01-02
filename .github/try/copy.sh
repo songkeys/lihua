@@ -10,7 +10,7 @@ tar -xzf "$got/Lihua-sim.tar.gz"
 xcodebuild -version | head -1; xcrun simctl list runtimes | grep iOS
 runtime=$(xcrun simctl list runtimes -j | python3 -c 'import json, sys; print([r["identifier"] for r in json.load(sys.stdin)["runtimes"] if r["isAvailable"] and any(d["identifier"].endswith(".iPhone-17") for d in r["supportedDeviceTypes"])][-1])')
 phone=$(xcrun simctl create Trial "iPhone 17" "$runtime"); echo "$phone with $runtime"
-(cp -R "$here/project.yml" "$here/Host" "$here/Copy" .; which xcodegen || brew install -q xcodegen; xcodegen -q
+(cp -R "$here/Copy.xcodeproj" "$here/Host" "$here/Copy" .
 xcodebuild build-for-testing -project Copy.xcodeproj -scheme Copy -destination "generic/platform=iOS Simulator" -derivedDataPath build ARCHS=arm64 ONLY_ACTIVE_ARCH=NO >build.txt 2>&1 || tail -30 build.txt) &
 build=$!
 xcrun simctl boot "$phone"; xcrun simctl bootstatus "$phone" -b | tail -1; xcrun simctl install "$phone" Lihua.app; wait $build
