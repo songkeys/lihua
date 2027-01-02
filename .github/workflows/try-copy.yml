@@ -1,0 +1,29 @@
+# Whether "Copy Code" on an iPhone's notification copies. For a throwaway branch called try-copy, with the files beside
+# this in .github/try: a simulator on the Mac shares its clipboard.
+name: Try copying
+
+on:
+  push:
+    branches: [try-copy]
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  RUN: "53274657896"
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  JAR: https://repo1.maven.org/maven2/com/icegreen/greenmail-standalone/2.1.18/greenmail-standalone-2.1.18.jar
+
+jobs:
+  iphone:
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: gh run download "$RUN" -n ios -D got && curl -sfLo got/greenmail.jar "$JAR" && ls got
+      - run: .github/try/copy.sh got
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with: { name: seen, path: "${{ runner.temp }}/out", retention-days: 3 }

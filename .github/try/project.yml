@@ -1,0 +1,18 @@
+name: Copy
+options: { deploymentTarget: { iOS: "18.0" } }
+targets:
+  Host:
+    type: application
+    platform: iOS
+    sources: [Host]
+    settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: example.copy.host, GENERATE_INFOPLIST_FILE: YES, CODE_SIGNING_ALLOWED: NO } }
+  Copy:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Copy]
+    dependencies: [{ target: Host }]
+    settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: example.copy.tests, GENERATE_INFOPLIST_FILE: YES, CODE_SIGNING_ALLOWED: NO, TEST_TARGET_NAME: Host } }
+schemes:
+  Copy:
+    build: { targets: { Host: all, Copy: [test] } }
+    test: { targets: [Copy] }
