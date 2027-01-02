@@ -1,0 +1,30 @@
+# Lihua for a real iPhone or iPad, not signed: `sign.sh` beside this does that on the Mac that has the certificate.
+# For a throwaway branch called try-device.
+name: Try device
+
+on:
+  push:
+    branches: [try-device]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: try-device
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: native-shell/setup-nsh@main
+        with:
+          components: ios
+      - run: rustup target add aarch64-apple-ios
+      - run: scripts/notices.sh ios
+      - run: nsh --version && nsh package --target ios
+      - run: ls -la .nsh/out .nsh/out/Lihua.app/PlugIns/Notices.appex; plutil -p .nsh/out/Lihua.app/Info.plist; for it in Lihua PlugIns/Notices.appex/Notices; do lipo -archs .nsh/out/Lihua.app/$it; done
+      - run: tar -czf .nsh/out/Lihua-device.tar.gz -C .nsh/out Lihua.app
+      - uses: actions/upload-artifact@v7.0.2
+        with: { name: device, path: .nsh/out/Lihua-device.tar.gz, retention-days: 3, if-no-files-found: error }
