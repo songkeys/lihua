@@ -18,6 +18,8 @@ told() {
   sleep 0.7; shot "$3"; notes list >"$out/$3.txt"; cat "$out/$3.txt"
 }
 swiftc -O "$here/mouse.swift" -o mouse & swiftc -O "$here/notes.swift" -o notes & wait
+# GitHub switches it off on its machines.
+launchctl load -w /System/Library/LaunchAgents/com.apple.notificationcenterui.plist; sleep 2; pgrep -lf NotificationCenter
 sw_vers -productVersion; csrutil status; system_profiler SPDisplaysDataType | grep Resolution
 python3 "$here/mail.py" start "$got/greenmail.jar"; python3 "$here/post.py" friend 'The signs for the pier'
 tar -xzf "$got/Lihua.app.tar.gz"; app=$RUNNER_TEMP/Lihua.app; lihua=$app/Contents/Resources/nsh/assets/bin/lihua
