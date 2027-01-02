@@ -79,10 +79,9 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
             log("\(way): \(error.map { "\($0)" } ?? "added")")
           }
           sleep(2)
-          let shot = Process(); shot.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-          shot.arguments = ["-x", ProcessInfo.processInfo.environment["OUT"]! + "/" + way + ".png"]
-          try? shot.run(); shot.waitUntilExit()
-          sleep(1)
+          // The script takes the picture: an app may not.
+          FileManager.default.createFile(atPath: ProcessInfo.processInfo.environment["OUT"]! + "/" + way + ".now", contents: nil)
+          sleep(4)
         }
         DispatchQueue.main.async { NSApp.terminate(nil) }
       }
