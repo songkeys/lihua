@@ -1,0 +1,25 @@
+# Whether every system looks up what a domain says of itself (crates/lihua-sync/src/dns). For a throwaway branch called
+# try-dns: the branch to be tried, and this as its only workflow.
+name: Try the lookup
+
+on:
+  push:
+    branches: [try-dns]
+
+permissions:
+  contents: read
+
+jobs:
+  look:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26, windows-latest, windows-11-arm, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -qy libdbus-1-dev pkg-config
+      - run: cargo test -p lihua-sync --lib dns -- --ignored --nocapture
+      - run: cargo test -p lihua-sync --lib companies_have -- --ignored --nocapture
