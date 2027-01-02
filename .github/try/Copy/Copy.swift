@@ -79,11 +79,15 @@ final class Copy: XCTestCase {
         press("Add Account")
         // iOS asks first whether to save the password, in a sheet that belongs to the app. Only then may Lihua ask whether it
         // may notify. On a busy machine that took more than a minute.
-        var allowed = false
-        let end = Date().addingTimeInterval(240)
+        var (allowed, since) = (false, Date())
+        let end = Date().addingTimeInterval(300)
         while !allowed, Date() < end {
-            named("Not Now", in: app, within: 0)?.tap()
+            if let no = named("Not Now", in: app, within: 0) { no.tap(); since = Date() }
             if let allow = named("Allow", in: board, within: 0) { allow.tap(); allowed = true }
+            // It asks whenever somebody comes to it. Once it did not ask after the sheet: why, the script's log is to say.
+            if !allowed, Date().timeIntervalSince(since) > 75 {
+                XCUIDevice.shared.press(.home); Thread.sleep(forTimeInterval: 2); app.activate(); since = Date()
+            }
             Thread.sleep(forTimeInterval: 1)
         }
         tell("added")
