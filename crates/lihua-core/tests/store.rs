@@ -944,21 +944,24 @@ fn a_mail_service_is_asked_what_old_letters_say() {
 }
 
 #[test]
-fn files_of_one_name_are_kept_apart() {
+fn files_of_one_name_or_none_are_kept_apart() {
     let mut mail = mail();
-    let part = |name: &str, text: &str| {
-        format!(
-            "--x\r\nContent-Type: text/plain\r\nContent-Disposition: attachment; filename=\"{name}\"\r\n\r\n{text}\r\n"
-        )
-    };
-    let parts = [part("quote.txt", "first"), part("Quote.txt", "second"), part("2-quote.txt", "third")].concat();
+    let files = [
+        ("text/plain; name=quote.txt", "quote.txt"),
+        ("text/plain; name=Quote.txt", "Quote.txt"),
+        ("text/plain; name=2-quote.txt", "2-quote.txt"),
+        ("image/*", "attachment-4.-"),
+    ];
+    let parts = files.map(|(mime, name)| {
+        format!("--x\r\nContent-Type: {mime}\r\nContent-Disposition: attachment\r\n\r\nThis is {name}\r\n")
+    });
+    let parts = parts.concat();
     let raw = format!("From: mei@pens.example\r\nContent-Type: multipart/mixed; boundary=x\r\n\r\n{parts}--x--\r\n");
     let letter = mime::read(raw.as_bytes(), mail.clock, Held::Whole).unwrap();
     let came = mail.store.arrive(&mail.account, &Letter::new(Role::Inbox, &letter)).unwrap();
-    let files = mail.store.message(&came.message_id).unwrap().attachments;
-    let kept: Vec<_> =
-        files.iter().map(|f| (&*f.name, std::fs::read_to_string(f.path.as_ref().unwrap()).unwrap())).collect();
-    assert_eq!(kept, [("quote.txt", "first".into()), ("Quote.txt", "second".into()), ("2-quote.txt", "third".into())]);
+    let kept = mail.store.message(&came.message_id).unwrap().attachments;
+    let kept: Vec<_> = kept.into_iter().map(|f| (f.name, std::fs::read_to_string(f.path.unwrap()).unwrap())).collect();
+    assert_eq!(kept, files.map(|(_, name)| (name.to_owned(), format!("This is {name}"))));
 }
 
 #[test]
