@@ -66,9 +66,9 @@ final class Copy: XCTestCase {
         app.textFields.firstMatch.typeText("anna@example.test\n")
         press("I know the server addresses", seconds: 40)
         // The servers listen where Lihua looks for them by default, but without encryption.
-        for field in [1, 3] {
-            app.textFields.element(boundBy: field).tap()
-            app.textFields.element(boundBy: field).typeText("127.0.0.1")
+        for name in ["Receiving (IMAP) Server", "Sending (SMTP) Server"] {
+            app.textFields[name].tap()
+            app.textFields[name].typeText("127.0.0.1")
         }
         for server in ["Receiving (IMAP) Security", "Sending (SMTP) Security"] {
             press(server)
