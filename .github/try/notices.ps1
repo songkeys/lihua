@@ -53,9 +53,23 @@ foreach ($one in @('Receiving (IMAP)', '3143'), @('Sending (SMTP)', '3025')) {
 Fill 'password' 'paper-boat'; Press 'Add Account'
 $null = Wait 'Unread, Mei Lin, The signs for the pier' 30; Start-Sleep 2; Shot '0-signed-in'
 1..40 | ForEach-Object { 'Words of the user.' } | Set-Content "$env:RUNNER_TEMP\notes.txt"; Start-Process notepad "$env:RUNNER_TEMP\notes.txt"; Start-Sleep 3
-# GitHub's machines begin with do not disturb.
-# Its button has the keys as soon as the center is open.
-WinN; Shot '0-center'; Keys ' '; Start-Sleep 1; Shot '0-loud'; WinN
+# GitHub's machines begin with do not disturb. Its button is one of those in the notification center that can be on.
+function Quiet() {
+  foreach ($w in $A::RootElement.FindAll($Tree::Children, [Windows.Automation.Condition]::TrueCondition)) {
+    if ($w.Current.Name -notmatch 'otification') { continue }
+    foreach ($one in $w.FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition)) {
+      $p = $null
+      if ($one.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern, [ref]$p)) {
+        Write-Host "  in '$($w.Current.Name)': '$($one.Current.Name)' is $($p.Current.ToggleState)"
+        if ($p.Current.ToggleState -eq 'On' -and $one.Current.Name -match 'disturb') { return $p }
+      }
+    }
+  }
+}
+WinN; Shot '0-center'
+for ($i = 0; $i -lt 3; $i++) { $p = Quiet; if (!$p) { break }; $p.Toggle(); Start-Sleep 2 }
+if ($i -eq 0) { Write-Host "::warning::no button for do not disturb: $(($A::RootElement.FindAll($Tree::Children, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }) -join ', ')"; Keys ' '; Start-Sleep 1 }
+Shot '0-loud'; WinN
 . "$PSScriptRoot\presses.ps1"
 WinN; Shot '9-center'
 Get-ChildItem "$env:APPDATA", "$env:LOCALAPPDATA" -Recurse -Filter app.log -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 20 }
