@@ -316,15 +316,16 @@ fn named(part: &MessagePart, index: usize) -> (String, String) {
             "image/svg+xml" => "svg",
             other => other.rsplit(['/', '.', '-']).next().unwrap_or("bin"),
         };
-        format!("attachment-{}.{extension}", index + 1)
+        // It may say `image/*`.
+        file_name(&format!("attachment-{}.{extension}", index + 1))
     });
     (name, mime)
 }
 
 /// A file name as it can be on any machine: one path component, and never a
-/// hidden one.
+/// hidden one. It leaves its own names as they are, for a device takes no others.
 pub(crate) fn file_name(name: &str) -> String {
-    let name = shortened(one_line(name).trim_start_matches('.'));
+    let name = shortened(one_line(name).trim_start_matches(['.', ' ']));
     sanitize_filename::sanitize_with_options(name, Options { windows: true, truncate: false, replacement: "-" })
 }
 
@@ -540,6 +541,19 @@ mod tests {
         let (rest, files) = lighten(raw.as_bytes(), 0);
         assert_eq!((files[1].content_id.as_deref(), files[1].inline), (Some("cat@b"), true));
         assert_eq!(names(&super::read(&rest, RECEIVED, Held::Whole).unwrap().files), Vec::<String>::new());
+    }
+
+    #[test]
+    fn every_machine_takes_the_name_of_a_file() {
+        for (head, name) in [
+            ("Content-Type: image/*\nContent-Disposition: attachment", "attachment-1.-"),
+            ("Content-Type: text/csv; name=\". sales.csv\"", "sales.csv"),
+            ("Content-Type: text/csv; name=\"aux.csv\"", "-"),
+        ] {
+            let mail = read(&format!("From: a@b.example\nMIME-Version: 1.0\n{head}\n\nx"));
+            assert_eq!(mail.files[0].name, name);
+            assert_eq!(file_name(name), name);
+        }
     }
 
     #[test]
