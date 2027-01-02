@@ -627,8 +627,8 @@ pub struct Thread {
     pub count: u32,
     pub has_attachments: bool,
     pub later_until: Option<i64>,
-    /// Back from Later, and not touched since.
-    pub woken: bool,
+    /// Back from Later since then, and not touched since.
+    pub woken_at: Option<i64>,
     pub code: Option<String>,
     /// What the last letter about a meeting says of it, without its notes and
     /// guests. The user's own answers are no such letters.

@@ -239,7 +239,7 @@ const answer = (thread: Thread): "draft" | "answered.short" | "unanswered" | nul
   const state = foremost(thread.id)?.state;
   if (state === "editing") return "draft";
   if (state === "waiting") return "answered.short";
-  return thread.woken && awaits(thread) ? "unanswered" : null;
+  return thread.wokenAt && awaits(thread) ? "unanswered" : null;
 };
 
 const nameIn = (thread: Thread) => {

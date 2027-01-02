@@ -2,15 +2,12 @@
 //! not open, and on a Mac for them to have buttons that leave its windows as they are. NSH hears all the same when one is
 //! pressed on a Mac or an iPhone, as if it were its own.
 
-#[cfg(any(target_os = "macos", target_os = "ios"))]
-mod apple;
-
 #[cfg(any(target_os = "ios", target_os = "android"))]
 use std::time::{Duration, Instant};
 
-use lihua_core::notice::Notice;
 #[cfg(any(target_os = "ios", target_os = "android"))]
-use lihua_core::{Event, Result, Store};
+use lihua_core::Event;
+use lihua_core::{Result, Store, notice::Notice};
 #[cfg(any(target_os = "ios", target_os = "android"))]
 use lihua_sync::portrait;
 #[cfg(target_os = "android")]
@@ -19,7 +16,7 @@ pub use system::copy;
 /// Has the system tell of something while Lihua runs, with the `face` of whoever wrote as a PNG.
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub fn show(notice: &Notice, face: Option<&[u8]>) {
-    apple::show(notice, face, true, None);
+    lihua_notices::show(notice, face, true, None);
 }
 
 #[cfg(target_os = "android")]
@@ -38,7 +35,7 @@ pub fn show(_: &Notice, _: Option<&[u8]>) {}
 /// long as there is `patience` it looks for faces that it does not know yet.
 #[cfg(any(target_os = "ios", target_os = "android"))]
 pub fn tell(store: &Store, events: &[Event], patience: Duration) -> Result<()> {
-    tidy(|id| store.still_waits(id));
+    tidy(|id, at| waits(store, id, at));
     if let Some(phrases) = store.phrases() {
         let mut notices = store.due_reminders()?;
         if cfg!(target_os = "ios") {
@@ -46,6 +43,11 @@ pub fn tell(store: &Store, events: &[Event], patience: Duration) -> Result<()> {
             notices.clear();
         }
         notices.extend(store.notices(events, &phrases, |span| system::time(&phrases.locale, span))?);
+        #[cfg(target_os = "ios")]
+        {
+            let told = lihua_notices::told();
+            notices.retain(|notice| told.get(&notice.id) < Some(&notice.at));
+        }
         system::tell(&phrases, &notices, faces(store, patience));
     }
     system::count(store.unread()?);
@@ -86,8 +88,9 @@ pub fn stop(store: &Store) {
 /// Takes away what a phone has told of something that does not wait for the user any more: they have dealt with it, here
 /// or on another device.
 #[cfg(any(target_os = "ios", target_os = "android"))]
-pub fn tidy(waits: impl Fn(&str) -> Result<bool>) {
-    let over: Vec<_> = system::lying().into_iter().filter(|id| matches!(waits(id), Ok(false))).collect();
+pub fn tidy(waits: impl Fn(&str, Option<i64>) -> Result<bool>) {
+    let over = system::lying().into_iter().filter(|one| matches!(waits(&one.id, one.at), Ok(false)));
+    let over: Vec<_> = over.map(|one| one.id).collect();
     if !over.is_empty() {
         system::take(&over);
     }
@@ -95,21 +98,22 @@ pub fn tidy(waits: impl Fn(&str) -> Result<bool>) {
 
 /// On a computer the app does that itself.
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
-pub fn tidy(_: impl Fn(&str) -> lihua_core::Result<bool>) {}
+pub fn tidy(_: impl Fn(&str, Option<i64>) -> Result<bool>) {}
+
+/// Whether something that was told still waits for the user. A server may have told of it before this store has heard.
+pub fn waits(store: &Store, id: &str, at: Option<i64>) -> Result<bool> {
+    let is_here = at.map_or(Ok(true), |at| store.knows(id, at))?;
+    Ok(!is_here || store.still_waits(id)?)
+}
 
 #[cfg(target_os = "ios")]
 mod system {
-    use std::{ptr::NonNull, sync::mpsc};
-
-    use block2::RcBlock;
-    use lihua_core::notice::{Notice, Phrases, Span};
-    use objc2::{rc::autoreleasepool, sel};
-    use objc2_foundation::{
-        NSArray, NSDate, NSDateIntervalFormatter, NSLocale, NSObjectProtocol, NSString, NSTimeZone, ns_string,
-    };
-    use objc2_user_notifications::{UNNotification, UNUserNotificationCenter};
-
-    use super::apple::show;
+    use lihua_core::notice::{Notice, Phrases};
+    use lihua_notices::show;
+    pub use lihua_notices::{lying, take, time};
+    use objc2::sel;
+    use objc2_foundation::NSObjectProtocol;
+    use objc2_user_notifications::UNUserNotificationCenter;
 
     pub fn tell(_: &Phrases, notices: &[Notice], face: impl Fn(&Notice) -> Option<Vec<u8>>) {
         // What matters most comes last, so that it lies on top. Only that lights the screen and is heard.
@@ -126,25 +130,6 @@ mod system {
         }
     }
 
-    /// What still lies there. Not to be called on the main thread, which iOS may want for the answer.
-    pub fn lying() -> Vec<String> {
-        let (tell, told) = mpsc::channel();
-        autoreleasepool(|_| {
-            let then = RcBlock::new(move |all: NonNull<NSArray<UNNotification>>| {
-                // SAFETY: iOS keeps it for as long as this runs.
-                let all = unsafe { all.as_ref() };
-                let _ = tell.send(all.iter().map(|one| one.request().identifier().to_string()).collect());
-            });
-            UNUserNotificationCenter::currentNotificationCenter().getDeliveredNotificationsWithCompletionHandler(&then);
-        });
-        told.recv().unwrap_or_default()
-    }
-
-    pub fn take(ids: &[String]) {
-        let ids = NSArray::from_retained_slice(&ids.iter().map(|id| NSString::from_str(id)).collect::<Vec<_>>());
-        UNUserNotificationCenter::currentNotificationCenter().removeDeliveredNotificationsWithIdentifiers(&ids);
-    }
-
     /// Shows on the app's icon how much is not read yet.
     pub fn count(unread: u32) {
         let center = UNUserNotificationCenter::currentNotificationCenter();
@@ -152,19 +137,6 @@ mod system {
         if center.respondsToSelector(sel!(setBadgeCount:withCompletionHandler:)) {
             center.setBadgeCount_withCompletionHandler(unread as isize, None);
         }
-    }
-
-    pub fn time(locale: &str, span: Span) -> String {
-        autoreleasepool(|_| {
-            let format = NSDateIntervalFormatter::new();
-            format.setLocale(Some(&NSLocale::localeWithLocaleIdentifier(&NSString::from_str(locale))));
-            format.setDateTemplate(Some(if span.days { ns_string!("EEEMMMd") } else { ns_string!("EEEMMMdjmm") }));
-            if span.days {
-                format.setTimeZone(Some(&NSTimeZone::timeZoneForSecondsFromGMT(0)));
-            }
-            let [from, to] = [span.from, span.to].map(|at| NSDate::dateWithTimeIntervalSince1970(at as f64 / 1000.0));
-            format.stringFromDate_toDate(&from, &to).to_string()
-        })
     }
 }
 
@@ -206,14 +178,20 @@ mod system {
         });
     }
 
+    /// One that the phone still shows. It tells only of what is here, so `at` is nothing.
+    pub struct Lying {
+        pub id: String,
+        pub at: Option<i64>,
+    }
+
     /// What still lies there.
-    pub fn lying() -> Vec<String> {
+    pub fn lying() -> Vec<Lying> {
         let lying = java::ask(CLASS, |env, class, app| {
             let takes = "(Landroid/content/Context;)Ljava/lang/String;";
             let ids = env.call_static_method(class, "lying", takes, &[JValue::Object(app)])?.l()?;
             Ok(String::from(env.get_string(&ids.into())?))
         });
-        lying.unwrap_or_default().split_whitespace().map(str::to_owned).collect()
+        lying.unwrap_or_default().split_whitespace().map(|id| Lying { id: id.to_owned(), at: None }).collect()
     }
 
     pub fn take(ids: &[String]) {

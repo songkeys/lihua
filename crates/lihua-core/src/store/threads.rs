@@ -604,7 +604,7 @@ pub(super) fn read(row: &Row, zone: &TimeZone) -> rusqlite::Result<Thread> {
         count: row.get("count")?,
         has_attachments: row.get("has_attachments")?,
         later_until: row.get("later_until")?,
-        woken: row.get::<_, Option<i64>>("woken_at")?.is_some(),
+        woken_at: row.get("woken_at")?,
         code: row.get("code")?,
         meeting: json_or_none(row, "meeting")?.map(|it: Meeting| it.at(now(), zone)),
         note: json_or_none(row, "note")?,

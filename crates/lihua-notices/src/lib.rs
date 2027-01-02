@@ -1,4 +1,10 @@
-//! What a Mac and an iPhone show alike.
+//! Lihua's notifications on a Mac and an iPhone. The app shows them by this, and so does what an iPhone runs in its place
+//! when a server has called (`main.rs`).
+
+#![cfg(target_vendor = "apple")]
+
+#[cfg(target_os = "ios")]
+mod phone;
 
 use std::{
     ptr::NonNull,
@@ -6,14 +12,22 @@ use std::{
 };
 
 use block2::RcBlock;
-use lihua_core::notice::{Button, Notice};
-use objc2::rc::{Retained, autoreleasepool};
-use objc2_foundation::{NSArray, NSBundle, NSDictionary, NSNumber, NSSet, NSString, ns_string};
+use lihua_core::{
+    notice::{Button, Notice},
+    now,
+};
+use objc2::{
+    rc::{Retained, autoreleasepool},
+    runtime::ProtocolObject,
+};
+use objc2_foundation::{NSArray, NSBundle, NSDictionary, NSMutableCopying, NSNumber, NSSet, NSString, ns_string};
 use objc2_user_notifications::{
     UNMutableNotificationContent, UNNotificationAction, UNNotificationActionOptions, UNNotificationCategory,
     UNNotificationCategoryOptions, UNNotificationContent, UNNotificationInterruptionLevel, UNNotificationRequest,
     UNNotificationSound, UNTimeIntervalNotificationTrigger, UNUserNotificationCenter,
 };
+#[cfg(target_os = "ios")]
+pub use phone::{Lying, Source, lying, note, take, time, told};
 use serde_json::json;
 
 /// Shows one now, or `at` some time, with the `face` of whoever wrote as a PNG.
@@ -25,26 +39,14 @@ pub fn show(notice: &Notice, face: Option<&[u8]>, loud: bool, at: Option<i64>) {
     let center = UNUserNotificationCenter::currentNotificationCenter();
     autoreleasepool(|_| {
         let content = UNMutableNotificationContent::new();
-        content.setTitle(&NSString::from_str(&notice.title));
-        content.setSubtitle(&NSString::from_str(&notice.subject));
-        content.setBody(&NSString::from_str(&notice.text));
-        if loud {
-            content.setSound(Some(&UNNotificationSound::defaultSound()));
-        } else {
-            content.setInterruptionLevel(UNNotificationInterruptionLevel::Passive);
-        }
         // By this NSH knows its own.
         let own = NSDictionary::from_slices(&[ns_string!("nsh")], &[&*NSNumber::new_bool(true)]);
         // SAFETY: a string and a number are what such a dictionary may hold.
         unsafe { content.setUserInfo(own.cast_unchecked()) };
-        if !notice.buttons.is_empty() {
-            content.setCategoryIdentifier(&offer(&center, &notice.buttons));
-        }
-        let with_face = face.and_then(|face| with_face(&content, notice, face));
-        let content = with_face.unwrap_or_else(|| Retained::into_super(content));
+        let content = fill(content, notice, face, loud);
         let then = at.map(|at| {
             // It takes no time that is over.
-            let seconds = ((at - lihua_core::now()) as f64 / 1000.0).max(1.0);
+            let seconds = ((at - now()) as f64 / 1000.0).max(1.0);
             UNTimeIntervalNotificationTrigger::triggerWithTimeInterval_repeats(seconds, false)
         });
         let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
@@ -54,6 +56,36 @@ pub fn show(notice: &Notice, face: Option<&[u8]>, loud: bool, at: Option<i64>) {
         );
         center.addNotificationRequest_withCompletionHandler(&request, None);
     });
+}
+
+/// Makes a notification say what there is to tell. One that is not `loud` neither lights the screen nor is heard.
+pub fn fill(
+    content: Retained<UNMutableNotificationContent>,
+    notice: &Notice,
+    face: Option<&[u8]>,
+    loud: bool,
+) -> Retained<UNNotificationContent> {
+    content.setTitle(&NSString::from_str(&notice.title));
+    content.setSubtitle(&NSString::from_str(&notice.subject));
+    content.setBody(&NSString::from_str(&notice.text));
+    // By this Lihua knows whether it has heard of it. What is back came long ago.
+    let at = NSNumber::new_i64(if notice.back { 0 } else { notice.at });
+    let info = content.userInfo().mutableCopy();
+    // SAFETY: a string and a number are what such a dictionary may hold.
+    unsafe {
+        info.setObject_forKey(&at, ProtocolObject::from_ref(ns_string!("at")));
+        content.setUserInfo(&info);
+    }
+    content.setSound(loud.then(UNNotificationSound::defaultSound).as_deref());
+    if !loud {
+        content.setInterruptionLevel(UNNotificationInterruptionLevel::Passive);
+    }
+    if !notice.buttons.is_empty() {
+        let center = UNUserNotificationCenter::currentNotificationCenter();
+        content.setCategoryIdentifier(&offer(&center, &notice.buttons));
+    }
+    let with_face = face.and_then(|face| with_face(&content, notice, face));
+    with_face.unwrap_or_else(|| Retained::into_super(content))
 }
 
 /// Has their face beside it. macOS takes a file, and moves it to where it has its own.

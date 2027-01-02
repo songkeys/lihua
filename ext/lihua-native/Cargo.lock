@@ -3002,6 +3002,7 @@ dependencies = [
  "gio",
  "jni 0.22.5",
  "lihua-core",
+ "lihua-notices",
  "lihua-sync",
  "ndk-context",
  "nsh-core",
@@ -3011,7 +3012,6 @@ dependencies = [
  "objc2-app-kit",
  "objc2-background-tasks",
  "objc2-foundation",
- "objc2-intents",
  "objc2-ui-kit",
  "objc2-user-notifications",
  "qrcode",
@@ -3021,6 +3021,21 @@ dependencies = [
  "tokio",
  "windows-registry",
  "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "lihua-notices"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "block2",
+ "lihua-core",
+ "objc2",
+ "objc2-foundation",
+ "objc2-intents",
+ "objc2-user-notifications",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

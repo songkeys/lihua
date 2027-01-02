@@ -63,6 +63,11 @@ enum Call {
     Ways {
         id: String,
     },
+    /// Whether the letter of that time is here, which a server may have told an iPhone of.
+    Knows {
+        id: String,
+        at: i64,
+    },
     Original {
         message: String,
         images: bool,
@@ -195,6 +200,11 @@ enum Call {
     LeavePhrases {
         phrases: Phrases,
     },
+    /// What Apple knows this iPhone by.
+    #[cfg(target_os = "ios")]
+    Registered {
+        token: String,
+    },
     /// Whether a shell finds the `lihua` command that comes with the app.
     Command,
     InstallCommand,
@@ -313,6 +323,8 @@ enum Request {
     Deal {
         id: String,
         way: lihua_core::Way,
+        /// When the letter came, if only the server may have it yet.
+        at: Option<i64>,
     },
     /// Fetches the files among these that only the server has yet.
     FetchFiles {
@@ -458,8 +470,8 @@ pub fn request(request: &str) -> Result<String, String> {
         Request::FindFace { address, company } => told(lihua_sync::find_face(here()?, &address, company)),
         Request::Portrait { sender } => told(portrait(here()?, &sender)),
         #[cfg(target_os = "ios")]
-        Request::Deal { id, way } => {
-            visits::deal(&id, way);
+        Request::Deal { id, way, at } => {
+            visits::deal(&id, way, at);
             Ok(Value::Null)
         }
         Request::FetchFiles { ids } => told(lihua_sync::fetch_files(here()?, me, &ids)),
@@ -690,6 +702,7 @@ fn answer(store: &mut Store, call: Call) -> Answer {
         Call::Thread { id } => thread(store, &id),
         Call::Head { id } => json(store.thread(&id)),
         Call::Ways { id } => json(store.ways(&id)),
+        Call::Knows { id, at } => json(store.knows(&id, at)),
         Call::Original { message, images } => original(store, &message, images),
         Call::Paper(paper) => printed(store, &paper),
         Call::Order { command } => json(store.order::<Value>(me, command)),
@@ -727,7 +740,18 @@ fn answer(store: &mut Store, call: Call) -> Answer {
         Call::Activity { readings: false, limit } => json(store.activity(me, true, limit)),
         Call::Agents => json(store.agents()),
         Call::Settings => json(store.settings()),
-        Call::LeavePhrases { phrases } => json(store.leave_phrases(&phrases)),
+        Call::LeavePhrases { phrases } => {
+            let left = store.leave_phrases(&phrases);
+            // What tells in the place of Lihua takes them from there.
+            #[cfg(target_os = "ios")]
+            crate::bell::hang();
+            json(left)
+        }
+        #[cfg(target_os = "ios")]
+        Call::Registered { token } => {
+            crate::bell::registered(token);
+            Ok(Value::Null)
+        }
         Call::When { text } => json(store.zone().and_then(|zone| when::parse(&text, lihua_core::now(), &zone))),
         Call::Refresh => Ok(Value::Null),
     }

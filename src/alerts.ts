@@ -12,6 +12,7 @@ import { type Button, type Draft, engine, type Message, type Phrases, type Sende
 import { assistant, face, human, spaced, written } from "./text";
 import { buttons, deal, labels } from "./ways";
 import { floats } from "./windows";
+import { onCalls } from "./push";
 import { passing } from "../ui/Toast";
 import { touch } from "../ui/touch";
 
@@ -85,7 +86,7 @@ async function notify({ id, back }: Told, news: News, sender: Sender | null, off
   // It may have been read while that was looked for, or there is something newer to tell of it.
   if (!lying.includes(told)) return;
   if (platform.os === "macos" || touch)
-    return engine.notify({ id, ...news, sender, buttons: offered, at: Date.now() }, face);
+    return engine.notify({ id, back, ...news, sender, buttons: offered, at: Date.now() }, face);
   const { title, subject, text } = news;
   const actions = offered.map(({ id, label }) => ({ id, label }));
   await Notifications.show({ id, title, subtitle: subject, body: text, icon: face ?? undefined, actions });
@@ -188,7 +189,11 @@ export function alerts() {
     if (mailbox() === "own" && lifecycle() === "active")
       void Notifications.requestPermission().then((said) => silenced.set(said === "denied"));
   });
-  effect(() => void Notifications.setBadge(unread()));
+  effect(() => {
+    // A server may have had an iPhone show another number while nobody was here.
+    lifecycle();
+    void Notifications.setBadge(unread());
+  });
   void Storage.getItem("told").then((told) => {
     lying = [...(JSON.parse(told ?? "[]") as Told[]), ...lying];
     sweep();
@@ -215,23 +220,53 @@ export function alerts() {
     // It may have been read on another device already.
     if (!holds({ id: thread.id, back })) return;
     // What came to a phone long before is in the list that they see now. What just came may be why they are here.
-    if (touch && !back && thread.date < (since || Date.now()) - 120_000) return;
-    // Over the letter that lies open a line says that there is an answer.
-    if (watched() === thread.id) return;
+    if (touch && Math.max(thread.date, thread.wokenAt ?? 0) < (since || Date.now()) - 120_000) return;
+    // Over the letter that lies open a line says that there is an answer. One whose notification was pressed is about to
+    // open.
+    if (watched() === thread.id || coming()?.id === thread.id) return;
     tell(thread, messages, back, front());
   });
 
-  Notifications.on("press", ({ id, action }) => {
-    if (action && action !== "stop") {
-      // To copy a code and to write an answer brings the app up. An iPhone wakes it for the others where nobody sees it,
-      // and stops it again some seconds later.
-      const unseen = touch && lifecycle() === "background" && action !== "copy" && action !== "reply";
-      return unseen ? void engine.deal(id, action) : deal(id, action);
-    }
-    const sends = drafts().find((draft) => draft.id === id && left(draft));
-    if (action && sends) stop(sends);
-    // A phone turns to Lihua anyway, and there the letter has the code to copy.
-    if (!touch && !gnome && id.startsWith("thr_") && engine.head(id).code) deal(id, "copy");
-    else turnTo(id);
+  Notifications.on("press", ({ id, action }) => press({ id, action }));
+  onCalls(press);
+  effect(() => {
+    loads();
+    const one = coming();
+    if (!one || !engine.knows(one.id, one.at!)) return;
+    coming.set(null);
+    untracked(() => press(one));
   });
+}
+
+/**
+ * A press on a notification, or on a button of it. With `at` it was the server that told an iPhone of a letter, which came
+ * then and may not be here yet.
+ */
+export type Press = { id: string; action: string | null; at?: number };
+/** One that waits for its letter. */
+const coming = signal<Press | null>(null);
+/** For how long. */
+const PATIENCE = 10_000;
+
+function press(one: Press) {
+  const { id, action, at } = one;
+  // To copy a code and to write an answer brings the app up. An iPhone wakes it for the others where nobody sees it, and
+  // stops it again some seconds later.
+  const unseen = touch && lifecycle() === "background" && action && action !== "copy" && action !== "reply";
+  if (unseen) return void engine.deal(id, action, at);
+  if (at !== undefined && !engine.knows(id, at)) {
+    coming.set(one);
+    return void setTimeout(() => {
+      if (coming() !== one) return;
+      coming.set(null);
+      // By now they may read something else.
+      if (!watched()) turnTo(id);
+    }, PATIENCE);
+  }
+  if (action && action !== "stop") return deal(id, action);
+  const sends = drafts().find((draft) => draft.id === id && left(draft));
+  if (action && sends) stop(sends);
+  // A phone turns to Lihua anyway, and there the letter has the code to copy.
+  if (!touch && !gnome && id.startsWith("thr_") && engine.head(id).code) deal(id, "copy");
+  else turnTo(id);
 }
