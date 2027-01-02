@@ -9,7 +9,7 @@ mod outlook;
 mod support;
 
 use std::{
-    fs,
+    fs::{self, File},
     io::{BufRead, BufReader, Read, Write},
     net::TcpStream,
     process::{Child, Command, Stdio},
@@ -220,8 +220,17 @@ fn linked_computers_have_the_mail_of_their_server() {
     let place = |dir| run(dir, &["search", "plan in:done", "--ids"]).0;
     assert_eq!(id("thr_", &until_there(|| place(&desk), "thr_")), thread);
 
-    // Whatever a command finds new is told, though every command looks first.
+    // Whoever waits for a letter is told when it is here.
+    let said = laptop.path().join("said");
+    let mut waits = lihua(&laptop);
+    waits.args(["--as", "claude", "watch", "--once", "from:mei four"]).stdout(File::create(&said).unwrap());
+    let mut waits = waits.spawn().unwrap();
     server.service.0.put(&["INBOX"], &letter("3@pens.example", MEI, "Tea", "At four?"));
+    until_there(|| format!("{:?}", waits.try_wait()), "ExitStatus");
+    let said = fs::read_to_string(said).unwrap();
+    assert!(said.lines().count() == 1 && said.contains("Tea"), "{said}");
+
+    // Whatever a command finds new is told, though every command looks first.
     let sync = || {
         later(&desk);
         run(&desk, &["sync"]).0

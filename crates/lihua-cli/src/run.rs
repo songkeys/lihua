@@ -1,7 +1,7 @@
 //! What each command does. The MCP server's tools are these same functions.
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeSet, HashSet},
     io::{IsTerminal, Read, Write as _, stdin},
     iter,
     path::{Path, PathBuf},
@@ -95,7 +95,7 @@ pub fn run(session: &mut Session, command: Command) -> Result {
         Command::SignOut { account } => door::sign_out(session, &account),
         Command::Devices { action } => door::devices(session, action),
         Command::Agents { action } => door::agents(session, action),
-        Command::Watch
+        Command::Watch { .. }
         | Command::Mcp
         | Command::SignIn(_)
         | Command::Join { .. }
@@ -733,34 +733,41 @@ fn sync(session: &Session) -> Result {
     if !lihua_sync::flush(session.store.dir(), &session.machine, OLD_MAIL)? {
         return reply("Lihua is open and keeps this mailbox in step.", json!({ "arrived": [] }));
     }
-    let arrived = session.store.arrived_after(&session.actor, session.last)?;
-    let arrived: Vec<_> = arrived.into_iter().map(|(_, message)| message).collect();
+    let arrived = session.store.arrived_after(&session.actor, session.last, "")?;
+    let arrived = arrived.iter().map(|id| Ok(session.store.message(id)?)).collect::<Result<Vec<_>>>()?;
     let mut text: Vec<_> = arrived.iter().map(|message| print::arrival(message, &session.zone)).collect();
     text.push(if arrived.is_empty() { "Nothing new.".into() } else { format!("{} new.", arrived.len()) });
     text.extend(print::reach(&session.accounts()?, &session.zone, session.machine.keeps_since()));
     reply(text.join("\n"), json!({ "arrived": arrived }))
 }
 
-/// Says every new letter as it comes, until nobody listens any more.
-pub fn watch(session: &mut Session, json: bool) -> Result<()> {
+/// Says every new letter as it comes, or every one that a search for `text`
+/// finds, until nobody listens any more. `once` is enough for some.
+pub fn watch(session: &mut Session, text: &str, once: bool, json: bool) -> Result<()> {
     session.store.check(&session.actor, Level::Read, None)?;
     let _engine = Engine::start(session.store.dir(), session.machine.clone(), |_| {})?;
-    let mut last = session.last;
+    // What the later one of two letters says may be here first.
+    let mut told = HashSet::new();
     let mut version = None;
     let mut out = anstream::stdout();
     loop {
         let now = session.store.version()?;
         if version.replace(now) != Some(now) {
-            let arrived = session.store.arrived_after(&session.actor, last)?;
+            let mut arrived = session.store.arrived_after(&session.actor, session.last, text)?;
+            arrived.retain(|id| told.insert(id.clone()));
             if !arrived.is_empty() {
-                session.store.note_readings(&session.actor, vec![Reading::List(View::Inbox)])?;
+                let reading = if text.is_empty() { Reading::List(View::Inbox) } else { Reading::Search(text.into()) };
+                session.store.note_readings(&session.actor, vec![reading])?;
             }
-            for (row, message) in arrived {
-                last = row;
+            for id in &arrived {
+                let message = session.store.message(id)?;
                 let line = if json { json!(message).to_string() } else { print::arrival(&message, &session.zone) };
                 if writeln!(out, "{line}").and_then(|()| out.flush()).is_err() {
                     return Ok(());
                 }
+            }
+            if once && !arrived.is_empty() {
+                return Ok(());
             }
         }
         sleep(Duration::from_secs(1));

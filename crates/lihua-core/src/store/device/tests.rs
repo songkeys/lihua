@@ -4,6 +4,7 @@ use std::{
     fs,
     io::Write as _,
     path::PathBuf,
+    slice,
     time::{Duration, SystemTime},
 };
 
@@ -431,6 +432,8 @@ fn words_and_files_come_when_they_are_asked_for() {
     let without = |device: &Device, limit| device.store.without_words(&server.account, limit).unwrap();
     let newest = without(&device, 2);
     assert_eq!(newest[0], deck);
+    let silent = |device: &Device| device.store.arrived_after(&Actor::User, 0, "-hello").unwrap();
+    assert!(silent(&device).is_empty(), "nobody knows yet what they say");
     let said = |id: &String| (id.clone(), server.store.words(id).unwrap().unwrap());
     let files = server.store.tell_files(&newest.iter().collect::<Vec<_>>()).unwrap();
     let words = newest.iter().map(said).collect();
@@ -440,6 +443,7 @@ fn words_and_files_come_when_they_are_asked_for() {
     assert_eq!(device.store.message(&newest[1]).unwrap().text, "Hello 2");
     let found = |device: &Device, words| found(&device.store, words);
     assert_eq!((found(&device, "hello"), found(&device, "plan"), without(&device, 9).len()), (1, 1, 1));
+    assert_eq!(silent(&device), slice::from_ref(&deck));
     // Somebody has fetched more of it already.
     let less = Words { held: Held::Beginning, text: "Hel".into(), history: String::new(), html: None };
     device.store.keep_words(&[(newest[1].clone(), less)].into(), &[]).unwrap();
