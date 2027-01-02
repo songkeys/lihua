@@ -1091,6 +1091,12 @@ export function advised({ thread, main }: Open) {
 export const asked = (open: Open | null) =>
   open !== null && !open.main.outgoing && !strange(open.thread) && asks(open.main.meeting) ? open : null;
 
+/** What a letter says that tells somebody whether the user comes to their meeting. */
+export const saying = (answer: Answer, title: string, name: string) => ({
+  subject: t(`meeting.subject.${answer}`, { title }),
+  body: spaced(t(`meeting.letter.${answer}`, { name })),
+});
+
 /** Has whoever asks the user to a meeting told whether they come, in the place of what has not left yet. */
 function tell(open: Open, answer: Answer | null) {
   const { id } = open.main;
@@ -1103,10 +1109,8 @@ function tell(open: Open, answer: Answer | null) {
   if (advice?.answer === answer) return void engine.send(advice, Date.now());
   if (advice) engine.decline(advice, "");
   const write = engine.answer(id, answer);
-  const name = accountOf(write.accountId)?.name || write.from;
-  const subject = t(`meeting.subject.${answer}`, { title: meeting.title });
-  const body = spaced(t(`meeting.letter.${answer}`, { name }));
-  engine.send(engine.write(null, { ...write, subject, body }), Date.now());
+  const said = saying(answer, meeting.title, accountOf(write.accountId)?.name || write.from);
+  engine.send(engine.write(null, { ...write, ...said }), Date.now());
 }
 
 /**

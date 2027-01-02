@@ -2,10 +2,13 @@
 //! uses an app, and Android does it once in a quarter of an hour at most. So it may be a while before one hears of a
 //! letter. What the user has put off until some time does not wait for that.
 
-use std::{sync::mpsc, time::Duration};
+use std::{
+    sync::{Mutex, mpsc},
+    time::Duration,
+};
 
 use lihua_core::{
-    Event, Store,
+    Event, Store, Way,
     store::{self, Whose},
 };
 use lihua_sync::Machine;
@@ -16,6 +19,8 @@ pub use system::expect;
 
 /// iOS gives half a minute.
 const LIMIT: Duration = Duration::from_secs(25);
+/// How long to look for faces after that.
+const PATIENCE: Duration = Duration::from_secs(5);
 
 /// Has the phone do it from now on, or no more if the user has no mail of their own here. To be called whenever they leave
 /// Lihua.
@@ -35,6 +40,9 @@ fn own() -> Option<Store> {
 
 /// Looks for new mail once, and tells of it.
 fn visit() {
+    // One that is asked for while another goes on has something to hand over that the other may not know of.
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock();
     let Some(store) = own() else { return };
     let (tell, told) = mpsc::channel();
     let visited = lihua_sync::visit(store.dir(), &Machine::Own, LIMIT, move |event| _ = tell.send(event));
@@ -45,9 +53,26 @@ fn visit() {
     }
 }
 
+/// Does what a button of a notification says, for a user who does not see Lihua. If that cannot be done any more, the letter
+/// is still where it was.
+pub fn deal(id: &str, way: Way) {
+    let Some(mut store) = own() else { return };
+    #[cfg(target_os = "android")]
+    if way == Way::Copy {
+        // Another letter may have come after the one with the code.
+        let letters = store.messages(id).unwrap_or_default().into_iter().rev();
+        if let Some(code) = letters.filter(|it| !it.outgoing).find_map(|it| it.code) {
+            notices::copy(&code);
+        }
+        return;
+    }
+    let _ = store.deal(id, way);
+    system::visit_now();
+}
+
 /// Says what has happened and what has come due, and plans the rest.
 fn say(store: &Store, events: &[Event]) {
-    let _ = notices::tell(store, events).and_then(|()| notices::plan(store));
+    let _ = notices::tell(store, events, PATIENCE).and_then(|()| notices::plan(store));
 }
 
 #[cfg(target_os = "ios")]
@@ -82,6 +107,11 @@ mod system {
         }
     }
 
+    /// It gives an app some seconds that it has woken for a button.
+    pub fn visit_now() {
+        super::visit();
+    }
+
     pub fn plan(wanted: bool) {
         // SAFETY: all of it may be called from any thread.
         autoreleasepool(|_| unsafe {
@@ -97,7 +127,7 @@ mod system {
     }
 }
 
-/// `android/Visits.java` and `android/Reminders.java` are what Android calls.
+/// `android/Visits.java`, `android/Reminders.java` and `android/Buttons.java` are what Android calls.
 #[cfg(target_os = "android")]
 mod system {
     use std::{mem, sync::Once};
@@ -105,7 +135,7 @@ mod system {
     use nsh::jni::{
         JNIEnv,
         errors::Result,
-        objects::{JClass, JObject, JValue},
+        objects::{JClass, JObject, JString, JValue},
     };
 
     use crate::java;
@@ -114,6 +144,13 @@ mod system {
         java::ask("Visits", |env, class, app| {
             let given = [JValue::Object(app), JValue::Bool(wanted.into())];
             env.call_static_method(class, "plan", "(Landroid/content/Context;Z)V", &given)?.v()
+        });
+    }
+
+    /// Has Android do that by itself, as soon as there is a network.
+    pub fn visit_now() {
+        java::ask("Visits", |env, class, app| {
+            env.call_static_method(class, "now", "(Landroid/content/Context;)V", &[JValue::Object(app)])?.v()
         });
     }
 
@@ -128,6 +165,21 @@ mod system {
         get_ready(&mut env, &app);
         if let Some(store) = super::own() {
             super::say(&store, &[]);
+        }
+    }
+
+    #[unsafe(no_mangle)]
+    extern "system" fn Java_io_github_songkeys_lihua_Buttons_deal(
+        mut env: JNIEnv,
+        _: JClass,
+        app: JObject,
+        id: JString,
+        way: JString,
+    ) {
+        get_ready(&mut env, &app);
+        let [id, way] = [id, way].map(|it| env.get_string(&it).map(String::from).unwrap_or_default());
+        if let Ok(way) = way.parse() {
+            super::deal(&id, way);
         }
     }
 

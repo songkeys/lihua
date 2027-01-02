@@ -502,8 +502,9 @@ export type Happened =
   | ({ type: "moving" } & Moving);
 
 /**
- * What a phone says of mail by itself, with `%{name}` and `%{code}` where these go. `locale` also has the hours of the
- * user's clock, as in `en-US-u-hc-h23`, and `mail` is what they find it under in the system's settings.
+ * What a phone says of mail by itself, with `%{name}`, `%{code}` and `%{title}` where these go. `locale` also has the hours
+ * of the user's clock, as in `en-US-u-hc-h23`, and `mail` is what they find it under in the system's settings. `buttons`
+ * has what these are called, and `answers` the letters that leave when somebody is invited and presses one.
  */
 export type Phrases = Record<
   | "locale"
@@ -522,7 +523,7 @@ export type Phrases = Record<
   | "notSent"
   | "unsure",
   string
->;
+> & { buttons: Record<Way, string>; answers: Record<Answer, { subject: string; body: string }> };
 
 /** Whom a face belongs to. A `machine` has a logo, if anything. */
 export type Sender = { address: string; machine: boolean };
@@ -538,7 +539,6 @@ export type Notice = {
   text: string;
   sender: Sender | null;
   buttons: Button[];
-  back: boolean;
   at: number;
 };
 
@@ -691,7 +691,9 @@ export const engine = {
   openers: async (schemes: string[]) => JSON.parse(await Apps.openers(schemes)) as Opener[],
   /** The face of whoever wrote, for the system to show: what stands beside their letters here, as one picture. */
   portrait: (sender: Sender) => request<string | null>("portrait", { sender }),
-  /** Has a Mac tell of something, with that. */
+  /** Deals with a letter from a notification, for somebody who does not see the app: an iPhone wakes it only for that. */
+  deal: (id: string, way: string) => request<null>("deal", { id, way }),
+  /** Has a Mac or a phone tell of something, with that. */
   notify: (notice: Notice, face: string | null) => Apps.notify(JSON.stringify(notice), face),
   /** Has a phone tell of mail by itself while Lihua is not open, in these words. */
   leavePhrases: (phrases: Phrases) => call<null>("leavePhrases", { phrases }),
