@@ -21,7 +21,13 @@ function At($x, $y) {
   [Mouse]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 60; [Mouse]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
 }
 function Front() { $id = 0; [Board]::GetWindowThreadProcessId([Board]::GetForegroundWindow(), [ref]$id) | Out-Null; (Get-Process -Id $id -ErrorAction SilentlyContinue).ProcessName }
-function Work() { $n = Get-Process notepad -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1; if ($n) { [Board]::SetForegroundWindow($n.MainWindowHandle) | Out-Null }; Start-Sleep -Milliseconds 500 }
+# Windows lets a program bring another to the front only right after a key, and Alt alone does nothing else.
+function Work() {
+  $n = Get-Process notepad -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1
+  [Board]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [Board]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
+  if ($n) { [Board]::SetForegroundWindow($n.MainWindowHandle) | Out-Null }; Start-Sleep -Milliseconds 500
+  if ((Front) -ne 'notepad') { Write-Host "::warning::in front is $(Front), not what the user is at" }
+}
 function Of($subject) { python "$PSScriptRoot\of.py" $subject }
 # Somebody writes, and the button that is so far from the right and from below is pressed, if any is named.
 function Told($kind, $subject, $shot, $x, $y) {

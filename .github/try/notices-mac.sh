@@ -2,7 +2,7 @@
 # notices-mac.sh <folder with Lihua.app.tar.gz and greenmail.jar>: what macOS shows of new mail, and what its buttons do:
 # an invented mailbox, a server of Lihua's for it, somebody at work in another app.
 set -uo pipefail
-here=$(cd "$(dirname "$0")" && pwd); out=$RUNNER_TEMP/out; mkdir -p "$out"; cd "$RUNNER_TEMP"
+here=$(cd "$(dirname "$0")" && pwd); got=$(cd "$1" && pwd); out=$RUNNER_TEMP/out; mkdir -p "$out"; cd "$RUNNER_TEMP"
 timed() { perl -e 'alarm shift; exec @ARGV' "$@"; }
 mouse() { timed 60 ./mouse "$@"; }
 notes() { timed 60 ./notes "$@"; }
@@ -18,8 +18,8 @@ told() {
 }
 swiftc -O "$here/mouse.swift" -o mouse & swiftc -O "$here/notes.swift" -o notes & wait
 sw_vers -productVersion; csrutil status; system_profiler SPDisplaysDataType | grep Resolution
-python3 "$here/mail.py" start "$1/greenmail.jar"; python3 "$here/post.py" friend 'The signs for the pier'
-tar -xzf "$1/Lihua.app.tar.gz"; app=$RUNNER_TEMP/Lihua.app; lihua=$app/Contents/Resources/nsh/assets/bin/lihua
+python3 "$here/mail.py" start "$got/greenmail.jar"; python3 "$here/post.py" friend 'The signs for the pier'
+tar -xzf "$got/Lihua.app.tar.gz"; app=$RUNNER_TEMP/Lihua.app; lihua=$app/Contents/Resources/nsh/assets/bin/lihua
 /usr/libexec/PlistBuddy -c 'Add :LSEnvironment dict' -c "Add :LSEnvironment:LIHUA_DEV string try" "$app/Contents/Info.plist"
 [ "${LANGUAGE:-}" ] && defaults write io.github.songkeys.lihua AppleLanguages -array "$LANGUAGE"
 sign() { codesign --force --deep --sign - "$@" "$app" 2>&1 | tail -1; }
