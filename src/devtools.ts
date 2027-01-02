@@ -26,7 +26,7 @@ import { showMain } from "./windows";
 
 const { version, build, development } = appInfo();
 /** What a package is given that is there to be tried out: the commit it was built from. */
-const { LIHUA_DEV: commit } = process.env;
+const commit = process.env.LIHUA_DEV ?? "try";
 /** Whether this is one, or was started from its source. */
 export const developing = development || Boolean(commit);
 export const running = [version, `(${build})`, commit].filter(Boolean).join(" ");
